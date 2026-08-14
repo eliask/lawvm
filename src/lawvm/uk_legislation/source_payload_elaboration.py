@@ -361,15 +361,84 @@ def _extract_crossheading_payload_from_extracted(
     if extracted_el is None or "cross-heading" not in affected_provisions.lower():
         return None
 
+    candidates: list[ET._Element] = []
     candidate = extracted_el
-    if _tag(candidate) in ("BlockAmendment", "InlineAmendment") and len(list(candidate)) == 1:
-        candidate = list(candidate)[0]
-    if _tag(candidate) != "Pblock":
-        return None
+    if _tag(candidate) == "Pblock":
+        candidates.append(candidate)
+    elif _tag(candidate) in ("BlockAmendment", "InlineAmendment"):
+        # Prefer direct Pblock children, but accept a uniquely nested Pblock
+        # when extraction selected an enclosing amendment paragraph.
+        direct_children = [child for child in candidate if _tag(child) == "Pblock"]
+        if direct_children:
+            candidates.extend(direct_children)
+        else:
+            candidates.extend(
+                child
+                for child in candidate.iter()
+                if child is not candidate and _tag(child) == "Pblock"
+            )
+    else:
+        candidates.extend(
+            child for child in candidate.iter() if _tag(child) == "Pblock"
+        )
 
-    title_el = candidate.find(f"./{{{_LEG_NS}}}Title")
-    if title_el is None:
-        return None
+    if not candidates:
+        # A source-complete standalone heading may omit the Pblock element and
+        # carry only ``FragmentTitle Context="Pblock"`` inside the amendment
+        # wrapper. Admit it only when there is one wrapper, one title, and no
+        # structural descendants that could make the title payload ambiguous.
+        amendment_wrappers = [
+            element
+            for element in extracted_el.iter()
+            if _tag(element) in {"BlockAmendment", "InlineAmendment"}
+        ]
+        if len(amendment_wrappers) != 1:
+            return None
+        amendment = amendment_wrappers[0]
+        fragment_titles = [
+            child
+            for child in amendment
+            if _tag(child) == "FragmentTitle"
+            and str(child.get("Context") or "").casefold() == "pblock"
+        ]
+        structural_descendants = [
+            child
+            for child in amendment.iter()
+            if _tag(child) in {"P1", "P2", "P3", "P4", "P5", "P6"}
+        ]
+        if len(fragment_titles) != 1 or structural_descendants:
+            return None
+        title_elements = [
+            child for child in fragment_titles[0] if _tag(child) == "Title"
+        ]
+        if len(title_elements) != 1:
+            return None
+        title_el = title_elements[0]
+    else:
+        if len(candidates) != 1:
+            return None
+        candidate = candidates[0]
+        title_candidates = [
+            child
+            for child in candidate
+            if _tag(child) == "Title"
+            or (
+                _tag(child) == "FragmentTitle"
+                and any(_tag(grandchild) == "Title" for grandchild in child)
+            )
+        ]
+        if len(title_candidates) != 1:
+            return None
+        title_container = title_candidates[0]
+        title_el = (
+            title_container
+            if _tag(title_container) == "Title"
+            else next(
+                grandchild
+                for grandchild in title_container
+                if _tag(grandchild) == "Title"
+            )
+        )
     title = _text_content(title_el)
     if not title:
         return None

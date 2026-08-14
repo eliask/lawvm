@@ -160,6 +160,7 @@ def _known_frontend_scope_confidence_dataclasses() -> set[tuple[str, str]]:
     return {
         ("src/lawvm/finland/ops.py", "ScopeConfidence"),
         ("src/lawvm/norway/scope_confidence.py", "NOScopeConfidence"),
+        ("src/lawvm/poland/amendment_ast.py", "PLScopeConfidence"),
     }
 
 

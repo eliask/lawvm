@@ -7,7 +7,7 @@ Tests:
   supplement's IR children.
 * The merged tree's pretty-print yields body + attachments in ONE walk
   (single ``format_ir_pretty`` call) — architectural target per
-  ``notes_internal/REMAINING_WORK.md`` (the architectural goal of
+   (the architectural goal of
   attachments-as-siblings-of-BODY under one HCONTAINER root).
 
 Operating contract: AGENTS.md §2.10 (projection plane — a projection is
@@ -17,6 +17,7 @@ dossier) + §2.9 (synthetic test per meaningful change).
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -86,7 +87,7 @@ def test_empty_supplements_returns_body_unchanged() -> None:
 def test_single_supplement_wraps_under_hcontainer_root() -> None:
     body = _body_ir()
     supp = _supplement("liite_1.pdf", _attachment_ir("liite_1"))
-    merged = merge_attachments_into_root(body, (supp,))
+    merged = merge_attachments_into_root(body, cast(Any, (supp,)))
 
     assert merged.kind is IRNodeKind.HCONTAINER
     assert len(merged.children) == 2
@@ -156,7 +157,7 @@ def test_appendix_label_falls_back_to_positional_when_pdf_name_missing() -> None
     body = _body_ir()
     # Supplement without a pdf_name attribute (duck-typed expectations hold via getattr).
     supp = SimpleNamespace(ir=_attachment_ir("x"), pdf_text_length=1, source_ref="x")
-    merged = merge_attachments_into_root(body, (supp,))
+    merged = merge_attachments_into_root(body, cast(Any, (supp,)))
 
     appendix = merged.children[1]
     assert appendix.kind is IRNodeKind.APPENDIX

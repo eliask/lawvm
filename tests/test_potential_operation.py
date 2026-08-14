@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import WireEncodingError
 from lawvm.core.potential_operation import (
     POTENTIAL_OPERATION_COMPILED,
     PotentialOperation,
@@ -82,26 +83,42 @@ def test_potential_operation_rejects_malformed_nested_mappings() -> None:
 
 
 def test_potential_operation_mapping_adapter_keeps_projection_normalization() -> None:
-    report = potential_operation_evidence_report(
-        {
-            "potential_operation_id": "potential-op:1",
-            "jurisdiction": "fi",
-            "source_artifact_id": "2020/1",
-            "source_unit_id": "chapter:4/section:5",
-            "owner_phase": "canonical_operation_lowering",
-            "classification": POTENTIAL_OPERATION_COMPILED,
-            "operation_family": "fi_canonical_operation",
-            "refs": ["2020/1"],
-            "required_proofs": ["source_text_operation_cue_detector"],
-            "safe_default": "accounting_only",
-        },
-        jurisdiction="fi",
-    ).to_dict()
+    report = cast(
+        dict[str, Any],
+        potential_operation_evidence_report(
+            {
+                "potential_operation_id": "potential-op:1",
+                "jurisdiction": "fi",
+                "source_artifact_id": "2020/1",
+                "source_unit_id": "chapter:4/section:5",
+                "owner_phase": "canonical_operation_lowering",
+                "classification": POTENTIAL_OPERATION_COMPILED,
+                "operation_family": "fi_canonical_operation",
+                "refs": ["2020/1"],
+                "required_proofs": ["source_text_operation_cue_detector"],
+                "safe_default": "accounting_only",
+            },
+            jurisdiction="fi",
+        ).to_dict(),
+    )
 
     assert report["rows"][0]["refs"] == ["2020/1"]
     assert report["rows"][0]["required_proofs"] == [
         "source_text_operation_cue_detector"
     ]
+
+
+def test_potential_operation_wire_projection_rejects_unsupported_metadata() -> None:
+    operation = replace(
+        _operation(),
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        WireEncodingError,
+        match=r"PotentialOperation\.detail\.unsupported",
+    ):
+        operation.to_dict()
 
 
 def test_potential_operation_mapping_rejects_untyped_required_fields() -> None:

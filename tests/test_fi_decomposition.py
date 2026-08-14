@@ -56,6 +56,7 @@ from lawvm.finland.replay_request import (
 from lawvm.finland.fi_fi_checkpoints import FiFiTransitionAccountRootResolution
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.group_ops import (
+    BodyRootReplaceGroupRemap,
     remap_body_root_replace_group_before_terminal_voimaantulo,
     sort_group_ops_for_apply,
 )
@@ -1530,12 +1531,17 @@ class TestNormalizeAndCompileOps:
             )
         ]
 
-        remapped_target, remapped_muutos_ir, remapped_ops = remap_body_root_replace_group_before_terminal_voimaantulo(
+        remap_result = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx,
             lookups,
             muutos_ir,
             group_ops,
         )
+        assert isinstance(remap_result, BodyRootReplaceGroupRemap)
+        assert remap_result.target_norm == "3a"
+        remapped_target = remap_result.target_norm
+        remapped_muutos_ir = remap_result.muutos_ir
+        remapped_ops = remap_result.group_ops
 
         assert remapped_target == "3a"
         assert remapped_muutos_ir is not None
@@ -1590,16 +1596,16 @@ class TestNormalizeAndCompileOps:
             )
         ]
 
-        remapped_target, remapped_muutos_ir, remapped_ops = remap_body_root_replace_group_before_terminal_voimaantulo(
+        remapped = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx,
             lookups,
             muutos_ir,
             group_ops,
         )
 
-        assert remapped_target == "4"
-        assert remapped_muutos_ir is muutos_ir
-        assert remapped_ops == group_ops
+        assert remapped.target_norm == "4"
+        assert remapped.muutos_ir is muutos_ir
+        assert remapped.group_ops == group_ops
 
     def test_snapshot_target_context_uses_chapter_parent_for_absent_section(self) -> None:
         master = _make_master(
@@ -2311,7 +2317,10 @@ class TestCompileAmendmentOps:
             target_chapter=None,
         )
 
-        assert rop.resolved_group_key == ("part", "IV", None, "4")
+        assert rop.resolved_group_key_view.unit_kind == "part"
+        assert rop.resolved_group_key_view.target_norm == "IV"
+        assert rop.resolved_group_key_view.target_chapter is None
+        assert rop.resolved_group_key_view.target_part == "4"
 
     def test_resolved_target_scope_drives_lookup_scope_while_group_key_stays_neutral(self) -> None:
         op = AmendmentOp(
@@ -2333,8 +2342,13 @@ class TestCompileAmendmentOps:
             target_address=LegalAddress(path=(("part", "I"), ("chapter", "4"), ("section", "9"))),
         )
 
-        assert rop.resolved_section_lookup_scope == ("9", "4", "1")
-        assert rop.resolved_group_key == ("section", "3", "4", "1")
+        assert rop.resolved_section_lookup_scope_view.target_norm == "9"
+        assert rop.resolved_section_lookup_scope_view.target_chapter == "4"
+        assert rop.resolved_section_lookup_scope_view.target_part == "1"
+        assert rop.resolved_group_key_view.unit_kind == "section"
+        assert rop.resolved_group_key_view.target_norm == "3"
+        assert rop.resolved_group_key_view.target_chapter == "4"
+        assert rop.resolved_group_key_view.target_part == "1"
 
     def test_repeal_op_has_none_muutos_ir_allowed(self) -> None:
         """REPEAL ops targeting a non-existent section get muutos_ir=None (no body)."""

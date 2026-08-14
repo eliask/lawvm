@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -48,6 +48,20 @@ from lawvm.finland.ops import OpType, ResolvedOp, ScopeConfidence
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandEffectLifecycleProjection:
+    """Named result of the FI effect-lifecycle evidence projection.
+
+    The three lanes are kept explicit at the phase boundary.  Consumers must
+    use the named fields; the former positional triple is not a semantic
+    carrier and is intentionally not retained as a compatibility protocol.
+    """
+
+    source_effects: tuple[EffectRef, ...]
+    relations: tuple[EffectRelation, ...]
+    lifecycle_events: tuple[EffectLifecycleEvent, ...]
 
 
 def _typed_override_rows(
@@ -2183,7 +2197,7 @@ def build_finland_effect_lifecycle(
     known_source_effects: Sequence[EffectRef] = (),
     canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]] = (),
     mutation_events: Sequence[MutationEvent] = (),
-) -> tuple[tuple[EffectRef, ...], tuple[EffectRelation, ...], tuple[EffectLifecycleEvent, ...]]:
+) -> FinlandEffectLifecycleProjection:
     """Build Finland's current effect-lifecycle evidence projection.
 
     Direct source-effect identity is minted from canonical operations and
@@ -2261,4 +2275,8 @@ def build_finland_effect_lifecycle(
         ),
         subject="Finland effect lifecycle events",
     )
-    return source_effects, relations, lifecycle_events
+    return FinlandEffectLifecycleProjection(
+        source_effects=source_effects,
+        relations=relations,
+        lifecycle_events=lifecycle_events,
+    )

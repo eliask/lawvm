@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -45,10 +46,15 @@ from lawvm.finland.he_acquisition import (
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 
-_GOVT_PROP_ZIP_PATH = Path.home() / "Downloads" / "government-proposal.zip"
+_GOVT_PROP_ZIP_PATH = Path(
+    os.environ.get("LAWVM_GOVPROP_ZIP", "/nonexistent/government-proposal.zip")
+)
 
-_SKIP_REAL_CORPUS = not _GOVT_PROP_ZIP_PATH.exists()
-_SKIP_REASON = "~/Downloads/government-proposal.zip not available"
+_SKIP_REAL_CORPUS = not _GOVT_PROP_ZIP_PATH.is_file()
+_SKIP_REASON = (
+    "real government-proposal archive not available; set LAWVM_GOVPROP_ZIP "
+    "to a local archive to enable this regression"
+)
 
 
 def _make_he_xml(

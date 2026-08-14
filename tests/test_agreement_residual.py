@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, cast
 
@@ -178,3 +179,22 @@ def test_agreement_mapping_boundary_rejects_present_malformed_detail() -> None:
 def test_agreement_residual_keeps_optional_source_artifact_empty() -> None:
     residual = replace(_residual(), source_artifact_id="")
     assert residual.source_artifact_id == ""
+
+
+def test_agreement_residual_wire_projection_is_exact() -> None:
+    residual = replace(
+        _residual(),
+        detail={"witnesses": ("oracle",), "ratio": 0.5},
+    )
+
+    payload = residual.to_dict()
+
+    assert payload["detail"] == {"witnesses": ["oracle"], "ratio": 0.5}
+    assert json.dumps(payload, sort_keys=True)
+
+
+def test_agreement_residual_wire_projection_rejects_unsupported_detail() -> None:
+    residual = replace(_residual(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match="AgreementResidual.detail.unsupported"):
+        residual.to_dict()

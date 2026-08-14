@@ -5,8 +5,7 @@ import json
 import os
 import re
 import subprocess
-import sys
-import time
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, cast
 
@@ -259,6 +258,8 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -272,6 +273,8 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -313,6 +316,7 @@ def test_ci_default_bounded_shards_cover_frontends_and_modules() -> None:
 
     assert sorted(default_shards) == expected_default_shards
     assert {
+        "korea_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -369,6 +373,32 @@ def test_test_shard_new_zealand_group_expands_to_subshards() -> None:
     assert module.affected_shards(["tests/test_new_zealand_acquisition.py"]) == [
         "new_zealand_sources"
     ]
+
+
+def test_test_shard_maps_korea_acquisition_to_korea_sources() -> None:
+    module = _load_test_shard_module()
+
+    assert "korea_sources" in module.expand_shard_names(["frontends"])
+    assert module.affected_shards(["tests/test_korea_acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_legalize.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_stream_mirror.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_history_witness.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_observed_index.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_source_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_replay_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_public_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_mirror.sh"]) == ["korea_sources"]
 
 
 def test_test_shard_evidence_group_expands_to_subshards() -> None:
@@ -834,6 +864,77 @@ def test_test_shard_caps_native_math_threads_without_touching_process_workers(
         module._native_thread_env({"LAWVM_NATIVE_THREADS": "0"})
 
 
+def test_test_shard_memcap_fails_closed_when_systemd_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "1G")
+    monkeypatch.delenv("LAWVM_CI_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: None)
+
+    with pytest.raises(RuntimeError, match="refusing uncapped shard execution"):
+        module._memcap_wrap_cmd(["true"])
+
+
+def test_test_shard_memcap_respects_outer_aggregate_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+
+    command = ["uv", "run", "python", "-m", "pytest"]
+    assert module._memcap_wrap_cmd(command) is command
+
+
+def test_test_shard_memcap_rejects_over_aggregate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "17G")
+
+    with pytest.raises(RuntimeError, match="LAWVM_CI_RESOURCE_CAP_INVALID"):
+        module._memcap_wrap_cmd(["true"])
+
+
+def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "8G")
+    monkeypatch.delenv("LAWVM_CI_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stderr=b""),
+    )
+
+    wrapped = module._memcap_wrap_cmd(["true"])
+    assert wrapped[:4] == ["systemd-run", "--user", "--scope", "-q"]
+    assert "MemoryMax=8G" in wrapped
+    assert "MemorySwapMax=2G" in wrapped
+    assert wrapped[-1] == "true"
+
+
+def test_canonical_ci_declares_one_sixteen_gib_aggregate_scope() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts/ci.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"' in script
+    assert '--property="MemoryMax=${CI_MEMCAP}"' in script
+    assert '--property="MemoryHigh=${memory_high}"' in script
+    assert '--property="MemorySwapMax=2G"' in script
+    assert '--property="TasksMax=1024"' in script
+    assert 'env PATH="$ci_path"' in script
+    assert "refusing uncapped execution" in script
+
+
 def test_ci_entrypoints_export_native_thread_budget() -> None:
     root = Path(__file__).resolve().parents[1]
     for relative in ("scripts/ci_sharded.sh", "scripts/release_hygiene.sh"):
@@ -1196,6 +1297,16 @@ def test_test_shard_maps_changed_tests_to_explicit_shards() -> None:
     ]
 
 
+def test_test_shard_maps_poland_inventory_paths_to_bounded_shard() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["src/lawvm/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/fixtures/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/test_poland_sources.py"]) == ["poland"]
+    assert module.affected_shards(["src/lawvm/tools/pl_source_census.py"]) == ["poland"]
+    assert module.affected_shards(["scripts/census_poland_amendments.py"]) == ["poland"]
+
+
 def test_test_shard_maps_source_modules_to_frontend_shards() -> None:
     module = _load_test_shard_module()
 
@@ -1275,6 +1386,9 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
         "new_zealand_effects",
         "new_zealand_reports",
         "new_zealand_sources",
+    ]
+    assert module.affected_shards(["src/lawvm/japan/acquisition.py"]) == [
+        "japan_sources"
     ]
     assert module.affected_shards(["src/lawvm/tools/sweden.py"]) == [
         *SWEDEN_EXECUTION_SHARDS,
@@ -1413,6 +1527,14 @@ def test_test_shard_maps_uk_broad_baseline_to_its_production_consumers() -> None
     ]
 
 
+def test_test_shard_maps_uk_source_first_causal_baseline_to_uk() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["scripts/uk_source_first_causal_baseline.py"]) == [
+        "uk"
+    ]
+
+
 def test_test_shard_maps_legacy_uk_effect_fetcher_to_uk() -> None:
     module = _load_test_shard_module()
 
@@ -1500,6 +1622,14 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
         "tools_cli_debug",
     ]
     assert module.affected_shards(["src/lawvm/us_federal/bootstrap.py"]) == ["us_federal"]
+
+
+def test_test_shard_maps_vocab02_baseline_to_its_gate() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(
+        ["tests/data/vocab02_bare_confidence_baseline.json"]
+    ) == ["core_discipline_gates"]
     assert set(module.affected_shards(["src/lawvm/us_federal/us_ordering.py"])).isdisjoint({
         "eu",
         "sweden_fetch",
@@ -1749,6 +1879,32 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
 
 def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -> None:
     module = _load_test_shard_module()
+
+    shared_plan = _without_path_expanded_shards(
+        module.affected_plan(["CLAUDE.md", "src/lawvm/corpus_store.py"])
+    )
+    assert "blocking_paths" not in shared_plan
+    assert shared_plan["paths"] == [
+        {
+            "path": "CLAUDE.md",
+            "shards": [],
+            "reason": "documentation path has no bounded pytest shard impact",
+        },
+        {
+            "path": "src/lawvm/corpus_store.py",
+            "shards": ["frontends", "modules"],
+            "reason": "known source path src/lawvm/corpus_store.py maps to frontends, modules",
+        },
+    ]
+
+    # Directory selectors are valid for explicit source-support prefixes: a
+    # fixture-only change should select its owning shard without requiring the
+    # caller to enumerate every file below the directory.
+    assert module.affected_shards(["tests/fi_conformance_corpus"]) == [
+        "finland_sources",
+    ]
+    with pytest.raises(ValueError, match="fi_conformance_corpus_old"):
+        module.affected_shards(["tests/fi_conformance_corpus_old"])
 
     assert module.affected_shards(
         [

@@ -54,6 +54,24 @@ def test_phase_result_findings_collect_runtime_roles_and_blocking_state() -> Non
     assert findings[2].blocking is True
 
 
+def test_phase_signal_carriers_are_slotted_keyword_only_and_non_positional() -> None:
+    """Phase findings must not grow positional or instance-dict semantics."""
+    carriers = (Observation, Obligation, Violation, Finding)
+    for carrier in carriers:
+        slots = carrier.__slots__
+        assert "__dict__" not in slots
+        assert not hasattr(carrier, "__match_args__")
+
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, Observation)("ELAB.SOURCE_PATHOLOGY", "elab", {})
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, Obligation)("ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY", "strict", {})
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, Violation)("RUNTIME.VIOLATION", "apply", {})
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, Finding)("ELAB.SOURCE_PATHOLOGY", "observation", "elab", {})
+
+
 def test_finding_rejects_invalid_role() -> None:
     with pytest.raises(ValueError, match="invalid role"):
         Finding(

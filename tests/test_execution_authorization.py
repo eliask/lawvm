@@ -71,7 +71,7 @@ def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
     field_value: Any,
     diagnostic: str,
 ) -> None:
-    row = _authorization().to_dict()
+    row = cast(dict[str, Any], _authorization().to_dict())
     row[field_name] = field_value
 
     issues = validate_execution_authorization(row)
@@ -81,7 +81,7 @@ def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
 
 
 def test_authorization_mapping_boundary_rejects_present_null_detail() -> None:
-    row = _authorization().to_dict()
+    row = cast(dict[str, Any], _authorization().to_dict())
     row["detail"] = None
 
     with pytest.raises(
@@ -108,7 +108,7 @@ def test_authorization_rejects_non_string_detail_keys() -> None:
             detail=cast(Any, {1: "malformed witness"}),
         )
 
-    row = _authorization().to_dict()
+    row = cast(dict[str, Any], _authorization().to_dict())
     row["detail"] = cast(Any, {1: "malformed witness"})
     assert any(
         "execution_authorization.typed_detail_mapping" in issue
@@ -122,12 +122,14 @@ def test_authorization_rejects_non_string_detail_keys() -> None:
 
 
 def test_authorization_mapping_boundary_keeps_missing_detail_empty() -> None:
-    row = _authorization().to_dict()
+    row = cast(dict[str, Any], _authorization().to_dict())
     row.pop("detail")
 
     report = execution_authorization_evidence_report(row, jurisdiction="fi")
 
-    assert report.to_dict()["rows"][0]["detail"] == {}
+    report_data = cast(dict[str, Any], report.to_dict())
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert rows[0]["detail"] == {}
 
 
 def test_kernel_factory_rejects_stringly_typed_authority_flags() -> None:

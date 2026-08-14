@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Callable, Dict, List, Mapping, Optional, Set
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.contracts import WireValue
 from lawvm.core.ir import LegalAddress, LegalOperation as _LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import TemporalEvent
@@ -75,8 +76,8 @@ class RouteRejectionDisposition:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.SKIP_WITH_FINDING
 
-    def as_detail(self, extra: Mapping[str, object] | None = None) -> dict[str, object]:
-        detail: dict[str, object] = {
+    def as_detail(self, extra: Mapping[str, WireValue] | None = None) -> dict[str, WireValue]:
+        detail: dict[str, WireValue] = {
             "route_reason": self.route_reason,
             "rule_id": self.rule_id,
             "family": self.family,
@@ -265,7 +266,7 @@ class ProcessRouteRejectionContext:
         if disposition.branch is RouteRejectionBranch.PENDING_AMENDMENT_OF_PARENT:
             if self._apply_exact_cross_act_commencement_change():
                 return
-            pending_detail: dict[str, object] = {
+            pending_detail: dict[str, WireValue] = {
                 "target_amendment_id": self.route_target_amendment_id
             }
             qualification = self.source_model.effective_date_qualification()

@@ -29,6 +29,7 @@ from lawvm.core.mutation_boundary import (
     dedupe_tree_paths,
     diff_ir_paths_identity_pruned,
 )
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind
 
 STATUTE_ROOT_PATH_KIND = "lawvm_root"
@@ -100,6 +101,19 @@ def rooted_legal_address(address: LegalAddress) -> LegalAddress:
 def rooted_operation_for_statute_audit(op: LegalOperation) -> LegalOperation:
     """Project the address fields used by core storage-boundary accounting."""
 
+    rooted_range_migration = (
+        RangeMigrationSpec(
+            steps=tuple(
+                RangeMigrationStep(
+                    source=rooted_legal_address(step.source),
+                    destination=rooted_legal_address(step.destination),
+                )
+                for step in op.range_migration.steps
+            )
+        )
+        if op.range_migration is not None
+        else None
+    )
     return dc_replace(
         op,
         target=rooted_legal_address(op.target),
@@ -108,6 +122,7 @@ def rooted_operation_for_statute_audit(op: LegalOperation) -> LegalOperation:
             if op.destination is not None
             else None
         ),
+        range_migration=rooted_range_migration,
     )
 
 
@@ -156,8 +171,12 @@ def diff_ir_statute_paths_identity_pruned(
         )
     )
     field_paths: list[TreePath] = []
-    for field_name in ("statute_id", "title", "metadata"):
-        if getattr(before, field_name) != getattr(after, field_name):
+    for field_name, before_value, after_value in (
+        ("statute_id", before.statute_id, after.statute_id),
+        ("title", before.title, after.title),
+        ("metadata", before.metadata, after.metadata),
+    ):
+        if before_value != after_value:
             field_paths.append(((STATUTE_FIELD_PATH_KIND, field_name),))
     return dedupe_tree_paths((*body_paths, *supplement_paths, *field_paths))
 

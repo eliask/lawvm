@@ -553,7 +553,7 @@ class ProcessAcquisitionContext:
         )
         if reconciled_structure_labels:
             detail["reconciled_structure_section_labels"] = (
-                reconciled_structure_labels
+                list(reconciled_structure_labels)
             )
         pair_kind = (
             "SOURCE.EXPRESSION_PAIR_CONTRADICTION"

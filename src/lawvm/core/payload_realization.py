@@ -14,8 +14,10 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import ceil
+from typing import final
 
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.substrate.canonical_json import JsonValue
 
 
 _WS_RE = re.compile(r"\s+")
@@ -57,6 +59,57 @@ class PayloadRealizationGap:
     parent_label: str
     chunk_index: int
     chunk_text: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class PayloadRealizationFindingDetail:
+    """Typed detail carrier for one post-fold payload realization gap."""
+
+    unit_id: str
+    unit_kind: str
+    observed_label: str
+    parent_label: str
+    chunk_index: int
+    chunk_excerpt: str
+    disposition: str = "source_payload_text_not_realized_in_post_fold_state"
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "unit_id",
+            "unit_kind",
+            "observed_label",
+            "parent_label",
+            "chunk_excerpt",
+            "disposition",
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str):
+                raise TypeError(
+                    f"PayloadRealizationFindingDetail.{field_name} must be a string"
+                )
+            object.__setattr__(self, field_name, str(value))
+        if type(self.chunk_index) is not int or self.chunk_index < 0:
+            raise ValueError(
+                "PayloadRealizationFindingDetail.chunk_index must be a non-negative integer"
+            )
+        if self.disposition != "source_payload_text_not_realized_in_post_fold_state":
+            raise ValueError(
+                "PayloadRealizationFindingDetail.disposition must identify an "
+                "unrealized post-fold payload"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project onto the established coverage-finding detail shape."""
+        return {
+            "unit_id": self.unit_id,
+            "unit_kind": self.unit_kind,
+            "observed_label": self.observed_label,
+            "parent_label": self.parent_label,
+            "chunk_index": self.chunk_index,
+            "chunk_excerpt": self.chunk_excerpt,
+            "disposition": self.disposition,
+        }
 
 
 def audit_payload_realization(
@@ -329,21 +382,21 @@ def _is_substantive(text: str) -> bool:
 
 
 def _finding(gap: PayloadRealizationGap, *, source_ref: str) -> Finding:
+    detail = PayloadRealizationFindingDetail(
+        unit_id=gap.unit_id,
+        unit_kind=gap.unit_kind,
+        observed_label=gap.observed_label,
+        parent_label=gap.parent_label,
+        chunk_index=gap.chunk_index,
+        chunk_excerpt=gap.chunk_text[:240],
+    )
     return Finding(
         kind="COVERAGE.PAYLOAD_REALIZATION_GAP",
         role=OBSERVATION_ROLE,
         stage="post_apply_payload_realization",
         source_statute=source_ref,
         blocking=False,
-        detail={
-            "unit_id": gap.unit_id,
-            "unit_kind": gap.unit_kind,
-            "observed_label": gap.observed_label,
-            "parent_label": gap.parent_label,
-            "chunk_index": gap.chunk_index,
-            "chunk_excerpt": gap.chunk_text[:240],
-            "disposition": "source_payload_text_not_realized_in_post_fold_state",
-        },
+        detail=detail.to_jsonable(),
     )
 
 

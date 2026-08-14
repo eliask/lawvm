@@ -34,6 +34,7 @@ from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -1279,6 +1280,66 @@ def test_1996_931_materialized_state_drops_expired_applicability_window_sections
     )
     assert "616/2021" in section_text
     assert "vuosina 2004" not in section_text
+
+
+@pytest.mark.slow
+def test_1994_1540_vts_item_repeals_materialize_inside_unique_subsection() -> None:
+    """FI VTS bare-item recovery must reach PIT timelines, not only live replay."""
+    replay = replay_xml_for_test("1994/1540", mode="legal_pit", quiet=True)
+
+    section = replay.materialized_state.find_section("2")
+    assert section is not None
+    subsection = next(
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
+    )
+    paragraphs = tuple(
+        child
+        for child in subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    )
+    assert tuple(paragraph.label for paragraph in paragraphs) == ("3",)
+
+    pathology_rows = replay.source_pathology_rows()
+    rebound_rows = tuple(
+        row
+        for row in pathology_rows
+        if row.get("code") == "SUBSECTION_TARGET_REBOUND"
+        and row.get("source_statute") == "2006/1149"
+    )
+    # The source-pathology ledger coalesces the repeated member observations;
+    # the write-receipt ledger remains one row per typed operation below.
+    assert len(rebound_rows) == 1
+    assert rebound_rows[0]["target_label"] == "2 § 1 mom"
+    vts_receipts = tuple(
+        receipt
+        for receipt in replay.write_receipts
+        if receipt.op_id.startswith("vts_repeal_P_2_k")
+    )
+    assert len(vts_receipts) == 14
+    assert all(
+        receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+        for receipt in vts_receipts
+    )
+    assert not any(
+        row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and row.get("source_statute") == "2006/1149"
+        for row in pathology_rows
+    )
+
+    assert replay.timelines is not None
+    for label in ("1", "2", *[str(number) for number in range(4, 16)]):
+        address = LegalAddress(
+            path=(
+                ("section", "2"),
+                ("subsection", "1"),
+                ("paragraph", label),
+            )
+        )
+        version = select_active_version(replay.timelines[address], "2006-12-08")
+        assert version is not None
+        assert version.content is None
 
 
 def test_2018_1069_whole_section_replace_keeps_owned_body_after_temporary_overlay() -> None:
@@ -3435,6 +3496,7 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
         ReplayProductProjectionRequest,
         project_replay_products,
     )
+    from lawvm.contracts import to_wire_jsonable
     from lawvm.tools.certificate_bundle import (
         BundleSpecError,
         _finding_row,
@@ -3443,6 +3505,13 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
 
     ctx, products = _synthetic_cited_version_drop_products()
     assert len(products.dropped_cited_version_snapshots) == 1
+    assert to_wire_jsonable(products.dropped_cited_version_snapshots[0].finding_detail()) == {
+        "rule_id": "fi.replay.cited_version_ancestor_snapshot_drop",
+        "op_id": "current_cited_version_op",
+        "source_statute": "2020/9",
+        "effective": "2020-06-01",
+        "target_path": ["section:5"],
+    }
 
     # Sever-point 1: the assembly rebuild must NOT reset the witness to ().
     normalized = _normalize_product_trees(products)
@@ -4113,6 +4182,50 @@ def test_typed_replay_entrypoint_preserves_requested_mutation_evidence() -> None
     assert mutation_events
     assert write_audits
     assert all(getattr(event, "source_statute", "") for event in mutation_events)
+
+
+@pytest.mark.slow
+def test_replay_1989_495_same_wave_insert_item_bundle_stays_on_target_items() -> None:
+    """2007/923 must not redirect new subsection-5 items to old subsection-6."""
+    mutation_events: list[MutationEvent] = []
+    findings: list[object] = []
+    replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1989/495",
+            mode="legal_pit",
+            quiet=True,
+            build_full_products=False,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "20111492"
+            ),
+        ),
+        sinks=ReplayXmlSinks(
+            mutation_events_out=mutation_events,
+            findings_out=findings,
+        ),
+    )
+
+    expected_items = {"op_16": "1", "op_17": "2", "op_18": "3", "op_19": "5", "op_20": "6"}
+    rows = [
+        event
+        for event in mutation_events
+        if getattr(event, "source_statute", "") == "2007/923"
+        and getattr(event, "op_id", "") in expected_items
+    ]
+    assert {getattr(event, "op_id", "") for event in rows} == set(expected_items)
+    for event in rows:
+        assert event.replaced_paths
+        assert all(
+            len(path) == 5
+            and path[-1] == ("item", expected_items[event.op_id])
+            for path in event.replaced_paths
+        )
+
+    assert not any(
+        getattr(finding, "kind", "") == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and getattr(finding, "source_statute", "") == "2007/923"
+        for finding in findings
+    )
 
 
 def test_fold_timeline_audit_preserves_typed_renumber_and_rejects_fold_only_section() -> None:
@@ -6480,6 +6593,10 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
             "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
         ),
         (
+            "swapped_attempt",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
+        ),
+        (
             "member",
             "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
         ),
@@ -6525,6 +6642,14 @@ def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
                 result.resolver_attempt_projection,
                 "resolution_path",
                 (("section", "999"),),
+            )
+        elif tamper == "swapped_attempt":
+            operation_id = kwargs["resolved_op"].operation_id
+            wrong_label = "4" if operation_id == "op_0" else "3"
+            object.__setattr__(
+                result.resolver_attempt_projection,
+                "resolution_path",
+                (("section", wrong_label),),
             )
         elif tamper == "member":
             ordinary_member = kwargs["ordinary_member"]
@@ -10217,6 +10342,90 @@ def test_replay_xml_1995_370_does_not_leave_stale_cross_chapter_23_snapshots() -
     assert "chapter:5/section:23" not in section_paths
     assert "chapter:3/section:23" not in section_paths
     assert "chapter:6/section:23" in section_paths
+
+
+def test_replay_xml_1995_370_projects_heading_and_section_intro_facets() -> None:
+    """The shared FI–SV body lane keeps the two explicit section facets exact.
+
+    Amendment 2010/1138 names ``6 §:n otsikko, johdantokappale ja 5 kohta``.
+    The source payload is a sparse full-section expression, but the typed
+    parser owns three distinct operations.  Timeline export must therefore
+    retain the heading, section-intro carrier, and item rows independently;
+    no root-section authority gap is a valid fallback.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1995/370",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2010/1138"
+        and op.target.path[:2] == (("chapter", "2"), ("section", "6"))
+    ]
+    assert [op.target.path for op in rows] == [
+        (("chapter", "2"), ("section", "6"), ("heading", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("intro", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("paragraph", "5")),
+    ]
+    assert [op.payload.kind if op.payload is not None else None for op in rows] == [
+        IRNodeKind.HEADING,
+        IRNodeKind.INTRO,
+        IRNodeKind.PARAGRAPH,
+    ]
+    assert not any(
+        row.source_statute == "2010/1138"
+        and (row.detail or {}).get("target_path")
+        == (("chapter", "2"), ("section", "6"))
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
+
+
+def test_replay_xml_2009_1686_keeps_flat_compound_item_payloads_distinct() -> None:
+    """The shared FI structural lane binds each flat item row to its own op.
+
+    Amendment 2021/670 supplies content-only subsection payloads beginning
+    ``2 a)``, ``13 b)``, ``20)`` and ``45)``.  Before the flat-prefix matcher
+    accepted internal source whitespace, the first two item ops shared the
+    ``20)`` slot and later failed exact-item payload export.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    replay_xml_for_test(
+        "2009/1686",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    source_paths = {
+        (('chapter', '1'), ('section', '2'), ('subsection', '1'), ('paragraph', item))
+        for item in ("2a", "13b", "20", "45")
+    }
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2021/670"
+        and op.target.path in source_paths
+    ]
+    assert {op.target.path for op in rows} == source_paths
+    assert all(op.payload is not None and op.payload.kind is IRNodeKind.PARAGRAPH for op in rows)
+    assert not any(
+        row.source_statute == "2021/670"
+        and (row.detail or {}).get("target_path") in source_paths
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
 
 
 def test_replay_xml_1997_1339_anaphoric_pykala_ill_with_provenance_qualifier(

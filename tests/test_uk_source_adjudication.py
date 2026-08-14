@@ -1189,6 +1189,159 @@ def test_classify_uk_effect_source_pathology_marks_has_effect_application_clause
     assert is_core_uk_effect_source_candidate(pathology) is False
 
 
+def test_classify_uk_effect_source_pathology_marks_instead_of_application_formula_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "Sub-paragraphs (1) to (4) above have effect instead of section "
+            "17(2) of the Interpretation Act 1978."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_in_relation_application_formula_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "Section 7 of the Interpretation Act 1978 has effect in relation "
+            "to provisions made by or under this Act."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_interpretation_application_formula_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "The Interpretation Act 1978 shall apply for the interpretation "
+            "of these Rules as it applies to Measures passed by the General Synod."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_procedural_exception_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "An instrument containing an order which revokes, amends or re-enacts "
+            "an order may (in spite of section 14 of the Interpretation Act 1978) "
+            "be subject to a different procedure under that subsection."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_interpretation_act_section_application_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "For the purposes of this section and section 7 of the Interpretation "
+            "Act 1978 (service of documents by post) in its application to this "
+            "section, the proper address is the last known address."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_definitions_article_without_action() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P1",
+        extracted_text=(
+            "2 In this Order, unless the contrary intention appears:— "
+            "“the Court” means the Court constituted by this Order; "
+            "“the Governor” means the Governor of the Islands."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=["uk_effect_lowering_no_supported_action_rejected"],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "definition_article_source_without_action"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_manual_compile_frontier_marks_definitions_article_source_insufficient() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="",
+        source_pathology="definition_article_source_without_action",
+        extracted_tag="P1",
+        extracted_text=(
+            "2 In this Order, unless the contrary intention appears:— "
+            "“the Court” means the Court constituted by this Order."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_lowering_no_supported_action_rejected",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "source_insufficient"
+    assert result["rule_id"] == (
+        "uk_manual_frontier_definition_article_source_insufficient"
+    )
+
+
 def test_classify_uk_manual_compile_frontier_marks_heading_facets_manual() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="words substituted",
@@ -1261,6 +1414,34 @@ def test_classify_uk_manual_compile_frontier_marks_savings_references_qualified_
         lowering_rejections=(
             {
                 "rule_id": "uk_effect_savings_references_qualified_repeal_blocked",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert (
+        result["rule_id"]
+        == "uk_manual_frontier_savings_references_qualified_repeal_candidate"
+    )
+
+
+def test_classify_uk_manual_compile_frontier_distinguishes_savings_note_table_row() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words repealed",
+        affecting_provisions="Sch. 18 Pt. 6(3) Note 2",
+        source_pathology="unhandled_instruction_text",
+        extracted_tag="Schedule",
+        extracted_text=(
+            "SCHEDULE 18 Repeals Part VI (3) Profit-related pay. "
+            "In section 98, in the Table, the entry relating to section 181(1)."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_repeal_table_quoted_words_text_repeal_unresolved",
                 "blocking": True,
             },
         ),
@@ -4657,6 +4838,32 @@ def test_classify_uk_effect_unhandled_instruction_text_without_ops() -> None:
 
     assert pathology == "unhandled_instruction_text"
     assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_unresolved_source_action_as_named_parser_frontier() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="",
+        source_pathology="unhandled_instruction_text",
+        extracted_tag="P2",
+        extracted_text=(
+            "Section 16(1) shall apply to a disapplication as if it were a "
+            "repeal, by an Act, of an enactment."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_source_action_inference_unresolved_rejected",
+                "blocking": True,
+                "reason_code": "source_action_instruction_unresolved",
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert result["rule_id"] == "uk_manual_frontier_parser_or_extraction_candidate"
+    assert "complete amendment production" in result["reason"]
 
 
 def test_classify_uk_effect_appropriate_place_insert_source_pathology() -> None:

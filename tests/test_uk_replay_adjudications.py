@@ -12,6 +12,7 @@ from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, TextPatchKindEnum, TextPatchSpec, TextSelector, StructuralAction
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import root_statute_tree_path, statute_forest_root_path
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.tree_ops import TreeInvariantViolation
 
 from lawvm.core.ir import IRNode
@@ -205,6 +206,38 @@ def test_replay_honors_explicit_sibling_ordinal_through_replace() -> None:
 
     assert executor.statute.body.children[0].text == "first section."
     assert executor.statute.body.children[1].text == "changed second."
+
+
+def test_repealed_prefix_tracking_preserves_duplicate_ordinals_and_roots() -> None:
+    """A repealed occurrence covers only its typed occurrence and compartment."""
+
+    executor = UKReplayExecutor(_base_statute())
+    repealed = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    same_occurrence_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+        root="body",
+    )
+    other_occurrence_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 1)),
+        root="body",
+    )
+    supplements_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+        root="supplements",
+    )
+
+    executor._record_repealed_target(repealed)
+
+    assert executor._target_under_repealed_prefix(same_occurrence_child) is True
+    assert executor._target_under_repealed_prefix(other_occurrence_child) is False
+    assert executor._target_under_repealed_prefix(supplements_child) is False
 
 
 def test_replay_recovery_adjudications_preserve_duplicate_ordinal_identity() -> None:
@@ -4625,6 +4658,59 @@ def test_executor_resolves_source_parent_range_schedule_paragraph_target_to_uniq
     )
 
 
+def test_source_parent_recovery_fallback_keeps_ordinal_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last-resort recovery projection must not fall back to display text."""
+    import lawvm.uk_legislation.replay_target_lookup as lookup_module
+
+    statute = IRStatute(
+        statute_id="asp/2000/4",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.ITEM, label="d", text="old d"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "d")),
+        ordinals=((0, 1),),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_source_parent_range_identity_fallback",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.ITEM, label="d", text="new d"),
+        source=_source(),
+        witness_rule_id="uk_effect_source_parent_substitution_range_payload_lowered",
+    )
+    monkeypatch.setattr(lookup_module, "_target_resolution_address_for_node", lambda *_args, **_kwargs: "")
+
+    result = executor._find_unique_schedule_item_for_source_parent_substitution_range_target(
+        target,
+        op,
+    )
+
+    assert result.node is not None and result.node.label == "d"
+    assert adjudications[0].detail["recovery_target"] == (
+        "@supplements schedule:1/paragraph:d[ordinals:0=1]"
+    )
+
+
 def test_executor_classifies_direct_section_paragraph_missing_carrier_as_source_shape() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(
@@ -6854,6 +6940,71 @@ def test_executor_classifies_same_target_text_patch_preimage_drift() -> None:
     assert executor.statute.body.children[0].text == "Alpha new Beta"
 
 
+def test_executor_does_not_merge_text_patch_history_for_duplicate_ordinals() -> None:
+    """Per-target text evidence keeps duplicate occurrences separate."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2000/duplicate-text-targets",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="Alpha old first."),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="Alpha old second."),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    first_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_text_first",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=first_target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="old", occurrence=0),
+                replacement="new",
+            ),
+            source=_source(),
+        )
+    )
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_text_second_missing_preimage",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=second_target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="not present", occurrence=0),
+                replacement="other",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert len(adjudications) == 1
+    assert adjudications[0].detail["prior_same_target_text_patch_op_ids"] == ()
+    assert adjudications[0].detail["prior_same_target_text_patch_count"] == 0
+    assert adjudications[0].kind != "uk_replay_text_patch_preimage_drift"
+    assert executor.statute.body.children[0].text == "Alpha new first."
+    assert executor.statute.body.children[1].text == "Alpha old second."
+
+
 def test_executor_records_normalized_replacement_already_present_before_preimage_drift() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(
@@ -7078,6 +7229,83 @@ def test_executor_classifies_synthetic_text_selector_gap() -> None:
     assert adjudications[0].kind == "uk_replay_text_match_synthetic_selector_gap"
     assert adjudications[0].detail["blocking"] is True
     assert executor.statute.body.children[0].text == "Section one."
+
+
+def test_executor_classifies_absent_definition_preimage_without_replay_fallback() -> None:
+    """A source-named definition term absent from the live subtree stays blocked."""
+
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+    selector = (
+        "TEXT_IN_DEFINITION_The standard scale\x1fREPLACE\x1f"
+        "section 289G of the Criminal Procedure (Scotland) Act 1975"
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_absent_definition_preimage",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=selector),
+                replacement="section 225(1) of the Criminal Procedure (Scotland) Act 1995",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute is not None
+    assert executor.statute.body.children[0].text == "Section one."
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_text_match_synthetic_selector_gap"
+    assert adjudications[0].detail["source_shape"] == "definition_entry_preimage_absent"
+
+
+def test_executor_keeps_live_definition_term_as_unresolved_selector_shape() -> None:
+    """A live term with an unsupported definition prose shape is not widened."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2026/definition-shape",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="The standard scale is a live term without a definition predicate.",
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_live_definition_selector_shape",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_IN_DEFINITION_The standard scale\x1fREPLACE\x1fold"
+                ),
+                replacement="new",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute.body.children[0].text == (
+        "The standard scale is a live term without a definition predicate."
+    )
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_text_match_synthetic_selector_gap"
+    assert adjudications[0].detail["source_shape"] == "definition_entry_selector_unresolved"
 
 
 def test_executor_classifies_range_synthetic_text_selector_gap() -> None:
@@ -7987,6 +8215,38 @@ def test_executor_classifies_missing_source_for_supported_descendant_renumber() 
     assert adjudication.detail["reason_code"] == "renumber_source_target_absent"
     assert adjudication.detail["family"] == "source_shape_gap"
     assert classify_uk_replay_adjudication_bucket(adjudication.kind) == "source_shape"
+
+
+def test_executor_preserves_ordinal_destination_identity_in_renumber_gap() -> None:
+    """A renumber gap keeps destination occurrence evidence losslessly."""
+
+    destination = LegalAddress(
+        path=(
+            ("section", "676af"),
+            ("subsection", "1"),
+        ),
+        ordinals=((0, 2),),
+        root="body",
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_renumber_ordinal_destination_gap",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "676af"),), root="body"),
+            destination=destination,
+            source=_source(),
+            witness_rule_id="uk_effect_metadata_renumber_lowered",
+        )
+    )
+
+    assert len(adjudications) == 1
+    adjudication = adjudications[0]
+    assert adjudication.kind == "uk_replay_missing_source_target_gap"
+    assert adjudication.detail["destination"] == legal_address_identity_token(destination)
 
 
 def test_executor_classifies_existing_destination_for_supported_sibling_renumber() -> None:
@@ -11753,6 +12013,62 @@ def test_executor_applies_definition_entry_substitution_without_phrase_deletion(
     assert adjudications[0].detail["source_shape"] == "definition_entry_selector"
 
 
+def test_executor_applies_named_definition_anchor_substitution() -> None:
+    """The source-owned REPLACE selector reaches the real replay seam."""
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2021/3",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="42",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text='"London borough" means old wording;',
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_anchor_substitution",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "42"), ("subsection", "2"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_IN_DEFINITION_London borough\x1fREPLACE\x1fold wording"
+                    )
+                ),
+                replacement="new wording",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute.body.children[0].children[0].text == (
+        '"London borough" means new wording;'
+    )
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_in_definition_anchor_text_rewrite_applied"
+    ]
+    assert adjudications[0].detail["blocking"] is False
+    assert adjudications[0].detail["source_shape"] == (
+        "definition_anchor_replace_selector"
+    )
+
+
 def test_executor_applies_definition_entry_repeal_with_shall_be_construed_predicate() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(
@@ -11872,6 +12188,77 @@ def test_executor_applies_in_definition_after_anchor_insert_without_global_rewri
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
     assert adjudications[0].detail["source_shape"] == "definition_after_anchor_selector"
+
+
+def test_executor_applies_direct_after_insert_payload_and_punctuation_spacing() -> None:
+    """Direct P3 inserts must carry only their payload into replay.
+
+    The archived UK 2018/16 rows include both a nested-quoted payload and an
+    XML surface with a space before a semicolon.  The parser owns the payload;
+    replay may use the existing, explicitly named punctuation-spacing recovery
+    for the latter surface difference.
+    """
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="24",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="4",
+                            text=(
+                                "The Income Tax Acts ; The Tax Acts,"
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    operations = (
+        LegalOperation(
+            op_id="uk_test_direct_nested_after_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "24"), ("subsection", "4"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="Income Tax Acts;", occurrence=0),
+                replacement='Income Tax Acts; Member (in the expression “member State”);',
+            ),
+            source=_source(),
+        ),
+        LegalOperation(
+            op_id="uk_test_direct_punctuated_after_insert",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "24"), ("subsection", "4"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="The Tax Acts", occurrence=0),
+                replacement="The Tax Acts; The Treaties or the EU Treaties",
+            ),
+            source=_source(),
+        ),
+    )
+
+    replayed = replay_uk_ops(statute, operations, adjudications_out=adjudications)
+    subsection = replayed.body.children[0].children[0]
+    assert subsection.text == (
+        "The Income Tax Acts; Member (in the expression “member State”); "
+        "The Tax Acts; The Treaties or the EU Treaties,"
+    )
+    assert [finding.kind for finding in adjudications].count(
+        "uk_replay_text_match_punctuation_space_normalized"
+    ) == 1
+    assert not any(finding.detail.get("blocking") for finding in adjudications)
 
 
 def test_executor_applies_in_definition_range_to_end_without_global_rewrite() -> None:
@@ -12092,6 +12479,204 @@ def test_executor_applies_after_definition_insert_to_unique_definition_text_chil
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
     assert adjudications[0].detail["source_shape"] == "after_definition_text_insert_selector"
+
+
+def test_executor_applies_before_definition_insert_to_flat_definition_entry() -> None:
+    """A source ``before the entry for`` insertion stays on its entry surface."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            "Definitions relating to the EU and the United Kingdom's withdrawal "
+                            '“ The Communities ” means Euratom, the Economic Community and '
+                            "the Coal and Steel Community."
+                        ),
+                    ),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text='“Other” means another thing.'),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_before_definition_entry_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(("schedule", "1"), ("schedule_entry", "The Communities")),
+                root="supplements",
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_BEFORE_DEFINITION_The Communities",
+                    occurrence=0,
+                ),
+                replacement='“Assimilated law” means preserved law.',
+            ),
+            source=_source(),
+        )
+    )
+
+    entry = executor.statute.supplements[0].children[0]
+    assert entry.text is not None
+    assert entry.text.startswith(
+        "Definitions relating to the EU and the United Kingdom's withdrawal "
+        '“Assimilated law” means preserved law. “ The Communities ” means'
+    )
+    assert executor.statute.supplements[0].children[1].text == '“Other” means another thing.'
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_entry_flat_target_recovered",
+        "uk_replay_before_definition_text_rewrite_applied",
+    ]
+    assert adjudications[1].detail["source_shape"] == "flat_definition_text_selector"
+
+
+def test_executor_applies_before_definition_insert_with_parenthetical_anchor() -> None:
+    """A related-expression parenthetical remains part of the named entry."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="European Union (Withdrawal Agreement) Act 2020",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            '“Exit day” (and related expressions) have the same meaning '
+                            'as in the European Union (Withdrawal) Act 2018; '
+                            '“Other” means another thing.'
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_before_definition_parenthetical_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(
+                    ("schedule", "1"),
+                    ("schedule_entry", "Exit day"),
+                ),
+                root="supplements",
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_BEFORE_DEFINITION_Exit day",
+                    occurrence=0,
+                ),
+                replacement='“EU withdrawal agreement” means the agreement.',
+            ),
+            source=_source(),
+        )
+    )
+
+    entry_text = executor.statute.supplements[0].children[0].text or ""
+    assert entry_text.startswith(
+        '“EU withdrawal agreement” means the agreement. “Exit day” '
+        '(and related expressions) have the same meaning'
+    )
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_entry_flat_target_recovered",
+        "uk_replay_before_definition_text_rewrite_applied",
+    ]
+    assert adjudications[1].detail["blocking"] is False
+
+
+def test_executor_withholds_ambiguous_article_variant_definition_entry() -> None:
+    """A non-unique drafting-article candidate remains a blocking shape gap."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Taxes Management Act 1970",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="93",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="10",
+                            text="In this section—",
+                            attrs={
+                                "source_definition_list_class": "Definition",
+                            },
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    text='“the filing date” means the first day;',
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    text='“the filing date” means the second day;',
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    original = executor.statute.body.children[0].children[0]
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_entry_ambiguous_article_variant",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(("section", "93"), ("subsection", "10")),
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_ENTRY_filing date",
+                    occurrence=0,
+                ),
+                replacement="NEW",
+            ),
+            source=_source(),
+        )
+    )
+
+    live = executor.statute.body.children[0].children[0]
+    assert live == original
+    shape_gaps = [
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_definition_entry_shape_gap"
+    ]
+    assert len(shape_gaps) == 1
+    assert shape_gaps[0].blocking is True
 
 
 def test_executor_records_definition_anchor_education_lexical_variant_recovery() -> None:
@@ -13117,6 +13702,65 @@ def test_executor_applies_definition_child_repeal_without_bare_term_deletion() -
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
     assert adjudications[0].detail["source_shape"] == "flat_definition_child_ordinal_selector"
+
+
+def test_executor_applies_flat_definition_child_with_sibling_schedule_entries() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            '" Committed for trial " means—\n\n\n\n'
+                            "in relation to England and Wales, committed in custody "
+                            "or on bail by a magistrates' court; [1889]\n\n\n\n"
+                            "in relation to Northern Ireland, committed in custody "
+                            "or on bail by a magistrates' court. [1979]"
+                        ),
+                        attrs={"definition_term": "Committed for trial"},
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text='"Other term" means another value;',
+                        attrs={"definition_term": "Other term"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_flat_definition_child_with_sibling",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_CHILD_PARAGRAPH_Committed for trial\x1fa",
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    first, second = executor.statute.supplements[0].children
+    assert "England and Wales" not in (first.text or "")
+    assert "Northern Ireland" in (first.text or "")
+    assert second.text == '"Other term" means another value;'
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_child_flat_ordinal_text_rewrite_applied"
+    ]
 
 
 def test_executor_applies_definition_child_repeal_to_preserved_ordered_list_child() -> None:
@@ -15485,6 +16129,121 @@ def test_collect_renumber_before_insert_edges_matches_descendant_inserts() -> No
     assert edges == {"renumber-section-262": {"insert-subsection-2", "insert-subsection-3"}}
 
 
+def test_collect_renumber_before_insert_edges_preserves_root_and_ordinals() -> None:
+    """Dependency edges must not cross compartments or duplicate occurrences."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        _collect_renumber_before_insert_edges,
+    )
+
+    renumber = LegalOperation(
+        op_id="renumber-body-duplicate",
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "262"),),
+            ordinals=((0, 1),),
+            root="body",
+        ),
+        destination=LegalAddress(
+            path=(("section", "262"), ("subsection", "1")),
+            ordinals=((0, 1), (1, 1)),
+            root="body",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    matching_insert = LegalOperation(
+        op_id="insert-body-duplicate-child",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 1), (1, 1)),
+            root="body",
+        ),
+        source=_source(),
+        sequence=2,
+    )
+    other_occurrence = dc_replace(
+        matching_insert,
+        op_id="insert-body-other-occurrence",
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 2), (1, 1)),
+            root="body",
+        ),
+    )
+    other_root = dc_replace(
+        matching_insert,
+        op_id="insert-supplements-same-path",
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 1), (1, 1)),
+            root="supplements",
+        ),
+    )
+
+    edges = _collect_renumber_before_insert_edges(
+        [other_occurrence, other_root, matching_insert, renumber]
+    )
+
+    assert edges == {"renumber-body-duplicate": {"insert-body-duplicate-child"}}
+
+
+def test_same_source_text_patch_overlap_keeps_duplicate_targets_separate() -> None:
+    """Ordinal overlap analysis must not borrow a broader patch from a sibling occurrence."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        _classify_same_source_text_patch_overlaps,
+    )
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/duplicate-overlap",
+        title="Duplicate overlap",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="prefix amount"),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="prefix amount"),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute)
+    first_target = LegalAddress(path=(("section", "1"),), ordinals=((0, 1),))
+    second_target = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+
+    def _text_op(
+        op_id: str,
+        target: LegalAddress,
+        match_text: str,
+        occurrence: int,
+    ) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text, occurrence=occurrence),
+                replacement="rewritten",
+            ),
+            source=OperationSource(
+                statute_id="ukpga/2026/duplicate-overlap",
+                title="Amending Act",
+                effective="2026-01-01",
+            ),
+        )
+
+    first_ordinal = _text_op("first-ordinal", first_target, "amount", 1)
+    second_ordinal = _text_op("second-ordinal", second_target, "amount", 1)
+    second_broader = _text_op("second-broader", second_target, "prefix amount", 0)
+
+    classification = _classify_same_source_text_patch_overlaps(
+        [first_ordinal, second_ordinal, second_broader],
+        base_executor=executor,
+    )
+
+    assert classification.overlapping_op_ids == {"second-ordinal"}
+
+
 def test_order_ops_by_before_edges_respects_renumber_insert_edges() -> None:
     """Topological order places the renumber op before its descendant inserts."""
     from lawvm.uk_legislation.replay_prepare_ordering import _order_ops_by_before_edges
@@ -15518,6 +16277,197 @@ def test_order_ops_by_before_edges_respects_renumber_insert_edges() -> None:
     )
     ordered_ids = [op.op_id for op in ordered]
     assert ordered_ids == ["renumber-section-262", "insert-subsection-2", "insert-subsection-3"]
+
+
+def test_order_ops_by_before_edges_rejects_cycle_instead_of_using_input_order() -> None:
+    """A cyclic dependency is a typed failure, never an input-order fallback."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        UKBeforeEdgeOrderingError,
+        _order_ops_by_before_edges,
+    )
+
+    first = LegalOperation(
+        op_id="cycle-first",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=_source(),
+        sequence=1,
+    )
+    second = LegalOperation(
+        op_id="cycle-second",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        source=_source(),
+        sequence=2,
+    )
+
+    with pytest.raises(UKBeforeEdgeOrderingError) as raised:
+        _order_ops_by_before_edges(
+            [first, second],
+            {"cycle-first": {"cycle-second"}, "cycle-second": {"cycle-first"}},
+        )
+
+    failure = raised.value
+    assert failure.cycles
+    assert failure.cycles[0].operation_ids == ("cycle-first", "cycle-second")
+    assert failure.to_dict()["operation_ids"] == ["cycle-first", "cycle-second"]
+
+
+def test_replay_prepare_blocks_ambiguous_text_preimage_chain_instead_of_input_order() -> None:
+    """A branching exact chain is conserved and cannot choose a caller-order winner."""
+
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    first = patch("chain-first", "old amount", "shared amount")
+    second = patch("chain-second", "shared amount", "second amount")
+    third = patch("chain-third", "shared amount", "third amount")
+    ops = (second, third, first)
+
+    prepared = _prepare_replay_uk_ops(ops, base_ir=statute)
+
+    assert prepared.accepted_ops == ()
+    assert prepared.rejected_input_indices == (0, 1, 2)
+    assert [item.kind for item in prepared.rejected_adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+    assert all(
+        item.detail["reason"] == "same_target_text_patch_preimage_chain_not_unique"
+        for item in prepared.rejected_adjudications
+    )
+    assert (
+        classify_uk_replay_adjudication_bucket(
+            "uk_replay_text_patch_preimage_chain_blocked"
+        )
+        == "source_shape"
+    )
+
+    adjudications: list[CompileAdjudication] = []
+    mutation_events: list[MutationEvent] = []
+    replayed = replay_uk_ops(
+        statute,
+        list(ops),
+        adjudications_out=adjudications,
+        mutation_events_out=mutation_events,
+    )
+    assert replayed.body.children[0].text == "old amount"
+    assert mutation_events == []
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+
+
+def test_replay_prepare_keeps_unique_text_preimage_chain_orderable() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    earlier = patch("chain-earlier", "old amount", "shared amount")
+    later = patch("chain-later", "shared amount", "final amount")
+
+    prepared = _prepare_replay_uk_ops((later, earlier), base_ir=statute)
+
+    assert [op.op_id for op in prepared.accepted_ops] == [
+        "chain-earlier",
+        "chain-later",
+    ]
+    assert prepared.rejected_ops == ()
+
+
+def test_conserved_replay_accounts_ambiguous_text_preimage_chain_positionally() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    ops = (
+        patch("chain-second", "shared amount", "second amount"),
+        patch("chain-third", "shared amount", "third amount"),
+        patch("chain-first", "old amount", "shared amount"),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops_conserved(
+        statute,
+        ops,
+        adjudications_out=adjudications,
+    )
+
+    assert result.applied_ops == ()
+    assert result.statute.body.children[0].text == "old amount"
+    assert len(result.filter_result.rejected_items) == 3
+    assert [item.reason_code for item in result.filter_result.rejected_items] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
 
 
 def test_prepare_replay_orders_renumber_before_descendant_inserts() -> None:

@@ -2088,12 +2088,14 @@ def build_manual_template_bundle(
                 source_witness,
             )
         frontier_work_items.append(
-            finland_corrigendum_manual_template_frontier_item(
-                amendment_id=amendment_id,
-                entry_index=len(entries),
-                entry=entry,
-                source_witness=source_witness,
-            ).to_dict()
+            dict[str, Any](
+                finland_corrigendum_manual_template_frontier_item(
+                    amendment_id=amendment_id,
+                    entry_index=len(entries),
+                    entry=entry,
+                    source_witness=source_witness,
+                ).to_dict()
+            )
         )
         entries.append(entry)
 

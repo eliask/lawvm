@@ -7,9 +7,10 @@ step records.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Mapping, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Protocol, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core.projection_rows import require_string_key_mapping
@@ -17,6 +18,41 @@ from lawvm.core.projection_rows import require_string_key_mapping
 
 REPLAY_AMENDMENT_STEP_DETAIL_RULE_ID = "replay_contracts.amendment_step_detail_mapping"
 REPLAY_SUMMARY_DETAIL_RULE_ID = "replay_contracts.summary_detail_mapping"
+
+
+class ReplayAmendmentStepWire(TypedDict):
+    source_id: str
+    action: str
+    amendment_status: str
+    effective_date: str
+    op_count: int
+    detail: dict[str, WireValue]
+
+
+class ReplayTextViewWire(TypedDict):
+    format: str
+    content: str
+
+
+class ReplaySummaryWire(TypedDict):
+    jurisdiction: str
+    base_id: str
+    as_of: str
+    title: str
+    replay_status: str
+    error: str | None
+    oracle_id: str
+    source_id: str
+    amendment_count: int
+    applied_count: int
+    skipped_count: int
+    failed_count: int
+    op_count: int
+    consistent: bool | None
+    divergence_count: int | None
+    steps: list[ReplayAmendmentStepWire]
+    text_view: ReplayTextViewWire | None
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True)
@@ -50,10 +86,15 @@ class ReplayAmendmentStep:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> ReplayAmendmentStepWire:
+        return {
+            "source_id": self.source_id,
+            "action": self.action,
+            "amendment_status": self.amendment_status,
+            "effective_date": self.effective_date,
+            "op_count": self.op_count,
+            "detail": _wire_mapping(self.detail, path="ReplayAmendmentStep.detail"),
+        }
 
 
 @dataclass(frozen=True)
@@ -67,8 +108,8 @@ class ReplayTextView:
         _require_non_empty(self.format, "ReplayTextView.format")
         _require_string(self.content, "ReplayTextView.content")
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_dict(self) -> ReplayTextViewWire:
+        return {"format": self.format, "content": self.content}
 
 
 @dataclass(frozen=True)
@@ -149,12 +190,29 @@ class ReplaySummary:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["steps"] = [step.to_dict() for step in self.steps]
-        data["text_view"] = self.text_view.to_dict() if self.text_view is not None else None
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> ReplaySummaryWire:
+        return {
+            "jurisdiction": self.jurisdiction,
+            "base_id": self.base_id,
+            "as_of": self.as_of,
+            "title": self.title,
+            "replay_status": self.replay_status,
+            "error": self.error,
+            "oracle_id": self.oracle_id,
+            "source_id": self.source_id,
+            "amendment_count": self.amendment_count,
+            "applied_count": self.applied_count,
+            "skipped_count": self.skipped_count,
+            "failed_count": self.failed_count,
+            "op_count": self.op_count,
+            "consistent": self.consistent,
+            "divergence_count": self.divergence_count,
+            "steps": [step.to_dict() for step in self.steps],
+            "text_view": (
+                self.text_view.to_dict() if self.text_view is not None else None
+            ),
+            "detail": _wire_mapping(self.detail, path="ReplaySummary.detail"),
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -339,6 +397,13 @@ class ReplayCheckpointCallback(Protocol):
     """
 
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _require_string(value: object, name: str) -> str:

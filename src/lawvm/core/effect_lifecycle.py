@@ -11,6 +11,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Literal, Mapping, Optional, get_args
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
@@ -754,13 +755,13 @@ def validate_effect_graph_unique_ids(
         seen_lifecycle_event_ids.add(event.lifecycle_event_id)
 
 
-def legal_address_wire(address: Optional[LegalAddress]) -> Optional[dict[str, object]]:
+def legal_address_wire(address: Optional[LegalAddress]) -> Optional[dict[str, WireValue]]:
     """Project a typed legal address into the stable effect-graph wire shape."""
 
     if address is None:
         return None
     payload: dict[str, object] = {
-        "path": tuple({"kind": kind, "label": label} for kind, label in address.path),
+        "path": [{"kind": kind, "label": label} for kind, label in address.path],
     }
     if address.special:
         payload["special"] = str(address.special)
@@ -773,63 +774,63 @@ def legal_address_wire(address: Optional[LegalAddress]) -> Optional[dict[str, ob
     # legacy body/rootless shape byte-compatible, but never drop an explicit
     # ordinal frame at this projection waist (§1.9, §2.8).
     if address.ordinals:
-        payload["ordinals"] = address.ordinals
-    return payload
+        payload["ordinals"] = [list(frame) for frame in address.ordinals]
+    return _wire_mapping(payload, path="legal_address_wire")
 
 
-def source_instrument_wire(instrument: SourceInstrumentRef) -> dict[str, object]:
+def source_instrument_wire(instrument: SourceInstrumentRef) -> dict[str, WireValue]:
     """Project a source instrument reference into the effect-graph wire shape."""
 
-    return {
+    return _wire_mapping({
         "instrument_id": instrument.instrument_id,
         "title": instrument.title,
         "enacted": instrument.enacted,
         "effective": instrument.effective,
         "expires": instrument.expires,
-    }
+    }, path="source_instrument_wire")
 
 
 def source_provision_wire(
     provision: Optional[SourceProvisionRef],
-) -> Optional[dict[str, object]]:
+) -> Optional[dict[str, WireValue]]:
     """Project a source witness reference into the effect-graph wire shape."""
 
     if provision is None:
         return None
-    return {
+    return _wire_mapping({
         "instrument": source_instrument_wire(provision.instrument),
         "path": provision.path,
         "span_id": provision.span_id,
         "text_excerpt": provision.text_excerpt,
         "rule_id": provision.rule_id,
         "witness_id": provision.witness_id,
-    }
+    }, path="source_provision_wire")
 
 
-def effect_ref_wire(effect: EffectRef) -> dict[str, object]:
+def effect_ref_wire(effect: EffectRef) -> dict[str, WireValue]:
     """Project one source-backed effect declaration into the stable wire shape."""
 
-    return {
+    return _wire_mapping({
         "effect_id": effect.effect_id,
         "source_instrument": source_instrument_wire(effect.source_instrument),
         "target_statute": effect.target_statute,
         "target_address": legal_address_wire(effect.target_address),
         "projection_group_id": effect.projection_group_id,
         "source_provision": source_provision_wire(effect.source_provision),
-    }
+    }, path="effect_ref_wire")
 
 
 def effect_relation_wire(
     relation: EffectRelation,
     *,
     detail_converter: EffectDetailWireConverter = _default_effect_detail_wire,
-) -> dict[str, object]:
+) -> dict[str, WireValue]:
     """Project one witnessed effect relation into the stable wire shape."""
 
     target_resolution = relation.target_resolution
     if target_resolution is None:
         raise ValueError("EffectRelation target_resolution was not normalized")
-    return {
+    return _wire_mapping({
         "relation_id": relation.relation_id,
         "kind": relation.kind,
         "source_provision": source_provision_wire(relation.source_provision),
@@ -850,10 +851,10 @@ def effect_relation_wire(
             "non_executable_reason": target_resolution.non_executable_reason,
         },
         "detail": detail_converter(relation.detail),
-    }
+    }, path="effect_relation_wire")
 
 
-def temporal_event_ref_wire(event: Optional[TemporalEvent]) -> Optional[dict[str, object]]:
+def temporal_event_ref_wire(event: Optional[TemporalEvent]) -> Optional[dict[str, WireValue]]:
     """Project a temporal event reference embedded in lifecycle wire rows."""
 
     if event is None:
@@ -873,17 +874,17 @@ def temporal_event_ref_wire(event: Optional[TemporalEvent]) -> Optional[dict[str
                 event.target_operation.supersedes_group_id
             ),
         }
-    return payload
+    return _wire_mapping(payload, path="temporal_event_ref_wire")
 
 
 def effect_lifecycle_event_wire(
     event: EffectLifecycleEvent,
     *,
     detail_converter: EffectDetailWireConverter = _default_effect_detail_wire,
-) -> dict[str, object]:
+) -> dict[str, WireValue]:
     """Project one effect lifecycle event into the stable wire shape."""
 
-    return {
+    return _wire_mapping({
         "lifecycle_event_id": event.lifecycle_event_id,
         "kind": event.kind,
         "source_provision": source_provision_wire(event.source_provision),
@@ -897,7 +898,7 @@ def effect_lifecycle_event_wire(
         "intended_lifecycle_kind": event.intended_lifecycle_kind or "",
         "intended_relation_kind": event.intended_relation_kind or "",
         "detail": detail_converter(event.detail),
-    }
+    }, path="effect_lifecycle_event_wire")
 
 
 def effect_graph_wire(
@@ -906,7 +907,7 @@ def effect_graph_wire(
     effect_relations: tuple[EffectRelation, ...],
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...],
     detail_converter: EffectDetailWireConverter = _default_effect_detail_wire,
-) -> dict[str, object]:
+) -> dict[str, WireValue]:
     """Project a closed effect graph into core's stable read-model shape."""
 
     validate_effect_graph_closure(
@@ -915,17 +916,24 @@ def effect_graph_wire(
         effect_relations=effect_relations,
         effect_lifecycle_events=effect_lifecycle_events,
     )
-    return {
-        "source_effects": tuple(effect_ref_wire(effect) for effect in source_effects),
-        "effect_relations": tuple(
+    return _wire_mapping({
+        "source_effects": [effect_ref_wire(effect) for effect in source_effects],
+        "effect_relations": [
             effect_relation_wire(relation, detail_converter=detail_converter)
             for relation in effect_relations
-        ),
-        "effect_lifecycle_events": tuple(
+        ],
+        "effect_lifecycle_events": [
             effect_lifecycle_event_wire(event, detail_converter=detail_converter)
             for event in effect_lifecycle_events
-        ),
-    }
+        ],
+    }, path="effect_graph_wire")
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def lower_lifecycle_event_to_temporal_event(

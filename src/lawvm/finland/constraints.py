@@ -577,6 +577,28 @@ class _FilterCtx:
             child.kind == IRNodeKind.HEADING for child in payload.children
         )
 
+    def has_preceding_cross_heading_payload_for(self, op: AmendmentOp) -> bool:
+        """Return the source-model proof for an explicit preceding heading.
+
+        This is intentionally narrower than ``has_source_node``: a missing
+        section body cannot authorize a normal replace/insert. Only the
+        canonical ``otsikko_edella`` operation may consume the independently
+        proved cross-heading carrier.
+        """
+
+        if (
+            self.source_model is None
+            or op.target_cols.target_unit_kind != "section"
+            or op.target_cols.target_special not in {"otsikko", "otsikko_edella"}
+            or not op.target_cols.target_section
+        ):
+            return False
+        return self.source_model.has_preceding_cross_heading_payload(
+            _norm_num_token(op.target_cols.target_section),
+            target_chapter=op.target_cols.target_chapter,
+            target_part=op.target_cols.target_part,
+        )
+
     def source_payload_has_sparse_omission_single_subsection_for(
         self,
         op: AmendmentOp,
@@ -671,6 +693,8 @@ def _c_false_positive_reference(op: AmendmentOp, all_ops: List[AmendmentOp], ctx
 def _c_no_source_payload(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
     """Drop replace/insert section ops when no amendment section node exists."""
     if ctx.has_amendment_section:
+        return True, ""
+    if ctx.has_preceding_cross_heading_payload_for(op):
         return True, ""
     if op.target_cols.target_unit_kind == "section" and op.op_type in (OpType.REPLACE, OpType.INSERT):
         return False, "no source payload node"

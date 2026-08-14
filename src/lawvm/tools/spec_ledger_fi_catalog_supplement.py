@@ -400,6 +400,16 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A source-complete omitted chapter repeal is projected only when the chapter "
         "membership, child account, and exact repeal write are all proved."
     ),
+    "fi.timeline.fragmentary_section_shell_projection.v1": (
+        "A fragmentary section-shell timeline projection preserves only the "
+        "source-owned section shell proved by the landed write; it does not mint "
+        "unowned descendant content."
+    ),
+    "fi.timeline.part_rebound_heading_projection.v1": (
+        "A part-rebound heading projection preserves the typed heading payload and "
+        "reparenting witness at the rebound destination without inventing address "
+        "continuity."
+    ),
     "fi.insertion_malformed_section_luku_chapter": (
         "The adjacent malformed '§ luku' serialization is an owned historical spelling "
         "of a chapter insertion, not an ordinary section insertion."
@@ -443,5 +453,13 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
     "fi_flat_body_replace_scope_from_live_section_gap": (
         "A flat-body whole-section replacement infers its chapter from the gap between "
         "live sections that the replaced section's label falls into."
+    ),
+    "fi.operation_source_part_scope_without_chapter.v1": (
+        "An operation carrying an explicit source part but no chapter retains that "
+        "part scope as a typed witness rather than fabricating a chapter."
+    ),
+    "fi.letter_suffix_descendant_scope_from_stem.v1": (
+        "A letter-suffix descendant operation inherits the stem section's scope only "
+        "when the source-owned stem relationship proves the target."
     ),
 }

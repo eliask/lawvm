@@ -29,6 +29,14 @@ def test_normalize_target_unit_kind_is_strict_neutral() -> None:
     assert normalize_target_unit_kind("unknown-kind") == ""
 
 
+def test_normalize_target_unit_kind_rejects_foreign_dynamic_values() -> None:
+    with pytest.raises(TypeError, match="string or None"):
+        normalize_target_unit_kind(cast(Any, 7))
+
+    with pytest.raises(TypeError, match="target_unit_kind must be a string or None"):
+        resolve_internal_target_scope(cast(Any, {"target_unit_kind": 7}))
+
+
 def test_resolved_target_scope_rejects_malformed_direct_construction() -> None:
     with pytest.raises(ValueError, match="target_unit_kind"):
         ResolvedTargetScope(target_unit_kind=cast(Any, "annex"))

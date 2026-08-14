@@ -7,6 +7,7 @@ does not decide replay semantics.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any, Dict, Optional
 
@@ -378,7 +379,7 @@ def cited_version_snapshot_drop_finding(
 def xml_ingest_observation_finding(
     *,
     source_statute: str,
-    obs_dict: Dict[str, object],
+    obs_dict: Mapping[str, object],
 ) -> Optional[Finding]:
     """Build a governed Finding for one witnessed XML->IR ingest event.
 

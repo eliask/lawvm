@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Mapping, Optional, cast
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -203,6 +203,35 @@ class StrictProfile:
         _require_bool_field("StrictProfile", "allows_attested_oracle_adjudication", self.allows_attested_oracle_adjudication)
         _require_bool_field("StrictProfile", "allows_unreviewed_llm_attestations", self.allows_unreviewed_llm_attestations)
 
+    def fingerprint_payload(self) -> dict[str, bool | str]:
+        """Return the explicit, stable payload used by compile fingerprints.
+
+        This mapping is intentionally owned by the profile carrier rather than
+        reconstructed through ``getattr`` or ``asdict`` at a persistence
+        boundary.  Adding a profile field therefore requires an explicit
+        fingerprint decision in this method and its coverage test.
+        """
+        return {
+            "name": self.name,
+            "requires_explicit_effective_date": self.requires_explicit_effective_date,
+            "allows_target_guessing": self.allows_target_guessing,
+            "allows_omission_expansion": self.allows_omission_expansion,
+            "allows_uncovered_body_recovery": self.allows_uncovered_body_recovery,
+            "allows_fallback_whole_section_replace": self.allows_fallback_whole_section_replace,
+            "allows_estimated_dates": self.allows_estimated_dates,
+            "allows_context_dependent_anchor_resolution": self.allows_context_dependent_anchor_resolution,
+            "allows_word_substitution": self.allows_word_substitution,
+            "allows_source_correction_rules": self.allows_source_correction_rules,
+            "allows_attested_reference_resolution": self.allows_attested_reference_resolution,
+            "allows_attested_surface_extraction": self.allows_attested_surface_extraction,
+            "allows_attested_source_correction": self.allows_attested_source_correction,
+            "allows_attested_target_selection": self.allows_attested_target_selection,
+            "allows_attested_semantic_compilation": self.allows_attested_semantic_compilation,
+            "allows_attested_ambiguity_adjudication": self.allows_attested_ambiguity_adjudication,
+            "allows_attested_oracle_adjudication": self.allows_attested_oracle_adjudication,
+            "allows_unreviewed_llm_attestations": self.allows_unreviewed_llm_attestations,
+        }
+
 
 @dataclass(frozen=True)
 class SourceCompletenessInfo:
@@ -271,21 +300,24 @@ class SourcePathology:
                 f"SourcePathology.target_unit_kind must be explicit neutral scope, got {self.target_unit_kind!r}"
             )
 
-    def scope_detail(self) -> dict[str, Any]:
-        detail: dict[str, Any] = {
+    def scope_detail(self) -> dict[str, str]:
+        detail: dict[str, str] = {
             "target_unit_kind": str(self.target_unit_kind),
         }
         if self.target_label:
             detail["target_label"] = self.target_label
         return detail
 
-    def as_detail(self) -> dict[str, Any]:
-        return {
-            "code": self.code,
-            "message": self.message,
-            **self.scope_detail(),
-            **dict(self.detail),
-        }
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {
+                "code": self.code,
+                "message": self.message,
+                **self.scope_detail(),
+                **dict(self.detail),
+            },
+        )
 
     @classmethod
     def from_internal_detail(
@@ -532,21 +564,24 @@ class CompileFailure:
         if self.target_unit_kind not in {"section", "chapter", "part"}:
             raise ValueError(f"CompileFailure.target_unit_kind must be explicit neutral scope, got {self.target_unit_kind!r}")
 
-    def scope_detail(self) -> dict[str, Any]:
+    def scope_detail(self) -> dict[str, str]:
         return {
             "target_unit_kind": self.target_unit_kind,
             "target_section": self.target_section,
             "target_chapter": self.target_chapter,
         }
 
-    def as_detail(self) -> dict[str, Any]:
-        return {
-            "source_statute": self.source_statute,
-            "description": self.description,
-            "reason": self.reason,
-            "reason_code": self.reason_code,
-            **self.scope_detail(),
-        }
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {
+                "source_statute": self.source_statute,
+                "description": self.description,
+                "reason": self.reason,
+                "reason_code": self.reason_code,
+                **self.scope_detail(),
+            },
+        )
 
     @classmethod
     def from_scope(

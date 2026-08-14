@@ -968,41 +968,42 @@ def test_uk_frontier_work_item_defaults_cover_grounding_corpus_families(
     assert work_item.required_validator_checks
     assert work_item.executable is False
     assert work_item.effect_execution_authorization is False
-    work_item_payload = work_item.to_dict()
-    assert work_item_payload["detail"]["execution_authorization"][
+    work_item_payload = _json_object(work_item.to_dict())
+    work_item_detail = _json_object(work_item_payload["detail"])
+    assert work_item_detail["execution_authorization"][
         "authorization_status"
     ] == "manual_claim_required"
-    assert work_item_payload["detail"]["execution_authorization"][
+    assert work_item_detail["execution_authorization"][
         "authorization_rule_id"
     ] == "uk_execution_authorization_manual_claim_required"
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "ready_for_manual_claim_validation"
     ] is True
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "valid_execution_authorization_contract"
     ] is True
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "valid_frontier_work_item_contract"
     ] is True
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "execution_authorization_validation_issues"
     ] == []
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "frontier_work_item_validation_issues"
     ] == []
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "non_executable_frontier_invariant"
     ] is True
-    assert work_item_payload["detail"]["candidate_set_coverage"][
+    assert work_item_detail["candidate_set_coverage"][
         "candidate_set_kind"
     ] == "uk_frontier_work_item_candidate_targets"
-    assert work_item_payload["detail"]["candidate_set_coverage"][
+    assert work_item_detail["candidate_set_coverage"][
         "completeness_status"
     ] == "complete"
-    assert work_item_payload["detail"]["candidate_set_coverage"][
+    assert work_item_detail["candidate_set_coverage"][
         "next_promotion_allowed"
     ] is False
-    target_resolution = work_item_payload["detail"]["target_resolution_coverage"]
+    target_resolution = _json_object(work_item_detail["target_resolution_coverage"])
     assert target_resolution["family"] == "target_resolution"
     assert target_resolution["rule_id"] == (
         "uk_frontier_work_item_target_resolution_projection"
@@ -1019,7 +1020,7 @@ def test_uk_frontier_work_item_defaults_cover_grounding_corpus_families(
             "target_resolution_not_replay_authorization": True,
         }
     ]
-    assert work_item_payload["detail"]["packet_completeness"][
+    assert work_item_detail["packet_completeness"][
         "has_target_resolution_coverage"
     ] is True
 
@@ -1067,7 +1068,7 @@ def test_uk_frontier_candidate_set_coverage_matches_shared_projection() -> None:
         },
     ).to_dict()
 
-    assert work_item.to_dict()["detail"]["candidate_set_coverage"] == expected
+    assert _json_object(work_item.to_dict())["detail"]["candidate_set_coverage"] == expected
 
 
 def test_uk_frontier_target_resolution_coverage_matches_shared_projection() -> None:
@@ -1121,7 +1122,7 @@ def test_uk_frontier_target_resolution_coverage_matches_shared_projection() -> N
     ).to_diagnostic_detail()
     expected = json.loads(json.dumps(expected))
 
-    assert work_item.to_dict()["detail"]["target_resolution_coverage"] == expected
+    assert _json_object(work_item.to_dict())["detail"]["target_resolution_coverage"] == expected
 
 
 def test_uk_frontier_work_item_preserves_execution_authorization_packet(
@@ -1167,6 +1168,7 @@ def test_uk_frontier_work_item_preserves_execution_authorization_packet(
             },
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     authorization = work_item["detail"]["execution_authorization"]
 
@@ -1201,6 +1203,7 @@ def test_uk_frontier_work_item_marks_missing_target_candidates_unavailable() -> 
             "source": {"text_preview": "source preview"},
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["candidate_set_coverage"]
     target_resolution = work_item["detail"]["target_resolution_coverage"]
@@ -1254,6 +1257,7 @@ def test_uk_frontier_work_item_multi_enactment_records_source_membership_certifi
             "affected_provisions": "s. 95(2)(b)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1326,6 +1330,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_membership
             "affected_provisions": "s. 72(3)(ii)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1371,6 +1376,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_inherited_
             "affected_provisions": "s. 72(3)(b)(ii)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1412,6 +1418,7 @@ def test_uk_frontier_work_item_multi_enactment_rejects_wrong_inherited_middle_me
             "affected_provisions": "s. 72(3)(b)(ii)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1452,6 +1459,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_schedule_membershi
             "affected_provisions": "Sch. 7 para. 10(3)(b)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1497,6 +1505,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_plural_schedule_membership
             "affected_provisions": "Sch. 6 para. 94(3)(b)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1538,6 +1547,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_source_feed_target_reconcil
             "affected_provisions": "s. 72(3)(b)(ii)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1591,6 +1601,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_unproved_membership_blocked
             "affected_provisions": "s. 95(2)(b)",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["source_membership_certificate"]
 
@@ -1656,6 +1667,7 @@ def test_uk_frontier_work_item_scoped_occurrence_records_exclusion_scope_certifi
             "affected_provisions": "s. 10",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["exclusion_scope_certificate"]
 
@@ -1721,6 +1733,7 @@ def test_uk_frontier_work_item_scoped_occurrence_keeps_unproved_exclusion_blocke
             "affected_provisions": "s. 10",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     certificate = work_item["detail"]["exclusion_scope_certificate"]
 
@@ -1775,6 +1788,7 @@ def test_uk_frontier_work_item_scoped_occurrence_prefers_source_fragment_for_exc
             "affected_provisions": "s. 16",
         }
     ).to_dict()
+    work_item = _json_object(work_item)
 
     assert work_item["source_witness"]["digest"] == "archive-digest"
     certificate = work_item["detail"]["exclusion_scope_certificate"]

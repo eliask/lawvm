@@ -14,11 +14,19 @@ import json
 from pathlib import Path
 from typing import Iterable
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger
 from lawvm.finland.fi_fi_dossiers import FiFiDossier, qualify_fi_fi_dossiers
 
 
 FI_FI_CLOSURE_RULE_ID = "fi.fi.closure_gate.v1"
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode to a mapping")
+    return encoded
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,13 +42,16 @@ class FiFiClosureBlocker:
         if self.count < 0:
             raise ValueError("closure blocker count must be non-negative")
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "code": self.code,
-            "detail": self.detail,
-            "count": self.count,
-            "event_ids": list(self.event_ids),
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "code": self.code,
+                "detail": self.detail,
+                "count": self.count,
+                "event_ids": list(self.event_ids),
+            },
+            path="FiFiClosureBlocker",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,22 +60,25 @@ class FiFiClosureReport:
     passed: bool
     statute_count: int
     event_count: int
-    summary: dict[str, object]
+    summary: dict[str, WireValue]
     blockers: tuple[FiFiClosureBlocker, ...]
     excluded_event_ids: tuple[str, ...] = ()
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "record_type": "fi_fi_closure_report",
-            "rule_id": self.rule_id,
-            "passed": self.passed,
-            "statute_count": self.statute_count,
-            "event_count": self.event_count,
-            "summary": self.summary,
-            "blockers": [blocker.to_dict() for blocker in self.blockers],
-            "excluded_event_ids": list(self.excluded_event_ids),
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "record_type": "fi_fi_closure_report",
+                "rule_id": self.rule_id,
+                "passed": self.passed,
+                "statute_count": self.statute_count,
+                "event_count": self.event_count,
+                "summary": self.summary,
+                "blockers": [blocker.to_dict() for blocker in self.blockers],
+                "excluded_event_ids": list(self.excluded_event_ids),
+                "replay_authorized": False,
+            },
+            path="FiFiClosureReport",
+        )
 
 
 def evaluate_fi_fi_closure(
@@ -432,7 +446,7 @@ def evaluate_fi_fi_closure(
         passed=not blockers,
         statute_count=len(ledger.statute_rows),
         event_count=sum(event.occurrence_count for event in ledger.event_rows),
-        summary=summary,
+        summary=_wire_mapping(summary, path="FiFiClosureReport.summary"),
         blockers=tuple(blockers),
         excluded_event_ids=excluded,
     )

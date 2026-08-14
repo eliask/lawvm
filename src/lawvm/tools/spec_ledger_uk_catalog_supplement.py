@@ -41,6 +41,8 @@ _UK_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A non-textual application/extent overlay (applied/modified/excluded/extended/power-conferred/transfer-of-functions) mutates no consolidated text, so producing no replay op is correct, recorded as a non-blocking observation.",
     "uk_effect_lowering_no_supported_action_rejected":
         "A UK effect lowers to no replay operations because no supported action could be inferred from its type or source text.",
+    "uk_effect_feed_duplicate_effect_id_applied_refresh_recorded":
+        "A duplicate UK effect row with byte-identical source/action/target identity and a proved false-to-true Applied refresh retains the later applied variant while recording the superseded source row.",
     "uk_effect_missing_structural_payload_rejected":
         "A structural UK effect with no extracted source payload is refused, since emitting an empty replace/insert would risk destructive replay.",
     "uk_effect_pdf_only_affecting_source_missing_payload_rejected":
@@ -171,6 +173,8 @@ _UK_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A typeless effect using temporary 'shall have effect as if words were omitted' language is refused, since lowering must not infer a structural repeal of the broad affected provision.",
     "uk_effect_source_action_inference_unresolved_rejected":
         "A source action-like surface mention that does not match a complete typed amendment instruction is refused, since contextual prose, negation, or an unrelated date range cannot authorize replay.",
+    "uk_effect_source_parent_definition_action_inferred":
+        "A carried definition-entry payload with no action verb is admitted only when its nearest source parent supplies a complete definition-scoped insert or substitution formula; the typed parent witness is carried into lowering and generic parent verbs remain unresolved.",
 
     # -- Unsupported target facet/scope & structural-shape refusals --------------
     "uk_effect_heading_only_ref_rejected":

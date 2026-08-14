@@ -1,5 +1,5 @@
 from dataclasses import replace as dc_replace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
@@ -452,7 +452,7 @@ def test_payload_elaboration_projection_from_group_result_records_slot_bindings(
     )
 
     projection = payload_elaboration_projection_from_group_result(result, subject_id="fi-demo")
-    data = projection.to_dict()
+    data = cast(dict[str, Any], projection.to_dict())
 
     assert data["result_id"] == "fi:payload_elaboration:fi-demo"
     assert data["owner_phase"] == "payload_elaboration"
@@ -469,8 +469,10 @@ def test_payload_elaboration_projection_from_group_result_records_slot_bindings(
         projection,
         report_kind="finland_payload_elaboration",
     )
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = cast(dict[str, Any], report.to_dict())
+    proof_surface = cast(
+        dict[str, Any], proof_surface_from_evidence_report(report).to_dict()
+    )
 
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["slot_binding_count"] == 1
@@ -4589,6 +4591,153 @@ def test_build_subsection_slot_assignment_shares_plain_and_item_ops_on_same_mome
     assert got.subsec_map[id(op_item)].label == "1"
     assert got.subsec_map[id(op_tail)].label == "3"
     assert got.unassigned_payload_slots == ("2:2",)
+
+
+def test_build_subsection_slot_assignment_binds_complete_item_bundle_to_target_label() -> None:
+    """A repeated item label cannot outrank the item's explicit momentti.
+
+    The source body contains three sparse payload slots, each with the same
+    changed item labels.  The five item operations all explicitly target
+    momentti 5, so their complete-bundle witness must bind them to slot 5;
+    matching each item independently would consume slots 1 and 3 first.
+    """
+    def slot(label: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=label,
+            children=tuple(
+                IRNode(kind=IRNodeKind.PARAGRAPH, label=item, text=f"{label}.{item}")
+                for item in ("1", "2", "3", "5", "6")
+            ),
+        )
+
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(slot("1"), slot("3"), slot("5")),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="4",
+            target_paragraph=5,
+            target_item=item,
+        )
+        for item in ("1", "2", "3", "5", "6")
+    ]
+
+    got = _build_subsection_slot_assignment(muutos_ir, ops)
+
+    assert all(got.for_op(op) is muutos_ir.children[2] for op in ops)
+    assert all(
+        binding.binding_rule_id == "same_target_item_slot_bundle"
+        for binding in got.sparse_slot_bindings
+    )
+    assert any(
+        observation.kind == "ELAB.SAME_TARGET_ITEM_SLOT_SHARING"
+        and observation.detail is not None
+        and observation.detail["sharing_reason"] == "same_target_complete_item_bundle"
+        for observation in got.binding_observations
+    )
+
+
+def test_build_subsection_slot_assignment_keeps_flat_compound_items_in_own_slots() -> None:
+    """Flat ``2 a)``/``13 b)`` rows must not alias a later item slot.
+
+    The Swedish body lane carries the same Finnish structural slots as the FI
+    lane.  In the historical source shape the item labels live in
+    content-only subsection text, with omission markers between the rows.
+    Item ownership therefore comes from the shared flat-row lexer, not from
+    positional sharing of another item operation's slot.
+    """
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="2 a) first item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="13 b) second item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="20) third item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="45) fourth item body"),),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="2",
+            target_paragraph=1,
+            target_item=item,
+        )
+        for item in ("2a", "13b", "20", "45")
+    ]
+
+    assignment = _build_subsection_slot_assignment(muutos_ir, ops)
+    mapped = tuple(assignment.for_op(op) for op in ops)
+    assert all(node is not None for node in mapped)
+
+    assert [node.label for node in mapped if node is not None] == [
+        "1",
+        "2",
+        "3",
+        "4",
+    ]
+    assert [irnode_to_text(node) for node in mapped if node is not None] == [
+        "2 a) first item body",
+        "13 b) second item body",
+        "20) third item body",
+        "45) fourth item body",
+    ]
+    assert assignment.unassigned_payload_slots == ()
+
+
+def test_build_subsection_slot_assignment_does_not_alias_distinct_item_ops() -> None:
+    """An item op without its own witness stays unresolved, not duplicated."""
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(IRNode(kind=IRNodeKind.CONTENT, text="20) owned body"),)),
+        ),
+    )
+    op_owned = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="20",
+    )
+    op_unproved = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="2a",
+    )
+
+    assignment = _build_subsection_slot_assignment(muutos_ir, [op_owned, op_unproved])
+
+    assert assignment.for_op(op_owned) is not None
+    assert assignment.for_op(op_unproved) is None
+    assert assignment.unassigned_payload_slots == ()
 
 
 def test_assign_subsection_slots_tracks_unassigned_payload_slots() -> None:

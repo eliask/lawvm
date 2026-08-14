@@ -293,8 +293,8 @@ def legal_pit_tree_as_of(
         # promotes to BrokenCheckUnavailable rather than a broken finding.
         except Exception:  # lawvm-failloud: typed BrokenCheckUnavailable path
             return None
-        state = getattr(getattr(result, "products", None), "materialized_state", None)
-        ir = getattr(state, "ir", None)
+        state = result.products.materialized_state
+        ir = state.ir
         return ir if isinstance(ir, IRNode) else None
 
     return cached_tree_as_of(_replay, cache=cache)

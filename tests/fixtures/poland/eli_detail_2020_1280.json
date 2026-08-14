@@ -1,0 +1,38 @@
+{
+  "address": "WDU20200001280",
+  "announcementDate": "2020-07-09",
+  "changeDate": "2024-03-14T13:06:51",
+  "displayAddress": "Dz.U. 2020 poz. 1280",
+  "pos": 1280,
+  "promulgation": "2020-07-22",
+  "publisher": "DU",
+  "status": "wygaśnięcie aktu",
+  "textHTML": true,
+  "textPDF": true,
+  "title": "Obwieszczenie Ministra Edukacji Narodowej z dnia 9 lipca 2020 r.",
+  "type": "Obwieszczenie",
+  "volume": 0,
+  "year": 2020,
+  "entryIntoForce": "2020-07-22",
+  "expirationDate": "2023-09-05",
+  "inForce": "NOT_IN_FORCE",
+  "keywords": ["szkolnictwo", "oświata i wychowanie"],
+  "ELI": "DU/2020/1280",
+  "references": {
+    "Podstawa prawna": [
+      {"id": "DU/2000/718"}
+    ],
+    "Podstawa prawna z art.": [
+      {"id": "DU/2000/718", "art": "art. 16 ust. 3"}
+    ],
+    "Tekst jednolity dla aktu": [
+      {"id": "DU/2017/1591"}
+    ]
+  },
+  "texts": [
+    {"fileName": "text.html", "type": "H"},
+    {"fileName": "D20201280.pdf", "type": "O"},
+    {"fileName": "D20201280.pdf", "type": "I"}
+  ],
+  "releasedBy": ["MIN. EDUKACJI NARODOWEJ"]
+}

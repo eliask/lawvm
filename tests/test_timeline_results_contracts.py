@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from typing import Any, cast
 
 import pytest
@@ -17,6 +18,7 @@ from lawvm.core.timeline_results import (
     TombstoneRecord,
     TimelineCompilationResult,
     TimelineIssue,
+    TimelineIssueFindingDetail,
 )
 
 
@@ -35,6 +37,53 @@ def _statute() -> IRStatute:
 def test_timeline_issue_rejects_unknown_kind() -> None:
     with pytest.raises(ValueError, match="kind"):
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
+
+
+def test_timeline_issue_is_a_non_positional_frozen_carrier() -> None:
+    """Timeline diagnostics must not grow ambient dict/tuple semantics."""
+    assert "__dict__" not in TimelineIssue.__slots__
+    assert not hasattr(TimelineIssue, "__match_args__")
+
+    issue = TimelineIssue(kind="missing_replace_target", message="target missing")
+    with pytest.raises((AttributeError, FrozenInstanceError)):
+        cast(Any, issue).message = "mutated"
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, TimelineIssue)("missing_replace_target", "target missing")
+
+
+def test_timeline_issue_finding_detail_projects_the_owned_issue_wire() -> None:
+    issue = TimelineIssue(
+        kind="missing_replace_target",
+        message="target missing",
+        source_statute="2024/1",
+        witness_event_ids=("event-1",),
+    )
+    detail = TimelineIssueFindingDetail(issue=issue)
+
+    assert "__dict__" not in TimelineIssueFindingDetail.__slots__
+    assert detail._to_jsonable() == issue.to_jsonable_dict()
+    with pytest.raises(TypeError, match="must be TimelineIssue"):
+        TimelineIssueFindingDetail(issue=cast(Any, object()))
+
+
+@pytest.mark.parametrize(
+    "carrier",
+    (
+        MaterializationLineagePlan,
+        MaterializationLineageDecision,
+        MaterializationCoverage,
+        TombstoneRecord,
+        MaterializationResult,
+        TimelineCompilationResult,
+    ),
+)
+def test_timeline_result_carriers_are_slotted_keyword_only_and_non_positional(
+    carrier: type[object],
+) -> None:
+    assert "__dict__" not in cast(Any, carrier).__slots__
+    assert not hasattr(carrier, "__match_args__")
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, carrier)("positional")
 
 
 def test_timeline_issue_normalizes_witness_iterables() -> None:

@@ -141,7 +141,10 @@ class NZAcquisitionDiagnostic:
             )
 
     def to_jsonable(self) -> dict[str, Any]:
-        payload = diagnostic_detail(
+        extra: dict[str, Any] = {}
+        if self.source_lane_selection is not None:
+            extra["source_lane_selection"] = dict(self.source_lane_selection)
+        return diagnostic_detail(
             rule_id=self.rule_id,
             phase=self.phase,
             family=self.family,
@@ -153,10 +156,8 @@ class NZAcquisitionDiagnostic:
             url=self.url,
             status_code=self.status_code,
             metadata=dict(self.metadata),
+            **extra,
         )
-        if self.source_lane_selection is not None:
-            payload["source_lane_selection"] = dict(self.source_lane_selection)
-        return payload
 
 
 @dataclass

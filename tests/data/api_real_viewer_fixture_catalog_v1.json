@@ -1,0 +1,14 @@
+{
+  "catalog_id": "lawvm.api.real_transition_graph_1087_2013.v1",
+  "entries": [
+    {
+      "byte_length": 2576384,
+      "fixture_id": "api.real_transition_graph_1087_2013",
+      "purpose": "api_transition_graph",
+      "relative_path": "1087-2013.db",
+      "sha256": "91d87d8e399238a93ab883a33474fedf54197948d958d6c3f356d4d9736be94b"
+    }
+  ],
+  "entry_manifest_root": "d3f30f512b1092d2324a06fc7a964000e9583913f0bb03a638fd558e803b4b82",
+  "schema": "lawvm.test_fixture_catalog.v1"
+}

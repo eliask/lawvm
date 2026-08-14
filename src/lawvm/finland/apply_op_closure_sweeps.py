@@ -420,6 +420,19 @@ class ScopeConfidenceEvidence:
                     "fallback_used": self.resolver_binding.fallback_used,
                     "fallback_rule_id": self.resolver_binding.fallback_rule_id or "",
                     "rejection_reasons": self.resolver_binding.rejection_reasons,
+                    **(
+                        {
+                            "candidate_set": {
+                                "paths": tuple(
+                                    tuple(tuple(step) for step in path)
+                                    for path in self.resolver_binding.candidate_set.paths
+                                ),
+                                "complete": self.resolver_binding.candidate_set.complete,
+                            }
+                        }
+                        if self.resolver_binding.candidate_set is not None
+                        else {}
+                    ),
                 }
             ),
             "evidence_only": True,

@@ -3,6 +3,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import WireEncodingError
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_FULLY_CLASSIFIED,
     RegexRecognitionCoverage,
@@ -42,14 +43,30 @@ def test_regex_coverage_rejects_untyped_direct_metadata() -> None:
 def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
     payload = _coverage().to_dict()
 
-    report = regex_recognition_coverage_evidence_report(
-        (payload,),
-        jurisdiction="fi",
-    ).to_dict()
+    report = cast(
+        dict[str, Any],
+        regex_recognition_coverage_evidence_report(
+            (payload,),
+            jurisdiction="fi",
+        ).to_dict(),
+    )
 
     row = report["rows"][0]
     assert row["required_proofs"] == ["recognizer_span_witness"]
     assert report["replay_claims"] is False
+
+
+def test_regex_coverage_wire_projection_rejects_unsupported_metadata() -> None:
+    coverage = replace(
+        _coverage(),
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        WireEncodingError,
+        match=r"RegexRecognitionCoverage\.detail\.unsupported",
+    ):
+        coverage.to_dict()
 
 
 @pytest.mark.parametrize(
@@ -69,7 +86,7 @@ def test_regex_coverage_mapping_boundary_rejects_untyped_metadata(
     field_value: Any,
     diagnostic: str,
 ) -> None:
-    payload = _coverage().to_dict()
+    payload = cast(dict[str, Any], _coverage().to_dict())
     payload[field_name] = field_value
 
     with pytest.raises((TypeError, ValueError), match=diagnostic):

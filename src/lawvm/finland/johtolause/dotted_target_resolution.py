@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal, Sequence
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -51,7 +52,7 @@ class DottedSourceResolution:
     def proved(self) -> bool:
         return self.status == "proved" and bool(self.resolved_path)
 
-    def as_detail(self, *, source_excerpt: str) -> dict[str, object]:
+    def as_detail(self, *, source_excerpt: str) -> dict[str, WireValue]:
         """Project this evidence record onto a finding detail mapping."""
 
         witness = self.target.surface_witness
@@ -65,7 +66,11 @@ class DottedSourceResolution:
             if self.resolved_path
             else "",
             "matched_eids": list(self.matched_eids),
-            "source_span": witness.source_span if witness is not None else None,
+            "source_span": (
+                list(witness.source_span)
+                if witness is not None and witness.source_span is not None
+                else None
+            ),
             "source_excerpt": source_excerpt[:400],
         }
 

@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_typed_sequence,
@@ -191,9 +192,30 @@ class SourceCompletenessStatus:
             },
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         authorization = self.to_execution_authorization().to_dict()
-        authorization_ref = str(authorization["authorization_rule_id"])
+        authorization_wire = _wire_mapping(
+            authorization,
+            path="SourceCompletenessStatus.execution_authorization",
+        )
+        authorization_ref = authorization_wire.get("authorization_rule_id")
+        if not isinstance(authorization_ref, str):
+            raise TypeError(
+                "SourceCompletenessStatus.execution_authorization.authorization_rule_id "
+                "must encode as a string"
+            )
+        counts_wire = _wire_mapping(
+            self.counts,
+            path="SourceCompletenessStatus.counts",
+        )
+        forbidden_shortcuts_wire = _wire_list(
+            list(self.forbidden_shortcuts),
+            path="SourceCompletenessStatus.forbidden_shortcuts",
+        )
+        detail_wire = _wire_mapping(
+            self.detail,
+            path="SourceCompletenessStatus.detail",
+        )
         return {
             "row_id": self.row_id,
             "subject_id": self.statute_id or self.row_id,
@@ -201,15 +223,15 @@ class SourceCompletenessStatus:
             "statute_id": self.statute_id,
             "row_status": self.status,
             "owner_phase": self.owner_phase,
-            "counts": self.counts,
+            "counts": counts_wire,
             "executable": False,
             "effect_execution_authorization": False,
-            "authorization_status": authorization["authorization_status"],
+            "authorization_status": authorization_wire["authorization_status"],
             "authorization_ref": authorization_ref,
-            "execution_authorization": authorization,
+            "execution_authorization": authorization_wire,
             "safe_default": self.safe_default,
-            "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "forbidden_shortcuts": forbidden_shortcuts_wire,
+            "detail": detail_wire,
         }
 
 
@@ -407,11 +429,15 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
+
+
+def _wire_list(value: object, *, path: str) -> list[WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, list):
+        raise TypeError(f"{path} must encode as a list")
+    return encoded

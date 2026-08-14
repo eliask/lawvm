@@ -26,9 +26,11 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from lawvm.core.manual_claims.proposal_backend import (
+    ClaimProposalFrontierRow,
     ClaimSchema,
     ProposedClaim,
     QuotedSource,
+    claim_proposal_row_fields,
 )
 from lawvm.core.phase_result import Finding
 
@@ -106,19 +108,20 @@ def _check_server_reachable(*, findings_out: Optional[List[Finding]] = None) -> 
 
 
 def _build_user_message(
-    frontier_row: object,
+    frontier_row: ClaimProposalFrontierRow,
     schema: ClaimSchema,
     quoted_source: QuotedSource,
 ) -> str:
     span_text = quoted_source.cited_span_bytes.decode("utf-8", errors="replace")
-    statute_id = getattr(frontier_row, "statute_id", "unknown")
-    provision_ref = getattr(frontier_row, "provision_ref", "") or ""
-    slot = getattr(frontier_row, "slot", "") or ""
+    row_fields = claim_proposal_row_fields(frontier_row)
+    statute_id = row_fields.statute_id
+    provision_ref = row_fields.provision_ref
+    slot = row_fields.slot
 
     required_fields = ", ".join(schema.required_value_fields)
     return (
         f"Statute: {statute_id}\n"
-        f"Provision: {provision_ref}\n"
+        f"Provision: {provision_ref or ''}\n"
         f"Missing slot: {slot}\n"
         f"Required output fields: {required_fields}\n"
         f"\n"
@@ -194,21 +197,22 @@ def _parse_chat_response(raw: str, schema: ClaimSchema) -> Tuple[Optional[dict[s
 
 
 def _make_proposed_claim(
-    frontier_row: object,
+    frontier_row: ClaimProposalFrontierRow,
     schema: ClaimSchema,
     quoted_source: QuotedSource,
     parsed: dict[str, Any],
     raw_response: str,
     model_id: str,
 ) -> ProposedClaim:
-    statute_id = getattr(frontier_row, "statute_id", "unknown/0000")
-    provision_ref = getattr(frontier_row, "provision_ref", "") or ""
+    row_fields = claim_proposal_row_fields(frontier_row)
+    statute_id = row_fields.statute_id
+    provision_ref = row_fields.provision_ref
     span_bytes = quoted_source.cited_span_bytes
     span_end = len(span_bytes)
 
     target = (
         ("statute_id", statute_id),
-        ("section_locator", provision_ref),
+        ("section_locator", provision_ref or ""),
         ("mention_span", (0, span_end)),
     )
     value = tuple((k, str(parsed.get(k, ""))) for k in schema.required_value_fields)
@@ -247,7 +251,7 @@ class QwenLocalBackend:
 
     def propose(
         self,
-        frontier_row: object,
+        frontier_row: ClaimProposalFrontierRow,
         schema: ClaimSchema,
         quoted_source: QuotedSource,
     ) -> ProposedClaim:

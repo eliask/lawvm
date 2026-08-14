@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -133,12 +134,12 @@ _NON_REPEAL_TABLE_EFFECT_TYPE_MARKERS = (
     "exclud",
 )
 
-# This is a routing prefilter only (§1.11): the canonical row selector below
-# still owns every table-row admission, rejection, and source witness. Most
-# word-level insertions have no table/entry/column/row construction marker and
-# cannot enter this lane; preserve the structural amendment carrier as an
-# admissible route because a typed payload may carry the table grammar outside
-# the child text. The prefilter must never be used as replay authority.
+# Routing prefilter only (§1.11): the canonical row selector below still owns
+# every table-row admission, rejection, and source witness. Most word-level
+# insertions have no table/entry/column/row construction marker and cannot
+# enter this lane; typed Block/InlineAmendment payloads remain admissible
+# because their table grammar may be carried outside the child text. A false
+# result only skips this optional probe; it never drops a generic operation.
 _TABLE_ROW_INSERT_PREFILTER_MARKERS = (
     "table",
     "entry",
@@ -159,11 +160,9 @@ def _uk_table_row_insert_surface_prefilter(
 ) -> bool:
     """Route plausible table-row shapes to the canonical selector only.
 
-    This guard is deliberately conservative and non-authorizing. It admits
-    any target/source surface carrying a table-row construction marker and any
-    typed Block/InlineAmendment carrier, then leaves the existing selector to
-    prove the exact action, target, payload, and geometry. A false result may
-    only skip this optional probe; it does not emit or discard an operation.
+    This is deliberately conservative and non-authorizing. It admits a
+    construction marker or a typed table payload, then leaves the existing
+    selector to prove the exact action, target, payload, and geometry.
     """
     surface = " ".join(
         (
@@ -247,22 +246,18 @@ def _is_repeal_table_effect_type_candidate(effect_type: str | None) -> bool:
 
 def _uk_target_is_descendant_of_broad_container(
     target: LegalAddress,
-    broad_container_target: str,
+    broad_container_target: LegalAddress,
 ) -> bool:
-    """Return True when *target* is the broad container or a descendant of it.
+    """Return True when *target* is the typed broad container or its descendant.
 
     Repeal-table source sometimes names only the container (``In Schedule 7—``)
     while the feed row carries the exact descendant.  This predicate lets us
     accept the feed target as the source-authorized structural repeal when the
-    container has already been source-matched.
+    container has already been source-matched.  ``LegalAddress.has_prefix`` is
+    intentional here: a rendered address omits sparse ordinals and cannot
+    distinguish duplicate source occurrences.
     """
-    target_str = str(target).strip()
-    container_str = str(broad_container_target or "").strip()
-    if not container_str:
-        return False
-    if target_str == container_str:
-        return True
-    return target_str.startswith(container_str + "/")
+    return target.has_prefix(broad_container_target)
 
 
 @dataclass(frozen=True)
@@ -497,7 +492,7 @@ def try_lower_table_note_after_final_paragraph_insert(
         "selector_mode": "table_note_after_final_paragraph",
         "source_anchor": "paragraph_at_table_end",
         "target_ref": t_str,
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "inserted_text": payload_text,
     }
     _append_uk_effect_lowering_observation(
@@ -613,7 +608,7 @@ def try_lower_table_column_insert(
         table_column_insert_selector = {
             **table_column_insert_selector,
             "allow_implicit_subsection_one_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
         }
         parent_target = dc_replace(
             parent_target,
@@ -645,7 +640,11 @@ def try_lower_table_column_insert(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target), **table_column_insert_selector},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                **table_column_insert_selector,
+            },
         )
         return UKTableLoweringResult(handled=True)
 
@@ -664,8 +663,8 @@ def try_lower_table_column_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "containing_target": str(parent_target),
+            "original_target": legal_address_identity_token(target),
+            "containing_target": legal_address_identity_token(parent_target),
             **table_column_insert_selector,
         },
     )
@@ -910,7 +909,7 @@ def try_lower_table_row_insert(
                 extracted_el=extracted_el,
                 extracted_text=selector_text,
                 detail={
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "selector_mode": str(
                         table_row_insert_selector.get("selector_mode") or ""
                     ),
@@ -1065,7 +1064,7 @@ def try_lower_table_row_insert(
                     "selector_mode": str(
                         table_row_insert_selector.get("selector_mode") or ""
                     ),
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                 },
             )
         if (
@@ -1106,7 +1105,7 @@ def try_lower_table_row_insert(
                         )
                         or ""
                     ),
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                 },
             )
         if (
@@ -1141,7 +1140,7 @@ def try_lower_table_row_insert(
                         )
                         or ""
                     ),
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                 },
             )
     if table_row_insert_selector is None:
@@ -1185,7 +1184,7 @@ def try_lower_table_row_insert(
         table_row_insert_selector = {
             **table_row_insert_selector,
             "allow_unique_descendant_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
             "table_carrier_recovery_rule": "uk_replay_table_carrier_unique_descendant_table",
             **(
                 {
@@ -1234,8 +1233,8 @@ def try_lower_table_row_insert(
                 detail={
                     "source_selector_mode": "entry_group_heading",
                     "replay_selector_mode": "relating_entry",
-                    "target": str(target),
-                    "containing_target": str(parent_target),
+                    "target": legal_address_identity_token(target),
+                    "containing_target": legal_address_identity_token(parent_target),
                 },
             )
         if typed_target_table_carrier:
@@ -1253,8 +1252,8 @@ def try_lower_table_row_insert(
                 extracted_el=extracted_el,
                 extracted_text=extracted_text,
                 detail={
-                    "target": str(target),
-                    "containing_target": str(parent_target),
+                    "target": legal_address_identity_token(target),
+                    "containing_target": legal_address_identity_token(parent_target),
                     "selector_mode": str(
                         table_row_insert_selector.get("selector_mode") or ""
                     ),
@@ -1269,7 +1268,7 @@ def try_lower_table_row_insert(
         table_row_insert_selector = {
             **table_row_insert_selector,
             "allow_implicit_subsection_one_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
         }
         parent_target = dc_replace(
             parent_target,
@@ -1294,7 +1293,11 @@ def try_lower_table_row_insert(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target), **table_row_insert_selector},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                **table_row_insert_selector,
+            },
         )
         return UKTableLoweringResult(handled=True)
 
@@ -1378,8 +1381,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 "entry_shape": (
                     "deictic_table_entry"
                     if str(table_row_insert_selector.get("source_payload_mode") or "")
@@ -1406,8 +1409,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 "entry_shape": "deictic_logical_table_entry_group",
                 **table_row_insert_selector,
             },
@@ -1433,8 +1436,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 **table_row_insert_selector,
             },
         )
@@ -1460,8 +1463,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 **table_row_insert_selector,
             },
         )
@@ -1489,8 +1492,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 **table_row_insert_selector,
             },
         )
@@ -1527,8 +1530,8 @@ def try_lower_table_row_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(target),
-                "containing_target": str(parent_target),
+                "original_target": legal_address_identity_token(target),
+                "containing_target": legal_address_identity_token(parent_target),
                 **table_row_insert_selector,
             },
         )
@@ -1583,8 +1586,8 @@ def try_lower_table_row_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "containing_target": str(parent_target),
+            "original_target": legal_address_identity_token(target),
+            "containing_target": legal_address_identity_token(parent_target),
             **table_row_insert_selector,
         },
     )
@@ -1703,7 +1706,11 @@ def try_lower_table_row_replace(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target), **table_row_replace_selector},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                **table_row_replace_selector,
+            },
         )
         return UKTableLoweringResult(handled=True)
 
@@ -1722,8 +1729,8 @@ def try_lower_table_row_replace(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "containing_target": str(parent_target),
+            "original_target": legal_address_identity_token(target),
+            "containing_target": legal_address_identity_token(parent_target),
             "replacement_row_count": len(source_table_payload.children),
             "source_column_only": source_following_context is not None,
             **table_row_replace_selector,
@@ -1831,7 +1838,7 @@ def try_lower_table_cell_child_list_insert(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "entry_shape": "table_child_structural_insert",
                 "payload_field": payload_field,
                 "payload_witness": _uk_table_selector_raw_detail(payload_value),
@@ -1903,8 +1910,8 @@ def try_lower_table_cell_child_list_insert(
         "rule_id": _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID,
         "selector_mode": "row_column_ordered_list_child",
         "target_ref": t_str,
-        "original_target": str(target),
-        "containing_target": str(parent_target),
+        "original_target": legal_address_identity_token(target),
+        "containing_target": legal_address_identity_token(parent_target),
         **table_entry_instruction,
     }
     _append_uk_effect_lowering_observation(
@@ -2031,8 +2038,8 @@ def try_lower_repeal_table_effect(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "original_target": str(target),
-                    "target": str(pseudo_definition_parent_target),
+                    "original_target": legal_address_identity_token(target),
+                    "target": legal_address_identity_token(pseudo_definition_parent_target),
                     "table_index": pseudo_definition_text_repeal.table_index,
                     "row_text": pseudo_definition_text_repeal.row_text,
                     "enactment_cell": pseudo_definition_text_repeal.enactment_cell,
@@ -2096,8 +2103,8 @@ def try_lower_repeal_table_effect(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "original_target": str(target),
-                    "target": str(pseudo_definition_parent_target),
+                    "original_target": legal_address_identity_token(target),
+                    "target": legal_address_identity_token(pseudo_definition_parent_target),
                     "match_count": pseudo_definition_text_repeal.match_count,
                 },
             )
@@ -2134,9 +2141,9 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
-                "text_target": str(parent_child_text_split.parent_target),
-                "structural_target": str(parent_child_text_split.structural_target),
+                "target": legal_address_identity_token(target),
+                "text_target": legal_address_identity_token(parent_child_text_split.parent_target),
+                "structural_target": legal_address_identity_token(parent_child_text_split.structural_target),
                 "text_selectors": parent_child_text_split.text_selectors,
                 "table_index": parent_child_text_split.table_index,
                 "row_text": parent_child_text_split.row_text,
@@ -2193,7 +2200,7 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "match_count": parent_child_text_split.match_count,
             },
         )
@@ -2238,8 +2245,8 @@ def try_lower_repeal_table_effect(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "target": str(target),
-                    "text_target": str(parent_target),
+                    "target": legal_address_identity_token(target),
+                    "text_target": legal_address_identity_token(parent_target),
                     "text_selector": repeal_table_structural_repeal.mixed_word_selector,
                     "table_index": repeal_table_structural_repeal.table_index,
                     "row_text": repeal_table_structural_repeal.row_text,
@@ -2296,7 +2303,7 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "table_index": repeal_table_structural_repeal.table_index,
                 "row_text": repeal_table_structural_repeal.row_text,
                 "enactment_cell": repeal_table_structural_repeal.enactment_cell,
@@ -2327,15 +2334,13 @@ def try_lower_repeal_table_effect(
             ),
         )
     if repeal_table_structural_repeal.recognized:
-        broad_container_target = str(
-            repeal_table_structural_repeal.broad_container_target or ""
-        ).strip()
+        broad_container_address = repeal_table_structural_repeal.broad_container_address
         if (
             repeal_table_structural_repeal.reason_code
             == "broad_container_repeal_requires_grouped_feed_compilation"
-            and broad_container_target
+            and broad_container_address is not None
             and _uk_target_is_descendant_of_broad_container(
-                target, broad_container_target
+                target, broad_container_address
             )
         ):
             _append_uk_effect_lowering_observation(
@@ -2354,13 +2359,18 @@ def try_lower_repeal_table_effect(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "table_index": repeal_table_structural_repeal.table_index,
                     "row_text": repeal_table_structural_repeal.row_text,
                     "enactment_cell": repeal_table_structural_repeal.enactment_cell,
                     "extent_cell": repeal_table_structural_repeal.extent_cell,
                     "enactment_match_basis": repeal_table_structural_repeal.enactment_match_basis,
-                    "broad_container_target": broad_container_target,
+                    "broad_container_target": legal_address_identity_token(
+                        broad_container_address
+                    ),
+                    "broad_container_address": legal_address_identity_token(
+                        broad_container_address
+                    ),
                 },
             )
             return UKTableBatchLoweringResult(
@@ -2392,7 +2402,7 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "match_count": repeal_table_structural_repeal.match_count,
                 "table_index": repeal_table_structural_repeal.table_index,
                 "row_text": repeal_table_structural_repeal.row_text,
@@ -2525,7 +2535,7 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "table_index": repeal_table_text_repeal.table_index,
                 "row_text": repeal_table_text_repeal.row_text,
                 "enactment_cell": repeal_table_text_repeal.enactment_cell,
@@ -2614,7 +2624,7 @@ def try_lower_repeal_table_effect(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "match_count": repeal_table_text_repeal.match_count,
                 "table_index": repeal_table_text_repeal.table_index,
                 "row_text": repeal_table_text_repeal.row_text,
@@ -2697,7 +2707,11 @@ def try_lower_table_column_entry_omission(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target), **selector},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                **selector,
+            },
         )
         return UKTableBatchLoweringResult(handled=True)
     if (
@@ -2708,7 +2722,7 @@ def try_lower_table_column_entry_omission(
         selector = {
             **selector,
             "allow_unique_descendant_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
             "table_carrier_recovery_rule": "uk_replay_table_carrier_anchor_filtered_descendant_table",
         }
     selector = bind_uk_table_cell_selector_source_witness(selector)
@@ -2727,8 +2741,8 @@ def try_lower_table_column_entry_omission(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "containing_target": str(parent_target),
+            "original_target": legal_address_identity_token(target),
+            "containing_target": legal_address_identity_token(parent_target),
             **selector,
         },
     )
@@ -2951,7 +2965,7 @@ def prepare_table_cell_text_patch_context(
         table_cell_selector = {
             **table_cell_selector,
             "allow_unique_descendant_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
             "table_carrier_recovery_rule": "uk_replay_table_carrier_anchor_filtered_descendant_table",
         }
     if (
@@ -2963,7 +2977,7 @@ def prepare_table_cell_text_patch_context(
         table_cell_selector = {
             **table_cell_selector,
             "allow_implicit_subsection_one_table": True,
-            "table_marker_parent_target": str(parent_target),
+            "table_marker_parent_target": legal_address_identity_token(parent_target),
         }
         parent_target = dc_replace(
             parent_target,
@@ -2988,7 +3002,11 @@ def prepare_table_cell_text_patch_context(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target), **table_cell_selector},
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(target),
+            **table_cell_selector,
+        },
         )
         return UKTableCellContext(handled=True, target=target)
 
@@ -3017,8 +3035,8 @@ def prepare_table_cell_text_patch_context(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "containing_target": str(parent_target),
+            "original_target": legal_address_identity_token(target),
+            "containing_target": legal_address_identity_token(parent_target),
             **table_cell_selector,
         },
     )

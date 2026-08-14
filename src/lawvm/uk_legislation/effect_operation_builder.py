@@ -6,6 +6,7 @@ import json
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.heading_facets import _CROSSHEADING_AND_STRUCTURAL_REPEAL_RULE
 from lawvm.uk_legislation.lowering_actions import _to_structural_action
 from lawvm.uk_legislation.provenance_notes import (
@@ -87,8 +88,12 @@ def build_lowered_operation_provenance(
         op_witness_rule_id = _UK_SOURCE_LABEL_CHANGING_SUBSTITUTION_RULE_ID
         label_change_note = {
             "rule_id": _UK_SOURCE_LABEL_CHANGING_SUBSTITUTION_RULE_ID,
-            "source_target": str(label_changing_substitution.source_target),
-            "replacement_target": str(label_changing_substitution.replacement_target),
+            "source_target": legal_address_identity_token(
+                label_changing_substitution.source_target
+            ),
+            "replacement_target": legal_address_identity_token(
+                label_changing_substitution.replacement_target
+            ),
             "source_ref": label_changing_substitution.source_ref,
             "replacement_ref": label_changing_substitution.replacement_ref,
         }

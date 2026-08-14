@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import (
@@ -210,16 +211,19 @@ def consumed_subject_root(subject_ids: Sequence[str]) -> str:
     return f"sha256:{_sha256(canonical)}"
 
 
-def build_record_to_dict(record: BuildRecord) -> dict[str, Any]:
+def build_record_to_dict(record: BuildRecord) -> dict[str, WireValue]:
     return {
         "build_id": record.build_id,
         "build_kind": record.build_kind,
         "schema": record.schema,
-        "artifact_ref": {
-            "artifact_type": record.artifact_ref.artifact_type,
-            "artifact_id": record.artifact_ref.artifact_id,
-            "content_hash": record.artifact_ref.content_hash,
-        },
+        "artifact_ref": to_wire_jsonable(
+            {
+                "artifact_type": record.artifact_ref.artifact_type,
+                "artifact_id": record.artifact_ref.artifact_id,
+                "content_hash": record.artifact_ref.content_hash,
+            },
+            path="BuildRecord.artifact_ref",
+        ),
         "consumption_instrumented": record.consumption_instrumented,
         "consumed_subject_count": record.consumed_subject_count,
         "consumed_subject_root": record.consumed_subject_root,
@@ -433,7 +437,7 @@ class BuildConsumptionEdgePayload:
         object.__setattr__(self, "time_scope", freeze_mapping(self.time_scope))
 
 
-def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, Any]:
+def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, WireValue]:
     return {
         "schema": payload.schema,
         "build_id": payload.build_id,
@@ -447,9 +451,21 @@ def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, A
         "policy_ids": list(payload.policy_ids),
         "profile_fingerprint": payload.profile_fingerprint,
         "source_bundle_hash": payload.source_bundle_hash,
-        "scope": dict(payload.scope),
-        "time_scope": dict(payload.time_scope),
+        "scope": _wire_mapping(payload.scope, path="BuildConsumptionEdgePayload.scope"),
+        "time_scope": _wire_mapping(
+            payload.time_scope,
+            path="BuildConsumptionEdgePayload.time_scope",
+        ),
     }
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project build-consumption evidence through the exact wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def consumption_edge(

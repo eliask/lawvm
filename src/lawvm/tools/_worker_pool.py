@@ -120,8 +120,13 @@ def managed_executor(
         kwargs["initargs"] = initargs
 
     executor = ProcessPoolExecutor(**kwargs)
+    terminated = False
 
     def _terminate() -> None:
+        nonlocal terminated
+        if terminated:
+            return
+        terminated = True
         # ``executor.shutdown`` can race with signal-handler-driven teardown
         # and raise acrossAsyncResult / BrokenProcessPool paths. Previously
         # ``except Exception: pass`` silently swallowed to a no-op
@@ -189,11 +194,13 @@ def managed_executor(
         raise
     finally:
         # Normal exit: clean shutdown (wait for in-flight work to finish).
-        # If _terminate() was already called (signal path) this is a no-op.
-        # Wrap in ``named_swallow`` so a shutdown failure during finally is
-        # witnessed (WARNING) rather than silently swallowed — AND let the
-        # ``finally`` block continue to unregister atexit/signal handlers so
-        # the process does not leak state.
+        # A signal path already performed non-waiting cancellation in
+        # ``_terminate``; waiting here would re-join every in-flight U.S. bench
+        # worker and make Ctrl-C/timeout teardown appear hung.  Wrap in
+        # ``named_swallow`` so a shutdown failure during finally is witnessed
+        # (WARNING) rather than silently swallowed — AND let the finally block
+        # continue to unregister atexit/signal handlers so the process does not
+        # leak state.
         #
         # log_emitter sanctioned (iter3 W2 §3.2 evidence-path audit):
         # this swallow fires in the ``finally`` of the managed-executor
@@ -204,18 +211,19 @@ def managed_executor(
         # use, the swallow stays on the inline ``emit=lambda`` (stderr WARNING
         # via ``_logger.warning``); per-statute evidence-ledger reach is
         # structurally not applicable.
-        with named_swallow(
-            rule_id="tools_worker_pool_cleanup_shutdown",
-            default=None,
-            jurisdiction=None,
-            clause_text=f"max_workers={workers} cleanup=normal-exit",
-            emit=lambda f: _logger.warning(
-                "named_swallow[%s] during finally executor.shutdown: %s",
-                f.detail.get("rule_id", ""),
-                f.detail.get("exception_message", ""),
-            ),
-        ):
-            executor.shutdown(wait=True)
+        if not terminated:
+            with named_swallow(
+                rule_id="tools_worker_pool_cleanup_shutdown",
+                default=None,
+                jurisdiction=None,
+                clause_text=f"max_workers={workers} cleanup=normal-exit",
+                emit=lambda f: _logger.warning(
+                    "named_swallow[%s] during finally executor.shutdown: %s",
+                    f.detail.get("rule_id", ""),
+                    f.detail.get("exception_message", ""),
+                ),
+            ):
+                executor.shutdown(wait=True)
         atexit.unregister(_terminate)
         signal.signal(signal.SIGTERM, old_sigterm)
         signal.signal(signal.SIGINT, old_sigint)

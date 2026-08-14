@@ -676,6 +676,7 @@ _UK_TABLE_HEADER_CONTAINERS = frozenset({"thead"})
 _UK_TABLE_TRANSPARENT_CONTAINERS = frozenset({"tgroup", "tbody", "tfoot"})
 _UK_SCHEDULE_LIST_ENTRY_RULE_ID = "uk_schedule_list_entry_preserved"
 _UK_NON_SCHEDULE_LIST_ENTRY_RULE_ID = "uk_non_schedule_list_entry_preserved"
+_UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID = "uk_schedule_post_child_tail_preserved"
 _UK_CONTAINER_NUMBER_INFERRED_RULE_ID = "uk_container_number_inferred_from_source_uri"
 _UK_BLOCK_AMENDMENT_TABLE_RULE_ID = "uk_block_amendment_table_preserved"
 _UK_SCHEDULE_ENTRY_TRANSPARENT_TAGS = frozenset(
@@ -2068,6 +2069,89 @@ def _parse_pblock(el, context, force_active=False, pit_date=None, is_eur=False):
     title = _text_content(el.find(f"./{{{_LEG_NS}}}Title"))
     attrs = _collect_source_attrs(el)
     children = _parse_children(el, context, force_active, pit_date, is_eur)
+    if context == "schedule" and title.strip().casefold() == "definitions":
+        # Schedule definition lists are encoded as a Definitions crossheading
+        # containing source-preserved schedule entries rather than the body
+        # ``UnorderedList Class=Definition`` carrier.  Promote the source-owned
+        # term facts into the same typed marker used by body definition lists;
+        # replay may then prove a unique local alphabetical boundary without
+        # rescanning rendered schedule text.  Require every child to carry a
+        # quoted definition term so a mixed crossheading cannot be widened by
+        # this marker.
+        marked_children: list[IRNode] = []
+        unmarked_children = 0
+        for child in children:
+            term = _definition_term_from_intro(child.text or "")
+            if not term:
+                # A small number of historical CLML definition lists split a
+                # single entry across adjacent ListItems (the continuation
+                # has no quoted term).  Preserve those children unchanged and
+                # retain their count as source evidence; they must not block
+                # a typed insertion whose unique alphabetical boundary is
+                # proved by the remaining named terms.
+                unmarked_children += 1
+                marked_children.append(child)
+                continue
+            child_attrs = dict(child.attrs)
+            child_attrs["definition_term"] = term
+            child_attrs["source_definition_list_rule_id"] = (
+                _UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID
+            )
+            marked_children.append(dataclasses.replace(child, attrs=child_attrs))
+        marked_term_count = sum(
+            1 for child in marked_children if child.attrs.get("definition_term")
+        )
+        all_schedule_entries = all(
+            child.attrs.get("source_rule_id") == _UK_SCHEDULE_LIST_ENTRY_RULE_ID
+            for child in children
+        )
+        if marked_term_count >= 2 and all_schedule_entries:
+            attrs["source_rule_id"] = _UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID
+            attrs["source_definition_list_class"] = "Definition"
+            attrs["source_definition_list_rule_id"] = (
+                _UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID
+            )
+            if unmarked_children:
+                attrs["source_definition_list_unmarked_child_count"] = str(
+                    unmarked_children
+                )
+            children = marked_children
+    if context == "schedule":
+        # A schedule crossheading can contain a single ``P`` whose structural
+        # children are the labelled definitions and whose trailing ``Text`` is
+        # a separate, unlabelled legal entry.  The generic child parser owns
+        # the labelled provisions but historically dropped that post-child
+        # text.  Preserve it as a typed schedule-entry carrier so later
+        # source-anchored amendments can resolve the entry without reparsing
+        # raw XML or silently widening to the last labelled child.
+        tail_entries: list[IRNode] = []
+        for paragraph in el:
+            if _tag(paragraph) != "P":
+                continue
+            post_child_tail = _post_child_local_text_tail(paragraph)
+            if not post_child_tail:
+                continue
+            has_structural_child = any(
+                _tag(child).lower() in _UK_SCHEDULE_ENTRY_BLOCKING_TAGS
+                for child in paragraph
+            )
+            if not has_structural_child:
+                continue
+            tail_entries.append(
+                IRNode(
+                    kind=IRNodeKind.SCHEDULE_ENTRY,
+                    label=None,
+                    text=post_child_tail,
+                    attrs={
+                        "source_rule_id": _UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID,
+                        "source_tag": "P",
+                        "source_ordinal": str(len(children) + len(tail_entries) + 1),
+                        "source_context": "schedule_post_child_tail",
+                        "source_parent_id": str(el.get("id") or el.get("eId") or ""),
+                    },
+                )
+            )
+        children.extend(tail_entries)
     return IRNode(
         kind=IRNodeKind.CROSSHEADING,
         label=None,
@@ -2126,6 +2210,7 @@ _SOURCE_PARSE_OBSERVATION_RULE_IDS = frozenset(
         _UK_CONTAINER_NUMBER_INFERRED_RULE_ID,
         _UK_SCHEDULE_LIST_ENTRY_RULE_ID,
         _UK_NON_SCHEDULE_LIST_ENTRY_RULE_ID,
+        _UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID,
         _UK_BLOCK_AMENDMENT_TABLE_RULE_ID,
     }
 )

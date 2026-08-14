@@ -1083,7 +1083,7 @@ def cmd_body_pairing(args) -> None:
                 continue
 
             if emit_json:
-                all_results.append(r.to_dict())
+                all_results.append(dict[str, object](r.to_dict()))
             else:
                 status_parts = []
                 if r.claimed_foreign > 0:

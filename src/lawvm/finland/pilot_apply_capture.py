@@ -439,6 +439,7 @@ def _owned_binding(binding: ResolverBinding) -> ResolverBinding:
         fallback_rule_id=binding.fallback_rule_id,
         rejection_reasons=tuple(binding.rejection_reasons),
         finding_refs=tuple(binding.finding_refs),
+        candidate_set=binding.candidate_set,
         detail=dict(binding.detail),
     )
 

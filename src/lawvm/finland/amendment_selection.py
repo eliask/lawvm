@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal, NamedTuple, TypedDict
 
 import lxml.etree as etree
 
@@ -20,6 +20,7 @@ from lawvm.corpus_store import CorpusStore
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corrigendum import (
     AmendmentSourceCorrectionEvidence,
+    AmendmentSourceCorrectionEvidenceProjection,
     apply_amendment_source_corrections,
 )
 from lawvm.finland.corpus import (
@@ -43,6 +44,7 @@ from lawvm.finland.effective_date_authority import (
     admit_cross_source_commencement_trigger,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
+    FixedEntryIntoForceQualificationProjection,
     qualify_fixed_entry_into_force_authority,
     project_fixed_entry_into_force_qualification,
     validate_legacy_compatibility_temporal_result,
@@ -50,6 +52,53 @@ from lawvm.finland.effective_date_authority import (
 
 
 ReplaySelectionMode = Literal["official_consolidation", "legal_pit"]
+
+
+class AmendmentSelectionRecord(TypedDict):
+    """Named replay-plan projection for one selected amendment.
+
+    This is a compatibility/read-model carrier, not a second replay kernel.
+    The selection phase owns the fields and their source-qualified temporal
+    projections; replay consumers may inspect the mapping shape without
+    widening the phase boundary back to ``dict[str, object]``.
+    """
+
+    sequence: int
+    source_parent_id: str
+    statute_id: str
+    title: str
+    effective_date: str
+    effective_date_step: str
+    effective_date_qualification: FixedEntryIntoForceQualificationProjection | None
+    source_correction_evidence: AmendmentSourceCorrectionEvidenceProjection | None
+    rejected_source_correction_evidence: AmendmentSourceCorrectionEvidenceProjection | None
+    issue_date: str
+    sort_mode: ReplaySelectionMode
+    included: bool
+    selection_basis: str
+    edge_kind: str
+
+
+class AmendmentSelectionResolution(NamedTuple):
+    """Named compatibility result for the selection-to-replay handoff.
+
+    The historical adapter returned ``(records, cutoff_date, oracle_version)``.
+    NamedTuple's generated compatibility iterator preserves precise legacy
+    unpacking for existing tools and injected tests, while the producer and
+    typed replay seam use named fields so semantic meaning is not carried by
+    an untyped tuple.  The selection result remains typed before this explicit
+    legacy list projection.
+    """
+
+    records: list[dict[str, Any]]
+    cutoff_date: dt.date | None
+    oracle_version_amendment_id: str | None
+
+
+AmendmentSelectionResolutionLike = (
+    AmendmentSelectionResolution
+    | tuple[list[dict[str, Any]], dt.date | None, str | None]
+)
 
 # Conservation (Audit C): a candidate the cutoff/oracle-version filter excludes
 # from the replay plan is rejected with this reason rather than silently dropped.
@@ -240,7 +289,7 @@ class ApplicableAmendmentSelection:
     source-pathology drops (missing source bytes) as before.
     """
 
-    records: tuple[dict[str, object], ...]
+    records: tuple[AmendmentSelectionRecord, ...]
     cutoff_date: dt.date | None
     oracle_version_amendment_id: str | None
     residuals: tuple[AmendmentSourcePathology, ...] = ()
@@ -340,7 +389,7 @@ def resolve_applicable_amendment_records(
     *,
     residuals_out: list[AmendmentSourcePathology] | None = None,
     apply_source_corrections: bool = True,
-) -> tuple[list[dict[str, object]], dt.date | None, str | None]:
+) -> AmendmentSelectionResolution:
     """Backward-shaped tuple adapter for replay-plan callers.
 
     Conservation (AGENTS.md §1.8): the tuple shape is preserved for the many
@@ -378,7 +427,11 @@ def resolve_applicable_amendment_records(
             )
             for rejected in selection.out_of_scope
         )
-    return list(selection.records), selection.cutoff_date, selection.oracle_version_amendment_id
+    return AmendmentSelectionResolution(
+        records=[dict(record) for record in selection.records],
+        cutoff_date=selection.cutoff_date,
+        oracle_version_amendment_id=selection.oracle_version_amendment_id,
+    )
 
 
 def _read_amendment_candidates(
@@ -818,7 +871,7 @@ def _record_for_candidate(
     mode: ReplaySelectionMode,
     parent_id: str,
     selection_basis: str,
-) -> dict[str, object]:
+) -> AmendmentSelectionRecord:
     return {
         "sequence": sequence,
         # The selected amendment id is not, by itself, a source-account

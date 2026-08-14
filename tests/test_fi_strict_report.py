@@ -713,6 +713,16 @@ def test_format_report_verbose_prefers_typed_provenance_tags() -> None:
     assert "normalize_item_like_target" in out
 
 
+def test_compiled_op_display_tag_rejects_malformed_provenance_wire() -> None:
+    """The report adapter fails closed instead of treating a list as provenance."""
+    assert (
+        strict_report._compiled_op_display_tag(
+            {"provenance": ["not-a-provenance-mapping"]}, is_recovered=False
+        )
+        == "canonical"
+    )
+
+
 def test_format_report_verbose_ignores_legacy_resolution_hint_tags() -> None:
     cr = {
         "statute_id": "2001/1234",

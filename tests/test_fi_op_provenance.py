@@ -10,17 +10,25 @@ tests cover the type's own semantics and the strict-disposition retirement.
 
 from __future__ import annotations
 
+from typing import cast
+
 from lawvm.core.compile_result import StrictProfile
 from lawvm.finland.op_provenance import (
     AcceptanceMode,
     ConfidenceTier,
     Parsed,
+    ProvenanceBag,
     RecognitionCoverage,
     RecognizerId,
     Recovered,
     RecoverySurface,
+    SerializedProvenance,
     admits,
+    deserialize_provenance,
     mode_for,
+    serialize_provenance,
+    serialized_bag_tags,
+    serialized_provenance_bag,
 )
 from lawvm.finland.recovery_authorization_registry import (
     RECOVERY_AUTHORIZATION_RULES,
@@ -258,6 +266,7 @@ def test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags() -> Non
         "rebase_sparse_stale_predecessor",
         "numbered_table_xml_subsection_offset",
         "follow_same_wave_migration",
+        "preserve_same_wave_insert_descendant",
         # scope_provenance_tags serialized + closed read/write set.
         "chapter_scope_from_unique_live_section",
         "chapter_scope_from_base_unique_section",
@@ -266,6 +275,8 @@ def test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags() -> Non
         "chapter_scope_from_explicit_chunk",
         "chapter_scope_from_preamble",
         "chapter_scope_from_same_amendment_stem",
+        "chapter_scope_from_letter_suffix_stem_host",
+        "operation_source_part_scope_without_chapter",
         "grouped_chapter_scope",
         "grouped_part_scope",
         "chapter_seed",
@@ -478,3 +489,43 @@ def test_amendment_op_provenance_is_replace_durable() -> None:
     plain = AmendmentOp(target_unit_kind="section", target_section="7")
     assert plain.provenance is None
     assert dc_replace(plain, op_id="x").provenance is None
+
+
+def test_serialized_provenance_wire_carrier_round_trips_bag_views() -> None:
+    """The named wire carrier preserves typed provenance and derived bags."""
+    provenance = Recovered(
+        surface=RecoverySurface.BODY,
+        recognizer_ids=frozenset(
+            {
+                RecognizerId.EXTRACTION_FALLBACK_HEURISTIC,
+                RecognizerId.NORMALIZE_ITEM_LIKE_TARGET,
+                RecognizerId.SCOPE_FROM_PREAMBLE,
+            }
+        ),
+        tier=ConfidenceTier.HEURISTIC,
+        coverage=RecognitionCoverage(recognized_spans=((1, 4),), skipped_spans=((4, 6),)),
+        from_fallback_provenance=True,
+    )
+
+    serialized = serialize_provenance(provenance)
+    assert serialized is not None
+    wire: SerializedProvenance = serialized
+    assert deserialize_provenance(wire) == provenance
+    assert serialized_provenance_bag(wire, ProvenanceBag.EXTRACTION) == (
+        "extraction_fallback_heuristic",
+    )
+    assert serialized_bag_tags(wire, ProvenanceBag.TARGET_GUESSING) == (
+        "normalize_item_like_target",
+    )
+    assert serialized_provenance_bag(wire, ProvenanceBag.SCOPE) == (
+        "chapter_scope_from_preamble",
+    )
+
+
+def test_serialized_provenance_reader_fails_closed_for_malformed_wire() -> None:
+    """Malformed projection input stays an absent provenance, never a guess."""
+    assert deserialize_provenance(None) is None
+    assert deserialize_provenance({}) is None
+    malformed = cast(SerializedProvenance, ["not-a-mapping"])
+    assert deserialize_provenance(malformed) is None
+    assert serialized_bag_tags(None, ProvenanceBag.EXTRACTION) == ()

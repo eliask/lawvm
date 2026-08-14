@@ -5,6 +5,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
 from lawvm.uk_legislation.source_definition_context import (
     _source_definition_term_from_local_ancestor_context,
@@ -364,7 +365,7 @@ def source_definition_child_structural_sibling_insert(
                     "subsection": subsection_label,
                     "definition_term": " ".join(unsupported_match.group("term").split()).strip(),
                     "anchor_label": anchor_label,
-                    "anchor_target": str(
+                    "anchor_target": legal_address_identity_token(
                         LegalAddress(path=(*target_path, ("item", anchor_label)))
                     ),
                     "payloads": tuple(
@@ -376,7 +377,7 @@ def source_definition_child_structural_sibling_insert(
                                 if subsection_label
                                 else f"s. {section_label}({payload['label']})"
                             ),
-                            "target": str(
+                            "target": legal_address_identity_token(
                                 LegalAddress(path=(*target_path, ("item", payload["label"])))
                             ),
                         }
@@ -434,7 +435,9 @@ def source_definition_child_structural_sibling_insert(
             "definition_term": " ".join(row_match.group("term").split()).strip(),
             "anchor_label": anchor_label,
             "tail_connector": row_match.group("connector").strip().lower(),
-            "anchor_target": str(LegalAddress(path=(*target_path, ("item", anchor_label)))),
+            "anchor_target": legal_address_identity_token(
+                LegalAddress(path=(*target_path, ("item", anchor_label)))
+            ),
             "payloads": tuple(
                 {
                     "label": payload["label"],
@@ -444,7 +447,9 @@ def source_definition_child_structural_sibling_insert(
                         if subsection_label
                         else f"s. {section_label}({payload['label']})"
                     ),
-                    "target": str(LegalAddress(path=(*target_path, ("item", payload["label"])))),
+                    "target": legal_address_identity_token(
+                        LegalAddress(path=(*target_path, ("item", payload["label"])))
+                    ),
                 }
                 for payload in payloads
             ),
@@ -519,7 +524,9 @@ def source_definition_child_structural_sibling_insert(
             "subsection": subsection_label,
             "definition_term": " ".join(explicit_row_match.group("term").split()).strip(),
             "anchor_label": anchor_label,
-            "anchor_target": str(LegalAddress(path=(*target_path, ("item", anchor_label)))),
+            "anchor_target": legal_address_identity_token(
+                LegalAddress(path=(*target_path, ("item", anchor_label)))
+            ),
             "payloads": tuple(
                 {
                     "label": payload["label"],
@@ -529,7 +536,9 @@ def source_definition_child_structural_sibling_insert(
                         if subsection_label
                         else f"s. {section_label}({payload['label']})"
                     ),
-                    "target": str(LegalAddress(path=(*target_path, ("item", payload["label"])))),
+                    "target": legal_address_identity_token(
+                        LegalAddress(path=(*target_path, ("item", payload["label"])))
+                    ),
                 }
                 for payload in payloads
             ),
@@ -591,7 +600,9 @@ def source_definition_child_structural_sibling_insert(
         "subsection": subsection_label,
         "definition_term": definition_term,
         "anchor_label": anchor_label,
-        "anchor_target": str(LegalAddress(path=(*target_path, ("item", anchor_label)))),
+        "anchor_target": legal_address_identity_token(
+            LegalAddress(path=(*target_path, ("item", anchor_label)))
+        ),
         "payloads": tuple(
             {
                 "label": payload["label"],
@@ -601,7 +612,9 @@ def source_definition_child_structural_sibling_insert(
                     if subsection_label
                     else f"s. {section_label}({payload['label']})"
                 ),
-                "target": str(LegalAddress(path=(*target_path, ("item", payload["label"])))),
+                "target": legal_address_identity_token(
+                    LegalAddress(path=(*target_path, ("item", payload["label"])))
+                ),
             }
             for payload in payloads
         ),

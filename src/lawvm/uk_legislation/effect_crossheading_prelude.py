@@ -9,12 +9,14 @@ from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_AND_STRUCTURAL_REPEAL_RULE,
     _CROSSHEADING_AND_STRUCTURAL_REPLACEMENT_SPLIT_RULE,
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _CROSSHEADING_TARGET_REPLACEMENT_RULE,
+    _CROSSHEADING_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RULE,
     _CROSSHEADING_SOURCE_PARENT_GOVERNING_WORDS_SUBSTITUTION_RULE,
     _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
     _CROSSHEADING_SOURCE_PARENT_TAIL_SUBSTITUTION_RULE,
@@ -69,6 +71,23 @@ class UKCrossheadingContext:
     text_patch_fragment: Optional[dict[str, str]]
     compound_heading_text: Optional[str]
     group_repeal_selector: Optional[dict[str, Any]]
+
+
+# The parent list is the semantic owner of the quoted substitution; a CLML
+# child row may carry only ``the italic heading before section N``.  Keep the
+# outer curly quote as the delimiter so an internal curly apostrophe remains
+# part of the typed replacement.  The bounded body and phrase-family
+# alternatives prevent a broad ancestor from becoming an implicit source of
+# authority.
+_CROSSHEADING_SOURCE_PARENT_FOLLOWING_SUBSTITUTION_RE = re.compile(
+    r"\bIn\s+(?:the\s+following\s+(?:provisions|enactments)|"
+    r"each\s+of\s+the\s+following\s+(?:places|provisions))\b"
+    r".{0,1200}?\bfor\s+(?:(?:the\s+)?words?\s+)?"
+    r"“(?P<original>[^”]{1,500})”\s+"
+    r"(?:there\s+(?:is|are|shall\s+be)\s+substituted|substitute)\s+"
+    r"“(?P<replacement>[^”]{1,500})”",
+    flags=re.I | re.S,
+)
 
 
 def build_crossheading_context(
@@ -126,6 +145,12 @@ def build_crossheading_context(
         text_patch_fragment = _crossheading_metadata_target_deictic_text_patch_fragment(
             extracted_text,
             target,
+        )
+    if text_patch_fragment is None and action == "replace" and is_crossheading:
+        text_patch_fragment = _crossheading_source_parent_following_substitution_text_patch_fragment(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=extracted_text,
         )
     if text_patch_fragment is None and action == "replace" and is_crossheading:
         text_patch_fragment = _crossheading_source_parent_reference_text_patch_fragment(
@@ -220,11 +245,51 @@ def _crossheading_source_parent_reference_text_patch_fragment(
         replacement = " ".join(match.group("replacement").split()).strip()
         if not original or not replacement:
             return None
+        source_parent_id = str(
+            ancestor.get("id")
+            or next((candidate.get("id") for candidate in ancestors if candidate.get("id")), "")
+        )
+        return {
+            "original": original,
+            "replacement": replacement,
+            "source_parent_id": source_parent_id,
+            "rule_id": _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
+        }
+    return None
+
+
+def _crossheading_source_parent_following_substitution_text_patch_fragment(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+) -> Optional[dict[str, str]]:
+    """Resolve a heading child from a parent following-places substitution."""
+    child_text = " ".join((extracted_text or "").split())
+    if not _crossheading_child_text_names_following_paragraph(child_text):
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
+    for ancestor in ancestors:
+        parent_text = _source_lead_text_before_subordinate_rows(ancestor)
+        if not parent_text:
+            continue
+        if "following" not in parent_text.lower() or "substitut" not in parent_text.lower():
+            continue
+        match = _CROSSHEADING_SOURCE_PARENT_FOLLOWING_SUBSTITUTION_RE.search(parent_text)
+        if match is None:
+            continue
+        original = " ".join(match.group("original").split()).strip()
+        replacement = " ".join(match.group("replacement").split()).strip()
+        if not original or not replacement:
+            return None
         return {
             "original": original,
             "replacement": replacement,
             "source_parent_id": str(ancestor.get("id") or ""),
-            "rule_id": _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
+            "rule_id": _CROSSHEADING_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RULE,
+            "source_context": "source_parent_following_provisions_substitution",
         }
     return None
 
@@ -494,7 +559,7 @@ def refine_crossheading_or_heading_facet_target(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(refined_target),
+                "target": legal_address_identity_token(refined_target),
                 "replacement_text_preview": crossheading_replacement_text[:200],
             },
         )
@@ -502,6 +567,7 @@ def refine_crossheading_or_heading_facet_target(
         refined_target = replace(refined_target, special=FacetKind.HEADING)
         fragment_rule_id = str(crossheading_text_patch_fragment.get("rule_id") or "")
         source_parent_rule = fragment_rule_id in {
+            _CROSSHEADING_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RULE,
             _CROSSHEADING_SOURCE_PARENT_GOVERNING_WORDS_SUBSTITUTION_RULE,
             _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
             _CROSSHEADING_SOURCE_PARENT_TAIL_SUBSTITUTION_RULE,
@@ -546,7 +612,7 @@ def refine_crossheading_or_heading_facet_target(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(refined_target),
+                "target": legal_address_identity_token(refined_target),
                 "source_parent_id": str(crossheading_text_patch_fragment.get("source_parent_id") or ""),
                 "source_context": str(crossheading_text_patch_fragment.get("source_context") or ""),
                 "source_governed_paragraph_label": str(
@@ -635,7 +701,10 @@ def refine_crossheading_or_heading_facet_target(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={"target_ref": t_str, "target": str(refined_target)},
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(refined_target),
+        },
     )
     return refined_target
 
@@ -697,8 +766,8 @@ def build_crossheading_compound_heading_op(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "structural_target": str(target),
-            "heading_target": str(heading_target),
+            "structural_target": legal_address_identity_token(target),
+            "heading_target": legal_address_identity_token(heading_target),
             "replacement_text_preview": replacement_text[:200],
         },
     )

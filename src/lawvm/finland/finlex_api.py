@@ -693,7 +693,7 @@ def sync_changes(
     doc_type: str = "statute-consolidated",
     dry_run: bool = False,
     verbose: bool = False,
-) -> dict[str, Any]:
+) -> dict[str, int]:
     """Incremental sync: fetch all changes since datetime, store in archive.
 
     Args:

@@ -32,7 +32,9 @@ from lawvm.finland.morphology.api import MorphCase
 
 
 def _outcomes(text: str) -> tuple[GroupRoleBinding | GroupRoleResidue, ...]:
-    return bind_roles_for_clause(parse_clause(text).surface_clause)
+    parsed = parse_clause(text)
+    assert parsed.surface_clause is not None
+    return bind_roles_for_clause(parsed.surface_clause)
 
 
 def _bindings(text: str) -> list[GroupRoleBinding]:
@@ -220,5 +222,6 @@ def test_additive_does_not_touch_parsed_ops() -> None:
     text = "kumotaan 3 §, korvataan 4 § uudella säännöksellä ja lisätään uusi 5 §"
     result = parse_clause(text)
     ops_before = list(result.parsed_ops)
+    assert result.surface_clause is not None
     _ = bind_roles_for_clause(result.surface_clause)
     assert list(result.parsed_ops) == ops_before

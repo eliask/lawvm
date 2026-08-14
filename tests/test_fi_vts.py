@@ -243,6 +243,81 @@ def test_extract_voimaantulo_repeals_single_section() -> None:
     assert op.scope_confidence.is_explicit is True
 
 
+def test_extract_voimaantulo_repeals_active_voice_inline_clause() -> None:
+    """Older Finlex body clauses use active ``kumoaa`` rather than ``kumotaan``."""
+    xml = _vts_xml("28 §.").replace(
+        b"T\xc3\xa4ll\xc3\xa4 lailla kumotaan",
+        b"T\xc3\xa4m\xc3\xa4 laki kumoaa",
+    )
+
+    ops = extract_voimaantulo_repeals(xml, "1979/925")
+
+    assert [(op.target_cols.target_section, op.op_type) for op in ops] == [
+        ("28", "REPEAL")
+    ]
+
+
+def test_extract_voimaantulo_repeals_active_voice_sibling_marker_list() -> None:
+    """The historical marker-subsection/list-subsection shape stays structural."""
+    xml = (
+        f'<act xmlns="{_AKN_NS}">'
+        f"  <body>"
+        f'    <section eId="sec_14"><num>14 §.</num>'
+        f'      <subsection eId="sec_14__subsec_3"><content>'
+        f"        <p>Tämä laki kumoaa:</p>"
+        f"      </content></subsection>"
+        f'      <subsection eId="sec_14__subsec_4">'
+        f'        <paragraph eId="sec_14__subsec_4__para_1"><num>1)</num><content>'
+        f"          <p>valtioneuvoston jäsenten palkkiosta annetun lain (229/55) 2 §:n;</p>"
+        f"        </content></paragraph>"
+        f"      </subsection>"
+        f"    </section>"
+        f"  </body>"
+        f"</act>"
+    ).encode()
+
+    ops = extract_voimaantulo_repeals(xml, "1955/229")
+
+    assert [(op.target_cols.target_section, op.target_cols.target_paragraph) for op in ops] == [
+        ("2", None)
+    ]
+
+
+def test_extract_voimaantulo_repeals_active_subordinate_clause_is_not_a_repeal() -> None:
+    """A parent citation before active ``kumoaa`` remains non-authorizing prose."""
+    xml = (
+        f'<act xmlns="{_AKN_NS}">'
+        f"  <body>"
+        f'    <section eId="sec_52"><num>52 §</num>'
+        f'      <subsection eId="sec_52__subsec_1">'
+        f'        <paragraph eId="sec_52__subsec_1__para_1"><num>1)</num><content>'
+        f"          <p>lain (201/1994) 2 §:ää sovelletaan, jos tuomioistuin kumoaa päätöksen.</p>"
+        f"        </content></paragraph>"
+        f"      </subsection>"
+        f"    </section>"
+        f"  </body>"
+        f"</act>"
+    ).encode()
+
+    assert extract_voimaantulo_repeals(xml, "1994/201") == []
+
+
+def test_extract_voimaantulo_repeals_active_voice_real_corpus_1958_170() -> None:
+    """1958/170 §14's explicit list repeals 1955/229 §2."""
+    xml = get_corpus_store().read_source("1958/170")
+    if xml is None:
+        return
+
+    ops = extract_voimaantulo_repeals(xml, "1955/229")
+
+    assert any(
+        op.target_cols.target_section == "2"
+        and op.target_cols.target_paragraph is None
+        and op.voimaantulo_repeal
+        for op in ops
+    )
+
+
 def test_extract_voimaantulo_repeals_comma_list_of_sections() -> None:
     xml = _vts_xml("64, 66, 68 ja 69 §.")
     ops = extract_voimaantulo_repeals(xml, "1979/925")

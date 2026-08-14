@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows
@@ -16,6 +17,56 @@ _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "payload_completeness_as_mutation_boundary_proof",
     "elaborated_op_count_as_canonical_effect_proof",
 )
+
+
+class PayloadCompletenessWitnessWire(TypedDict):
+    kind: str
+    reasons: list[str]
+    tail_policy: str
+    detail: dict[str, WireValue]
+
+
+class SlotBindingWire(TypedDict):
+    binding_id: str
+    source_slot_id: str
+    target_slot_id: str
+    binding_status: str
+    operation_id: str
+    binding_rule_id: str
+    detail: dict[str, WireValue]
+
+
+class SlotBindingReportWire(TypedDict):
+    subject_id: str
+    jurisdiction: str
+    owner_phase: str
+    binding_status: str
+    completeness_kind: str
+    binding_count: int
+    bindings: list[SlotBindingWire]
+    unassigned_source_slots: list[str]
+    unfilled_target_slots: list[str]
+    detail: dict[str, WireValue]
+
+
+class PayloadElaborationResultWire(TypedDict):
+    result_id: str
+    jurisdiction: str
+    owner_phase: str
+    elaboration_status: str
+    payload_surface_kind: str
+    completeness_kind: str
+    elaborated_op_count: int
+    rejected_op_count: int
+    source_pathology_count: int
+    observation_count: int
+    payload_completeness: PayloadCompletenessWitnessWire | None
+    slot_binding_report: SlotBindingReportWire | None
+    effect_execution_authorization: bool
+    authorization_status: str
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,12 +94,12 @@ class PayloadCompletenessWitness:
             raise ValueError("PayloadCompletenessWitness.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> PayloadCompletenessWitnessWire:
         return {
             "kind": self.kind,
             "reasons": list(self.reasons),
             "tail_policy": self.tail_policy,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="PayloadCompletenessWitness.detail"),
         }
 
 
@@ -83,7 +134,7 @@ class SlotBinding:
             raise ValueError("SlotBinding.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> SlotBindingWire:
         return {
             "binding_id": self.binding_id,
             "source_slot_id": self.source_slot_id,
@@ -91,7 +142,7 @@ class SlotBinding:
             "binding_status": self.binding_status,
             "operation_id": self.operation_id,
             "binding_rule_id": self.binding_rule_id,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SlotBinding.detail"),
         }
 
 
@@ -149,7 +200,7 @@ class SlotBindingReport:
             raise ValueError("SlotBindingReport.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> SlotBindingReportWire:
         return {
             "subject_id": self.subject_id,
             "jurisdiction": self.jurisdiction,
@@ -160,7 +211,7 @@ class SlotBindingReport:
             "bindings": [binding.to_dict() for binding in self.bindings],
             "unassigned_source_slots": list(self.unassigned_source_slots),
             "unfilled_target_slots": list(self.unfilled_target_slots),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SlotBindingReport.detail"),
         }
 
 
@@ -258,7 +309,7 @@ class PayloadElaborationResult:
             raise ValueError("PayloadElaborationResult.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> PayloadElaborationResultWire:
         return {
             "result_id": self.result_id,
             "jurisdiction": self.jurisdiction,
@@ -282,7 +333,10 @@ class PayloadElaborationResult:
             "authorization_status": self.authorization_status,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="PayloadElaborationResult.detail",
+            ),
         }
 
 
@@ -576,11 +630,8 @@ def _nonnegative_int(field_name: str, value: Any) -> int:
     return value
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

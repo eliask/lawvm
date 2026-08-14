@@ -9,7 +9,10 @@ from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_types import FacetKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.affecting_act_commencement import _normalize_schedule_part_label
 from lawvm.uk_legislation.affecting_class import (
@@ -165,6 +168,14 @@ _UK_REPEAL_TABLE_STRUCTURAL_TERM_RE = re.compile(
     r"\b(?:part|parts|chapter|chapters|section|sections|schedule|schedules|paragraph|paragraphs|"
     r"subsection|subsections|sub-?paragraph|sub-?paragraphs)\b"
 )
+_UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE = re.compile(
+    r"\bparagraphs?\s+"
+    r"(?P<parent>\d+[a-z]?)\s*\(\s*(?P<start>[0-9a-z]+)\s*\)"
+    r"\s*(?:to|-|–|—)\s*"
+    r"(?:(?P<end_parent>\d+[a-z]?)\s*)?"
+    r"\(\s*(?P<end>[0-9a-z]+)\s*\)",
+    flags=re.I,
+)
 _UK_SCHEDULE_WORD_RE = re.compile(r"\b(?:schedule|schedules|sch|schs)\b\.?")
 _UK_SCHEDULE_SEGMENT_BOUNDARY_RE = re.compile(
     r"\b(?:part|pt|section|sections|s|paragraph|paragraphs|para|paras)\b\.?|;"
@@ -213,6 +224,12 @@ _UK_REPEAL_TABLE_PARENT_CHILD_TEXT_REPEAL_SPLIT_RULE_ID = (
     "uk_effect_repeal_table_parent_child_text_repeal_split"
 )
 _UK_DEFINITION_SELECTOR_SEPARATOR = "\x1f"
+_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID = (
+    "uk_effect_schedule_terminology_table_word_substitution"
+)
+_UK_SCHEDULE_TERMINOLOGY_DEFINITION_TARGET_REFINED_RULE_ID = (
+    "uk_effect_schedule_terminology_definition_entry_target_refined"
+)
 # Routed through the sound required-literal prefilter: this is `.search`ed over
 # repeal-table clause text that usually contains no "definition of"/"entry for"
 # phrase, so the prefilter short-circuits those misses. Sound (no false negatives),
@@ -340,6 +357,8 @@ class _UKTableDrivenWordSubstitution:
     match_count: int = 0
     table_index: int = -1
     row_text: str = ""
+    rule_id: str = "uk_effect_corresponding_table_entry_word_substitution"
+    target: Optional[LegalAddress] = None
 
 
 @dataclass(frozen=True)
@@ -351,6 +370,7 @@ class UKTableWordSubstitutionLowering:
     fragment_subs: Optional[list[dict[str, str]]]
     op_text_match: Optional[str]
     op_text_replacement: Optional[str]
+    target: Optional[LegalAddress] = None
 
 
 @dataclass(frozen=True)
@@ -532,8 +552,12 @@ class _UKRepealTableSourceTargetRecovery:
     def as_detail(self) -> dict[str, Any]:
         return {
             "source_target_recovery_rule_id": self.rule_id,
-            "source_target_recovery_original": str(self.original_target),
-            "source_target_recovery_replay": str(self.replay_target),
+            "source_target_recovery_original": legal_address_identity_token(
+                self.original_target
+            ),
+            "source_target_recovery_replay": legal_address_identity_token(
+                self.replay_target
+            ),
         }
 
 
@@ -549,6 +573,7 @@ class _UKRepealTableStructuralRepeal:
     extent_cell: str = ""
     enactment_match_basis: str = ""
     broad_container_target: str = ""
+    broad_container_address: Optional[LegalAddress] = None
     mixed_word_selector: str = ""
 
 
@@ -608,6 +633,7 @@ class _UKRepealTableBroadContainerMatch:
     extent_cell: str
     enactment_match_basis: str
     broad_container_target: str
+    broad_container_address: LegalAddress
 
 
 class _UKRepealTableColumns(NamedTuple):
@@ -1850,7 +1876,7 @@ def _uk_source_owned_table_entry_repeal(
             "source_table_mode": "source_owned_list_entry_instruction",
             "table_column_entry_action": "delete_entry_text",
             "allow_unique_descendant_table": True,
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": str(effect.affected_provisions or ""),
             **list_instruction.as_detail(),
         }
@@ -1955,7 +1981,9 @@ def _uk_source_owned_table_entry_repeal(
                         selector = {
                             **selector,
                             "allow_unique_descendant_table": True,
-                            "table_marker_parent_target": str(parent_target),
+                            "table_marker_parent_target": legal_address_identity_token(
+                                parent_target
+                            ),
                             "table_carrier_recovery_rule": (
                                 "uk_replay_table_carrier_anchor_filtered_descendant_table"
                             ),
@@ -3645,14 +3673,15 @@ def _uk_table_driven_repeal_table_structural_repeal(
                         )
                     )
                 if not source_mentions_target:
-                    broad_container_target = _uk_table_cell_mentions_target_ancestor_container(
+                    broad_container_address = _uk_table_cell_mentions_target_ancestor_container_address(
                         extent_clause,
                         target=target,
                         affected_year=str(effect.affected_year or ""),
                     )
-                    if _uk_repeal_table_clause_is_structural_repeal(
-                        extent_clause
-                    ) and broad_container_target:
+                    if (
+                        _uk_repeal_table_clause_is_structural_repeal(extent_clause)
+                        and broad_container_address is not None
+                    ):
                         broad_container_matches.append(
                             _UKRepealTableBroadContainerMatch(
                                 table_index=table_index,
@@ -3660,7 +3689,8 @@ def _uk_table_driven_repeal_table_structural_repeal(
                                 enactment_cell=enactment_cell,
                                 extent_cell=extent_clause,
                                 enactment_match_basis=enactment_match_basis,
-                                broad_container_target=broad_container_target,
+                                broad_container_target=str(broad_container_address),
+                                broad_container_address=broad_container_address,
                             )
                         )
                     continue
@@ -3733,6 +3763,33 @@ def _uk_table_driven_repeal_table_structural_repeal(
                             )
                         )
                     continue
+                nested_schedule_range_match = _uk_schedule_nested_paragraph_range_mentions_target(
+                    _UK_QUOTED_TEXT_RE.sub("", " ".join(extent_clause.split()).lower()),
+                    schedule=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "schedule"
+                        ),
+                        "",
+                    ),
+                    paragraph=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "paragraph"
+                        ),
+                        "",
+                    ),
+                    subparagraph=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "subparagraph"
+                        ),
+                        "",
+                    ),
+                )
                 matches.append(
                     _UKRepealTableStructuralMatch(
                         table_index=table_index,
@@ -3741,6 +3798,11 @@ def _uk_table_driven_repeal_table_structural_repeal(
                         extent_cell=extent_clause,
                         enactment_match_basis=enactment_match_basis,
                         reason_code=container_except_reason_code
+                        or (
+                            "source_schedule_nested_paragraph_range"
+                            if nested_schedule_range_match
+                            else ""
+                        )
                         or (
                             "source_repeal_schedule_structural_repeal"
                             if source_supplies_repeal_action
@@ -3788,6 +3850,7 @@ def _uk_table_driven_repeal_table_structural_repeal(
                 extent_cell=broad_match.extent_cell,
                 enactment_match_basis=broad_match.enactment_match_basis,
                 broad_container_target=broad_match.broad_container_target,
+                broad_container_address=broad_match.broad_container_address,
             )
         if not matches and not mixed_structural_word_matches and not broad_container_matches:
             flat_repeal = _uk_flat_repeal_schedule_structural_repeal(
@@ -4106,13 +4169,20 @@ def _uk_table_cell_extent_restricts_container_descendants(
     return False
 
 
-def _uk_table_cell_mentions_target_ancestor_container(
+def _uk_table_cell_mentions_target_ancestor_container_address(
     cell_text: str,
     *,
     target: LegalAddress,
     affected_year: str,
-) -> str:
-    """Return a matched source-owned ancestor when the feed target is a descendant."""
+) -> Optional[LegalAddress]:
+    """Return a typed source-owned ancestor when the feed target is a descendant.
+
+    The returned address is an authority-bearing source witness.  Keeping it
+    typed (rather than reducing it to ``str(LegalAddress)``) preserves the
+    compartment root and duplicate-occurrence ordinals for the later lowering
+    predicate.  The string wrapper below is retained only for diagnostics and
+    legacy callers that need the display witness.
+    """
     labels = {kind: label for kind, label in target.path}
     ancestor_candidates: list[LegalAddress] = []
     section = labels.get("section", "")
@@ -4161,14 +4231,14 @@ def _uk_table_cell_mentions_target_ancestor_container(
             )
         )
     if not ancestor_candidates:
-        return ""
+        return None
 
     scope_text = _UK_QUOTED_TEXT_STRIP_RE.sub(
         "",
         " ".join(cell_text.split()).lower(),
     )
     if _UK_PARAGRAPH_SCOPE_RE.search(scope_text):
-        return ""
+        return None
     for ancestor in ancestor_candidates:
         if not _uk_table_cell_mentions_target(
             cell_text,
@@ -4181,8 +4251,28 @@ def _uk_table_cell_mentions_target_ancestor_container(
             container=ancestor,
         ):
             continue
-        return str(ancestor)
-    return ""
+        return ancestor
+    return None
+
+
+def _uk_table_cell_mentions_target_ancestor_container(
+    cell_text: str,
+    *,
+    target: LegalAddress,
+    affected_year: str,
+) -> str:
+    """Return the display witness for a matched source-owned ancestor.
+
+    Semantic lowering uses
+    :func:`_uk_table_cell_mentions_target_ancestor_container_address`; this
+    compatibility wrapper deliberately exposes only a diagnostic string.
+    """
+    address = _uk_table_cell_mentions_target_ancestor_container_address(
+        cell_text,
+        target=target,
+        affected_year=affected_year,
+    )
+    return str(address) if address is not None else ""
 
 
 def _uk_table_cell_mentions_target_via_container_except(
@@ -4265,6 +4355,69 @@ def _uk_table_cell_mentions_target(
         affected_year,
         allow_foreign_year_table_reference,
     )
+
+
+def _uk_schedule_nested_paragraph_range_mentions_target(
+    scope_text: str,
+    *,
+    schedule: str,
+    paragraph: str,
+    subparagraph: str,
+) -> bool:
+    """Match a nested schedule range such as ``paragraphs 65(4) to (8)``.
+
+    Schedule repeal tables use ``paragraph N(x)`` to address a child of a
+    schedule paragraph.  The ordinary schedule matcher deliberately requires
+    the exact child label, which is correct for singular references but misses
+    a source-owned nested range.  Admit only a range whose parent paragraph is
+    the requested one, whose endpoint parent (when written) agrees, and whose
+    child label is a numeric member of the closed range.  Alphanumeric ranges
+    admit endpoints only, matching the existing section/subsection policy.
+
+    The range is tied to the nearest preceding ``Schedule`` mention.  This
+    prevents a range in a later schedule clause from satisfying a target in an
+    earlier schedule when one table cell names several schedules.
+    """
+    wanted_schedule = _clean_num(schedule)
+    wanted_parent = _clean_num(paragraph)
+    wanted_child = _clean_num(subparagraph)
+    if not wanted_schedule or not wanted_parent or not wanted_child:
+        return False
+    text = " ".join((scope_text or "").split()).lower()
+    if not text:
+        return False
+    schedule_pat = re.escape(wanted_schedule)
+    schedule_mentions = tuple(_UK_SCHEDULE_WORD_RE.finditer(text))
+    if not schedule_mentions:
+        return False
+    for match in _UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE.finditer(text):
+        parent = _clean_num(match.group("parent"))
+        end_parent = _clean_num(match.group("end_parent") or "")
+        if parent != wanted_parent or (end_parent and end_parent != parent):
+            continue
+        preceding = tuple(
+            schedule_match
+            for schedule_match in schedule_mentions
+            if schedule_match.start() < match.start()
+        )
+        if not preceding:
+            continue
+        nearest_schedule = preceding[-1]
+        schedule_context = text[nearest_schedule.start() : match.end()]
+        if not _uk_schedule_in_cell_text(schedule_context, schedule_pat):
+            continue
+        start = _clean_num(match.group("start"))
+        end = _clean_num(match.group("end"))
+        if not start or not end:
+            continue
+        if wanted_child in {start, end}:
+            return True
+        if not (wanted_child.isdigit() and start.isdigit() and end.isdigit()):
+            continue
+        wanted = int(wanted_child)
+        if min(int(start), int(end)) <= wanted <= max(int(start), int(end)):
+            return True
+    return False
 
 
 @functools.lru_cache(maxsize=262_144)
@@ -4391,6 +4544,12 @@ def _uk_table_cell_mentions_target_cached(
                     text,
                     label=subparagraph,
                     word_pattern=r"sub-?paragraphs?",
+                )
+                or _uk_schedule_nested_paragraph_range_mentions_target(
+                    scope_text,
+                    schedule=schedule,
+                    paragraph=paragraph,
+                    subparagraph=subparagraph,
                 )
             ):
                 return False
@@ -4591,6 +4750,183 @@ def _uk_table_rows_with_rowspans(table: ET._Element) -> list[list[str]]:
             rows.append(cells)
     _UK_TABLE_ROWSPAN_ROWS_CACHE[table] = tuple(tuple(row) for row in rows)
     return rows
+
+
+_UK_SCHEDULE_TERMINOLOGY_NOTE_RE = compile_classifier_regex(
+    r"\s*\(to\s+be\s+substituted\s+in\s+the\s+appropriate\s+place\s+"
+    r"in\s+the\s+schedule\)\s*$",
+    flags=re.I,
+    classifier_id="uk.table_sources.schedule_terminology_note",
+    enable_prefilter=False,
+)
+
+
+@dataclass(frozen=True)
+class _UKScheduleTerminologyTableMatch:
+    table_index: int
+    original: str
+    replacement: str
+    row_text: str
+    reason_code: str = ""
+    target: Optional[LegalAddress] = None
+
+
+def _uk_schedule_terminology_expression(
+    text: str,
+    *,
+    replacement: bool,
+) -> str:
+    """Normalize one quoted expression from an owned terminology-table row.
+
+    The Schedule 2 table carries a second layer of quotes for the Schedule 1
+    alternatives.  The enacted IR preserves spaces inside those nested quotes;
+    retaining that source punctuation makes the selector exact while the text
+    patch matcher still allows only its existing whitespace flexibility.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if replacement:
+        normalized = _UK_SCHEDULE_TERMINOLOGY_NOTE_RE.sub("", normalized).strip()
+    normalized = _strip_outer_uk_quotes(normalized)
+    if "“" in normalized or "”" in normalized or "‘" in normalized or "’" in normalized:
+        normalized = re.sub(r"([“‘])\s*", r"\1 ", normalized)
+        normalized = re.sub(r"\s*([”’])", r" \1", normalized)
+    return " ".join(normalized.split()).strip()
+
+
+def _uk_schedule_terminology_definition_term(expression: str) -> str:
+    """Return the first source-quoted definition term in a table expression.
+
+    The Schedule 1 terminology row carries several alternatives inside one
+    outer quote.  Its first nested quote is the stable ``definition_term``
+    discriminator already carried by the schedule-entry IR.  This helper is
+    intentionally limited to the source-table recognizer: it never scans live
+    legal text or supplies a replay fallback when the source row is absent.
+    """
+
+    match = _UK_QUOTED_TEXT_RE.search(expression)
+    if match is None:
+        return ""
+    return " ".join(_strip_outer_uk_quotes(match.group(0)).split()).strip()
+
+
+def _uk_table_driven_schedule_terminology_word_substitution(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+    target: LegalAddress,
+) -> _UKTableDrivenWordSubstitution:
+    """Resolve a Schedule ``Existing/Substituted expression`` table row.
+
+    This recognizer is deliberately source-owned: the table header must name
+    both expression columns and cite the affected enactment, the provision cell
+    must uniquely match the typed feed target, and a heading target may only
+    select the row explicitly marked ``(heading)``.  The parenthetical
+    ``appropriate place`` note is never used to infer a placement; it is only
+    removed from the replacement cell after the exact row is proved.
+    """
+
+    effect_type = " ".join(str(effect.effect_type or "").lower().split())
+    if "substitut" not in effect_type or "word" not in effect_type:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+    if source_root is None:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+
+    affected_year = str(effect.affected_year or "").strip()
+    affected_number = str(effect.affected_number or "").strip()
+    target_is_heading = target.special is FacetKind.HEADING
+    matches: list[_UKScheduleTerminologyTableMatch] = []
+    table_index = 0
+    for table in source_root.iter():
+        if _tag(table).lower() != "table":
+            continue
+        rows = _uk_table_rows_with_rowspans(table)
+        header = ""
+        for row in rows[:3]:
+            candidate = " ".join(row).lower()
+            if "existing expression" in candidate and "substituted expression" in candidate:
+                header = candidate
+                break
+        if not header:
+            table_index += 1
+            continue
+        if affected_year and affected_year not in header:
+            table_index += 1
+            continue
+        if affected_number and _uk_short_ukpga_citation_number_re(affected_number).search(header) is None:
+            table_index += 1
+            continue
+
+        for row in rows:
+            if len(row) < 3:
+                continue
+            provision_cell = row[0]
+            if not _uk_table_cell_mentions_target(
+                provision_cell,
+                target=target,
+                affected_year=affected_year,
+            ):
+                continue
+            row_is_heading = re.search(r"\(\s*heading\s*\)", provision_cell, flags=re.I) is not None
+            if row_is_heading != target_is_heading:
+                continue
+            original = _uk_schedule_terminology_expression(row[1], replacement=False)
+            replacement = _uk_schedule_terminology_expression(row[2], replacement=True)
+            refined_target: Optional[LegalAddress] = None
+            if (
+                target.special is None
+                and len(target.path) == 1
+                and str(target.path[0][0]).lower() == "schedule"
+                and re.search(r"\bdefinitions?\b", provision_cell, flags=re.I)
+            ):
+                definition_term = _uk_schedule_terminology_definition_term(original)
+                if definition_term:
+                    refined_target = dc_replace(
+                        target,
+                        path=target.path + (("schedule_entry", definition_term),),
+                        special=None,
+                    )
+            matches.append(
+                _UKScheduleTerminologyTableMatch(
+                    table_index=table_index,
+                    original=original,
+                    replacement=replacement,
+                    row_text=" | ".join(row[:3]),
+                    reason_code=(
+                        "unique_schedule_terminology_table_row_match"
+                        if original and replacement
+                        else "missing_expression_cell"
+                    ),
+                    target=refined_target,
+                )
+            )
+        table_index += 1
+
+    if not matches:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+    if len(matches) != 1:
+        return _UKTableDrivenWordSubstitution(
+            recognized=True,
+            replacement=matches[0].replacement,
+            reason_code="no_unique_matching_table_row",
+            match_count=len(matches),
+            table_index=matches[0].table_index,
+            row_text=matches[0].row_text,
+            rule_id=_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID,
+        )
+
+    match = matches[0]
+    return _UKTableDrivenWordSubstitution(
+        recognized=True,
+        original=match.original or None,
+        replacement=match.replacement or None,
+        reason_code=match.reason_code,
+        match_count=1,
+        table_index=match.table_index,
+        row_text=match.row_text,
+        rule_id=_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID,
+        target=match.target,
+    )
 
 
 def _uk_table_is_fee_table(table: ET._Element) -> bool:
@@ -4935,12 +5271,18 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
     extracted_text: Optional[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKTableWordSubstitutionLowering:
-    substitution = _uk_table_driven_corresponding_entry_word_substitution(
+    substitution = _uk_table_driven_schedule_terminology_word_substitution(
         effect=effect,
-        extracted_text=extracted_text,
         source_root=source_root,
         target=target,
     )
+    if not substitution.recognized:
+        substitution = _uk_table_driven_corresponding_entry_word_substitution(
+            effect=effect,
+            extracted_text=extracted_text,
+            source_root=source_root,
+            target=target,
+        )
     if not substitution.recognized:
         substitution = _uk_table_driven_fee_substitution(
             effect=effect,
@@ -4963,13 +5305,16 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
         fragment = {
             "original": substitution.original,
             "replacement": substitution.replacement,
-            "rule_id": "uk_effect_corresponding_table_entry_word_substitution",
+            "rule_id": substitution.rule_id,
         }
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
-            rule_id="uk_effect_corresponding_table_entry_word_substitution",
+            rule_id=substitution.rule_id,
             family="source_table_elaboration",
-            reason_code="unique_column_1_target_column_2_words_match",
+            reason_code=(
+                substitution.reason_code
+                or "unique_column_1_target_column_2_words_match"
+            ),
             reason=(
                 "UK table-driven word substitution resolved by matching "
                 "the affected provision to a unique source table row"
@@ -4979,13 +5324,44 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
+                "target_after_refinement": (
+                    legal_address_identity_token(substitution.target)
+                    if substitution.target is not None
+                    else legal_address_identity_token(target)
+                ),
                 "table_index": substitution.table_index,
                 "row_text": substitution.row_text,
                 "original": substitution.original,
                 "replacement": substitution.replacement,
             },
         )
+        if substitution.target is not None:
+            definition_term = substitution.target.path[-1][1]
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_SCHEDULE_TERMINOLOGY_DEFINITION_TARGET_REFINED_RULE_ID,
+                family="target_resolution_recovery",
+                reason_code="unique_source_marked_definition_term_target",
+                reason=(
+                    "The source-marked Schedule 1 definitions row carries one "
+                    "nested definition term, so the terminology patch is scoped "
+                    "to that typed schedule_entry rather than the broad schedule."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target_ref": target_ref,
+                    "source_target": legal_address_identity_token(target),
+                    "refined_target": legal_address_identity_token(substitution.target),
+                    "definition_term": definition_term,
+                    "table_index": substitution.table_index,
+                    "row_text": substitution.row_text,
+                    "strict_disposition": "record",
+                    "quirks_disposition": QuirksDisposition.APPLY,
+                },
+            )
         return UKTableWordSubstitutionLowering(
             recognized=True,
             skip_effect=False,
@@ -4994,11 +5370,12 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
             fragment_subs=[fragment],
             op_text_match=substitution.original,
             op_text_replacement=substitution.replacement,
+            target=substitution.target,
         )
 
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
-        rule_id="uk_effect_corresponding_table_entry_word_substitution_unresolved",
+        rule_id=f"{substitution.rule_id}_unresolved",
         family="source_table_elaboration",
         reason_code=substitution.reason_code,
         reason=(
@@ -5010,7 +5387,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "match_count": substitution.match_count,
             "replacement": substitution.replacement or "",
         },

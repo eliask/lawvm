@@ -45,11 +45,11 @@ class GroupTargetKey:
     target_chapter: Optional[str]
     target_part: Optional[str]
 
-    def as_tuple(self) -> Tuple[IRNodeKind, str, Optional[str], Optional[str]]:
+    def _as_tuple(self) -> Tuple[IRNodeKind, str, Optional[str], Optional[str]]:
         return (self.unit_kind, self.target_norm, self.target_chapter, self.target_part)
 
     def __iter__(self) -> Iterator[IRNodeKind | str | None]:
-        return iter(self.as_tuple())
+        return iter(self._as_tuple())
 
     def __len__(self) -> int:
         return 4
@@ -65,18 +65,18 @@ class GroupTargetKey:
         index: int | slice,
     ) -> IRNodeKind | str | None | Tuple[IRNodeKind, str, Optional[str], Optional[str]]:
         if isinstance(index, slice):
-            return cast(Tuple[IRNodeKind, str, Optional[str], Optional[str]], self.as_tuple()[index])
-        return self.as_tuple()[index]
+            return cast(Tuple[IRNodeKind, str, Optional[str], Optional[str]], self._as_tuple()[index])
+        return self._as_tuple()[index]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, GroupTargetKey):
-            return self.as_tuple() == other.as_tuple()
+            return self._as_tuple() == other._as_tuple()
         if isinstance(other, tuple):
-            return self.as_tuple() == other
+            return self._as_tuple() == other
         return False
 
     def __hash__(self) -> int:
-        return hash(self.as_tuple())
+        return hash(self._as_tuple())
 
 
 _GroupKeyType = TypeVar(

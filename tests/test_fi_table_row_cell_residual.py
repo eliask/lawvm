@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.table_model import RowKey, TableBody, TableCell, TableRow
 from lawvm.finland.fi_fi_attribution import (
@@ -143,7 +144,9 @@ def test_exact_table_row_cell_match_proof_is_joined_without_replay_authority() -
     attached = statute.table_projection_witnesses[0]
     assert attached.row_cell_proof_ids == (proof.proof_id,)
     assert attached.row_cell_residual is None
-    assert evidence.to_dict()["table_row_cell_match_proofs"][0]["replay_authorized"] is False
+    evidence_data = cast(dict[str, Any], evidence.to_dict())
+    proofs = cast(list[dict[str, Any]], evidence_data["table_row_cell_match_proofs"])
+    assert proofs[0]["replay_authorized"] is False
 
 
 def test_table_row_cell_match_proof_rejects_unequal_digest_sequences() -> None:

@@ -57,7 +57,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
-from typing import Any, Iterable, List, Mapping, Tuple, cast
+from typing import Any, Iterable, List, Mapping, Tuple, cast, final
 
 import icontract
 
@@ -140,7 +140,8 @@ def _checked_tuple[_C](subject: str, values: Iterable[object], item_type: type[_
     return cast(tuple[_C, ...], resolved)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Observation:
     """Something noticed during compilation — informational, not blocking.
 
@@ -174,7 +175,8 @@ class Observation:
         object.__setattr__(self, "detail", _freeze_phase_detail("Observation", self.detail))
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Obligation:
     """Something the pipeline MUST address before producing valid output.
 
@@ -203,7 +205,8 @@ class Obligation:
         object.__setattr__(self, "detail", _freeze_phase_detail("Obligation", self.detail))
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Violation:
     """An impossible or contract-broken state -- always blocking, never recoverable.
 
@@ -229,7 +232,7 @@ class Violation:
         object.__setattr__(self, "detail", _freeze_phase_detail("Violation", self.detail))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Finding:
     """Unified projected finding view over observations, obligations, and violations.
 

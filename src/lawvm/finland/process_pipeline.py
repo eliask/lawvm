@@ -81,6 +81,7 @@ from lawvm.finland.elaboration_rule_dispatch import (
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.frontend_compile import (
+    build_target_version_recovery_binding_set,
     _enrich_ops_from_amendment_tree,
     _tree_title,
     normalize_and_compile_ops,
@@ -125,6 +126,7 @@ from lawvm.finland.source_group_binding import (
 )
 from lawvm.finland.fi_s2_member_account import (
     FI_S2_AFFECTING_WORK_ID,
+    FiS2MemberSlotScopeAccount,
     build_fi_s2_member_slot_scope_account,
 )
 from lawvm.finland.ordinary_candidate_population import (
@@ -433,6 +435,7 @@ def process_muutoslaki_resolved(
     )
     fi_s2_member_accounts_out = process_call.fi_s2_member_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
+    fi_s2_member_account_for_apply: FiS2MemberSlotScopeAccount | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -1536,6 +1539,11 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
         pilot_parse_result = canonical_parse_result
+        target_version_recovery_bindings = build_target_version_recovery_binding_set(
+            parse_result=canonical_parse_result,
+            amendment_id=amendment_id,
+            source_language_witness=amendment_tree_metadata.source_language_witness,
+        )
 
         frontend_normalization_findings: tuple[Finding, ...] = ()
         if not vts_ops_enrich_done:
@@ -1667,7 +1675,7 @@ def process_muutoslaki_resolved(
             )
         resolved = compile_result.output
         if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
-            fi_s2_member_accounts_out.append(
+            fi_s2_member_account_for_apply = (
                 build_fi_s2_member_slot_scope_account(
                     canonical_parse_result,
                     tuple(canonical_stage_capture or ()),
@@ -1676,6 +1684,7 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
+            fi_s2_member_accounts_out.append(fi_s2_member_account_for_apply)
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
@@ -2056,6 +2065,8 @@ def process_muutoslaki_resolved(
                     process_call.pilot_local_namespace_owner
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
+                fi_s2_member_account=fi_s2_member_account_for_apply,
+                target_version_recovery_bindings=target_version_recovery_bindings,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
@@ -2572,18 +2583,17 @@ def process_muutoslaki_resolved(
         amendment_lo_ops = tuple(
             amendment_timeline_candidates or ()
         )
-        source_effects, effect_relations, lifecycle_events = (
-            build_finland_effect_lifecycle(
-                target_statute=parent_id,
-                canonical_ops=amendment_lo_ops,
-                temporal_events=tuple(amendment_temporal_events),
-                lifecycle_overrides=tuple(
-                    commencement_expiry_override_notes
-                ),
-                relation_signals=tuple(runtime.effect_relation_signals),
-                known_source_effects=tuple(runtime.source_effects),
-            )
+        lifecycle_projection = build_finland_effect_lifecycle(
+            target_statute=parent_id,
+            canonical_ops=amendment_lo_ops,
+            temporal_events=tuple(amendment_temporal_events),
+            lifecycle_overrides=tuple(commencement_expiry_override_notes),
+            relation_signals=tuple(runtime.effect_relation_signals),
+            known_source_effects=tuple(runtime.source_effects),
         )
+        source_effects = lifecycle_projection.source_effects
+        effect_relations = lifecycle_projection.relations
+        lifecycle_events = lifecycle_projection.lifecycle_events
         append_unique_effect_refs(
             runtime.source_effects,
             source_effects,

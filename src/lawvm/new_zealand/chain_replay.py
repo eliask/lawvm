@@ -2056,6 +2056,39 @@ def _cleaned_node_similarity_text(node: NZSourceNode) -> str:
 
 _CleanedNodeSimilarityKey = tuple[str, str, str]
 _NodeTextIndex = dict[tuple[str, ...], NZSourceNode]
+_StableTextIndex = dict[tuple[str, ...], list[NZSourceNode]]
+
+
+def _node_and_stable_text_indexes(
+    document: NZSourceDocument,
+) -> tuple[_NodeTextIndex, _StableTextIndex]:
+    """Build exact and stable-path evidence indexes in one document walk."""
+
+    exact: _NodeTextIndex = {}
+    stable: _StableTextIndex = {}
+    for node in document.nodes:
+        exact.setdefault(node.path, node)
+        stable.setdefault(_stable_path(node.path), []).append(node)
+    return exact, stable
+
+
+@dataclass(slots=True)
+class _SimilarityMemo:
+    """Run-local evidence memo keyed by retained cleaned-text identities."""
+
+    _object_to_id: dict[int, int] = field(default_factory=dict)
+    _texts: list[str] = field(default_factory=list)
+    ratios: dict[tuple[int, int], float] = field(default_factory=dict)
+
+    def key_for(self, text: str) -> int:
+        object_id = id(text)
+        cached = self._object_to_id.get(object_id)
+        if cached is not None and self._texts[cached] is text:
+            return cached
+        key = len(self._texts)
+        self._object_to_id[object_id] = key
+        self._texts.append(text)
+        return key
 
 
 @dataclass(slots=True)
@@ -2123,8 +2156,6 @@ def _cached_section_similarity_cleaned(
     """
 
     if similarity_memo is not None:
-        # The equality fast path is exact and avoids even the tiny integer-key
-        # dispatch for the dominant carry-forward case.
         if lhs == rhs:
             return 1.0
         key = (similarity_memo.key_for(lhs), similarity_memo.key_for(rhs))
@@ -2220,13 +2251,8 @@ def _similarity_point(
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
     oracle_stable_index_cache: dict[str, _StableTextIndex] | None = None,
     similarity_memo: _SimilarityMemo | None = None,
-    replayed_index: _NodeTextIndex | None = None,
-    replayed_stable_index: _StableTextIndex | None = None,
 ) -> NZChainSimilarityPoint:
-    if replayed_index is None or replayed_stable_index is None:
-        replayed_index, replayed_stable = _node_and_stable_text_indexes(replayed)
-    else:
-        replayed_stable = replayed_stable_index
+    replayed_index, replayed_stable = _node_and_stable_text_indexes(replayed)
     oracle_index = (
         oracle_index_cache.get(version.version_id)
         if oracle_index_cache is not None
@@ -2245,9 +2271,6 @@ def _similarity_point(
             assert oracle_stable is not None
             oracle_stable_index_cache[version.version_id] = oracle_stable
     elif oracle_stable is None:
-        # Callers that only provide the historical exact-index cache retain the
-        # old API; build the new stable view lazily and keep it local. Production
-        # supplies both caches so each immutable oracle version is walked once.
         oracle_stable = _stable_text_index(oracle)
     all_paths = sorted(replayed_index.keys() | oracle_index.keys())
     shared_paths = replayed_index.keys() & oracle_index.keys()
@@ -2751,13 +2774,12 @@ def build_chain_replay(
     divergences: list[NZChainDivergence] = []
     write_receipts: list[WriteReceipt] = []
     cleaned_similarity_text_cache: dict[_CleanedNodeSimilarityKey, str] = {}
-    # Run-scoped evidence memo of Levenshtein ratios over cleaned-text pairs.
-    # The similarity curve re-scores the same (replayed_text, oracle_text) pairs
-    # at nearly every version (the replayed tree barely changes step-to-step),
-    # so this collapses the ~O(versions*nodes) redundant ratio calls to one per
-    # distinct pair.  Integer keys avoid hashing the same long cleaned strings
-    # millions of times; the memo is evidence-only and never becomes replay
-    # authority.
+    # Run-scoped memo of Levenshtein ratios over cleaned-text pairs. The
+    # similarity curve re-scores the same (replayed_text, oracle_text) pairs at
+    # nearly every version (the replayed tree barely changes step-to-step), so
+    # this collapses the ~O(versions*nodes) redundant ratio calls to one per
+    # distinct pair. Integer keys avoid rehashing repeated long cleaned texts;
+    # the evidence-only memo is scoped to this chain run.
     similarity_memo = _SimilarityMemo()
     # Archived oracle documents are immutable within this chain and the same
     # version is consulted by the per-op divergence lane and the similarity
@@ -2767,15 +2789,6 @@ def build_chain_replay(
     # tree or relying on Python object identity.
     oracle_index_cache: dict[str, _NodeTextIndex] = {}
     oracle_stable_index_cache: dict[str, _StableTextIndex] = {}
-    # The evolving tree is immutable between transitions.  Reuse its exact
-    # lookup index (already maintained by ``_EvolvingTree``) and build the
-    # stable-path view only once per current document identity.  This avoids a
-    # second full flat-node walk for every archived version that carries the same
-    # state, while retaining the direct helper's old behavior for callers that
-    # do not provide these optional views.
-    replayed_index_document: NZSourceDocument | None = None
-    replayed_index: _NodeTextIndex | None = None
-    replayed_stable_index: _StableTextIndex | None = None
     # Per-family applied target paths (for the per-family oracle agreement check).
     applied_paths_by_family: dict[str, set[tuple[str, ...]]] = {
         family: set() for family in CHAIN_FAMILY_ORDER
@@ -2858,8 +2871,6 @@ def build_chain_replay(
                 similarity_memo=similarity_memo,
                 oracle_index_cache=oracle_index_cache,
                 oracle_stable_index_cache=oracle_stable_index_cache,
-                replayed_index=replayed_index,
-                replayed_stable_index=replayed_stable_index,
             )
         )
 

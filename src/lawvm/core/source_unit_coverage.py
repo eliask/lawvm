@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -128,7 +129,7 @@ class SourceUnitCoverage:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "coverage_id": self.coverage_id,
             "jurisdiction": self.jurisdiction,
@@ -143,7 +144,7 @@ class SourceUnitCoverage:
             "required_proofs": list(self.required_proofs),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SourceUnitCoverage.detail"),
         }
 
 
@@ -333,11 +334,10 @@ def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project source-unit detail through the exact wire boundary."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

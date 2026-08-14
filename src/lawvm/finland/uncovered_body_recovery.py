@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 from lawvm.core.ir import OperationSource
@@ -34,6 +34,7 @@ from lawvm.finland.elaboration_rule_dispatch import (
 )
 from lawvm.finland.uncovered_recovery_runner import UncoveredRecoveryRun
 from lawvm.finland.uncovered_recovery_state import RecoveryState, UncoveredCandidateAudit
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState, StatuteContext
@@ -51,6 +52,9 @@ class UncoveredBodyRecoveryRequest:
     future_repeals: Optional[Set[RepealTargetRef]] = None
     op_source: Optional[OperationSource] = None
     new_chapter_labels: Optional[Set[str]] = None
+    target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
+        default_factory=TargetVersionRecoveryBindingSet,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +164,7 @@ def recover_uncovered_body_ops(
             johto_insert_subsection_section_targets=set(
                 preparation.context.johto_insert_subsection_section_targets
             ),
+            target_version_recovery_bindings=request.target_version_recovery_bindings,
         ),
         findings_out=sinks.findings_out,
         source_statute=request.ctx.id,

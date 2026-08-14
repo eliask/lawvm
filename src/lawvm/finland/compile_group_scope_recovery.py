@@ -10,6 +10,7 @@ from typing import Optional, Sequence
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.elaboration_context import TargetUnitKind
+from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.helpers import _norm_num_token
@@ -696,17 +697,17 @@ def _source_payload_has_subsection_label(
     )
     wanted = _norm_num_token(subsection_label)
 
-    def _node_text(node: object) -> str:
+    def _node_text(node: IRNode) -> str:
         pieces: list[str] = []
 
-        def walk(current: object) -> None:
-            text = getattr(current, "text", None)
+        def _walk(current: IRNode) -> None:
+            text = current.text
             if text:
                 pieces.append(str(text))
-            for child in getattr(current, "children", ()):
-                walk(child)
+            for child in current.children:
+                _walk(child)
 
-        walk(node)
+        _walk(node)
         return " ".join(" ".join(pieces).split())
 
     def _text_starts_with_entry_label(text: str) -> bool:

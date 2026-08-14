@@ -133,7 +133,18 @@ class UnregisteredRecoveryKind(ValueError):
         )
 
 
-def coerce_recovery_kind(value: object) -> RecoveryKind:
+class InvalidRecoveryKindType(TypeError):
+    """A stored recovery value is not a string or registered enum member."""
+
+    def __init__(self, value: object) -> None:
+        self.value_type = type(value).__name__
+        super().__init__(
+            "recovery_kind/rebound_kind must be a string or RecoveryKind; "
+            f"got {self.value_type}"
+        )
+
+
+def coerce_recovery_kind(value: str | RecoveryKind) -> RecoveryKind:
     """Coerce a stored detail string to a ``RecoveryKind``, failing loud.
 
     Used at the apply-time consumer boundary where the value re-enters from an
@@ -142,14 +153,17 @@ def coerce_recovery_kind(value: object) -> RecoveryKind:
     """
     if isinstance(value, RecoveryKind):
         return value
+    if not isinstance(value, str):
+        raise InvalidRecoveryKindType(value)
     try:
-        return RecoveryKind(str(value))
+        return RecoveryKind(value)
     except ValueError as exc:
-        raise UnregisteredRecoveryKind(str(value)) from exc
+        raise UnregisteredRecoveryKind(value) from exc
 
 
 __all__ = [
     "RecoveryKind",
     "UnregisteredRecoveryKind",
+    "InvalidRecoveryKindType",
     "coerce_recovery_kind",
 ]

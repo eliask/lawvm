@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import List, Dict
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
 from lawvm.uk_legislation.text_selectors import (
     AfterAnchorToEndSelector,
@@ -121,7 +122,8 @@ _DEFINITION_ENTRY_PAYLOAD_RE = re.compile(
     re.I | re.S,
 )
 _COMPOUND_LETTERED_TEXT_PATCH_SOURCE_RE = re.compile(
-    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+\bafter\b",
+    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+"
+    r"(?:\bafter\b|\bat\s+the\s+end\b|\bbefore\b)",
     re.I,
 )
 # Character class for "any char except a quote", used to bound the
@@ -475,6 +477,29 @@ UK_ALL_OCCURRENCES_WORD_REPEAL_RULE_ID = (
 UK_ORDINAL_WORD_REPEAL_RULE_ID = "uk_effect_ordinal_word_repeal_text_patch"
 UK_UNQUOTED_TYPE_LABEL_REPEAL_RULE_ID = "uk_effect_unquoted_type_label_repeal_text_patch"
 UK_SECTION_REFERENCE_REPEAL_RULE_ID = "uk_effect_section_reference_repeal_text_patch"
+# A section-reference omission is one typed grammar family.  The bounded
+# label/list production covers the singular CLML form (``section 12``) and
+# enumerated forms such as ``sections 181 and 182`` without consuming the
+# following ``of <Act>`` qualifier or terminal punctuation.
+_SECTION_REFERENCE_LABEL = r"[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))*"
+_OMIT_SECTION_REFERENCE_RE = re.compile(
+    rf"\bomit(?:\s*[—–-])?\s+the\s+reference\s+to\s+"
+    rf"(?P<reference>sections?\s+{_SECTION_REFERENCE_LABEL}"
+    rf"(?:\s*(?:,|and)\s*(?:sections?\s+)?{_SECTION_REFERENCE_LABEL})*)"
+    r"(?=\s*(?:of\b|[.;]|,\s*(?:and)?\b|$))",
+    re.I,
+)
+# One canonical structural-child omission production.  This is shared by
+# complete instructions and CLML child rows whose parent carries the broader
+# definition/list context; source-definition scoping later refines the target
+# when that typed parent witness is present.
+_OMIT_PARAGRAPH_FRAGMENT_RE = re.compile(
+    r"\bomit\s+paragraphs?\s+(?P<labels>"
+    r"\(?[0-9A-Za-z]+\)?"
+    r"(?:\s*(?:,|and|&)\s*\(?[0-9A-Za-z]+\)?)*"
+    r")(?=\s*(?:[.;]|$))",
+    re.I,
+)
 UK_RANGE_REPEAL_PRE_PREDICATE_COMMA_RULE_ID = (
     "uk_effect_range_repeal_pre_predicate_comma_text_patch"
 )
@@ -690,6 +715,26 @@ _AFTER_QUOTED_ANCHOR_DANGLING_INSERT_QUOTE_RE = re.compile(
     r"(?P<insert_separator>\s*,?\s+)(?:insert|there\s+(?:is|are|shall\s+be)\s+inserted)"
     rf"(?:\s+(?:the\s+)?words?)?\s+[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,700}})\s*$",
     re.I,
+)
+_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE = compile_classifier_regex(
+    # Possessive separators and a lazy, bounded payload keep this classifier
+    # deterministic while retaining the historical allowance for apostrophes
+    # and nested punctuation inside the inserted text.
+    rf"\bafter\s+(?>(?:(?:the\s++)?+words?\s++)?+)"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}}+)[”\"'’]\s++"
+    r"(?:there\s++is\s++inserted|there\s++are\s++inserted|there\s++shall\s++be\s++inserted|insert)"
+    r"\s*+(?:[—–-]\s*+)?+[“\"'‘](?P<inserted>.{1,900}?)[”\"'’]"
+    r"\s*+(?:,\s*+(?:and|or))?+\s*+[.;]?+\s*+$",
+    re.I | re.S,
+    classifier_id="uk.nlp.after_quoted_anchor_nested_payload_insert",
+)
+_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE = compile_classifier_regex(
+    rf"\bafter\s+(?>(?:(?:the\s++)?+words?\s++)?+)"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}}+)[”\"'’]\s++"
+    r"(?:there\s++is\s++inserted|there\s++are\s++inserted|there\s++shall\s++be\s++inserted|insert)"
+    rf"\s*+(?P<inserted>[;,]\s*+{_NON_QUOTE}{{1,900}}?)\s*+\.\s*+$",
+    re.I | re.S,
+    classifier_id="uk.nlp.after_quoted_anchor_punctuated_payload_insert",
 )
 _FROM_BEGINNING_ACTIVE_COMMA_SUBSTITUTED_RE = re.compile(
     r"(?:for|from)\s+(?:the\s+)?words?\s+from\s+the\s+beginning"
@@ -2965,10 +3010,28 @@ def _parse_leading_substitutions(text: str, subs: list[FragmentSubstitutionDict]
         re.I | re.S,
     )
     for m in matches_mixed_body_heading_all_occurrences_substituted:
+        # The archived drafting family uses both ``in the heading`` and
+        # ``including the heading`` (often after ``in each place it appears``).
+        # They carry the same typed mixed body/heading scope; treating the
+        # latter as an unrelated parenthetical all-occurrences patch leaves a
+        # deterministic source instruction unlowered.
         heading_scope = r"\bin\s+(?:the\s+)?(?:italic\s+)?heading\b"
+        including_heading_scope = (
+            r"\bincluding\s+(?:in\s+)?(?:the\s+)?(?:italic\s+)?heading\b"
+        )
+        excluded_heading_scope = (
+            r"\bexcept\s+(?:in\s+)?(?:the\s+)?(?:italic\s+)?heading\b"
+        )
+        scope_text = m.group("scope")
+        if re.search(excluded_heading_scope, scope_text, re.I):
+            # ``except in the heading`` is an exclusion, not evidence that the
+            # same replacement owns the heading facet.
+            continue
         if not (
-            re.search(heading_scope, m.group("scope"), re.I)
+            re.search(heading_scope, scope_text, re.I)
+            or re.search(including_heading_scope, scope_text, re.I)
             or re.search(heading_scope, text[: m.start()], re.I)
+            or re.search(including_heading_scope, text[: m.start()], re.I)
         ):
             continue
         subs.append(
@@ -3370,6 +3433,72 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                     "rule_id": "uk_effect_after_quoted_anchor_definition_entry_block_insert_text_patch",
                 }
             )
+
+    # Some archived P3 rows put a nested quoted expression inside the payload
+    # quote (for example ``“ Member (in the expression “member State”); ”``).
+    # The ordinary quoted-payload recognizer intentionally stops at the inner
+    # quote, and the block recognizer rejects a quoted payload.  This bounded,
+    # whole-row production owns that source shape instead of letting a later
+    # source-carried fallback treat the row label/instruction as payload.
+    for m in _AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        if _compound_lettered_text_patch_source(text) and re.search(
+            r"[;,]\s*(?:and\s+)?[a-z]\s+(?:after\b|at\s+the\s+end\b|before\b)",
+            inserted,
+            flags=re.I,
+        ):
+            # The nested-payload recognizer is intentionally broad so it can
+            # retain quoted expressions inside one payload.  In a compound
+            # lettered instruction it can also consume the next sibling's
+            # ``and b after ...`` clause; that overlap is not a payload and
+            # must remain owned by the two lettered fragment matches above.
+            continue
+        nested_quote_pair = (
+            ("“" in inserted and "”" in inserted)
+            or ("‘" in inserted and "’" in inserted)
+            or inserted.count('"') >= 2
+            or inserted.count("'") >= 2
+        )
+        if not original or not inserted or not nested_quote_pair:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        definition_prefix = re.search(
+            r"in\s+the\s+definition\s+of\s+[“\"'‘](?P<term>[^”\"'’]{1,300})[”\"'’]"
+            r"\s*,?\s*$",
+            text[: m.start()],
+            flags=re.I | re.S,
+        )
+        if definition_prefix is not None:
+            term = definition_prefix.group("term").strip()
+            original = f"TEXT_IN_DEFINITION_{term}{US}AFTER{US}{original}"
+            rule_id = "uk_effect_in_definition_after_anchor_insert_text_patch"
+        else:
+            rule_id = "uk_effect_after_quoted_anchor_insert_text_patch"
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{m.group('original').strip()}{joiner}{inserted}",
+                "rule_id": rule_id,
+            }
+        )
+
+    # A smaller archived variant starts the inserted payload with punctuation
+    # rather than an em dash (``insert ; The Treaties ... .``).  Keep that
+    # punctuation in the payload; it is legal text, not a separator to discard.
+    for m in _AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        if not original or not inserted:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{original}{joiner}{inserted}",
+                "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+            }
+        )
 
     for m in _AFTER_QUOTED_ANCHOR_ORDINAL_BLOCK_INSERT_RE.finditer(text):
         original = m.group("original").strip()
@@ -4005,11 +4134,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                 "rule_id": "uk_effect_definition_child_repeal_text_patch",
             }
         )
-    matches_omit_paragraphs = re.finditer(
-        r"\bomit\s+paragraphs?\s+(?P<labels>[0-9A-Za-z\s\(\),&and]+)\.?",
-        text,
-        re.I,
-    )
+    matches_omit_paragraphs = _OMIT_PARAGRAPH_FRAGMENT_RE.finditer(text)
     for m in matches_omit_paragraphs:
         # A generic ``omit paragraph`` recognizer overlaps a scoped
         # definition-child production for the same source clause.  Suppress
@@ -4694,6 +4819,30 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
     verbatim from ``_parse_fragment_substitution_cached`` to make the recognizer
     group legible; ordering and behavior are unchanged.
     """
+    # Child-row extraction can expose only ``b omit paragraph (ea);`` while
+    # the parent owns the surrounding definition/list instruction.  Keep the
+    # canonical omission grammar available on that standalone row.  Complete
+    # definition instructions are parsed by ``_parse_leading_substitutions``;
+    # skipping them here preserves its overlap suppression and avoids a second
+    # competing definition recognizer.
+    lowered_text = text.lower()
+    if "definition of" not in lowered_text and "entry that begins" not in lowered_text:
+        for match in _OMIT_PARAGRAPH_FRAGMENT_RE.finditer(text):
+            labels = match.group("labels")
+            for label in (
+                item.strip("() ")
+                for item in re.split(r",|\band\b|&", labels)
+                if item.strip()
+            ):
+                if label:
+                    subs.append(
+                        {
+                            "original": f"TEXT_OMIT_PARAGRAPH_{label}",
+                            "replacement": "",
+                            "rule_id": "uk_effect_omit_paragraph_fragment_patch",
+                        }
+                    )
+
     matches_leave_out_and_insert = re.finditer(
         r"\bleave out\s+[“\"'‘](?P<original>.*?)[”\"'’]\s+"
         r"and insert\s+[“\"'‘](?P<replacement>.*?)[”\"'’]",
@@ -5126,17 +5275,10 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
             }
         )
 
-    matches_omit_section_reference = re.finditer(
-        r"\bomit\s+the\s+reference\s+to\s+"
-        r"(?P<reference>section\s+[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))*)"
-        r"\s*(?:[.;]|,\s*(?:and)?|$)",
-        text,
-        re.I,
-    )
-    for m in matches_omit_section_reference:
+    for m in _OMIT_SECTION_REFERENCE_RE.finditer(text):
         subs.append(
             {
-                "original": m.group("reference").strip(),
+                "original": " ".join(m.group("reference").split()).strip(),
                 "replacement": "",
                 "rule_id": UK_SECTION_REFERENCE_REPEAL_RULE_ID,
             }

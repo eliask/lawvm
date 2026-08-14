@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -544,6 +545,10 @@ def test_build_capture_serializes_typed_text_patch(monkeypatch) -> None:
         "replacement": "oikea teksti",
     }
     assert payload.amendments[0].canonical_ops[0]["provenance_tags"] == ("typed_cap_0",)
+    assert payload.amendments[0].canonical_ops[0]["action"] == "text_patch"
+    # The production capture command serializes this same payload; typed
+    # enums must not escape the projection boundary.
+    json.dumps(payload.to_dict())
 
 
 def test_build_capture_projects_legacy_text_fields_from_typed_patch(monkeypatch) -> None:

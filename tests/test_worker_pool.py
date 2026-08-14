@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import lawvm.tools._worker_pool as worker_pool
 from lawvm.tools._worker_pool import managed_executor, open_farchive_immutable
 
 
@@ -47,6 +48,25 @@ def test_managed_executor_reraises_keyboard_interrupt() -> None:
     with pytest.raises(KeyboardInterrupt):
         with managed_executor(2) as pool:
             raise KeyboardInterrupt
+
+
+def test_managed_executor_signal_cleanup_does_not_wait_again(monkeypatch) -> None:
+    """An interrupted pool must not rejoin workers in the context ``finally``."""
+    shutdown_calls: list[tuple[bool, bool]] = []
+
+    class _FakeExecutor:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
+            shutdown_calls.append((wait, cancel_futures))
+
+    monkeypatch.setattr(worker_pool, "ProcessPoolExecutor", _FakeExecutor)
+    with pytest.raises(KeyboardInterrupt):
+        with worker_pool.managed_executor(2):
+            raise KeyboardInterrupt
+
+    assert shutdown_calls == [(False, True)]
 
 
 def _noop_init(val: int) -> None:

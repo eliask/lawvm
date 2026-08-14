@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_typed_sequence
@@ -75,7 +76,7 @@ class OwnershipClosureCoverage:
         object.__setattr__(self, "owned_counts", owned_counts)
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "schema": OWNERSHIP_CLOSURE_SCHEMA,
             "certificate_id": self.certificate_id,
@@ -90,7 +91,7 @@ class OwnershipClosureCoverage:
             "failed_gates": list(self.failed_gates),
             "unowned_counts": dict(self.unowned_counts),
             "owned_counts": dict(self.owned_counts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="OwnershipClosureCoverage.detail"),
         }
 
 
@@ -266,6 +267,15 @@ def _counts(values: Any) -> dict[str, int]:
         if key:
             counts[key] = counts.get(key, 0) + 1
     return dict(sorted(counts.items()))
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project closure detail through the exact public/storage wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _plain_jsonable(value: Any) -> Any:

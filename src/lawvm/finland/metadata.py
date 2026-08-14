@@ -40,7 +40,10 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
 )
 from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
-from lawvm.finland.source_formula import finlex_formula_has_operative_cue
+from lawvm.finland.source_formula import (
+    finlex_formula_has_operative_cue,
+    finlex_repeal_has_operative_cue,
+)
 from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
 
 if TYPE_CHECKING:
@@ -335,7 +338,12 @@ def _repair_leading_section_marker_after_citation(text: str) -> str:
 # form converged on.  Match semantics are identical (verified by 400k-input
 # fuzz + a full Finlex corpus replay); the 400-char cap is load-bearing
 # (real johtolause citations sit up to exactly 400 chars after the §-ref).
-_CROSS_LAW_DESC_PAT = compile_classifier_regex(r'(?:§:[nä]|§:ss[aä])(?:(?!\(\s*\d{3,4}/\d{4}\s*\)).){0,400}+\(\s*(\d{3,4}/\d{4})\s*\)', re.DOTALL, classifier_id="fi.metadata.cross_law_desc_pat")
+_CROSS_LAW_DESC_PAT = compile_classifier_regex(
+    r'(?:§:[nä]|§:ss[aä])(?:(?!\(\s*\d{3,4}/\d{4}\s*\)).){0,400}+\(\s*(\d{3,4}/\d{4})\s*\)',
+    re.DOTALL,
+    classifier_id="fi.metadata.cross_law_desc_pat",
+    required_literals=("/",),
+)
 _AS_AMENDED_QUALIFIER_PAT = compile_classifier_regex(r"\bsellais(?:ena|ina)(?:\s+kuin|,\s+kuin)\b", re.IGNORECASE, classifier_id="fi.metadata.as_amended_qualifier_pat")
 _NOMINATIVE_TARGET_PAT = re.compile(r'\d+\s*(?:ja\s+\d+\s*)?§(?!\s*:)')
 # Anti-backtracking: the old unbounded lazy gap ``(.+?)`` before the distant
@@ -397,7 +405,7 @@ _APPLICATION_DATE_RE = re.compile(
 )
 _DECREE_SET_COMMENCEMENT_RE = re.compile(
     r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
-    r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä\s+ajankohtana",
+    r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä ajankohtana",
     re.IGNORECASE,
 )
 _SIGNATURE_DATE_RE = re.compile(
@@ -532,7 +540,7 @@ def _operative_body_repeal_candidate(tree: "etree._Element") -> str:
 
     raw = _element_text(body_copy)
     # lawvm-regex: prefilter cheap literal presence guard before the body-repeal candidate path; no op minted here
-    if not re.search(r"\bkumotaan\b", raw, re.IGNORECASE):
+    if not finlex_repeal_has_operative_cue(raw):
         return ""
     return _strip_cross_law_description(raw)
 

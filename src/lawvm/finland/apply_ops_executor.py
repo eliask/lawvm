@@ -401,6 +401,7 @@ def _apply_ops_to_tree_typed(
     replay_mode = request.replay_mode
     strict_profile = request.strict_profile
     _vts_ops_enrich_done = request.vts_ops_enrich_done
+    target_version_recovery_bindings = request.target_version_recovery_bindings
     future_repeals = request.future_repeals
     replay_history_ops = request.replay_history_ops
     compiled_ops_out = sinks.compiled_ops_out
@@ -968,6 +969,7 @@ def _apply_ops_to_tree_typed(
                     amendment_issue_date=amendment_issue_date,
                     amendment_effective_date=amendment_effective_date,
                     migration_ledger=migration_ledger,
+                    amendment_rops=tuple(resolved),
                     source_model=source_model,
                 ),
                 _ApplyGroupSnapshotSinks(
@@ -1043,6 +1045,7 @@ def _apply_ops_to_tree_typed(
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,
                     ordinary_candidate_dossier=request.ordinary_candidate_dossier,
+                    fi_s2_member_account=request.fi_s2_member_account,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1202,7 +1205,9 @@ def _apply_ops_to_tree_typed(
         if pilot_prewrite_commit is not None:
             pilot_terminal_disposition = str(_disposition)
         if observations_out is not None:
-            observations_out.append(_apply_result.audit.to_observation())
+            observations_out.append(
+                dict[str, object](_apply_result.audit.to_observation())
+            )
             # The ordinary fold has no execution-subject member/resolver
             # account, so it must not mint a promotion occurrence merely to
             # explain a no-op.  It can, however, carry this narrower typed
@@ -1237,22 +1242,24 @@ def _apply_ops_to_tree_typed(
                     exclusively_owned_root=state.ir
                 )
                 observations_out.append(
-                    FiNormalNoWriteObservation(
-                        operation_id=rop.op_id or "",
-                        source_statute=amendment_id,
-                        target_path=tuple(target_address.path),
-                        before_state_root=before_snapshot.snapshot_root,
-                        after_state_root=after_snapshot.snapshot_root,
-                        prior_repeal_operation_ids=prior_repeal_operation_ids(
-                            replay_history_ops,
+                    dict[str, object](
+                        FiNormalNoWriteObservation(
                             operation_id=rop.op_id or "",
+                            source_statute=amendment_id,
                             target_path=tuple(target_address.path),
-                        ),
-                        source_anchor_present=(
-                            rop.resolved_op_source is not None
-                            and rop.resolved_op_source.source_anchor is not None
-                        ),
-                    ).to_observation()
+                            before_state_root=before_snapshot.snapshot_root,
+                            after_state_root=after_snapshot.snapshot_root,
+                            prior_repeal_operation_ids=prior_repeal_operation_ids(
+                                replay_history_ops,
+                                operation_id=rop.op_id or "",
+                                target_path=tuple(target_address.path),
+                            ),
+                            source_anchor_present=(
+                                rop.resolved_op_source is not None
+                                and rop.resolved_op_source.source_anchor is not None
+                            ),
+                        ).to_observation()
+                    )
                 )
         if _disposition != "NO_APPLY_PASS":
             rop_group = rop.resolved_group_key_view
@@ -1267,6 +1274,7 @@ def _apply_ops_to_tree_typed(
                         path_hint=grp.group_path_hint,
                         rop=rop,
                         migration_ledger=migration_ledger,
+                        findings_out=findings_out,
                     )
                 )
             )
@@ -1404,6 +1412,7 @@ def _apply_ops_to_tree_typed(
             amendment_issue_date=amendment_issue_date,
             amendment_effective_date=amendment_effective_date,
             migration_ledger=migration_ledger,
+            amendment_rops=tuple(resolved),
             source_model=source_model,
         ),
         _ApplyGroupSnapshotSinks(
@@ -1452,6 +1461,7 @@ def _apply_ops_to_tree_typed(
             standalone_section_targets=_standalone_section_targets,
             migration_ledger=migration_ledger,
             primary_timeline_ownership=amendment_primary_ownership,
+            target_version_recovery_bindings=target_version_recovery_bindings,
             replay_history_ops=(
                 replay_history_ops
                 if isinstance(

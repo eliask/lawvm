@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Optional
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.tree_ops import normalized_label_key
@@ -64,6 +66,10 @@ class ApplyGroupSnapshotRequest:
     amendment_issue_date: Optional[dt.date]
     amendment_effective_date: Optional[dt.date]
     migration_ledger: Optional[MigrationLedger]
+    # Full amendment-local canonical op inventory.  The current apply group
+    # is target-partitioned; projection proofs may consult this typed sibling
+    # inventory for source-accounting only, never for target selection.
+    amendment_rops: tuple[ResolvedOp, ...] = ()
     # The acquired source model carries the explicitly selected payload
     # expression.  Timeline export may use it only for an exact, binding-
     # proved landed-subtree witness; it never re-parses source text here.
@@ -274,6 +280,7 @@ def emit_apply_group_snapshot_if_allowed(
         amendment_issue_date,
         amendment_effective_date,
         source_pathologies_out,
+        amendment_rops=request.amendment_rops,
         path_hint=group.group_path_hint,
     )
     lo_ops_out.extend(omission_rows)
@@ -817,6 +824,11 @@ class RefreshGroupPathHintRequest:
     path_hint: tuple[tuple[str, str], ...] | None
     rop: Optional[ResolvedOp]
     migration_ledger: Optional[MigrationLedger]
+    # A production apply fold supplies this sink so an ambiguous migration
+    # remains a typed finding instead of escaping as an unaccounted crash.
+    # Direct resolver callers may omit it; in that case the named ambiguity
+    # continues to raise, preserving the strict lineage contract.
+    findings_out: list[Finding] | None = None
 
 
 def refresh_group_path_hint(
@@ -831,6 +843,61 @@ def refresh_group_path_hint(
     path_hint = request.path_hint
     rop = request.rop
     migration_ledger = request.migration_ledger
+    findings_out = request.findings_out
+
+    def _migrate_path_or_record_ambiguity(
+        address: LegalAddress,
+        *,
+        not_before: str,
+        ledger: MigrationLedger,
+    ) -> LegalAddress | None:
+        """Resolve one hint path, preserving an explicit branch witness.
+
+        The path hint is an apply convenience, not legal authority.  A
+        migration branch therefore cannot choose a successor by iteration
+        order.  When the production fold has a finding sink, retain the exact
+        ambiguity and return no migrated hint so the caller can use only the
+        already-explicit/raw path fallback.  A direct helper call without a
+        sink remains strict and re-raises the named lineage error.
+        """
+
+        try:
+            return ledger.current_address_with_prefix_migrations(
+                address,
+                not_before=not_before,
+            )
+        except LineageBranchAmbiguityError as exc:
+            if findings_out is None:
+                raise
+            source = rop.resolved_op_source if rop is not None else None
+            findings_out.append(
+                Finding(
+                    kind="LINEAGE.BRANCH_AMBIGUITY",
+                    role="violation",
+                    stage="replay_apply",
+                    source_statute=(
+                        source.statute_id
+                        if source is not None
+                        else (rop.resolved_source_statute if rop is not None else "")
+                    ),
+                    blocking=True,
+                    detail={
+                        "rule_id": (
+                            "fi.apply.lineage_branch_ambiguity_path_hint.v1"
+                        ),
+                        "message": (
+                            "An ambiguous prefix migration was retained as a "
+                            "lineage finding; no migrated path hint was admitted."
+                        ),
+                        "diagnostic_id": exc.diagnostic_id,
+                        "error": str(exc),
+                        "address": str(address),
+                        "not_before": not_before,
+                        "op_id": rop.op_id if rop is not None else "",
+                    },
+                )
+            )
+            return None
 
     valid_hint = _valid_target_group_path_hint(
         state,
@@ -848,13 +915,15 @@ def refresh_group_path_hint(
         if dest_path is not None:
             dest_path_tuple = tuple(dest_path)
             if migration_ledger is not None:
-                migrated = migration_ledger.current_address_with_prefix_migrations(
+                migrated = _migrate_path_or_record_ambiguity(
                     LegalAddress(path=dest_path_tuple),
                     not_before=hint_op_effective,
+                    ledger=migration_ledger,
                 )
-                migrated_path = migrated.path
-                if _tops.resolve(state.ir, migrated_path) is not None:
-                    return migrated_path
+                if migrated is not None:
+                    migrated_path = migrated.path
+                    if _tops.resolve(state.ir, migrated_path) is not None:
+                        return migrated_path
             if _tops.resolve(state.ir, dest_path_tuple) is not None:
                 return dest_path_tuple
     if target_unit_kind == "part":
@@ -880,13 +949,15 @@ def refresh_group_path_hint(
             if is_non_insert:
                 raw_path = _unique_global_section_path(state, target_norm)
         if raw_path is not None and migration_ledger is not None:
-            migrated = migration_ledger.current_address_with_prefix_migrations(
+            migrated = _migrate_path_or_record_ambiguity(
                 LegalAddress(path=tuple(raw_path)),
                 not_before=hint_op_effective,
+                ledger=migration_ledger,
             )
-            migrated_path = migrated.path
-            if _tops.resolve(state.ir, migrated_path) is not None:
-                return migrated_path
+            if migrated is not None:
+                migrated_path = migrated.path
+                if _tops.resolve(state.ir, migrated_path) is not None:
+                    return migrated_path
         return raw_path
     return None
 

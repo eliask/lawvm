@@ -24,9 +24,11 @@ from typing import Protocol, runtime_checkable
 
 import lxml.etree as etree
 
+from lawvm.corpus_store import CorpusStore
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
     parse_source_citation_tokens,
@@ -48,6 +50,12 @@ FI_JOHTO_PAYLOAD_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_payload_body.v
 # Stable identifier retained for existing FI–SV dossiers and callers.  The
 # convenience constructor below continues to emit this historical rule ID.
 FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
+FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID = (
+    "fi.expression_lane.missing_payload_section_structural_shell.v1"
+)
+FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID = (
+    "fi.expression_lane.preserve_existing_payload_part_wrapper.v1"
+)
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -98,7 +106,7 @@ class ExpressionUnitCount:
         if self.count < 0:
             raise ValueError("expression unit count cannot be negative")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {"unit_kind": self.unit_kind, "count": self.count}
 
 
@@ -118,7 +126,7 @@ class ExpressionSectionStructure:
         ):
             raise TypeError("direct_unit_counts must be a tuple of ExpressionUnitCount")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "direct_unit_counts": [
@@ -143,11 +151,60 @@ class ExpressionSectionStructureDivergence:
         if self.payload_structure.section_label != self.section_label:
             raise ValueError("payload structure label does not bind divergence")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "operation_structure": self.operation_structure.as_detail(),
             "payload_structure": self.payload_structure.as_detail(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionStructureProjection:
+    """Witnessed FI-container projection over one paired payload body.
+
+    The operation expression owns structural containment (parts and chapters);
+    the selected payload expression owns the body text.  This carrier records
+    the bounded source-shape projection performed at that seam.  It is an
+    evidence record, not a ``LegalAddress`` or replay permit.
+    """
+
+    moved_chapter_labels: tuple[str, ...] = ()
+    operation_part_labels: tuple[str, ...] = ()
+    preserved_payload_part_labels: tuple[str, ...] = ()
+    ambiguous_chapter_labels: tuple[str, ...] = ()
+    missing_payload_section_shell_labels: tuple[str, ...] = ()
+
+    def as_detail(self) -> dict[str, WireValue]:
+        return {
+            "rule_id": "fi.expression_lane.operation_structure_payload_text.v1",
+            "operation_part_labels": list(self.operation_part_labels),
+            "moved_chapter_labels": list(self.moved_chapter_labels),
+            "preserved_payload_part_labels": list(
+                self.preserved_payload_part_labels
+            ),
+            "preserved_payload_part_rule_id": (
+                FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID
+                if self.preserved_payload_part_labels
+                else ""
+            ),
+            "ambiguous_chapter_labels": list(self.ambiguous_chapter_labels),
+            "missing_payload_section_shell_labels": list(
+                self.missing_payload_section_shell_labels
+            ),
+            "missing_payload_section_shell_rule_id": (
+                FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID
+                if self.missing_payload_section_shell_labels
+                else ""
+            ),
+            "projection_status": (
+                "qualified"
+                if (
+                    self.ambiguous_chapter_labels
+                    or self.missing_payload_section_shell_labels
+                )
+                else "proved"
+            ),
         }
 
 
@@ -301,8 +358,17 @@ class FinlandExpressionSourceReader(Protocol):
     def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None: ...
 
 
-def require_expression_source_reader(store: object) -> FinlandExpressionSourceReader:
-    """Admit a store to the expression-source seam or fail with its concrete type."""
+def require_expression_source_reader(
+    store: FinlandExpressionSourceReader | CorpusStore,
+) -> FinlandExpressionSourceReader:
+    """Admit a typed corpus/expression store or fail with its concrete type.
+
+    ``CorpusStore`` is retained in the input union because the replay entrypoint
+    owns the generic corpus waist while this helper performs the narrower
+    expression-capability admission.  The runtime protocol check remains the
+    authority: a generic corpus store without ``read_source_expression`` is
+    rejected rather than being treated as an expression reader.
+    """
 
     if not isinstance(store, FinlandExpressionSourceReader):
         raise TypeError(
@@ -379,7 +445,7 @@ class FinlandExpressionSourcePair:
                 "ExpressionSectionStructureDivergence"
             )
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         """Stable evidence projection for findings and bench dossiers."""
 
         return {
@@ -596,6 +662,290 @@ class FinlandExpressionLane:
             merged_body.append(copy.deepcopy(child))
         merged_body.tail = operation_body.tail
         return etree.tostring(merged, encoding="utf-8")
+
+    def project_operation_structure_onto_payload(
+        self,
+        *,
+        operation_bytes: bytes,
+        payload_tree: etree._Element,
+    ) -> tuple[etree._Element, ExpressionStructureProjection]:
+        """Project FI part/chapter containment onto a payload body.
+
+        A paired expression deliberately has two owners: Finnish source owns
+        the johtolause and structural operation model, while the selected
+        payload expression owns the prose.  Replacing the complete FI body
+        with the payload body loses FI part containment when the parallel
+        expression omits part wrappers (the 1993/1501 SV base is the canonical
+        witness).  This source-boundary projection moves only uniquely-bound
+        payload ``chapter`` elements into operation-declared ``part`` shells;
+        it never copies Finnish prose or invents a target.
+
+        Ambiguous chapter labels remain at their payload location and are
+        reported in the typed projection rather than guessed into a part.
+        """
+
+        if self.payload_language is FinlandExpressionLanguage.FI:
+            return payload_tree, ExpressionStructureProjection()
+
+        operation_tree = _parse_expression_tree(operation_bytes, role="operation")
+        operation_body = self._single_body(operation_tree, role="operation structure")
+        self._single_body(payload_tree, role="payload structure")
+
+        part_specs: list[tuple[str, etree._Element, tuple[str, ...]]] = []
+        chapter_to_parts: dict[str, list[str]] = {}
+        for part in operation_body.iter():
+            if _local_name(part) != "part":
+                continue
+            part_num = _first_child(part, "num")
+            if part_num is None or not (part_num.text or "").strip():
+                continue
+            raw_part = _norm_num_token(part_num.text or "")
+            raw_part = raw_part.removesuffix("osasto").removesuffix("osa")
+            part_label = canonical_structural_label("part", raw_part)
+            if not part_label:
+                continue
+            chapter_labels: list[str] = []
+            for chapter in part:
+                if _local_name(chapter) != "chapter":
+                    continue
+                chapter_num = _first_child(chapter, "num")
+                if chapter_num is None or not (chapter_num.text or "").strip():
+                    continue
+                chapter_label = canonical_structural_label(
+                    "chapter", _norm_num_token(chapter_num.text or "").removesuffix("luku")
+                )
+                if not chapter_label:
+                    continue
+                chapter_labels.append(chapter_label)
+                chapter_to_parts.setdefault(chapter_label, []).append(part_label)
+            part_specs.append((part_label, part, tuple(chapter_labels)))
+
+        if not part_specs:
+            return payload_tree, ExpressionStructureProjection()
+
+        # Bind operation-source section labels to their exact FI part/chapter
+        # wrapper.  This is a structural witness only: the section prose is
+        # never copied from FI into the selected payload language.  When the
+        # Swedish source genuinely omits a section that FI carries, retain a
+        # number-only shell under the same chapter so later amendment replay
+        # can resolve the FI-owned address without inventing Swedish text.
+        operation_section_scopes: dict[str, set[tuple[str, str]]] = {}
+
+        def collect_section_scopes(
+            node: etree._Element,
+            *,
+            part_label: str | None = None,
+            chapter_label: str | None = None,
+        ) -> None:
+            next_part = part_label
+            next_chapter = chapter_label
+            local = _local_name(node)
+            if local == "part":
+                num = _first_child(node, "num")
+                if num is not None and (num.text or "").strip():
+                    raw = _norm_num_token(num.text or "")
+                    raw = raw.removesuffix("osasto").removesuffix("osa")
+                    next_part = canonical_structural_label("part", raw) or None
+            elif local == "chapter":
+                num = _first_child(node, "num")
+                if num is not None and (num.text or "").strip():
+                    raw = _norm_num_token(num.text or "").removesuffix("luku")
+                    next_chapter = canonical_structural_label("chapter", raw) or None
+            elif local == "section" and next_part and next_chapter:
+                num = _first_child(node, "num")
+                if num is not None and (num.text or "").strip():
+                    label = _section_label(node)
+                    if label:
+                        operation_section_scopes.setdefault(label, set()).add(
+                            (next_part, next_chapter)
+                        )
+            for child in node:
+                collect_section_scopes(
+                    child,
+                    part_label=next_part,
+                    chapter_label=next_chapter,
+                )
+
+        collect_section_scopes(operation_body)
+
+        ambiguous = tuple(
+            sorted(
+                (
+                    label
+                    for label, parts in chapter_to_parts.items()
+                    if len(set(parts)) > 1
+                ),
+                key=_norm_num_token,
+            )
+        )
+        moved: list[str] = []
+        preserved_parts: list[str] = []
+        missing_shells: list[str] = []
+        projected = copy.deepcopy(payload_tree)
+        projected_body = self._single_body(projected, role="payload structure copy")
+
+        # A payload chapter is eligible only when it is a direct child of the
+        # provisions wrapper/body. Nested chapters in a payload chapter's
+        # pseudo-marker section are not structural siblings and must not be
+        # hoisted by this projection.
+        for parent in tuple(projected_body.iter()):
+            # A translated expression may already carry the same structural
+            # part wrapper as the FI operation expression.  Its chapters are
+            # already in the correct containment; wrapping them again would
+            # create an illegal ``part:X/part:X/chapter:Y`` path and duplicate
+            # the legal container.  Preserve the existing payload wrapper as
+            # a witnessed source-shape fact and leave its children untouched.
+            if _local_name(parent) == "part":
+                parent_num = _first_child(parent, "num")
+                if parent_num is not None and (parent_num.text or "").strip():
+                    raw_parent_part = _norm_num_token(parent_num.text or "")
+                    raw_parent_part = raw_parent_part.removesuffix("osasto").removesuffix(
+                        "osa"
+                    )
+                    parent_part_label = canonical_structural_label(
+                        "part", raw_parent_part
+                    )
+                    if parent_part_label in {
+                        spec[0] for spec in part_specs
+                    }:
+                        preserved_parts.append(parent_part_label)
+                        continue
+            direct_chapters = [
+                child
+                for child in parent
+                if _local_name(child) == "chapter"
+            ]
+            if not direct_chapters:
+                continue
+            eligible: dict[str, list[etree._Element]] = {}
+            for chapter in direct_chapters:
+                chapter_num = _first_child(chapter, "num")
+                if chapter_num is None or not (chapter_num.text or "").strip():
+                    continue
+                chapter_label = canonical_structural_label(
+                    "chapter", _norm_num_token(chapter_num.text or "").removesuffix("kap").removesuffix("luku")
+                )
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1:
+                    continue
+                eligible.setdefault(parts[0], []).append(chapter)
+            if not eligible:
+                continue
+
+            replacement: list[etree._Element] = []
+            emitted_parts: set[str] = set()
+            for child in list(parent):
+                if _local_name(child) != "chapter":
+                    replacement.append(child)
+                    continue
+                chapter_num = _first_child(child, "num")
+                chapter_label = (
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(chapter_num.text or "").removesuffix("kap").removesuffix("luku")
+                    )
+                    if chapter_num is not None and (chapter_num.text or "").strip()
+                    else ""
+                )
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1 or parts[0] not in eligible:
+                    replacement.append(child)
+                    continue
+                part_label = parts[0]
+                if part_label in emitted_parts:
+                    continue
+                emitted_parts.add(part_label)
+                part_spec = next(spec for spec in part_specs if spec[0] == part_label)
+                part_copy = etree.Element(
+                    part_spec[1].tag,
+                    nsmap={
+                        key: value
+                        for key, value in part_spec[1].nsmap.items()
+                        if key is not None
+                    },
+                )
+                part_num = _first_child(part_spec[1], "num")
+                if part_num is not None:
+                    part_copy.append(copy.deepcopy(part_num))
+                for moved_chapter in eligible[part_label]:
+                    part_copy.append(moved_chapter)
+                    moved_num = _first_child(moved_chapter, "num")
+                    if moved_num is not None:
+                        moved.append(
+                            canonical_structural_label(
+                                "chapter",
+                                _norm_num_token(moved_num.text or "")
+                                .removesuffix("kap")
+                                .removesuffix("luku"),
+                            )
+                        )
+                replacement.append(part_copy)
+            parent[:] = replacement
+
+        payload_section_labels = set(_section_labels(projected))
+
+        def find_payload_chapter(part_label: str, chapter_label: str) -> etree._Element | None:
+            matches: list[etree._Element] = []
+            for part in projected_body.iter():
+                if _local_name(part) != "part":
+                    continue
+                part_num = _first_child(part, "num")
+                if part_num is None or not (part_num.text or "").strip():
+                    continue
+                raw_part = _norm_num_token(part_num.text or "")
+                raw_part = raw_part.removesuffix("osasto").removesuffix("osa")
+                if canonical_structural_label("part", raw_part) != part_label:
+                    continue
+                for chapter in part:
+                    if _local_name(chapter) != "chapter":
+                        continue
+                    chapter_num = _first_child(chapter, "num")
+                    if chapter_num is None or not (chapter_num.text or "").strip():
+                        continue
+                    raw_chapter = _norm_num_token(chapter_num.text or "").removesuffix(
+                        "kap"
+                    ).removesuffix("luku")
+                    if canonical_structural_label("chapter", raw_chapter) == chapter_label:
+                        matches.append(chapter)
+            return matches[0] if len(matches) == 1 else None
+
+        for section_label, scopes in sorted(operation_section_scopes.items()):
+            if section_label in payload_section_labels or len(scopes) != 1:
+                continue
+            part_label, chapter_label = next(iter(scopes))
+            chapter = find_payload_chapter(part_label, chapter_label)
+            if chapter is None:
+                continue
+            operation_section = next(
+                (
+                    element
+                    for element in operation_body.iter()
+                    if _local_name(element) == "section"
+                    and _section_label(element) == section_label
+                ),
+                None,
+            )
+            if operation_section is None:
+                continue
+            operation_num = _first_child(operation_section, "num")
+            if operation_num is None:
+                continue
+            namespace = etree.QName(chapter).namespace
+            section_tag = f"{{{namespace}}}section" if namespace else "section"
+            num_tag = f"{{{namespace}}}num" if namespace else "num"
+            shell = etree.Element(section_tag)
+            shell_num = etree.SubElement(shell, num_tag)
+            shell_num.text = operation_num.text
+            chapter.append(shell)
+            missing_shells.append(section_label)
+
+        projection = ExpressionStructureProjection(
+            moved_chapter_labels=tuple(dict.fromkeys(moved)),
+            operation_part_labels=tuple(spec[0] for spec in part_specs),
+            preserved_payload_part_labels=tuple(dict.fromkeys(preserved_parts)),
+            ambiguous_chapter_labels=ambiguous,
+            missing_payload_section_shell_labels=tuple(dict.fromkeys(missing_shells)),
+        )
+        return projected, projection
 
     def normalized_payload_tree(self, payload_bytes: bytes) -> etree._Element:
         """Parse the payload XML and normalize language-local structure.

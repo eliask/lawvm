@@ -15,7 +15,7 @@ import csv
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence, final
 
 from lawvm.core.bench_contract import (
     BenchStatus,
@@ -51,6 +51,21 @@ class BenchDistribution:
             "below_90": self.below_90,
             "errors": self.errors,
         }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class BenchStatusPartition:
+    """Named immutable result of benchmark status partitioning.
+
+    The three lanes are semantically distinct; keeping them named prevents a
+    positional tuple swap from silently changing the published benchmark
+    account.
+    """
+
+    scored: tuple[BenchUnitResult, ...]
+    non_scored: tuple[BenchUnitResult, ...]
+    crashed: tuple[BenchUnitResult, ...]
 
 
 def _scored_accuracies(results: Sequence[BenchUnitResult]) -> list[float]:
@@ -89,8 +104,8 @@ def compute_distribution(results: Sequence[BenchUnitResult]) -> BenchDistributio
 
 def partition_by_status(
     results: Sequence[BenchUnitResult],
-) -> tuple[list[BenchUnitResult], list[BenchUnitResult], list[BenchUnitResult]]:
-    """Split *results* into ``(scored, non_scored, crashed)``.
+) -> BenchStatusPartition:
+    """Split *results* into named ``scored``, ``non_scored``, and ``crashed`` lanes.
 
     ``non_scored`` are the excluded-but-not-failed statuses; ``crashed`` are
     genuine failures. This is the uniform replacement for FI's ad-hoc split of
@@ -106,7 +121,11 @@ def partition_by_status(
             non_scored.append(r)
         else:
             crashed.append(r)
-    return scored, non_scored, crashed
+    return BenchStatusPartition(
+        scored=tuple(scored),
+        non_scored=tuple(non_scored),
+        crashed=tuple(crashed),
+    )
 
 
 def format_error_pct(accuracy: float | None) -> str:
@@ -214,7 +233,7 @@ def render_summary(
     residue-reconciliation line (the honesty property). Returns lines so callers
     can print or test them.
     """
-    scored, non_scored, crashed = partition_by_status(results)
+    partition = partition_by_status(results)
     dist = compute_distribution(results)
     violations = check_all_reconcile(results)
     header = "=== UNIFIED BENCH SUMMARY"
@@ -223,8 +242,8 @@ def render_summary(
     header += f"  label={label} ==="
     lines = [
         header,
-        f"  Units      : {dist.n} scored  crashed: {len(crashed)}  "
-        f"excluded(non-scored): {len(non_scored)}",
+        f"  Units      : {dist.n} scored  crashed: {len(partition.crashed)}  "
+        f"excluded(non-scored): {len(partition.non_scored)}",
         f"  Mean error : {format_error_pct(dist.mean if dist.n else None)}  (worst-of axes)",
         f"  Perfect  : {dist.perfect}  >=99%: {dist.above_99}  "
         f">=95%: {dist.above_95}  <90%: {dist.below_90}",

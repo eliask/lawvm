@@ -43,11 +43,13 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import OperationSource
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
+    _proves_exact_relabel_transition,
     _qualify_exact_vts_repeal_target_from_event,
     _source_witness_projected_observed_paths,
 )
@@ -9121,6 +9123,13 @@ class TestSameEffectiveContainerRepealShadow:
 class TestGroupPlanRomanNormalization:
     """Verify that target_group_key normalizes Roman numerals for part targets."""
 
+    def test_group_target_key_keeps_named_fields_and_tuple_protocol(self):
+        from lawvm.finland.group_plan import GroupTargetKey
+
+        key = GroupTargetKey(IRNodeKind.SECTION, "8", "2", "1")
+        assert tuple(key) == (IRNodeKind.SECTION, "8", "2", "1")
+        assert key == (IRNodeKind.SECTION, "8", "2", "1")
+
     def test_roman_iii_normalized_to_3(self):
         from lawvm.finland.group_plan import target_group_key
 
@@ -11894,6 +11903,16 @@ def test_resolve_section_path_with_fallbacks_does_not_pick_one_when_multiple_sub
 
     assert resolution.path == (("chapter", "2"), ("section", "8"))
     assert resolution.reason_code is None
+    assert resolution.candidate_set is not None
+    assert resolution.candidate_set.complete is True
+    assert resolution.candidate_set.paths == (
+        (("chapter", "2"), ("section", "8")),
+        (("chapter", "2a"), ("section", "8")),
+        (("chapter", "2b"), ("section", "8")),
+    )
+    binding = section_resolver_binding(rop, resolution, "[2018/1313] REPLACE 8 §")
+    assert binding.candidate_set == resolution.candidate_set
+    assert binding.candidate_count == 3
 
 
 def test_resolve_section_path_with_fallbacks_rejects_unique_global_section_in_wrong_part() -> None:
@@ -13415,6 +13434,10 @@ def test_apply_op_emits_failed_mutation_event_for_missing_section() -> None:
     assert len(mutation_events) == 1
     assert mutation_events[0].helper == "_apply_whole_section_op"
     assert mutation_events[0].outcome == "failed"
+    assert not mutation_events[0].created_paths
+    assert not mutation_events[0].removed_paths
+    assert not mutation_events[0].replaced_paths
+    assert not mutation_events[0].placeholder_created_paths
 
     def test_not_applicable_for_repeal(self):
         state, sec_path, sec = self._make_sec_and_path()
@@ -17995,7 +18018,10 @@ def test_valid_target_path_hint_prefers_rop_scope_over_legacy_op_scope() -> None
         target_chapter="7",
     )
 
-    _target_norm, _target_chapter, _target_part = rop.resolved_section_lookup_scope
+    lookup_scope = rop.resolved_section_lookup_scope_view
+    _target_norm = lookup_scope.target_norm
+    _target_chapter = lookup_scope.target_chapter
+    _target_part = lookup_scope.target_part
     assert (
         _valid_target_path_hint(
             state,
@@ -18705,6 +18731,89 @@ def test_vts_repeal_target_qualification_requires_exact_landed_transition() -> N
     )
 
 
+def test_vts_repeal_target_qualification_accepts_typed_item_subsection_rebound() -> None:
+    """A bare FI VTS item may land in its unique live subsection only by proof."""
+    source = OperationSource(statute_id="2006/1149")
+    parse_rule = "fi.repeal_vts_voimaantulo"
+    source_target = (("section", "7"), ("item", "2"))
+    bound = (("section", "7"), ("paragraph", "2"))
+    candidate = (
+        ("section", "7"),
+        ("subsection", "1"),
+        ("paragraph", "2"),
+    )
+    lo = LegalOperation(
+        op_id="vts-repeal-item-2",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=source_target),
+        source=source,
+        parse_witness=ParseWitness(rule_id=parse_rule, source_span=(0, 1)),
+    )
+    op = AmendmentOp(
+        op_id=lo.op_id,
+        op_type=OpType.REPEAL,
+        target_section="7",
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+        witness_rule_id=parse_rule,
+        lo=lo,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter=None,
+        target_address=LegalAddress(path=source_target),
+    )
+    before = _body(
+        _sec(
+            "7",
+            _sub("1", _para("1", "keep"), _para("2", "remove")),
+        )
+    )
+    after = _body(_sec("7", _sub("1", _para("1", "keep"))))
+    event = ApplyMutationEvent(
+        op_id=op.op_id,
+        source_statute=source.statute_id,
+        action="repeal",
+        helper="_apply_deterministic_subsection_op",
+        outcome="applied",
+        operation_parse_witness=lo.parse_witness,
+        resolved_target_path=candidate,
+        parent_path=candidate[:-1],
+        consumed_paths=(candidate,),
+        used_fallback_tags=(
+            RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value,
+        ),
+    )
+
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        == candidate
+    )
+
+    unowned_event = dc_replace(event, used_fallback_tags=())
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (unowned_event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        is None
+    )
+
+
 def test_typed_replace_section_emits_mutation_event() -> None:
     """Typed Replace(NodeTarget/section) path must emit a mutation event."""
     state = _make_state(_body(_sec("3", _sub("1", _content("old")))))
@@ -18981,6 +19090,229 @@ def test_scope_recovery_field_declares_no_placeholder_move_allowance() -> None:
     allowances = _whole_section_move_rebind_allowances(state, rop, payload, None)
 
     assert allowances == ()
+
+
+def test_exact_same_parent_relabel_preserves_omission_slot() -> None:
+    """A relabel changes one child identity without re-sorting context carriers."""
+    source_path = (
+        ("chapter", "1"),
+        ("section", "4a"),
+        ("subsection", "4"),
+    )
+    destination_path = (
+        ("chapter", "1"),
+        ("section", "4a"),
+        ("subsection", "6"),
+    )
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    _sub("4", _content("four")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    _sub("6", _content("four")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    assert _proves_exact_relabel_transition(
+        before,
+        after,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+    omission_moved = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("6", _content("four")),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    assert not _proves_exact_relabel_transition(
+        before,
+        omission_moved,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+
+def test_same_parent_item_relabel_proof_tracks_visible_number_marker() -> None:
+    """Item relabel proofs use the canonical helper's updated ``N)`` marker."""
+    source_path = (
+        ("chapter", "2"),
+        ("section", "9"),
+        ("subsection", "1"),
+        ("paragraph", "4"),
+    )
+    destination_path = (*source_path[:-1], ("paragraph", "9"))
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(
+                _sec(
+                    "9",
+                    _sub(
+                        "1",
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="3",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="3)"),
+                                _content("three"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="4",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="4)"),
+                                _content("four"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="5",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="5)"),
+                                _content("five"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(
+                _sec(
+                    "9",
+                    _sub(
+                        "1",
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="3",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="3)"),
+                                _content("three"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="5",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="5)"),
+                                _content("five"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="9",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="9)"),
+                                _content("four"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    assert _proves_exact_relabel_transition(
+        before,
+        after,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+
+def test_whole_section_rebind_prefers_explicit_part_scope_over_root_duplicate() -> None:
+    """A scoped move must account for its live same-part source, not a root duplicate."""
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="deliv",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="25",
+                                children=(_sec("26", _content("source")),),
+                            ),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="delviii",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="26",
+                                children=(_sec("26", _content("target")),),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            _sec("26", _content("root duplicate")),
+        )
+    )
+    payload = _sec("26", _content("replacement"))
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="26",
+        target_chapter="26",
+        target_part="deliv",
+    )
+    rop = _make_rop(op, None, muutos_ir=payload)
+
+    allowances = _whole_section_move_rebind_allowances(state, rop, payload, None)
+
+    source_path = (
+        ("hcontainer", ""),
+        ("part", "deliv"),
+        ("chapter", "25"),
+        ("section", "26"),
+    )
+    source_host = source_path[:-1]
+    assert allowances
+    assert all(path != (("section", "26"),) for allowance in allowances for path in allowance.paths)
+    assert all(source_path in allowance.paths for allowance in allowances)
+    assert all(source_host in allowance.paths for allowance in allowances)
 
 
 def test_apply_mutation_accounting_flags_successful_out_of_scope_touch() -> None:
@@ -19342,6 +19674,52 @@ def test_typed_repeal_missing_section_emits_failed_mutation_event() -> None:
     assert event.op_id == op.op_id
     assert event.action == "repeal"
     assert event.resolved_target_path == (("section", "999"),)
+    # The target coordinate remains a failure witness, but no legal tree path
+    # may be reported as touched when the whole-section helper returned the
+    # exact pre-op state.
+    assert not event.consumed_paths
+    assert not event.created_paths
+    assert not event.removed_paths
+    assert not event.replaced_paths
+    assert not event.placeholder_created_paths
+
+
+def test_real_1960_170_failed_events_are_no_write_accounted() -> None:
+    """A real no-write whole-section failure must not look like a tree touch."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    mutation_events: list[ApplyMutationEvent] = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1960/170",
+            mode="legal_pit",
+            quiet=True,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "20000034"
+            ),
+        ),
+        sinks=ReplayXmlSinks(mutation_events_out=mutation_events),
+    )
+
+    failed_events = [event for event in mutation_events if event.outcome == "failed"]
+    assert failed_events
+    assert all(
+        not (
+            event.consumed_paths
+            or event.created_paths
+            or event.removed_paths
+            or event.replaced_paths
+            or event.placeholder_created_paths
+        )
+        for event in failed_events
+    )
+    assert not [
+        finding
+        for finding in replay.findings
+        if finding.kind == "REPLAY_FAILED_OP_MUTATED_TREE"
+    ]
 
 
 def test_typed_repeal_missing_parent_section_emits_skipped_event_with_target_address() -> None:

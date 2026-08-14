@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 
 import datetime as dt
 from types import SimpleNamespace
@@ -27,7 +27,7 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_lineage import LineageBranchAmbiguityError, LineageCycleError
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_events import ApplyMutationEvent
@@ -648,25 +648,59 @@ class TestMigrationLedgerUnit:
     def test_migration_lower_bound_for_op_prefers_resolved_source(self) -> None:
         from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 
-        op = SimpleNamespace(
-            resolved_op_source=SimpleNamespace(effective="2010-12-01"),
-            lo=SimpleNamespace(source=SimpleNamespace(effective="1999-01-01")),
+        lo = LegalOperation(
+            op_id="lo",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=_addr(("section", "1")),
+            source=OperationSource(statute_id="lo", effective="1999-01-01"),
+        )
+        amendment = AmendmentOp(
+            op_id="amendment",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="1",
+            lo=lo,
+        )
+        op = ResolvedOp(
+            op=amendment,
+            muutos_ir=None,
+            cross_ir=None,
+            amend_sub_ir=None,
+            target_norm="1",
+            _op_source_override=OperationSource(
+                statute_id="resolved", effective="2010-12-01"
+            ),
         )
         assert migration_lower_bound_for_op(op) == "2010-12-01"
 
     def test_migration_lower_bound_for_op_falls_back_to_lo_source(self) -> None:
         from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 
-        op = SimpleNamespace(
-            resolved_op_source=None,
-            lo=SimpleNamespace(source=SimpleNamespace(effective="1999-01-01")),
+        op = AmendmentOp(
+            op_id="amendment",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="1",
+            lo=LegalOperation(
+                op_id="lo",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=_addr(("section", "1")),
+                source=OperationSource(statute_id="lo", effective="1999-01-01"),
+            ),
         )
         assert migration_lower_bound_for_op(op) == "1999-01-01"
 
     def test_migration_lower_bound_for_op_empty_when_unknown(self) -> None:
         from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 
-        op = SimpleNamespace(resolved_op_source=None, lo=None)
+        op = AmendmentOp(
+            op_id="amendment",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="1",
+        )
         assert migration_lower_bound_for_op(op) == ""
 
 

@@ -16,7 +16,7 @@ See notes/LAWVM_CONSTITUTION.md §3 (Phase Ownership Rules).
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 from collections.abc import Iterator, MutableMapping, Sequence
 import re
@@ -39,6 +39,7 @@ from lawvm.core.payload_elaboration import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text
 from lawvm.finland.labels import leaf_label_identity_key
@@ -91,6 +92,15 @@ _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE = (
 )
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
+# A content-only amendment subsection can carry an item row directly in its
+# text (``2 a) ...``).  Keep this one lexer-shaped predicate shared by item
+# slot matching and the later prefix-routing pass; it is not an operation
+# recognizer and therefore cannot authorize replay by itself.
+_FLAT_ITEM_PREFIX_RE = compile_classifier_regex(
+    r"^(\d+\s*[a-zA-Z]*)\)",
+    classifier_id="finland.payload_normalize.flat_item_prefix",
+    enable_prefilter=False,
+)
 
 _SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
     {
@@ -1123,9 +1133,40 @@ def _slot_ir_has_item(node: IRNode, target: str) -> bool:
     if compound_parent_seen and compound_flat_subitem_seen:
         return True
     sub_text = (node.text or " ".join(child.text or "" for child in node.children)).strip()
-    # lawvm-regex: owning_parser P-item-prefix flat ``N)`` item-label predicate over IR sub text; lexer-shaped, drives slot assignment, no op
-    m = re.match(r"^(\d+[a-zA-Z]*)\)", sub_text)
-    return bool(m and leaf_label_identity_key(m.group(1)) == target_key)
+    # P-item-prefix is a source lexer predicate only.  Normalize the optional
+    # source whitespace in compound labels (``2 a`` → ``2a``) before comparing
+    # against the typed target identity.
+    match = _FLAT_ITEM_PREFIX_RE.match(sub_text)
+    return bool(
+        match
+        and leaf_label_identity_key("".join(match.group(1).split())) == target_key
+    )
+
+
+def _item_slot_share_is_authorized(
+    op: AmendmentOp,
+    owner: AmendmentOp,
+    shared: IRNode,
+    *,
+    allow_plain_owner: bool = False,
+) -> bool:
+    """Keep item-targeted slots from aliasing a different item body.
+
+    A plain subsection operation and an item operation for the same moment are
+    an established source shape: the positional fallback may explicitly allow
+    that carrier sharing.  The sparse item-sharing pass is narrower: two item
+    operations may share only when the carrier proves the requested item (or
+    explicitly carries an omission marker).  Without this ownership check a
+    content-only ``20)`` slot can be reused for ``2 a)`` and ``13 b)`` before
+    the item-prefix matcher sees their own slots.
+    """
+
+    target_item = str(op.target_cols.target_item or "").strip()
+    if not target_item:
+        return True
+    if not owner.target_cols.target_item:
+        return allow_plain_owner
+    return _slot_ir_has_omission(shared) or _slot_ir_has_item(shared, target_item)
 
 
 def payload_slot_contains_typed_item(node: IRNode, target: str) -> bool:
@@ -1452,6 +1493,104 @@ def _assign_multi_paragraph_item_slot_ops(
         state.used_subs.add(idx)
 
 
+def _assign_same_target_item_slot_bundles(
+    slot_inputs: SubsectionSlotInputs,
+    state: SubsectionSlotAssignmentState,
+) -> None:
+    """Bind one source slot carrying a complete same-moment item bundle.
+
+    A sparse amendment may replace several items in one legal subsection while
+    the amendment body repeats that item numbering in other subsections. A
+    per-item first-match scan is then not a legal binding: it can consume one
+    slot per duplicate label and make later operations share a different
+    moment's payload. When exactly one unused payload slot contains *every*
+    item named for the same target moment, that all-items witness is stronger
+    than any individual label match, so bind the whole group before the
+    per-item matcher runs.
+
+    Prefer a complete slot whose structural paragraph label is the explicit
+    target moment.  This coordinate witness disambiguates the common case
+    where several other slots happen to contain the same item labels.  If no
+    such coordinate witness exists, require one unique complete slot.  Any
+    unresolved shape is left to the normal matcher and its
+    ambiguity/fallback accounting; this helper never guesses across competing
+    payload slots.
+    """
+    grouped: dict[int, list[AmendmentOp]] = {}
+    for op in slot_inputs.payload_subsec_ops:
+        if (
+            op in state.subsec_map
+            or not op.target_cols.target_item
+            or op.target_cols.target_paragraph is None
+        ):
+            continue
+        grouped.setdefault(int(op.target_cols.target_paragraph), []).append(op)
+
+    for target_paragraph, ops in grouped.items():
+        if len(ops) < 2 or any(op.op_type is not OpType.REPLACE for op in ops):
+            continue
+        item_labels = tuple(
+            dict.fromkeys(str(op.target_cols.target_item or "") for op in ops)
+        )
+        if any(not item_label for item_label in item_labels):
+            continue
+        complete_candidates: list[tuple[int, IRNode]] = []
+        for idx, subsection in enumerate(slot_inputs.amend_subs):
+            if not all(
+                _slot_ir_has_item(subsection, item_label)
+                for item_label in item_labels
+            ):
+                continue
+            if idx not in state.used_subs:
+                complete_candidates.append((idx, subsection))
+                continue
+            # A plain INSERT/REPLACE for the same moment may already own this
+            # source slot. Sharing it is sound only when every existing owner
+            # has the same explicit target moment; a slot owned by another
+            # moment remains unavailable and cannot be widened here.
+            owners = tuple(
+                owner
+                for owner in slot_inputs.payload_subsec_ops
+                if state.subsec_map.for_op(owner) is subsection
+            )
+            if owners and any(
+                owner.target_cols.target_item is None
+                and owner.target_cols.target_special is None
+                for owner in owners
+            ) and all(
+                owner.target_cols.target_paragraph == target_paragraph
+                for owner in owners
+            ):
+                complete_candidates.append((idx, subsection))
+        exact_candidates = [
+            (idx, subsection)
+            for idx, subsection in complete_candidates
+            if _norm_num_token(subsection.label or "") == str(target_paragraph)
+        ]
+        if len(exact_candidates) == 1:
+            candidates = exact_candidates
+        elif exact_candidates or len(complete_candidates) != 1:
+            continue
+        else:
+            candidates = complete_candidates
+        idx, subsection = candidates[0]
+        for op in ops:
+            state.subsec_map.assign(op, subsection)
+            state.binding_rule_by_op_id[id(op)] = "same_target_item_slot_bundle"
+        state.used_subs.add(idx)
+        state.binding_observations.append(
+            _obs(
+                "ELAB.SAME_TARGET_ITEM_SLOT_SHARING",
+                "sparse_subsection_elaboration",
+                target_paragraph=target_paragraph,
+                target_items=list(item_labels),
+                payload_slot_label=str(subsection.label or ""),
+                op_descriptions=[op.description() for op in ops],
+                sharing_reason="same_target_complete_item_bundle",
+            )
+        )
+
+
 def _table_rows_from_content_only_subsection(subsection: IRNode) -> tuple[str, ...]:
     if subsection.kind is not IRNodeKind.SUBSECTION:
         return ()
@@ -1691,7 +1830,10 @@ def _assign_shared_sparse_item_slot_ops(
             if other is op:
                 continue
             shared = state.subsec_map.for_op(other)
-            if shared is not None and (_slot_ir_has_omission(shared) or _slot_ir_has_item(shared, str(op.target_cols.target_item))):
+            if (
+                shared is not None
+                and _item_slot_share_is_authorized(op, other, shared)
+            ):
                 state.subsec_map.assign(op, shared)
                 break
 
@@ -2039,11 +2181,17 @@ def _assign_fallback_plain_slot_ops(
             continue
         shared = next(
             (
-                state.subsec_map.for_op(other)
+                candidate
                 for other in slot_inputs.payload_subsec_ops
                 if other is not op
                 and other.target_cols.target_paragraph == op.target_cols.target_paragraph
-                and state.subsec_map.for_op(other) is not None
+                and (candidate := state.subsec_map.for_op(other)) is not None
+                and _item_slot_share_is_authorized(
+                    op,
+                    other,
+                    candidate,
+                    allow_plain_owner=True,
+                )
             ),
             None,
         )
@@ -2361,8 +2509,12 @@ def _assign_item_prefix_slot_ops(
             # in the source (``8 a)``) — normalize it away before comparing to the
             # addressed item label.
             # lawvm-regex: owning_parser P-item-prefix flat ``N)`` item-label
-            m = re.match(r"^(\d+\s*[a-zA-Z]*)\)", sub_text)
-            if m and leaf_label_identity_key("".join(m.group(1).split())) == item_norm:
+            match = _FLAT_ITEM_PREFIX_RE.match(sub_text)
+            if (
+                match
+                and leaf_label_identity_key("".join(match.group(1).split()))
+                == item_norm
+            ):
                 state.subsec_map.assign(op, sub)
                 state.used_subs.add(idx)
                 break
@@ -6118,6 +6270,7 @@ def _assign_subsection_slots(
     _assign_insert_before_moved_same_target_slot_ops(slot_inputs, state)
     _assign_duplicate_target_slot_ops(slot_inputs, state)
     _assign_multi_paragraph_item_slot_ops(slot_inputs, state)
+    _assign_same_target_item_slot_bundles(slot_inputs, state)
     _assign_unlabeled_table_item_row_ops(slot_inputs, state)
     _assign_item_matched_slot_ops(slot_inputs, state)
     _assign_shared_sparse_item_slot_ops(slot_inputs, state)

@@ -43,6 +43,21 @@ from lawvm.substrate.selection_universe_checker_rc0 import (
     FiniteSelectionVerificationStatusRC0,
     check_finite_selection_universe_rc0,
 )
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.substrate.timeline_selection_account import (
+    TimelineSelectionAccountStatus,
+    TimelineSelectionBoundaryOwner,
+    TimelineSelectionBoundaryWitness,
+    TimelineSelectionCellStatus,
+    TimelineSelectionPopulation,
+    TimelineSelectionProfile,
+    TimelineSelectionResidualCode,
+    TimelineSelectionTimelineInput,
+    build_timeline_selection_account,
+)
+from lawvm.substrate.roots import leaf_hash
 
 
 def _fact(
@@ -774,3 +789,315 @@ def test_source_binding_changes_identity_without_rederiving_legal_state() -> Non
     assert tuple(first.rows) == tuple(second.rows)
     assert first.finite_index_root != second.finite_index_root
     assert first.replay_authorized is second.replay_authorized is False
+
+
+def _timeline_account_fixture():
+    context_root = "sha256:timeline-context-fi-r4"
+    migration_root = "sha256:migration-context-fi-r4"
+    work_id = "2023/127"
+    source_policy_id = "fi:r4:e1"
+
+    def address(section: int) -> LegalAddress:
+        return LegalAddress(path=(("section", str(section)),))
+
+    def timeline_input(section: int) -> TimelineSelectionTimelineInput:
+        target = address(section)
+        base = ProvisionVersion(
+            effective="2020-01-01",
+            enacted="2020-01-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label=str(section), text="base"),
+            source=OperationSource(statute_id="2023/127"),
+            operation_sequence=1,
+        )
+        amendment = ProvisionVersion(
+            effective="2026-01-26",
+            enacted="2026-01-26",
+            content=IRNode(kind=IRNodeKind.SECTION, label=str(section), text="amended"),
+            source=OperationSource(statute_id="2026/87"),
+            operation_sequence=2,
+        )
+        return TimelineSelectionTimelineInput(
+            address=target,
+            timeline=ProvisionTimeline(target, (base, amendment)),
+            branch_id="actual",
+            language_id="fi",
+            timeline_context_root=context_root,
+        )
+
+    entries = (timeline_input(3), timeline_input(4))
+    population = TimelineSelectionPopulation(
+        work_id=work_id,
+        timelines=entries,
+        population_root="sha256:placeholder",
+        timeline_context_root=context_root,
+        migration_context_root=migration_root,
+        source_policy_id=source_policy_id,
+    )
+    population = replace(population, population_root=population.recomputed_population_root)
+    profile = TimelineSelectionProfile(
+        profile_id="fi.r4.e1",
+        work_id=work_id,
+        query_type="governing",
+        branch_id="actual",
+        language_id="fi",
+        addresses=(address(3), address(4)),
+        as_of_dates=("2026-01-25", "2026-01-26"),
+        source_policy_id=source_policy_id,
+    )
+    witnesses = tuple(
+        TimelineSelectionBoundaryWitness(
+            as_of=as_of,
+            owners=tuple(
+                TimelineSelectionBoundaryOwner(
+                    owner_ref=f"op:{as_of}:{section}",
+                    target_address=address(section),
+                    effective_date=as_of,
+                )
+                for section in (3, 4)
+            ),
+            timeline_context_root=context_root,
+            rule_id="fi.r4.typed_effective_date.v1",
+        )
+        for as_of in profile.as_of_dates
+    )
+    return population, profile, witnesses
+
+
+def test_population_relative_timeline_account_qualifies_four_cells() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+
+    assert account.status is TimelineSelectionAccountStatus.QUALIFIED
+    assert account.qualified
+    assert len(account.cells) == 4
+    assert all(cell.status is TimelineSelectionCellStatus.SELECTED for cell in account.cells)
+    assert all(cell.selected_state_root for cell in account.cells)
+    assert {finding.code for finding in account.findings} == {
+        "source_currentness_not_computed",
+        "portable_version_identity_not_computed",
+    }
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+
+
+def test_population_relative_account_retains_boundary_and_root_blockers() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    tampered = replace(
+        witnesses[0],
+        owners=(
+            replace(witnesses[0].owners[0], effective_date="2026-01-24"),
+            witnesses[0].owners[1],
+        ),
+    )
+    account = build_timeline_selection_account(population, profile, (tampered, witnesses[1]))
+
+    assert account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert not account.qualified
+    assert any(
+        residual.code is TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED
+        for residual in account.residuals
+    )
+    assert len(account.cells) == 4
+
+    rerooted = replace(population, population_root="sha256:foreign-population-root")
+    rerooted_account = build_timeline_selection_account(rerooted, profile, witnesses)
+    assert rerooted_account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert any(
+        residual.code is TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH
+        for residual in rerooted_account.residuals
+    )
+
+
+def test_population_relative_account_is_permutation_invariant() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    first = build_timeline_selection_account(population, profile, witnesses)
+    reversed_population = replace(population, timelines=tuple(reversed(population.timelines)))
+    reversed_witnesses = tuple(
+        replace(witness, owners=tuple(reversed(witness.owners)))
+        for witness in reversed(witnesses)
+    )
+    second = build_timeline_selection_account(reversed_population, profile, reversed_witnesses)
+
+    assert first.account_root == second.account_root
+    assert [cell.cell_id for cell in first.cells] == [cell.cell_id for cell in second.cells]
+
+
+def test_population_relative_account_rejects_stale_reroot_and_candidate_row() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    assert account.valid
+
+    stale_boundary = replace(account, boundary_witnesses=(witnesses[1], witnesses[1]))
+    assert not stale_boundary.valid
+    assert not stale_boundary.qualified
+
+    foreign_population = replace(population, population_root="sha256:foreign-r4-root")
+    stale = replace(account, population=foreign_population)
+    assert not stale.valid
+    assert not stale.qualified
+
+    first_cell = account.cells[0]
+    forged_row = replace(
+        first_cell.candidates[0],
+        reason="attacker changed a typed disposition explanation",
+    )
+    forged_cell = replace(
+        first_cell,
+        candidates=(forged_row, *first_cell.candidates[1:]),
+    )
+    forged = replace(
+        account,
+        cells=(forged_cell, *account.cells[1:]),
+    )
+    assert not forged.valid
+    assert not forged.qualified
+
+
+def test_candidate_record_identity_commits_declared_content_hash() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    candidate = account.cells[0].candidates[0].candidate
+
+    assert candidate.candidate_id == leaf_hash(
+        "lawvm.timeline_selection.candidate.r4.v1",
+        candidate.to_identity_dict(),
+    )
+
+    forged = replace(candidate, declared_content_hash="sha256:" + "f" * 64)
+    forged_row = replace(account.cells[0].candidates[0], candidate=forged)
+    forged_cell = replace(
+        account.cells[0],
+        candidates=(forged_row, *account.cells[0].candidates[1:]),
+    )
+    forged_account = replace(account, cells=(forged_cell, *account.cells[1:]))
+    assert not forged_account.valid
+    assert not forged_account.qualified
+
+
+def test_population_relative_account_rederives_cell_disposition_and_blocked_population() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    first_cell = account.cells[0]
+    absent_cell = replace(
+        first_cell,
+        cell_status=TimelineSelectionCellStatus.ABSENT,
+        selected_candidate_id=None,
+        selected_state_root=None,
+    )
+    tampered = replace(account, cells=(absent_cell, *account.cells[1:]))
+    assert not tampered.valid
+    assert not tampered.qualified
+
+    missing_population = replace(
+        population,
+        timelines=(population.timelines[0],),
+    )
+    missing_population = replace(
+        missing_population,
+        population_root=missing_population.recomputed_population_root,
+    )
+    blocked = build_timeline_selection_account(
+        missing_population,
+        profile,
+        witnesses,
+    )
+    assert blocked.status is TimelineSelectionAccountStatus.BLOCKED
+    assert blocked.valid
+    assert not blocked.qualified
+    assert any(
+        residual.code is TimelineSelectionResidualCode.MISSING_TIMELINE
+        for residual in blocked.residuals
+    )
+
+    wrong_branch = replace(
+        population.timelines[0],
+        branch_id="draft",
+    )
+    wrong_branch_population = replace(
+        population,
+        timelines=(wrong_branch, population.timelines[1]),
+    )
+    wrong_branch_population = replace(
+        wrong_branch_population,
+        population_root=wrong_branch_population.recomputed_population_root,
+    )
+    wrong_branch_account = build_timeline_selection_account(
+        wrong_branch_population,
+        profile,
+        witnesses,
+    )
+    assert wrong_branch_account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert wrong_branch_account.valid
+    assert any(
+        residual.code is TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH
+        for residual in wrong_branch_account.residuals
+    )
+
+
+def test_population_relative_account_requires_base_nonclaim_findings() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    without_currentness = replace(
+        account,
+        findings=tuple(
+            finding
+            for finding in account.findings
+            if finding.code != "source_currentness_not_computed"
+        ),
+    )
+    assert not without_currentness.valid
+    assert not without_currentness.qualified
+
+
+def test_population_relative_account_rejects_tampered_base_nonclaim_detail() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    tampered = replace(
+        account,
+        findings=tuple(
+            replace(
+                finding,
+                detail="attacker replaced the mandatory nonclaim explanation",
+            )
+            if finding.code == "source_currentness_not_computed"
+            else finding
+            for finding in account.findings
+        ),
+    )
+
+    assert not tampered.valid
+    assert not tampered.qualified
+
+
+def test_population_relative_account_blocks_equal_rank_frontier() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    target = population.timelines[0]
+    conflicting = replace(
+        target,
+        timeline=ProvisionTimeline(
+            target.address,
+            (
+                *target.timeline.versions,
+                ProvisionVersion(
+                    effective="2026-01-26",
+                    enacted="2026-01-26",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="3", text="other"),
+                    source=OperationSource(statute_id="other-act"),
+                    operation_sequence=2,
+                ),
+            ),
+        ),
+    )
+    population = replace(population, timelines=(conflicting, population.timelines[1]))
+    population = replace(population, population_root=population.recomputed_population_root)
+    account = build_timeline_selection_account(population, profile, witnesses)
+
+    assert account.status is TimelineSelectionAccountStatus.BLOCKED
+    target_cells = [cell for cell in account.cells if cell.address == target.address]
+    assert target_cells
+    assert any(cell.status is TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE for cell in target_cells)
+    assert any(
+        residual.code is TimelineSelectionResidualCode.PRECEDENCE_AMBIGUOUS
+        for cell in target_cells
+        for residual in cell.residuals
+    )

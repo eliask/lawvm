@@ -104,6 +104,7 @@ from lawvm.uk_legislation.table_sources import (
     _UK_TABLE_ROWSPAN_ROWS_CACHE,
     _source_elements_by_id,
     _uk_get_fee_table_index,
+    _uk_table_driven_fee_target_refinements,
     _uk_repeal_extent_source_tables,
     _uk_table_rows_with_rowspans,
 )
@@ -414,14 +415,12 @@ def test_table_selector_normalized_text_cache_evicts_with_source_root() -> None:
 
 
 def test_table_context_boundary_detail_cache_evicts_with_source_root() -> None:
-    """Observation-only table context memo is root-scoped and evictable."""
+    """Observation-only table detail is root-scoped and explicitly evictable."""
     root = _make_root()
     other_root = _make_root(_ANOTHER_XML)
     child = next(iter(root))
     other_child = next(iter(other_root))
 
-    # Both fixtures take the conservative no-detail branch, which exercises
-    # the negative-result cache entry as well as the root ownership.
     assert source_table_context_boundary_detail(
         extracted_el=child,
         source_root=root,
@@ -539,7 +538,7 @@ def test_source_lane_predicate_caches_evict_with_source_root() -> None:
 def test_extraction_context_cache_evicts_with_source_root() -> None:
     """_EXTRACTION_CONTEXT_CACHE (root-keyed) is removed by evict_source_root_caches.
 
-    Holds the source root through UKExtractionContext's parent-map view.  Without
+    Holds the source root through UKExtractionContext's parent-map view. Without
     eviction, every parsed affecting-act root accumulated for the whole compile
     run (§1.12 / §2.7 source-root cache lifecycle).
     """
@@ -794,8 +793,6 @@ def test_uk_fee_target_refinement_cache_evicts_with_source_root() -> None:
         """
     )
     other_root = ET.fromstring(ET.tostring(fee_xml))
-    from lawvm.uk_legislation.table_sources import _uk_table_driven_fee_target_refinements
-
     effect = UKEffectRecord(
         effect_id="lifecycle-fee-refinement",
         effect_type="words substituted",

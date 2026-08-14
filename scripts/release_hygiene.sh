@@ -41,21 +41,48 @@ if [ "$ALLOW_DIRTY" = "0" ] && [ -n "$(git status --short)" ]; then
     exit 1
 fi
 
-echo "=== [1/6] release docs ==="
-uv run python -m pytest tests/test_release_docs.py -q --override-ini="addopts="
+stage_failures=()
 
-echo ""
-echo "=== [2/6] package build metadata ==="
-release_tmp_root="${LAWVM_RELEASE_TMPDIR:-.tmp}"
-mkdir -p "$release_tmp_root"
-build_log="$(mktemp "$release_tmp_root/release-build-log.XXXXXX")"
-tmp_build_dir="$(mktemp -d "$release_tmp_root/release-build.XXXXXX")"
-trap 'rm -rf "$tmp_build_dir" "$build_log"' EXIT
-UV_CACHE_DIR="${UV_CACHE_DIR:-.tmp/uv-cache}" uv build --out-dir "$tmp_build_dir" >"$build_log" 2>&1 || {
-    cat "$build_log"
-    echo "FAIL: package build failed"
-    exit 1
+run_stage() {
+    local number="$1"
+    local label="$2"
+    local function_name="$3"
+    local rc=0
+
+    printf '\n=== [%s/6] %s ===\n' "$number" "$label"
+    if "$function_name"; then
+        echo "PASS: stage $number ($label)"
+    else
+        rc=$?
+        echo "FAIL: stage $number ($label), exit $rc" >&2
+        stage_failures+=("$number:$label")
+    fi
 }
+
+stage_release_docs() (
+    uv run python -m pytest tests/test_release_docs.py -q --override-ini="addopts="
+)
+
+stage_package_build() (
+    release_tmp_root="${LAWVM_RELEASE_TMPDIR:-.tmp}"
+    if ! mkdir -p "$release_tmp_root"; then
+        echo "FAIL: release temporary root is not writable: $release_tmp_root"
+        exit 1
+    fi
+    if ! build_log="$(mktemp "$release_tmp_root/release-build-log.XXXXXX")"; then
+        echo "FAIL: could not allocate release build log under $release_tmp_root"
+        exit 1
+    fi
+    if ! tmp_build_dir="$(mktemp -d "$release_tmp_root/release-build.XXXXXX")"; then
+        echo "FAIL: could not allocate release build directory under $release_tmp_root"
+        exit 1
+    fi
+    trap 'rm -rf "$tmp_build_dir" "$build_log"' EXIT
+    UV_CACHE_DIR="${UV_CACHE_DIR:-.tmp/uv-cache}" uv build --out-dir "$tmp_build_dir" >"$build_log" 2>&1 || {
+        cat "$build_log"
+        echo "FAIL: package build failed"
+        exit 1
+    }
 python3 - "$build_log" "$tmp_build_dir" <<'PY'
 from __future__ import annotations
 
@@ -138,10 +165,10 @@ if sdist_missing:
     raise SystemExit("FAIL: sdist missing package data: " + ", ".join(sdist_missing))
 PY
 echo "PASS: package build metadata"
+)
 
-echo ""
-echo "=== [3/6] credential patterns in tracked files ==="
-python3 - <<'PY'
+stage_credentials() (
+    python3 - <<'PY'
 from __future__ import annotations
 
 import re
@@ -189,18 +216,19 @@ if offenders:
     raise SystemExit("FAIL: suspicious credential-like literal found in tracked files")
 print("PASS: no credential-like tracked-file literals")
 PY
+)
 
-echo ""
-echo "=== [4/6] developer-local paths in tracked files ==="
-python3 - <<'PY'
+stage_developer_paths() (
+    python3 - <<'PY'
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
 excluded_prefixes = ("viewer/vendor/",)
 excluded_paths = {"tests/test_release_docs.py"}
-developer_path_markers = ("/" + "home" + "/", "/" + "Users" + "/")
+developer_path_re = re.compile(r"(?<![A-Za-z0-9._~-])/(?:home|Users)/(?:[^\s/'\"<>]+)")
 offenders: list[str] = []
 for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     if not raw:
@@ -216,17 +244,17 @@ for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     except UnicodeDecodeError:
         continue
     for line_no, line in enumerate(text.splitlines(), start=1):
-        if any(marker in line for marker in developer_path_markers):
+        if developer_path_re.search(line):
             offenders.append(f"{path}:{line_no}: {line.strip()}")
 if offenders:
     print("\n".join(offenders))
     raise SystemExit("FAIL: developer-local path found in tracked files")
 print("PASS: no developer-local tracked-file paths")
 PY
+)
 
-echo ""
-echo "=== [5/6] tracked generated/local artifact paths ==="
-python3 - <<'PY'
+stage_artifact_paths() (
+    python3 - <<'PY'
 from __future__ import annotations
 
 import subprocess
@@ -262,10 +290,10 @@ if offenders:
     raise SystemExit("FAIL: tracked generated/local artifact paths found")
 print("PASS: no tracked generated/local artifact paths")
 PY
+)
 
-echo ""
-echo "=== [6/6] large tracked files ==="
-python3 - <<'PY'
+stage_large_files() (
+    python3 - <<'PY'
 from __future__ import annotations
 
 import subprocess
@@ -288,6 +316,20 @@ if large:
     raise SystemExit("FAIL: large tracked files found")
 print("PASS: no tracked files over 25 MiB")
 PY
+)
+
+run_stage 1 "release docs" stage_release_docs
+run_stage 2 "package build metadata" stage_package_build
+run_stage 3 "credential patterns in tracked files" stage_credentials
+run_stage 4 "developer-local paths in tracked files" stage_developer_paths
+run_stage 5 "tracked generated/local artifact paths" stage_artifact_paths
+run_stage 6 "large tracked files" stage_large_files
+
+if [ "${#stage_failures[@]}" -ne 0 ]; then
+    printf '\n=== RELEASE HYGIENE FAILED ===\n' >&2
+    printf 'Failed stages (later stages were still run): %s\n' "${stage_failures[*]}" >&2
+    exit 1
+fi
 
 echo ""
 echo "=== RELEASE HYGIENE GREEN ==="

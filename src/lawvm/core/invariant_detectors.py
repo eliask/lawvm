@@ -19,6 +19,7 @@ from lawvm.core.tree_ops import (
     iter_tree_invariant_violations,
     normalized_label_key,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 InvariantDetectorName = Literal[
     "duplicate_label",
@@ -60,7 +61,7 @@ class LabelNormalizationCollisionDetail:
     labels: tuple[str, ...]
     count: int
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "parent_path": self.parent_path,
             "child_kind": self.child_kind,
@@ -92,7 +93,7 @@ class DescendantSiblingLossDetail:
     missing_count: int
     missing_labels_sample: tuple[str, ...]
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "op_id": self.op_id,
             "op_target": self.op_target,
@@ -117,7 +118,7 @@ class SameSourceDescendantSnapshotShadowDetail:
     ancestor_descendant_hash: str
     descendant_payload_hash: str
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "ancestor_op_id": self.ancestor_op_id,
             "ancestor_target": self.ancestor_target,

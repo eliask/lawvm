@@ -7,6 +7,7 @@ from typing import Any, Optional
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_field, _canonicalize_eid_tail_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.target_anchors import _fallback_target_eid
@@ -160,7 +161,7 @@ def _synthesize_whole_schedule_payload_descendant_eids(
                     affected_provisions=effect.affected_provisions,
                     affecting_provisions=effect.affecting_provisions,
                     effect_type=effect.effect_type,
-                    target=str(target),
+                    target=legal_address_identity_token(target),
                 )
             )
         return payload_node
@@ -231,7 +232,7 @@ def _synthesize_whole_schedule_payload_descendant_eids(
                 affected_provisions=effect.affected_provisions,
                 affecting_provisions=effect.affecting_provisions,
                 effect_type=effect.effect_type,
-                target=str(target),
+                target=legal_address_identity_token(target),
                 root_eid=root_eid,
                 synthesized_count=len(synthesized),
                 skipped_ambiguous_count=skipped_ambiguous,
@@ -295,7 +296,7 @@ def _synthesize_payload_descendant_eids(
                 affected_provisions=effect.affected_provisions,
                 affecting_provisions=effect.affecting_provisions,
                 effect_type=effect.effect_type,
-                target=str(target),
+                target=legal_address_identity_token(target),
                 foreign_source_id=retargeted_from,
                 root_eid=root_eid,
             )
@@ -318,7 +319,7 @@ def _synthesize_payload_descendant_eids(
                     affected_provisions=effect.affected_provisions,
                     affecting_provisions=effect.affecting_provisions,
                     effect_type=effect.effect_type,
-                    target=str(target),
+                    target=legal_address_identity_token(target),
                 )
             )
         return payload_node
@@ -403,7 +404,7 @@ def _synthesize_payload_descendant_eids(
                 affected_provisions=effect.affected_provisions,
                 affecting_provisions=effect.affecting_provisions,
                 effect_type=effect.effect_type,
-                target=str(target),
+                target=legal_address_identity_token(target),
                 root_eid=root_eid,
                 synthesized_count=len(synthesized),
                 skipped_duplicate_count=skipped_duplicate,

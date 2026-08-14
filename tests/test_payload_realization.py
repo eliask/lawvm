@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.payload_realization import (
+    PayloadRealizationFindingDetail,
     PayloadRealizationUnit,
     _NON_WORD_RE,
     _approx_tokens_realized_in_window,
@@ -283,6 +286,38 @@ def test_payload_realization_gap_findings_use_shared_coverage_code() -> None:
 
     assert [finding.kind for finding in findings] == ["COVERAGE.PAYLOAD_REALIZATION_GAP"]
     assert findings[0].source_statute == "2000/1"
+
+
+def test_payload_realization_finding_detail_is_typed_before_projection() -> None:
+    detail = PayloadRealizationFindingDetail(
+        unit_id="section_1",
+        unit_kind="section",
+        observed_label="1",
+        parent_label="",
+        chunk_index=0,
+        chunk_excerpt="missing payload",
+    )
+    assert not hasattr(detail, "__dict__")
+    assert detail.to_jsonable()["chunk_index"] == 0
+    with pytest.raises(ValueError, match="chunk_index"):
+        PayloadRealizationFindingDetail(
+            unit_id="section_1",
+            unit_kind="section",
+            observed_label="1",
+            parent_label="",
+            chunk_index=-1,
+            chunk_excerpt="missing payload",
+        )
+    with pytest.raises(ValueError, match="disposition"):
+        PayloadRealizationFindingDetail(
+            unit_id="section_1",
+            unit_kind="section",
+            observed_label="1",
+            parent_label="",
+            chunk_index=0,
+            chunk_excerpt="missing payload",
+            disposition="unknown",
+        )
 
 
 def test_materialized_payload_filter_drops_realized_gap_only() -> None:

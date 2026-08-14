@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import tarfile
@@ -10,6 +11,9 @@ from pathlib import Path
 
 
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+_DEVELOPER_LOCAL_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9._~-])/(?:home|Users)/(?:[^\s/'\"<>]+)"
+)
 
 
 def test_tracked_markdown_local_file_links_resolve() -> None:
@@ -33,7 +37,7 @@ def test_release_docs_do_not_expose_developer_local_paths() -> None:
     offenders: list[str] = []
     for path in _tracked_markdown_files():
         text = path.read_text(encoding="utf-8")
-        if "/home/" in text or "/Users/" in text:
+        if _DEVELOPER_LOCAL_PATH_RE.search(text):
             offenders.append(str(path))
     assert offenders == []
 
@@ -164,6 +168,49 @@ def test_release_hygiene_blocks_tracked_local_artifact_paths() -> None:
     assert '".duckdb"' in script
     assert '".parquet"' in script
     assert "FAIL: tracked generated/local artifact paths found" in script
+
+
+def test_release_hygiene_accounts_each_stage_before_returning_failure() -> None:
+    script = Path("scripts/release_hygiene.sh").read_text(encoding="utf-8")
+
+    assert "stage_failures=()" in script
+    assert 'if "$function_name"; then' in script
+    assert 'stage_failures+=("$number:$label")' in script
+    assert "later stages were still run" in script
+    for stage_call in (
+        'run_stage 1 "release docs" stage_release_docs',
+        'run_stage 2 "package build metadata" stage_package_build',
+        'run_stage 3 "credential patterns in tracked files" stage_credentials',
+        'run_stage 4 "developer-local paths in tracked files" stage_developer_paths',
+        'run_stage 5 "tracked generated/local artifact paths" stage_artifact_paths',
+        'run_stage 6 "large tracked files" stage_large_files',
+    ):
+        assert stage_call in script
+
+
+def test_release_hygiene_runs_later_stages_after_early_failure(tmp_path: Path) -> None:
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    (stub_bin / "uv").write_text("#!/usr/bin/env bash\nexit 23\n", encoding="utf-8")
+    (stub_bin / "uv").chmod(0o755)
+
+    environment = os.environ.copy()
+    environment["PATH"] = f"{stub_bin}{os.pathsep}{environment['PATH']}"
+    environment["LAWVM_RELEASE_TMPDIR"] = str(tmp_path / "release-tmp")
+    result = subprocess.run(
+        ("bash", "scripts/release_hygiene.sh", "--allow-dirty"),
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 1
+    for stage in range(1, 7):
+        assert f"=== [{stage}/6]" in output
+    assert "Failed stages (later stages were still run)" in output
+    assert "PASS: stage 6 (large tracked files)" in output
 
 
 def _tracked_markdown_files() -> tuple[Path, ...]:

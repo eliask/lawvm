@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, List, Optional
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
@@ -66,7 +67,7 @@ class ChapterMembershipMigration:
     from_legal_path: TreePath
     to_legal_path: TreePath
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
             "family": "ontology_normalization",
@@ -714,13 +715,18 @@ def _migrate_flat_sections_into_source_chapters(
     existing_chapter_starts = _existing_chapter_start_labels(state.ir)
     existing_chapter_start_successors = _existing_chapter_start_successors(state.ir)
     candidate_labels = {
-        *(_flat_section_labels(state.ir)),
-        *(
-            _norm_num_token(label)
-            for chapter in source_chapters
-            for label in chapter.section_labels
-            if label
-        ),
+        # A chapter declaration owns only the section labels actually carried
+        # by that source chapter.  Do not treat the first source label as a
+        # numeric range boundary for unrelated live sections: an absent
+        # section in the amendment body is not a migration witness.  The old
+        # span walk moved section 163 into chapter 14a in 2003/1301 even
+        # though the FI source chapter carried only 149a--149e and 208a;
+        # that silent reparenting left an orphan direct-address timeline that
+        # later PIT materialization resurrected.
+        _norm_num_token(label)
+        for chapter in source_chapters
+        for label in chapter.section_labels
+        if label
     }
     for section_label in sorted(candidate_labels, key=_tops.default_label_sort_key):
         destination = _chapter_for_section_label(section_label, starts)
@@ -809,7 +815,15 @@ def _chapter_insert_parent(
     family = _tops.find_family(state.ir, "chapter", chapter_label)
     if family is not None:
         return family[:-1]
-    return ()
+    # A source-declared chapter can be new to the live tree while its statute
+    # already has part containers (the FI-SV lane exposes this for 3a/13a in
+    # 1994/1486).  Reuse the existing FI structural parent resolver instead of
+    # creating a second root-level chapter hierarchy beside the provisions
+    # wrapper.  The import stays local because this preparation module is also
+    # used by the apply runtime's support surface.
+    from lawvm.finland.apply_runtime_support import _find_chapter_insert_parent_path
+
+    return tuple(_find_chapter_insert_parent_path(state.ir, chapter_label))
 
 
 def _pre_create_source_chapters(

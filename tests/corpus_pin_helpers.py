@@ -418,12 +418,20 @@ def replay_xml_for_test(parent_id: str, **kwargs):
             "source_group_binding_results_out",
             None,
         ),
+        fi_r4b_selection_accounts_out=kwargs.pop(
+            "fi_r4b_selection_accounts_out",
+            None,
+        ),
         ordinary_candidate_dossiers_out=kwargs.pop(
             "ordinary_candidate_dossiers_out",
             None,
         ),
         fi_s2_member_accounts_out=kwargs.pop(
             "fi_s2_member_accounts_out",
+            None,
+        ),
+        fi_s2_group_apply_accounts_out=kwargs.pop(
+            "fi_s2_group_apply_accounts_out",
             None,
         ),
         source_witness_projections_out=kwargs.pop(

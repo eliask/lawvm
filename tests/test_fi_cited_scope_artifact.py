@@ -2230,171 +2230,49 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
     assert product.lowering_diagnostics == ()
 
 
-def test_cited_scope_reference_only_skips_candidate_lanes(
+def test_cited_source_body_chapter_facts_reuse_detached_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The opt-in shadow lane reaches the incumbent compiler only."""
+    """Reuse only typed source facts, never a parsed cited-source root."""
     from lawvm.finland import frontend_compile
 
-    parse_result = SimpleNamespace(
-        parse_error=None,
-        used_legacy_fallback=False,
-        residuals=(),
+    source_bytes = (
+        b"<body><chapter><num>2</num><section><num>9</num></section>"
+        b"</chapter></body>"
     )
-    legal_op = LegalOperation(
-        op_id="replace-9",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(path=(("section", "9"),)),
+    ambiguous_bytes = (
+        b"<body><chapter><num>1</num><section><num>9</num></section>"
+        b"</chapter><chapter><num>2</num><section><num>9</num></section>"
+        b"</chapter></body>"
     )
+    parse_calls = 0
+    original_parse = frontend_compile.parse_corpus_xml
 
-    class _Corpus:
-        def read_source(self, _statute_id: str) -> bytes:
-            return b"<body><chapter><num>2</num><section><num>9</num></section></chapter></body>"
+    def _parse(raw: bytes) -> object:
+        nonlocal parse_calls
+        parse_calls += 1
+        return original_parse(raw)
 
-    def _normalize(*_args: object, **_kwargs: object) -> SimpleNamespace:
-        return SimpleNamespace(
-            output=(
-                SimpleNamespace(
-                    op_type=OpType.REPLACE,
-                    target_cols=SimpleNamespace(
-                        target_unit_kind="section",
-                        target_section="9",
-                        target_part=None,
-                        target_chapter="2",
-                    ),
-                ),
-            )
-        )
-
-    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cached_cited_parse_result",
-        lambda *_args, **_kwargs: parse_result,
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "extract_johtolause_legal_ops_from_parse_result",
-        lambda *_args, **_kwargs: (legal_op,),
-    )
-    for name in (
-        "_direct_cited_section_scopes_from_parse_result",
-        "_cited_scope_artifact_projection",
-        "_renumber_destination_cited_section_scopes",
-        "_cited_scope_preflight_has_candidate",
-    ):
-        monkeypatch.setattr(
-            frontend_compile,
-            name,
-            lambda *_args, _name=name, **_kwargs: pytest.fail(
-                f"reference-only cited scope invoked candidate lane {_name}"
-            ),
-        )
-    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
-    frontend_compile.clear_cited_scope_caches()
+    monkeypatch.setattr(frontend_compile, "parse_corpus_xml", _parse)
+    frontend_compile._cited_source_body_chapter_cache.clear()
     try:
-        with frontend_compile.cited_scope_reference_only():
-            result = frontend_compile._compiled_cited_section_scopes(
-                cited_id="2018/575",
-                amendment_id="1993/1501",
-                parent_id="1968/360",
-                master=_master(),
-            )
-        assert result == {"9": (None, "2")}
-        assert not frontend_compile._cited_scope_cache
-    finally:
-        frontend_compile.clear_cited_scope_caches()
-
-
-def test_cited_scope_recursive_result_reused_across_subject_requests(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Different requested subjects share one complete recursive scope map."""
-    from lawvm.finland import frontend_compile
-
-    parse_result = SimpleNamespace(
-        parse_error=None,
-        used_legacy_fallback=False,
-        residuals=(),
-        parsed_ops=[SimpleNamespace(chapter="", part="")],
-    )
-    legal_op = LegalOperation(
-        op_id="replace-9",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(path=(("section", "9"),)),
-    )
-    normalize_calls = 0
-
-    class _Corpus:
-        def read_source(self, _statute_id: str) -> bytes:
-            return b"<body><section><num>9</num></section></body>"
-
-    def _normalize(*_args: object, **_kwargs: object) -> SimpleNamespace:
-        nonlocal normalize_calls
-        normalize_calls += 1
-        return SimpleNamespace(
-            output=(
-                SimpleNamespace(
-                    op_type=OpType.REPLACE,
-                    target_cols=SimpleNamespace(
-                        target_unit_kind="section",
-                        target_section="9",
-                        target_part=None,
-                        target_chapter="2",
-                    )
-                ),
-            )
-        )
-
-    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cached_cited_parse_result",
-        lambda *_args, **_kwargs: parse_result,
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "extract_johtolause_legal_ops_from_parse_result",
-        lambda _result, diagnostics_out=None: (legal_op,),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_direct_cited_section_scopes_from_parse_result",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cited_scope_artifact_projection",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cited_scope_preflight_has_candidate",
-        lambda **_kwargs: True,
-    )
-    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
-    frontend_compile.clear_cited_scope_caches()
-    master = _master()
-    try:
-        first = frontend_compile._compiled_cited_section_scopes(
+        first = frontend_compile._cached_cited_source_body_chapter_facts(
             cited_id="2018/575",
-            amendment_id="1993/1501",
-            parent_id="1968/360",
-            master=master,
-            required_sections=("9",),
+            source_bytes=source_bytes,
         )
-        second = frontend_compile._compiled_cited_section_scopes(
+        second = frontend_compile._cached_cited_source_body_chapter_facts(
             cited_id="2018/575",
-            amendment_id="1993/1501",
-            parent_id="1968/360",
-            master=master,
-            required_sections=("10",),
+            source_bytes=source_bytes,
+        )
+        ambiguous = frontend_compile._cached_cited_source_body_chapter_facts(
+            cited_id="2018/575",
+            source_bytes=ambiguous_bytes,
         )
     finally:
-        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_source_body_chapter_cache.clear()
 
-    assert first == {"9": (None, "2")}
-    assert second == first
-    assert normalize_calls == 1
+    assert parse_calls == 2
+    assert first is second
+    assert tuple((fact.section, fact.chapter) for fact in first) == (("9", "2"),)
+    assert ambiguous == ()
+    assert all(not hasattr(fact, "muutos_tree") for fact in first)

@@ -128,6 +128,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "is admitted only when the extracted quote, bounded citation grammar, and "
         "resolved text target agree; other unquoted replacements remain residuals."
     ),
+    "us_amend_strike_insert_unquoted_section_list": (
+        "A strike/insert with a source-quoted OLD section list and one typed NEW "
+        "section-list operand is admitted only when both lists parse, have equal "
+        "cardinality, and the resolved text target is exact; malformed lists remain "
+        "residuals."
+    ),
     "us_amend_strike_insert_contextual_anchor": (
         "A 'strike <old> after/before <context> and insert <new>' instruction "
         "replaces the quoted old token at the explicitly quoted context boundary; "
@@ -135,11 +141,33 @@ _US_RULE_SPECS: Dict[str, str] = {
         "elsewhere in the target cannot be hijacked by a generic first-occurrence "
         "replacement."
     ),
+    "us_amend_strike_contextual_anchor": (
+        "A pure 'strike <old> before/after <context>' instruction replaces only the "
+        "quoted old token at the explicitly quoted context boundary; the selector "
+        "carries the adjacent context and the replacement retains that context, so "
+        "unrelated occurrences of the old token remain unchanged."
+    ),
+    "us_amendatory_contextual_strike_unparsed": (
+        "A pure contextual strike whose bounded surface operands do not match the "
+        "two extraction-owned quoted operands remains a typed strict-rejectable "
+        "finding instead of falling through to a generic token strike."
+    ),
+    "us_amendatory_strike_quoted_at_end_subunit_unparsed": (
+        "A quoted terminal strike that names a structural child but whose extracted "
+        "operand or resolved parent scope does not prove that child remains a typed "
+        "strict-rejectable finding instead of deleting on the enclosing node."
+    ),
     "us_amend_reconstituted_target_label": (
         "A structural strike-and-insert payload that omits the repeated label of the "
         "target provision (common in SBRA redesignations) has the target's canonical "
         "token prepended by LawVM during lowering so the replacement is a complete "
         "structural unit."
+    ),
+    "us_amend_to_read_typed_child_scope": (
+        "When an amend-to-read chapeau names Paragraph (N) under a subsection but "
+        "its USC reference stops at that subsection, a single matching typed "
+        "quotedContent paragraph child refines the operation target to paragraph N; "
+        "unmatched surface labels remain unresolved."
     ),
     "us_amend_strike_insert_tail": (
         "An open-ended 'striking <anchor> and all that follows and inserting <text>' "
@@ -282,6 +310,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'striking <text> at the end' instruction deletes the rightmost occurrence "
         "of the quoted text from the target node, rather than the first matching "
         "token in the node body."
+    ),
+    "us_amend_strike_quoted_at_end_subunit": (
+        "A 'striking <text> at the end of <paragraph/subunit> (label)' instruction "
+        "requires one extraction-owned quoted operand and an exact typed child "
+        "target; it deletes only the rightmost occurrence inside that child, not a "
+        "later matching token in the enclosing parent."
     ),
     "us_amend_insert_after_anchor": (
         "An 'insert <new> after <anchor>' instruction places the new text immediately "
@@ -699,13 +733,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "rather than widening into a section or phrase mutation."
     ),
     "us_amend_normalize_structural_quote_markers": (
-        "A typed heading-anchored payload whose publisher wrapper quotes are placed "
+        "A typed structural payload whose publisher wrapper quotes are placed "
         "immediately before structural markers has those marker-leading quotes "
-        "normalized before replay; ordinary interior statutory quote marks remain "
-        "source text."
+        "normalized before replay; this includes proven heading-anchored and "
+        "whole-node amend-to-read payloads, while ordinary interior statutory "
+        "quote marks remain source text."
     ),
     "us_amendatory_structural_quote_marker_normalized": (
-        "A heading-anchored payload required the named structural-quote normalization "
+        "A typed structural payload required the named structural-quote normalization "
         "rule; the source witness and normalized text are retained as a finding "
         "rather than silently changing the payload."
     ),
@@ -723,6 +758,17 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_insert_punct_word_anchor": (
         "An 'inserting a comma/semicolon/period after/before <quoted>' instruction "
         "inserts a punctuation character at a quoted anchor without striking anything."
+    ),
+    "us_amend_compound_punctuation_insert": (
+        "A parent USLM amendatory clause with multiple direct typed punctuation-insert "
+        "children lowers one exact punctuation patch per child in source order and "
+        "retains atomic grouping; it never swaps sibling anchors through the generic "
+        "two-operand branch."
+    ),
+    "us_amendatory_compound_punctuation_insert_unresolved": (
+        "A possible multi-child punctuation-insert family whose typed children do not "
+        "all prove compatible anchors remains a named refusal rather than being "
+        "reinterpreted as one phrase swap."
     ),
     "us_amendatory_designation_anchor_insert": (
         "Classifier id for recognizing 'inserting after the designation of <unit>' "
@@ -885,6 +931,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "from the cited Public Law/title witness; absent or conflicting witnesses keep "
         "the operation pending rather than defaulting to enactment."
     ),
+    "us_amend_codification_text_from_underlying_act": (
+        "A codification instruction's new section body is joined from the exact cited "
+        "underlying Public Law section and inclusive subsection range; the typed source "
+        "witness and payload remain attached to the insert operation."
+    ),
+    "us_amendatory_codification_body_source_unavailable": (
+        "A codification instruction names an underlying Public Law subsection range but "
+        "the exact source payload is absent or mismatched; the catchline-only insert is "
+        "held out as a conserved strict-rejectable residual."
+    ),
     "us_amendatory_target_non_us_code": (
         "An amendatory instruction whose target is not a positive-law US Code title "
         "(it amends another law / a non-Code provision): out of the section-replay "
@@ -991,9 +1047,10 @@ _US_RULE_SPECS: Dict[str, str] = {
         "section-text patch."
     ),
     "us_amendatory_heading_insert_not_section_representable": (
-        "A 'the heading of such section is amended by inserting' instruction edits "
-        "the heading surface, not the statutory body; hold it out rather than "
-        "applying the heading operand to a matching body phrase."
+        "A 'the heading of such section is amended by inserting' or compact 'in "
+        "the section heading, by inserting' instruction edits the heading surface, "
+        "not the statutory body; hold it out rather than applying the heading "
+        "operand to a matching body phrase."
     ),
     "us_amendatory_heading_capitalization_not_section_representable": (
         "A 'heading ... is amended by capitalizing' instruction edits the OLRC "
@@ -1115,6 +1172,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "shape but its extracted quote, payload channel, or resolved text target did "
         "not prove the bounded patch; it remains a typed residual."
     ),
+    "us_amendatory_strike_insert_unquoted_section_list_unparsed": (
+        "A source-quoted OLD section-list strike-and-insert matched the bounded shape "
+        "but its typed replacement, list cardinality, or resolved text target did not "
+        "prove the phrase patch; it remains a typed residual."
+    ),
     "us_amendatory_strike_after_punctuation_tail_not_section_representable": (
         "A strike-and-insert that removes everything after a named punctuation mark is "
         "a punctuation-bounded tail mutation, not an ordinary two-operand text patch; "
@@ -1204,6 +1266,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         "marker path is projected by rebuilding only that typed marker run; the "
         "migration remains explicit and no surrounding prose is reinterpreted."
     ),
+    "us_dry_run_renumber_source_parent_path_identity_rekey": (
+        "When a typed source_parent_path owns a redesignated node whose leading "
+        "marker is absent from the statutory body, RENUMBER preserves the body "
+        "surface and carries a typed identity rekey (pending when the destination "
+        "is occupied) instead of inventing or globally replacing a marker."
+    ),
+    "us_dry_run_source_parent_path_body_projection": (
+        "When a typed subsection payload repeats a parent marker that the witnessed "
+        "source_parent_path span omits, the materializer strips only that root marker "
+        "from the section-text projection, retains the typed payload and children, "
+        "and emits a projection observation; visible or ambiguous markers are left "
+        "unchanged."
+    ),
     "us_dry_run_residual_heading_not_section_representable": (
         "A heading-only source mutation is not representable by the section-body "
         "materializer; the dry-run preserves the body and emits a typed residual "
@@ -1280,6 +1355,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "resolved. When multiple nodes match the suffix, the existing §1.1 refusal "
         "fires (no silent target hijacking)."
     ),
+    "us_dry_run_target_recovery_duplicate_observation": (
+        "The running-node and running-subtree lookup lanes may observe the same "
+        "typed target recovery twice during one composition. Exact duplicate "
+        "observations are collapsed at the report boundary while the duplicate "
+        "count remains visible under this accounting rule; no legal state or replay "
+        "authority is changed."
+    ),
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": (
         "A sub-section-scoped op whose typed label differs from the source marker only"
         " by canonical case/label normalization may resolve to that source node when"
@@ -1292,6 +1374,26 @@ _US_RULE_SPECS: Dict[str, str] = {
         " (A)) while the amendatory citation names subsection (d), subparagraph (A)."
         " Resolve only the unique ordered same-parent source path; duplicate children"
         " remain unresolved rather than widening the citation scope."
+    ),
+    "us_dry_run_recovered_subsection_target_via_source_parent_path": (
+        "A publisher-owned subsection or paragraph heading may be carried only on"
+        " typed source_parent_path metadata while its body paragraphs omit the parent"
+        " marker. Resolve the requested path only when those metadata-bearing paragraphs"
+        " form one unique contiguous source span; otherwise retain the source-footing"
+        " residual rather than joining or guessing from prose."
+    ),
+    "us_dry_run_recovered_paragraph_target_via_source_parent_path": (
+        "When a typed subsection parent carries an unmarked paragraph body followed"
+        " by numbered child markers, only the uniquely witnessed first paragraph"
+        " span may be recovered for a typed paragraph (1) target; adjacent source"
+        " units remain untouched."
+    ),
+    "us_dry_run_recovered_compound_section_child_scope": (
+        "When one typed source instruction first deletes a section-level run-in"
+        " paragraph (1) marker and immediately strikes a bare paragraph (2),"
+        " recover the omitted subsection only when the before-edition typed tree"
+        " proves the earliest run-in paragraph and its unique paragraph (2) sibling"
+        "; duplicate, non-adjacent, or otherwise unproved groups remain refused."
     ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
@@ -1335,6 +1437,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "materialization and classifies the residual as oracle_suspect rather than "
         "using the oracle as authority to mutate retained text."
     ),
+    "us_dry_run_residual_oracle_repealed_subunit_note": (
+        "Contradiction: a typed subsection/paragraph repeal removes the enacted body, "
+        "while the annual Code retains only a matching bracketed '[label Repealed. ...]' "
+        "editorial stub. The dry-run preserves the source-faithful deletion and classifies "
+        "only that exact oracle-side note projection; the note never authorizes replay."
+    ),
     "us_dry_run_residual_oracle_retained_title_scope_strike": (
         "Contradiction: a same-window inserted section was touched by a later "
         "title-wide each-place strike, but the oracle retained the struck phrase. "
@@ -1354,11 +1462,52 @@ _US_RULE_SPECS: Dict[str, str] = {
         "retains the source label; classify only that complete comparison projection "
         "as oracle_suspect and never mutate replay text."
     ),
+    "us_dry_run_residual_oracle_act_section_reference_typo": (
+        "Contradiction: a typed Act-relative-to-USC section mapping proves the "
+        "expected codified label, while the OLRC after-edition carries one "
+        "character of label difference in the projected reference.  Admit only "
+        "the complete source-citation replacement that closes the full comparison "
+        "as oracle_suspect; preserve the enacted citation in replay."
+    ),
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": (
         "Contradiction: a typed inserted section carries both its enacted catchline "
         "and an Act-relative reference, while the OLRC after-edition drops the "
         "catchline and rekeys that reference; preserve both source pieces and type "
         "only the complete oracle projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_typed_insert_usc_reference_projection": (
+        "Contradiction: a typed inserted paragraph carries a named-Act citation "
+        "and explicit USC reference, while the OLRC after-edition projects the "
+        "same codified section to a section-of-title surface.  Admit only the "
+        "complete source-citation projection as oracle_suspect and preserve the "
+        "enacted citation in replay."
+    ),
+    "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection": (
+        "Contradiction: a fresh typed section INSERT carries source wrapper quotes "
+        "or quote glyphs that the annual-edition surface drops or re-renders. "
+        "Admit only exact equality after deleting those declared quote characters "
+        "as oracle_suspect; preserve every quote in source-faithful replay."
+    ),
+    "us_dry_run_residual_oracle_typed_subsection_catchline_projection": (
+        "Contradiction: compound typed subsection replacements carry enacted "
+        "subsection and nested paragraph catchlines, while the OLRC section-body "
+        "surface omits those catchlines.  Admit only the complete typed-span "
+        "projection as oracle_suspect and preserve every catchline in replay."
+    ),
+    "us_dry_run_residual_oracle_typed_child_codified_reference_projection": (
+        "Contradiction: a typed paragraph amend-to-read payload carries enacted "
+        "Act-relative section labels and its source catchline, while the annual "
+        "USC body projects the same ordinal references to codified labels and "
+        "omits that catchline.  Admit only the exact full-text projection as "
+        "oracle_suspect; preserve the enacted payload in replay."
+    ),
+    "us_dry_run_section_catchline_body_projection": (
+        "A flattened whole-section payload may carry its enacted section catchline "
+        "before the first typed statutory child while the annual-edition comparison "
+        "surface begins at that child.  When the target catchline, typed body marker, "
+        "and source clause prove the same boundary, record the projection as "
+        "source-owned comparison evidence; an unproven parenthetical or body cut "
+        "must remain unchanged."
     ),
     "us_dry_run_residual_oracle_citation_suffix_cleanup": (
         "Contradiction: the OLRC after-edition drops only the courtesy 'United States "
@@ -1369,6 +1518,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Contradiction: a typed subsection replacement owns its enacted heading while "
         "the section-text oracle starts at the first paragraph; preserve the heading "
         "and classify only the complete heading projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection": (
+        "Contradiction: a typed subsection RENUMBER preserves the source catchline "
+        "while the annual-edition surface copies a phrase from the updated section "
+        "heading into the renamed subsection; preserve the source-faithful catchline "
+        "and classify only the complete bounded projection as oracle_suspect."
     ),
     "us_dry_run_residual_oracle_retained_source_text_patch": (
         "Contradiction: an explicit source-backed, unique text replacement lands in "
@@ -1409,6 +1564,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Classifier safety id for the bounded OLRC probable-intent note recognizer; "
         "the recognizer only routes typed note evidence into comparison-side "
         "classification and never grants replay authority."
+    ),
+    "us_dry_run_oracle_repealed_subunit_note": (
+        "Classifier safety id for the bounded annual-Code repealed-subunit note "
+        "recognizer; it only routes a label-matched note behind a typed REPEAL into "
+        "comparison-side classification and never grants replay authority."
     ),
     "us_dry_run_surface_not_effect_execution_authorization": (
         "Invariant: the dry-run surface never authorizes actual replay — the gate is "
@@ -1522,6 +1682,151 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A temporal/sunset note is present on the section but the reversion to a prior "
         "permanent edition could not be proven — an ambiguous temporal residual, not a "
         "reversion claim."
+    ),
+    "us_temporal_operation_disposition_account": (
+        "Every US legal operation receives exactly one typed temporal disposition and "
+        "the account retains blocked rows instead of dropping unsupported timing lanes."
+    ),
+    "us_temporal_operation_filter_conservation": (
+        "Temporal admission retains every operation in an accepted, pending, or "
+        "rejected lane and proves filter conservation instead of silently dropping "
+        "unsupported timing operations."
+    ),
+    "us_temporal_source_missing": (
+        "An operation without typed source provenance remains unresolved; source absence "
+        "never defaults the operation to immediate effect."
+    ),
+    "us_temporal_effective_date_scheduled": (
+        "A proved future effective date is recorded as scheduled at a selected as-of "
+        "coordinate rather than applied early."
+    ),
+    "us_temporal_condition_pending": (
+        "A conditional operation without a typed resolution fact remains pending and "
+        "cannot acquire replay authority from source prose alone."
+    ),
+    "us_temporal_applicability_unresolved": (
+        "An operation with scoped applicability is held pending until a typed fact proves "
+        "the exact scope; a missing or false fact is retained as a residual."
+    ),
+    "us_temporal_temporary_expired": (
+        "An operation with an exclusive expiry cutoff is classified expired at or after "
+        "that cutoff unless a typed saved-case fact applies."
+    ),
+    "us_temporal_saved_case_overlay": (
+        "A typed saved-case fact retains a temporary effect beyond expiry only within its "
+        "validity horizon."
+    ),
+    "us_temporal_temporary_overlay_active": (
+        "A temporary operation is classified active only between its typed effective and "
+        "exclusive expiry coordinates."
+    ),
+    "us_temporal_immediate_at_enactment": (
+        "A commenced operation with no future effective date or expiry is classified "
+        "immediate at or after its enacted/effective coordinate."
+    ),
+    "us_temporal_disposition_totality": (
+        "Malformed or incomplete temporal source facts remain a named unresolved record "
+        "and never fall through to an unstated default."
+    ),
+    "us_temporal_temporary_overlay": (
+        "A temporary provision is materialized as an overlay over a retained permanent "
+        "background, with explicit selection and lineage evidence."
+    ),
+    "us_temporal_sunset_reversion_materialized": (
+        "A proven sunset classification becomes a content-bearing temporary overlay whose "
+        "expiry selects the permanent background and emits the lineage event witness."
+    ),
+    "us_temporal_overlay_content_unresolved": (
+        "An overlay with missing content is withheld at materialization; no text is "
+        "synthesized from an oracle or raw note."
+    ),
+    "us_temporal_keeper_coordinate": (
+        "A keeper comparison records release-point and legal-time coordinates as separate "
+        "typed evidence rather than treating a year label as a complete state."
+    ),
+    "us_temporal_keeper_legal_commensurability": (
+        "Text comparison proceeds only when title, keeper group, legal time, scope, "
+        "condition, expiry, and saved-case coordinates are equal."
+    ),
+    "us_temporal_keeper_incommensurate": (
+        "Mismatched keeper roles, titles, or comparison groups are blocked before any "
+        "oracle/text comparison is attempted."
+    ),
+    "us_temporal_keeper_coordinate_missing": (
+        "Unknown keeper roles or otherwise incomplete coordinate evidence remain an "
+        "unresolved comparison residual."
+    ),
+    "us_temporal_same_moment_conflict_blocked": (
+        "An existing typed same-moment incompatible payload blocks temporal comparison "
+        "before text equality can influence adjudication."
+    ),
+    "us_temporal_coordinate_date_shape": (
+        "Temporal coordinate dates are accepted only as exact real YYYY-MM-DD values; "
+        "malformed dates remain a named source-shape failure."
+    ),
+    "us_originating_work_identity": (
+        "An originating Act/Public-Law work identity is content-addressed from its "
+        "official source artifact and digest, never from a row ordinal or rendered text."
+    ),
+    "us_underlying_act_coordinate": (
+        "A Public-Law effect retains the source-owned originating-work, Act key, and "
+        "Act-section coordinate before any codification projection is consulted."
+    ),
+    "us_underlying_act_effect": (
+        "Each source-complete underlying-Act effect carries its typed action and source "
+        "witness in the Act coordinate plane without acquiring replay authority here."
+    ),
+    "us_underlying_act_replay_totality": (
+        "Underlying-Act replay accounting preserves one complete or unresolved effect "
+        "row for every input operation; a missing coordinate is not silently dropped."
+    ),
+    "us_codification_relation": (
+        "A codification relation is a validity-dated, source-witnessed projection record "
+        "separate from the enacted underlying-Act state."
+    ),
+    "us_codification_relation_unique": (
+        "A source relation with one proved codified target is classified unique and keeps "
+        "the target address plus its source witness."
+    ),
+    "us_codification_relation_ambiguous": (
+        "Conflicting or one-to-many codification targets remain ambiguous with every "
+        "candidate branch preserved rather than selected by iteration order."
+    ),
+    "us_codification_relation_unmapped": (
+        "No codification target is recorded as unmapped; an absent Table III/projection "
+        "row never becomes a guessed USC address."
+    ),
+    "us_codification_relation_uncodified": (
+        "An Act section mapped only to a Statutes-at-Large note remains uncodified and "
+        "does not mutate a codified USC section."
+    ),
+    "us_codification_relation_non_code": (
+        "A non-code classification such as an appendix/editorial destination is retained "
+        "as a distinct terminal relation instead of being forced into a section address."
+    ),
+    "us_codification_relation_validity": (
+        "Codification relations carry explicit validity bounds whose date shape and order "
+        "are checked before the relation enters the ledger."
+    ),
+    "us_codification_relation_branch_preserved": (
+        "The relation ledger preserves every one-to-many and many-to-one branch and emits "
+        "a complete terminal account for all source effects."
+    ),
+    "us_codification_usc_projection_not_authority": (
+        "A parenthetical, Table III, House compilation, or USC release projection remains "
+        "evidence and cannot authorize an underlying-Act mutation."
+    ),
+    "us_codification_checkpoint_role": (
+        "Authoritative source, underlying-Act replay, House compilation aid, and USC "
+        "release point are recorded as four distinct projection roles."
+    ),
+    "us_codification_projection_comparison": (
+        "Four role checkpoints are exact only when all four have the same projection "
+        "digest; equality never grants replay authority."
+    ),
+    "us_codification_projection_unresolved": (
+        "Missing roles or differing held-out projection digests remain typed unresolved "
+        "rather than rewriting underlying law to match an aid or oracle."
     ),
     # --- PL import hygiene ------------------------------------------------------------
     "us_plaw_import_unrecognized_member": (
@@ -1791,10 +2096,30 @@ _US_RULE_SPECS: Dict[str, str] = {
         "difference blocks the measurement artifact rather than being corrected by "
         "row order."
     ),
+    "us_measurement_duplicate_row_identity": (
+        "A duplicate full or compact measurement row identity is a blocked census "
+        "condition; dictionary projection must not collapse repeated firings into "
+        "one apparently owned terminal row."
+    ),
     "us_measurement_source_occurrence_span_unavailable": (
         "A measurement row lacks an explicit canonical source span, so its stable "
         "source-occurrence grouping is retained as an incomplete evidence residual "
         "rather than being assigned a positional or object-identity surrogate."
+    ),
+    "us_measurement_window_slice": (
+        "Measurement tranches persist strict corpus-keyed half-open selections; "
+        "invalid bounds or a selection whose keys do not match typed windows are "
+        "blocked rather than silently clamped or reassigned."
+    ),
+    "us_measurement_account_merge": (
+        "Measurement-account merges require matching source digests, disjoint "
+        "window and row identities, and compact/full parity; a partial union stays "
+        "marked incomplete until every corpus key is witnessed."
+    ),
+    "us_amend_operation_id_collision_witness": (
+        "When one source instruction path emits distinct typed operations, each "
+        "operation keeps its legal payload and receives a content-addressed witness "
+        "suffix; no ordinal identity or silent member drop chooses between them."
     ),
     # --- Release-point state coordinate ----------------------------------------------
     "us_release_point_coordinate_parse": (
@@ -1824,7 +2149,8 @@ _US_RULE_SPECS: Dict[str, str] = {
     # --- Structured-state vertical seam ---------------------------------------------
     "us_structured_state_ir_conversion": (
         "Typed USC/USLM source nodes convert into the shared immutable IR tree while "
-        "preserving source labels, hierarchy, locators, and conversion findings."
+        "preserving source labels, exact parent-child hierarchy, locators, and "
+        "conversion findings."
     ),
     "us_structured_state_source_digest_mismatch": (
         "Structured-state admission rejects source bytes whose exact digest differs "
@@ -1848,7 +2174,340 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_structured_state_text_selector_unresolved": (
         "A text patch applies only when its typed selector resolves within the named "
-        "node; absent, ambiguous, or unsupported bounds remain a selector residual."
+        "node; a proved bounded end anchor is replaced inclusively while preserving "
+        "the suffix, and absent, ambiguous, or unsupported bounds remain a selector "
+        "residual."
+    ),
+    # --- Partial source/window accounting -------------------------------------------
+    "us_source_account_manifestation_unavailable": (
+        "Every requested U.S. source locator that cannot be read remains an explicit "
+        "unavailable manifestation row with its role and locator."
+    ),
+    "us_source_account_partial_window": (
+        "A window with complete comparison editions but missing optional/source-law "
+        "bytes is marked partial and excluded from complete-window claims."
+    ),
+    "us_source_account_required_source_blocked": (
+        "A missing required before/after source blocks comparison instead of allowing "
+        "an empty or substituted edition to stand in as the base."
+    ),
+    "us_source_account_manifestation_relationship_unproved": (
+        "A secondary official manifestation without an explicit relationship to its "
+        "primary source remains an evidence residual, never an inferred fallback."
+    ),
+    "us_source_account_manifestation_relationship_target_unresolved": (
+        "A declared official-manifestation relationship whose target source identity "
+        "was not requested remains an acquisition residual; the account never treats "
+        "an unknown relation target as proof of equivalence."
+    ),
+    # --- ClauseAST shadow migration --------------------------------------------------
+    "us_clause_ast_shadow_conversion": (
+        "Incumbent typed amendatory instructions are wrapped in one hierarchical "
+        "ClauseAST without re-scanning prose or granting the shadow replay authority."
+    ),
+    "us_clause_ast_source_span_unavailable": (
+        "A ClauseAST instruction lacking a typed token or byte span remains an explicit "
+        "source-footing residual rather than receiving a positional identity."
+    ),
+    "us_clause_ast_target_unresolved": (
+        "A ClauseAST node without a proved target preserves an unresolved scope and "
+        "cannot broaden to a live-tree or text-similarity match."
+    ),
+    "us_clause_ast_shadow_parity": (
+        "ClauseAST shadow target/action comparisons are recorded as exact, residual, "
+        "or divergent rows against the incumbent report without rewriting either side."
+    ),
+    "us_clause_ast_source_order_dependency": (
+        "Operations sharing a typed source group retain witnessed predecessor edges "
+        "in source order for later dependency admission."
+    ),
+    "us_clause_ast_replay_authority_blocked": (
+        "The ClauseAST shadow and its parity report are structurally prohibited from "
+        "authorizing replay before parity and held-out gates are deliberately promoted."
+    ),
+    "us_clause_ast_source_identity_collision": (
+        "Two source occurrences without a unique declared identity that have identical "
+        "owned source/typed evidence are rejected as an identity collision; distinct "
+        "typed ancestor context may disambiguate reused XML IDs, never a positional "
+        "suffix or silent ClauseAST merge."
+    ),
+    "us_clause_ast_source_tree_parser": (
+        "The U.S. source-tree ClauseAST parser carries parent scope, payload, temporal "
+        "and source-span evidence in shadow mode without granting replay authority."
+    ),
+    "us_clause_ast_source_tree_parent_scope": (
+        "Inherited U.S. source scope is admitted only from the typed source-tree parent "
+        "carrier; live-tree lookup, text similarity, and incidental order are excluded."
+    ),
+    "us_clause_ast_source_tree_sibling_scope": (
+        "A U.S. source 'such section' sibling lane admits one unique typed prior-sibling "
+        "target, or preserves every conflicting candidate as an unresolved ClauseAST "
+        "residual; source order never selects an ambiguous target."
+    ),
+    "us_clause_ast_source_tree_target_list": (
+        "Plural U.S. source target lists preserve every typed candidate address as an "
+        "unresolved ClauseAST residual; no list member is selected by order or promoted "
+        "to replay authority."
+    ),
+    "us_clause_ast_source_tree_parenthetical_targets": (
+        "An unquoted U.S. source USC parenthetical is reused through the typed citation "
+        "parser: one candidate may resolve the source claim, while multiple candidates "
+        "remain an explicit unresolved ClauseAST set and note citations stay residual."
+    ),
+    "us_clause_ast_source_tree_classification_target": (
+        "A U.S. source section head that omits its USC title is admitted only when "
+        "the same source section carries one typed classification title for the "
+        "named section; missing or conflicting classifications remain unresolved."
+    ),
+    "us_clause_ast_source_tree_container_scope": (
+        "A U.S. source chapter/subchapter/part chapeau carries one canonical typed "
+        "container address as placement context; descendants do not inherit that "
+        "container as a blanket target, and the shadow lane never grants replay "
+        "authority from the scope."
+    ),
+    "us_clause_ast_source_tree_container_relative_target": (
+        "A child section named relative to `such title` is admitted only from the "
+        "title coordinate of a proved source container scope; table/editorial "
+        "container prose remains unresolved and no container address is widened "
+        "into a child mutation target."
+    ),
+    "us_clause_ast_source_tree_sibling_title": (
+        "A child section named relative to `such title` is admitted only from the "
+        "canonical prior-sibling title resolver; conflicting or absent titles "
+        "remain typed candidate residuals, and table/editorial prose is not "
+        "promoted."
+    ),
+    "us_clause_ast_source_tree_structural_targets": (
+        "Bounded U.S. structural range/list recognizers preserve every proved child "
+        "target beside the enclosing ClauseAST scope; no member is selected, widened, "
+        "or lowered to replay authority in the shadow lane."
+    ),
+    "us_clause_ast_source_tree_source_order": (
+        "Exact U.S. source siblings retain witnessed predecessor edges in source order "
+        "for ClauseAST evidence; the edge never becomes replay precedence or a target "
+        "selection fallback."
+    ),
+    "us_clause_ast_source_tree_scope_witness": (
+        "Intermediate U.S. source scope text returned by the owning typed instruction "
+        "iterator is retained as a witness on the ClauseAST node without re-parsing "
+        "or granting target-selection authority."
+    ),
+    "us_clause_ast_source_tree_node_role": (
+        "A U.S. source-tree node is typed as a target claim only when it owns an "
+        "amendatory action or explicit target; structural wrappers remain visible "
+        "scope containers and are not counted as failed target claims."
+    ),
+    "us_clause_ast_source_tree_named_act_unresolved": (
+        "A source-owned named-Act section citation whose Table III/registry lane "
+        "cannot prove a USC destination remains a typed ClauseAST residual; the "
+        "amending Public Law classification row cannot hijack that Act target."
+    ),
+    "us_clause_ast_source_tree_named_act_uncodified": (
+        "A source-owned named-Act section citation carrying a typed U.S.C. note "
+        "witness remains an uncodified ClauseAST residual; no codified USC target "
+        "is minted from the note citation."
+    ),
+    "us_clause_ast_source_tree_named_act_ambiguous": (
+        "A source-owned named-Act citation whose grounded Act-name relation is "
+        "ambiguous remains a typed ClauseAST residual with no selected USC "
+        "destination."
+    ),
+    "us_clause_ast_source_tree_named_act_unmapped": (
+        "A source-owned named-Act citation whose typed codification channels yield "
+        "no mapped USC destination remains an explicit unmapped ClauseAST "
+        "residual rather than a guessed target."
+    ),
+    "us_clause_ast_source_tree_invariant": (
+        "The observation-only U.S. source-tree carrier conserves target/span counts "
+        "and validates parent, child, dependency, identity, and source-artifact edges; "
+        "invalid structure fails with a named residual rather than being repaired."
+    ),
+    "us_clause_ast_exception_set_unresolved": (
+        "An unreadable source exception set remains a typed ClauseAST residual and is "
+        "never converted into an unconditional mutation scope."
+    ),
+    "us_clause_ast_fanout_scope_projection": (
+        "A source clause that fans into multiple incumbent operations retains its source "
+        "parent and payload evidence without selecting a fanout target by position."
+    ),
+    "us_clause_ast_shadow_census": (
+        "The ClauseAST shadow census conserves source-tree nodes, target-resolution "
+        "states, dependencies, residuals, and parity rows without declaring a held-out "
+        "threshold or granting replay authority."
+    ),
+    "us_clause_ast_shadow_duplicate_source_node": (
+        "Repeated source-node identities remain an explicit census residual; the shadow "
+        "aggregate never deduplicates them into an inflated unique denominator."
+    ),
+    "us_clause_ast_shadow_held_out_gate": (
+        "The ClauseAST held-out gate admits only a unique, conserving source-occurrence "
+        "census that reaches the declared integer target-resolution threshold; a pass "
+        "is evidence only and cannot authorize replay."
+    ),
+    "us_clause_ast_shadow_held_out_gate_blocked": (
+        "Duplicate, non-conserving, undersized, or below-threshold ClauseAST shadow "
+        "accounts remain explicitly blocked rather than being promoted by a ratio or "
+        "iteration-order accident."
+    ),
+    # --- Structured execution/dependency seam ---------------------------------------
+    "us_structured_state_occupied_destination": (
+        "Structured insert, renumber, or move operations refuse an occupied named "
+        "destination rather than overwriting an existing legal node."
+    ),
+    "us_structured_state_relabel_migration": (
+        "A same-parent structured relabel records its source-to-destination identity "
+        "migration on the landed write receipt and refuses cross-parent rekeying."
+    ),
+    "us_structured_state_move_destination": (
+        "A structured move removes and inserts one witnessed subtree through core "
+        "tree operations, preserving the destination and migration receipt."
+    ),
+    "us_structured_state_dependency_unresolved": (
+        "A structured successor presented before its proved source predecessor is "
+        "refused with a dependency finding instead of being reordered by iteration."
+    ),
+    "us_structured_state_clause_ast_dependency": (
+        "A typed ClauseAST operation edge is projected into a non-authorizing "
+        "StructuredDependency carrier only when both endpoints are operations."
+    ),
+    "us_structured_state_clause_ast_dependency_rejected": (
+        "Missing, non-operation, duplicate, or otherwise invalid ClauseAST "
+        "dependency endpoints remain structured findings instead of disappearing."
+    ),
+    "us_structured_state_child_append": (
+        "A source-witnessed host-only structural insert unwraps exactly one typed "
+        "child and appends it through core tree operations with an occupied-path "
+        "check and a landed receipt."
+    ),
+    "us_structured_state_child_append_rejected": (
+        "A host-only structural insert whose child payload, parent kind, or source "
+        "order is not proved remains a typed refusal instead of widening to the host."
+    ),
+    "us_structured_state_payload_projection": (
+        "A structural quotedContent carrier is projected to exactly one typed child "
+        "or SECTION payload for INSERT or REPLACE only when the source kind exactly "
+        "matches the named destination kind; multi-child carriers remain refused."
+    ),
+    "us_structured_state_parent_text_composition": (
+        "A child TEXT_PATCH, REPLACE, INSERT, REPEAL, or MOVE may project its exact "
+        "normalized descendant surface into the source-owned section aggregate only "
+        "through a validated recovery path whose old surface occurs uniquely."
+    ),
+    "us_structured_state_parent_text_composition_unresolved": (
+        "An ambiguous or unwitnessed section aggregate composition remains a typed "
+        "structured refusal instead of selecting a first matching parent surface; "
+        "an absent aggregate is kept as a visible non-authorizing residual."
+    ),
+    "us_structured_state_parent_text_composition_partial_source": (
+        "A section whose text is only a typed partial or non-composable source witness "
+        "emits a visible non-authorizing observation and does not invent an aggregate "
+        "projection."
+    ),
+    "us_structured_state_apply_seam_rejected": (
+        "A structured candidate rejected by the universal apply seam remains a "
+        "typed refusal with its invariant rejection codes instead of being returned "
+        "as a bare state or silently dropped."
+    ),
+    "us_structured_state_apply_noop": (
+        "A content-identical structured materialization is recorded as an explicit "
+        "idempotent no-op through the universal apply outcome carrier, without "
+        "inventing a landed write or coverage claim."
+    ),
+    "us_structured_state_parity": (
+        "A structured replay root is compared to an independently acquired after "
+        "release only after a proved source-digest straddle; exact and divergent "
+        "changed paths remain evidence and never rewrite replay."
+    ),
+    "us_structured_state_parity_blocked": (
+        "A structured after comparison is blocked when the release-point straddle "
+        "is missing, incommensurate, or digest-mismatched instead of using oracle "
+        "state as a replay base or fallback."
+    ),
+    "us_structured_state_parity_source_footing_projection": (
+        "Structured after parity compares legal-state structure after removing only "
+        "source locator/digest/year metadata; source-coordinate evidence remains "
+        "separately checked and is never treated as legal text."
+    ),
+    "us_structured_state_release_point_pilot": (
+        "A release-point pilot records a typed source-to-state structured parse, apply, "
+        "and after-release comparison without authorizing replay or treating the after "
+        "release as the base state."
+    ),
+    "us_structured_state_release_point_pilot_blocked": (
+        "A missing, ambiguous, or incommensurate release-point straddle blocks the "
+        "structured comparison before an after-release state can be used as a base."
+    ),
+    "us_structured_state_release_point_pilot_refused": (
+        "A refused typed structured operation remains a visible pilot residual and "
+        "cannot be hidden by after-release parity or an oracle-derived replacement."
+    ),
+    # --- Classifier admission and source-manifestation adjudication ---------------
+    "us_classifier_admission_matrix": (
+        "The U.S. oracle/codification projection inventory is an explicit evidence "
+        "matrix containing a proposition, bounded transformation, primary witness, "
+        "positive and nearest replay-bug canaries, a falsifier, held-out result, "
+        "maximum claim, and forbidden uses; the matrix never authorizes replay."
+    ),
+    "us_classifier_rule_uninventoried": (
+        "A comparison classifier without an admission-matrix row remains an "
+        "unexplained residual and cannot be promoted into the oracle-suspect lane."
+    ),
+    "us_classifier_canary_missing": (
+        "A classifier admission row missing a required positive, nearest replay-bug, "
+        "or falsifier canary stays held out rather than inheriting authority from a "
+        "nearby rule."
+    ),
+    "us_classifier_canary_expectation_failed": (
+        "A classifier canary whose typed rule or expected disposition does not match "
+        "its matrix row is rejected as an admission proof."
+    ),
+    "us_classifier_nearest_replay_bug_canary_not_rejected": (
+        "A classifier that accepts its nearest replay-bug canary is measured as a "
+        "false accept and held out, even when a positive example closes."
+    ),
+    "us_classifier_falsifier_canary_not_rejected": (
+        "A classifier that accepts its falsifier canary remains held out and cannot "
+        "be promoted by aggregate oracle overlap."
+    ),
+    "us_classifier_projection_complete_residual_not_closed": (
+        "A proposed comparison transformation that does not close the complete "
+        "residual remains unresolved instead of being typed oracle_suspect."
+    ),
+    "us_classifier_compact_full_parity_unproved": (
+        "Classifier admission is withheld until compact and full measurement "
+        "projections preserve exact row identities and dispositions."
+    ),
+    "us_classifier_replay_authority_blocked": (
+        "Classifier and source-manifestation evidence carries an explicit blocked "
+        "replay/execution authority and cannot mint or widen a legal operation."
+    ),
+    "us_source_truncated_payload_source_manifestation": (
+        "A source-truncated payload is attributed to the source manifestation only "
+        "when a related official manifestation is available and complete."
+    ),
+    "us_source_truncated_payload_extractor": (
+        "A related official manifestation can classify extractor truncation only "
+        "when the typed extractor phase, not the source, owns the lost continuation."
+    ),
+    "us_source_truncated_payload_selector": (
+        "A source-truncated payload with a typed selector error remains a selector "
+        "residual and cannot be laundered into an editorial oracle classification."
+    ),
+    "us_source_truncated_payload_compound": (
+        "A missing sibling/member in a compound source operation is retained as a "
+        "compound omission rather than blamed on an official source manifestation."
+    ),
+    "us_source_truncated_payload_other_event_oracle_content": (
+        "Oracle continuation owned by another typed event is kept separate from "
+        "source-manifestation and extractor truncation."
+    ),
+    "us_source_truncated_payload_unresolved": (
+        "A source-truncation comparison without a complete bounded owner remains an "
+        "unresolved typed residual."
+    ),
+    "us_source_truncated_payload_manifestation_relationship_unproved": (
+        "An alternate official manifestation without an explicit relationship to "
+        "the primary source cannot prove a truncation or replace the replay base."
     ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
@@ -1862,6 +2521,91 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the algorithmic frontier and redesignation-as-relabel is a believed editorial "
         "convention the OLRC could render differently."
     ),
+    "us_amend_definition_body_anchor_occurrence": (
+        "Typed definitions-heading and chapeau evidence selects the definition body "
+        "occurrence for a duplicate anchor; ordinary definitions and other headings "
+        "retain occurrence zero."
+    ),
+    "us_amend_flat_section_paragraphs_to_read": (
+        "A flat section-level plural paragraph amend-to-read is lowered as one typed "
+        "replacement per named paragraph, preserving the unmentioned introduction."
+    ),
+    "us_amend_paragraph_body_anchor_occurrence": (
+        "A typed paragraph-heading sibling proves that an unqualified duplicate insert "
+        "belongs to the paragraph body rather than its heading."
+    ),
+    "us_amend_redesignate_strike_insert_compound": (
+        "The ordered redesignation plus 'in that subunit' strike/insert grammar emits "
+        "an atomic renumber-then-patch group targeted at the destination node."
+    ),
+    "us_amend_relative_container_title_scope": (
+        "A title-only typed container plus a direct 'of such title' section chapeau "
+        "proves the relative section target without broadening richer containers."
+    ),
+    "us_amend_roman_subunit_explicit_scope_preserved": (
+        "A source-owned explicit roman subsection/paragraph path is preserved through "
+        "target normalization instead of falling back to section-wide matching."
+    ),
+    "us_amend_strike_insert_through_tail_duplicate_for_the": (
+        "One adjacent duplicated 'for the' in a typed through-tail endpoint is a named "
+        "source normalization; repeated or non-adjacent occurrences remain residual."
+    ),
+    "us_amend_target_sentence_parent_scope": (
+        "A typed first-sentence-of-paragraph chapeau owns the paragraph target while "
+        "the sentence ordinal remains evidence rather than positional identity."
+    ),
+    "us_amend_technical_amendment_override": (
+        "A typed technical-amendment payload replaces the exact superseded earlier "
+        "repeal/renumber pair and never applies both source waves."
+    ),
+    "us_amendatory_application_beginning_scope": (
+        "A typed 'amendments ... shall apply beginning on' sibling supplies the "
+        "absolute effective date to its structural descendants only."
+    ),
+    "us_amendatory_effective_as_of_after_enactment": (
+        "The temporal grammar owns relative 'effective as of' commencement and sunset "
+        "forms before lowering; replay consumes only the typed date."
+    ),
+    "us_amendatory_named_act_subunit_scope_unproven": (
+        "A named-Act/Table-III root does not authorize an unproved separately stated "
+        "codified child; the child remains a strict-rejectable residual."
+    ),
+    "us_amendatory_sibling_subsection_effective_scope": (
+        "A typed 'this subsection' effective-date sibling fans its date only to "
+        "amendatory descendants under the same structural parent."
+    ),
+    "us_amendatory_technical_amendment_override_unresolved": (
+        "Malformed or conflicting technical-amendment payloads remain visible as a "
+        "strict-rejectable finding and never mint a fallback operation."
+    ),
+    "us_dry_run_refused_sentence_parent_anchor_ambiguous_after_prior_patch": (
+        "A sentence-parent anchor that cannot be uniquely mapped after a prior patch "
+        "is refused rather than selected by first-occurrence order."
+    ),
+    "us_dry_run_refused_technical_amendment_override_unproven": (
+        "A dry-run technical-amendment override without the exact prior source pair "
+        "stays visible and un-applied as a typed refusal."
+    ),
+    "us_dry_run_residual_oracle_case_projection_after_source_patch": (
+        "A typed source patch whose only annual-Code difference is case is classified "
+        "as an oracle projection without case-folding replay text."
+    ),
+    "us_dry_run_residual_oracle_created_section_dash_projection": (
+        "A same-wave inserted section whose only comparison delta is a witnessed dash "
+        "rendering remains source-faithful and oracle-suspect."
+    ),
+    "us_dry_run_section_renumber_same_wave_inserted_section": (
+        "A uniquely earlier whole-section INSERT may carry its typed body across a "
+        "same-wave vacant section renumber, with migration evidence."
+    ),
+    "us_dry_run_structural_parent_override_full_subtree": (
+        "A typed structural-end parent override preserves the complete transient span "
+        "for later same-parent patches without re-splitting stale source children."
+    ),
+    "us_nonpositive_named_act_citation": (
+        "A non-positive-law named-Act citation is retained as a typed citation finding "
+        "and cannot authorize a codified target or replay mutation."
+    ),
 }
 
 # rule_id -> confidence tier. Amendatory lowering + dry-run text-mismatch are
@@ -1871,8 +2615,11 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_unquoted_section_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_typed_child_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
@@ -1885,6 +2632,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_quoted_at_end_subunit": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_second_period_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
@@ -1963,6 +2711,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_prior_sibling_target_ambiguous": US_CONFIDENCE_CERTAIN,
     "us_amend_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amend_codification_text_from_underlying_act": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_codification_body_source_unavailable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_replace_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_named_act_target_unresolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": US_CONFIDENCE_CERTAIN,
@@ -1977,9 +2727,13 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_section_renumber_vacated_destination": US_CONFIDENCE_CERTAIN,
     "us_dry_run_preserved_run_in_parent_marker": US_CONFIDENCE_CERTAIN,
     "us_dry_run_renumber_run_in_marker_projection": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_source_parent_path_identity_rekey": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_source_parent_path_body_projection": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_compound_punctuation_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_compound_punctuation_insert_unresolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
@@ -2019,19 +2773,32 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_repealed_subunit_note": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_reference_typo": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_insert_usc_reference_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_subsection_catchline_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_child_codified_reference_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_source_text_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_punctuation_after_source_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_oracle_probable_intent_substitution": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_oracle_repealed_subunit_note": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_target_recovery_duplicate_observation": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_source_parent_path": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_recovered_paragraph_target_via_source_parent_path": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_compound_section_child_scope": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
@@ -2041,12 +2808,14 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_strike_after_punctuation_tail_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_quoted_at_end_subunit_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_second_period_at_end_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_unquoted_reference_unparsed": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_unquoted_section_list_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
@@ -2070,7 +2839,63 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_nonpositive_target_via_paren": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_href": US_CONFIDENCE_HEURISTIC,
     "us_sunset_temporary_provision_reverted_to_prior_permanent": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_operation_disposition_account": US_CONFIDENCE_CERTAIN,
+    "us_temporal_source_missing": US_CONFIDENCE_CERTAIN,
+    "us_temporal_effective_date_scheduled": US_CONFIDENCE_CERTAIN,
+    "us_temporal_condition_pending": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_applicability_unresolved": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_temporary_expired": US_CONFIDENCE_CERTAIN,
+    "us_temporal_saved_case_overlay": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_temporary_overlay_active": US_CONFIDENCE_CERTAIN,
+    "us_temporal_immediate_at_enactment": US_CONFIDENCE_CERTAIN,
+    "us_temporal_disposition_totality": US_CONFIDENCE_CERTAIN,
+    "us_temporal_temporary_overlay": US_CONFIDENCE_CERTAIN,
+    "us_temporal_sunset_reversion_materialized": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_overlay_content_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_coordinate": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_legal_commensurability": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_incommensurate": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_coordinate_missing": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_same_moment_conflict_blocked": US_CONFIDENCE_CERTAIN,
+    "us_temporal_coordinate_date_shape": US_CONFIDENCE_CERTAIN,
+    "us_originating_work_identity": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_coordinate": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_effect": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_replay_totality": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_unique": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_ambiguous": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_unmapped": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_uncodified": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_non_code": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_validity": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_branch_preserved": US_CONFIDENCE_CERTAIN,
+    "us_codification_usc_projection_not_authority": US_CONFIDENCE_CERTAIN,
+    "us_codification_checkpoint_role": US_CONFIDENCE_CERTAIN,
+    "us_codification_projection_comparison": US_CONFIDENCE_CERTAIN,
+    "us_codification_projection_unresolved": US_CONFIDENCE_CERTAIN,
     "us_section_redesignate_relabel": US_CONFIDENCE_HEURISTIC,
+    "us_amend_definition_body_anchor_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_flat_section_paragraphs_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_paragraph_body_anchor_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_strike_insert_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_relative_container_title_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amend_roman_subunit_explicit_scope_preserved": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_duplicate_for_the": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_sentence_parent_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amend_technical_amendment_override": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_application_beginning_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_effective_as_of_after_enactment": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_named_act_subunit_scope_unproven": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_sibling_subsection_effective_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_technical_amendment_override_unresolved": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_sentence_parent_anchor_ambiguous_after_prior_patch": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_refused_technical_amendment_override_unproven": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_residual_oracle_case_projection_after_source_patch": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_created_section_dash_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_renumber_same_wave_inserted_section": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_structural_parent_override_full_subtree": US_CONFIDENCE_HEURISTIC,
+    "us_nonpositive_named_act_citation": US_CONFIDENCE_HEURISTIC,
 }
 
 

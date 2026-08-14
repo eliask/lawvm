@@ -344,6 +344,20 @@ class TestTriggerCoverageConstruction:
         with pytest.raises(TypeError, match="immutable"):
             frozen_detail["extra"] = "blocked"
 
+    def test_to_dict_rejects_unsupported_wire_detail(self) -> None:
+        cert = TriggerCoverage(
+            certificate_id="coverage-wire",
+            certificate_status=TRIGGER_COVERAGE_INCOMPLETE,
+            missing_sources=("decree-register",),
+            detail={"unsupported": object()},
+        )
+
+        with pytest.raises(
+            TypeError,
+            match=r"wire value rejected at TriggerCoverage\.detail\.unsupported",
+        ):
+            cert.to_dict()
+
     def test_complete_coverage_requires_checked_sources(self) -> None:
         with pytest.raises(ValueError, match="checked_sources"):
             TriggerCoverage(

@@ -390,7 +390,7 @@ class ProcessResultBuilder:
             for row in self.buffers.commencement_expiry_override_notes
             if not row.effective
         )
-        source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        lifecycle_projection = build_finland_effect_lifecycle(
             target_statute=self.target_statute,
             canonical_ops=(),
             temporal_events=(),
@@ -398,6 +398,9 @@ class ProcessResultBuilder:
             relation_signals=tuple(self.buffers.effect_relation_signals),
             known_source_effects=tuple(self.buffers.source_effects),
         )
+        source_effects = lifecycle_projection.source_effects
+        relations = lifecycle_projection.relations
+        lifecycle_events = lifecycle_projection.lifecycle_events
         append_unique_effect_refs(
             self.buffers.source_effects,
             source_effects,

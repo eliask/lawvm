@@ -53,6 +53,7 @@ from lawvm.core.filter_result import (
 )
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.totalization import Reject
 from lawvm.core.write_receipt import WriteReceipt
@@ -64,6 +65,11 @@ from lawvm.uk_legislation.replay_executor import (
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.uk_write_receipts import emit_uk_op_receipt
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKOperationAccountEvidence,
+    build_uk_operation_account_evidence,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,24 +89,61 @@ class UKApplyResult:
     shared core type can reuse it without unpacking ``applied_ops`` /
     ``skipped_items`` separately.
 
-    The optional ``write_receipts`` field carries per-op landed-write receipts
+    The optional ``write_receipts`` and ``write_audits`` fields carry per-op
+    landed-write receipts and independent observed-vs-declared audits
     (AGENTS.md §2.3) when the conserved wrapper is invoked with
-    ``emit_receipts=True``. Default ``()`` so receipt-free callers pay no per-op
-    snapshot overhead. ``migration_events`` carries the newly projected UK
-    renumber/move evidence from this fold; it is additive evidence and never
-    authorizes or changes a replay write. Mirrors the EU/SE/NO precedents.
+    ``emit_receipts=True``. Defaults are empty tuples so receipt-free callers
+    pay no per-op snapshot overhead. ``migration_events`` carries the newly
+    projected UK renumber/move evidence from this fold; all three are additive
+    evidence and never authorize or change a replay write. Mirrors the
+    EU/SE/NO precedents.
     """
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
     conservation_report: FilterConservationReport
     write_receipts: tuple["WriteReceipt", ...] = ()
+    write_audits: tuple[ObservedWriteAudit, ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
+    apply_terminals: tuple[UKApplyTerminal, ...] = ()
+    operation_account: UKOperationAccountEvidence | None = None
 
     def __post_init__(self) -> None:
+        if type(self.statute) is not IRStatute:
+            raise TypeError("UK apply result statute must be IRStatute")
+        if type(self.filter_result) is not FilterResult:
+            raise TypeError("UK apply result filter_result must be FilterResult")
+        if type(self.conservation_report) is not FilterConservationReport:
+            raise TypeError(
+                "UK apply result conservation_report must be FilterConservationReport"
+            )
+        for field_name, values in (
+            ("write_receipts", self.write_receipts),
+            ("write_audits", self.write_audits),
+            ("migration_events", self.migration_events),
+            ("apply_terminals", self.apply_terminals),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"UK apply result {field_name} must be a tuple")
+        if any(type(receipt) is not WriteReceipt for receipt in self.write_receipts):
+            raise TypeError("UK apply result write_receipts must contain WriteReceipt values")
+        if any(type(audit) is not ObservedWriteAudit for audit in self.write_audits):
+            raise TypeError(
+                "UK apply result write_audits must contain ObservedWriteAudit values"
+            )
+        if any(type(event) is not MigrationEvent for event in self.migration_events):
+            raise TypeError(
+                "UK apply result migration_events must contain MigrationEvent values"
+            )
+        if any(type(terminal) is not UKApplyTerminal for terminal in self.apply_terminals):
+            raise TypeError(
+                "UK apply result apply_terminals must contain UKApplyTerminal values"
+            )
         assert_filter_conservation_report_matches_result(
             self.filter_result, self.conservation_report
         )
+        if self.operation_account is not None and type(self.operation_account) is not UKOperationAccountEvidence:
+            raise TypeError("operation_account must be UKOperationAccountEvidence or None")
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -125,8 +168,11 @@ def replay_uk_ops_conserved(
     migration_events_out: Optional[list[MigrationEvent]] = None,
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     emit_receipts: bool = False,
+    apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
+    operation_account_out: Optional[list[UKOperationAccountEvidence]] = None,
+    effect_raw_by_artifact: Optional[Mapping[str, bytes]] = None,
 ) -> UKApplyResult:
     """Apply a UK op set with a typed conservation receipt (§1.8).
 
@@ -153,11 +199,12 @@ def replay_uk_ops_conserved(
     instead of assigning a landed-write budget to whichever duplicate appears
     first.
 
-    When ``emit_receipts=True``, per-op landed-write receipts are also produced
-    via :func:`uk_replay_write_receipts` and surfaced on
-    :attr:`UKApplyResult.write_receipts` (the §2.9 guard-liveness fix: a receipt
-    lane that exists but is unreachable from production is the worst-case silent
-    failure). Mirrors EU/SE/NO.
+    When ``emit_receipts=True``, per-op landed-write receipts and independent
+    audits are produced via :func:`uk_replay_write_receipts` and surfaced on
+    :attr:`UKApplyResult.write_receipts` / :attr:`UKApplyResult.write_audits`
+    (the §2.9 guard-liveness fix: an evidence lane that exists but is
+    unreachable from production is the worst-case silent failure). Mirrors
+    EU/SE/NO.
     """
     ops_list = list(ops)
     op_ids = [op.op_id for op in ops_list]
@@ -225,6 +272,8 @@ def replay_uk_ops_conserved(
     # caller's accumulator gets the full descriptive stream AND a mid-fold raise
     # preserves the witnesses emitted before it.
     applied_op_outcomes: list[bool] = []
+    terminal_sink = apply_terminals_out if apply_terminals_out is not None else []
+    terminal_sink_start = len(terminal_sink)
     applied_statute = replay_uk_ops(
         base,
         ops_list,
@@ -238,6 +287,7 @@ def replay_uk_ops_conserved(
         migration_events_out=migration_sink,
         replay_phase_timings_out=replay_phase_timings_out,
         applied_op_outcomes_out=applied_op_outcomes,
+        apply_terminals_out=terminal_sink,
         effect_records=effect_records,
         effect_diagnostics=effect_diagnostics,
     )
@@ -306,14 +356,28 @@ def replay_uk_ops_conserved(
         )
 
     write_receipts: tuple[WriteReceipt, ...] = ()
+    write_audits: tuple[ObservedWriteAudit, ...] = ()
     if emit_receipts:
+        audit_sink: list[ObservedWriteAudit] = []
         _, write_receipts = uk_replay_write_receipts(
             base,
             ops_list,
             eid_map=eid_map,
             text_map=text_map,
             allow_oracle_alignment=allow_oracle_alignment,
+            write_audits_out=audit_sink,
         )
+        write_audits = tuple(audit_sink)
+
+    operation_account: UKOperationAccountEvidence | None = None
+    if operation_account_out is not None:
+        operation_account = build_uk_operation_account_evidence(
+            effects=tuple(effect_records or ()),
+            ops=ops_list,
+            terminals=tuple(terminal_sink[terminal_sink_start:]),
+            raw_by_artifact=effect_raw_by_artifact,
+        )
+        operation_account_out.append(operation_account)
 
     filter_result = FilterResult(
         accepted_items=tuple(accepted),
@@ -324,7 +388,10 @@ def replay_uk_ops_conserved(
         filter_result=filter_result,
         conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
+        write_audits=write_audits,
         migration_events=tuple(migration_sink[migration_sink_start:]),
+        apply_terminals=tuple(terminal_sink[terminal_sink_start:]),
+        operation_account=operation_account,
     )
 
 
@@ -335,6 +402,7 @@ def uk_replay_write_receipts(
     eid_map: Optional[dict[str, str]] = None,
     text_map: Optional[dict[str, str]] = None,
     allow_oracle_alignment: bool = True,
+    write_audits_out: Optional[list[ObservedWriteAudit]] = None,
 ) -> tuple[IRStatute, tuple[WriteReceipt, ...]]:
     """Apply ops one at a time and emit per-op :class:`WriteReceipt` records (§2.3).
 
@@ -353,12 +421,15 @@ def uk_replay_write_receipts(
     (e.g. renumber-before-insert ordering edges, same-source text-patch chains);
     like NO's renumber-vacate chain, that is a pre-existing property of the
     single-op receipt fold, orthogonal to the receipt CONTRACT this lane proves.
-    Returns ``(final_statute, receipts_tuple)``.
+    ``write_audits_out`` is an optional additive sink aligned with the emitted
+    receipts; skipped/no-op operations emit neither. Returns
+    ``(final_statute, receipts_tuple)`` for backward compatibility.
     """
     current = base
     receipts: list[WriteReceipt] = []
     for op in ops:
         sink: list[WriteReceipt] = []
+        audit_sink: list[ObservedWriteAudit] = []
         current = replay_uk_ops(
             current,
             [op],
@@ -366,8 +437,11 @@ def uk_replay_write_receipts(
             text_map=text_map,
             allow_oracle_alignment=allow_oracle_alignment,
             write_receipts_out=sink,
+            write_audits_out=audit_sink,
         )
         receipts.extend(sink)
+        if write_audits_out is not None:
+            write_audits_out.extend(audit_sink)
     return current, tuple(receipts)
 
 

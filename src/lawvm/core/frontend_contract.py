@@ -9,8 +9,11 @@ diagnostics.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from datetime import date
+from enum import StrEnum
+from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -19,6 +22,8 @@ from lawvm.core.projection_rows import (
     require_string_sequence,
     require_typed_rows,
 )
+from lawvm.substrate.canonical_json import JsonValue, nfc
+from lawvm.substrate.roots import leaf_hash, map_root
 
 
 _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -32,6 +37,79 @@ SURFACE_PARSE_RESULT_DETAIL_RULE_ID = "frontend_contract.surface_parse_detail_ma
 DERIVED_COMPATIBILITY_DETAIL_RULE_ID = (
     "frontend_contract.derived_compatibility_detail_mapping"
 )
+
+CAPABILITY_PROFILE_REGISTRY_SCHEMA: Final[str] = (
+    "lawvm.capability_profile_registry.v1"
+)
+CAPABILITY_PROFILE_SCHEMA: Final[str] = "lawvm.capability_profile.v1"
+CAPABILITY_PROFILE_RULE_ID: Final[str] = (
+    "core.frontend_contract.capability_profile_registry.v1"
+)
+_CAPABILITY_PROFILE_DOMAIN = "capability_profile"
+_CAPABILITY_REGISTRY_DOMAIN = "capability_profile_registry"
+
+
+class FrontendCapabilityWire(TypedDict):
+    frontend_id: str
+    jurisdiction: str
+    scope: str
+    capability_status: str
+    capability_schema: str
+    has_token_tape: bool
+    has_annotation_overlay: bool
+    has_surface_clause: bool
+    has_enriched_surface: bool
+    has_resolved_surface: bool
+    has_clause_ast: bool
+    has_payload_surface: bool
+    has_payload_elaboration: bool
+    has_canonical_effects: bool
+    has_replay_apply: bool
+    has_materialization: bool
+    has_agreement_surface: bool
+    compatibility_outputs: list[str]
+    phase_names: list[str]
+    caveats: list[str]
+    detail: dict[str, WireValue]
+
+
+class SurfaceParseResultWire(TypedDict):
+    frontend_id: str
+    jurisdiction: str
+    source_hash: str
+    parse_status: str
+    original_surface_kind: str
+    original_produced: bool
+    enriched_surface_kind: str
+    enriched: bool
+    resolved_surface_kind: str
+    resolved_produced: bool
+    consumed_count: int
+    enrichment_rule_ids: list[str]
+    supplementary_surface_kinds: list[str]
+    diagnostic_ids: list[str]
+    detail: dict[str, WireValue]
+
+
+class DerivedCompatibilityArtifactWire(TypedDict):
+    artifact_id: str
+    jurisdiction: str
+    frontend_id: str
+    artifact_kind: str
+    source_artifact_id: str
+    source_artifact_kind: str
+    derivation_phase: str
+    phase_status: str
+    lossy: bool
+    preserved_fields: list[str]
+    lost_fields: list[str]
+    input_artifacts: list[str]
+    output_artifacts: list[str]
+    effect_execution_authorization: bool
+    semantic_authority: bool
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +200,7 @@ class FrontendCapability:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontendCapabilityWire:
         return {
             "frontend_id": self.frontend_id,
             "jurisdiction": self.jurisdiction,
@@ -144,8 +222,369 @@ class FrontendCapability:
             "compatibility_outputs": list(self.compatibility_outputs),
             "phase_names": list(self.phase_names),
             "caveats": list(self.caveats),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="FrontendCapability.detail"),
         }
+
+
+class CapabilityStateOrigin(StrEnum):
+    """Origin of the state exposed by a descriptive capability row."""
+
+    OBSERVED = "observed"
+    REPLAYED = "replayed"
+    PROPOSAL = "proposal"
+
+
+class CapabilityAuthorityStatus(StrEnum):
+    """Closed non-authority vocabulary for the capability registry."""
+
+    ANALYSIS_ONLY = "analysis_only"
+    OBSERVATION_ONLY = "observation_only"
+    CHECKED_NON_AUTHORITY = "checked_non_authority"
+
+
+class CapabilityCurrentnessStatus(StrEnum):
+    """How a capability treats source/keeper currentness."""
+
+    NOT_COMPUTED = "not_computed"
+    HISTORICAL_ONLY = "historical_only"
+    EXTERNAL_DEPENDENT = "external_dependent"
+    QUERY_TIME_ONLY = "query_time_only"
+
+
+CapabilityCheckerLevel = Literal["not_computed", "L0", "L1", "L2"]
+CapabilityRegistryScope = Literal["declared_subset", "complete"]
+
+
+class CapabilityRegistryError(ValueError):
+    """A descriptive capability profile violates its closed schema."""
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilitySurfaceAvailability:
+    """Passive availability matrix for one capability profile.
+
+    These booleans describe exposed surfaces only.  None is an execution
+    permit, a clean-result assertion, or a public correctness claim.
+    """
+
+    analysis: bool = False
+    dry_run: bool = False
+    replay: bool = False
+    checked: bool = False
+    pit: bool = False
+    api: bool = False
+    cli: bool = False
+    viewer: bool = False
+    export: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "analysis",
+            "dry_run",
+            "replay",
+            "checked",
+            "pit",
+            "api",
+            "cli",
+            "viewer",
+            "export",
+        ):
+            if type(getattr(self, field_name)) is not bool:
+                raise CapabilityRegistryError(
+                    f"availability.{field_name} must be an exact bool"
+                )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "analysis": self.analysis,
+            "dry_run": self.dry_run,
+            "replay": self.replay,
+            "checked": self.checked,
+            "pit": self.pit,
+            "api": self.api,
+            "cli": self.cli,
+            "viewer": self.viewer,
+            "export": self.export,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfile:
+    """One immutable descriptive row keyed by jurisdiction and profile id.
+
+    The carrier deliberately does not include a validity, certification,
+    authorization, or current boolean.  A profile is a control-plane
+    declaration; its roots make the declaration reproducible but never turn it
+    into replay authority.
+    """
+
+    jurisdiction: str
+    capability_profile_id: str
+    source_requirements: tuple[str, ...]
+    source_languages: tuple[str, ...]
+    expression_kinds: tuple[str, ...]
+    deepest_qualified_waist: str
+    supported_operation_families: tuple[str, ...]
+    support_manifest_root: str | None
+    state_origin: CapabilityStateOrigin
+    availability: CapabilitySurfaceAvailability
+    coverage_denominator: str
+    residual_policy: str
+    qualification_artifact_id: str | None
+    qualification_date: str | None
+    checker_level: CapabilityCheckerLevel
+    currentness_status: CapabilityCurrentnessStatus
+    authority_status: CapabilityAuthorityStatus
+    nonclaims: tuple[str, ...]
+    profile_root: str = field(init=False)
+
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "jurisdiction", _capability_text(self.jurisdiction, "jurisdiction"))
+        object.__setattr__(
+            self,
+            "capability_profile_id",
+            _capability_text(self.capability_profile_id, "capability_profile_id"),
+        )
+        for field_name in (
+            "deepest_qualified_waist",
+            "coverage_denominator",
+            "residual_policy",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _capability_text(getattr(self, field_name), field_name),
+            )
+        for field_name in (
+            "source_requirements",
+            "source_languages",
+            "expression_kinds",
+            "supported_operation_families",
+            "nonclaims",
+        ):
+            values = _capability_text_tuple(
+                getattr(self, field_name),
+                field_name,
+                required=field_name
+                in {"source_requirements", "source_languages", "expression_kinds", "nonclaims"},
+            )
+            object.__setattr__(self, field_name, values)
+        if type(self.state_origin) is not CapabilityStateOrigin:
+            raise CapabilityRegistryError("state_origin must be CapabilityStateOrigin")
+        if type(self.availability) is not CapabilitySurfaceAvailability:
+            raise CapabilityRegistryError(
+                "availability must be CapabilitySurfaceAvailability"
+            )
+        if self.checker_level not in {"not_computed", "L0", "L1", "L2"}:
+            raise CapabilityRegistryError("checker_level is not registered")
+        if type(self.currentness_status) is not CapabilityCurrentnessStatus:
+            raise CapabilityRegistryError(
+                "currentness_status must be CapabilityCurrentnessStatus"
+            )
+        if type(self.authority_status) is not CapabilityAuthorityStatus:
+            raise CapabilityRegistryError(
+                "authority_status must be CapabilityAuthorityStatus"
+            )
+        if self.supported_operation_families and self.support_manifest_root is None:
+            raise CapabilityRegistryError(
+                "supported operation families require a support_manifest_root"
+            )
+        if self.support_manifest_root is not None:
+            _capability_hash(self.support_manifest_root, "support_manifest_root")
+        if (self.qualification_artifact_id is None) != (
+            self.qualification_date is None
+        ):
+            raise CapabilityRegistryError(
+                "qualification artifact and date must be supplied together"
+            )
+        if self.qualification_artifact_id is not None:
+            _capability_text(self.qualification_artifact_id, "qualification_artifact_id")
+            _capability_date(self.qualification_date, "qualification_date")
+        if self.availability.checked and (
+            self.qualification_artifact_id is None
+            or self.checker_level == "not_computed"
+        ):
+            raise CapabilityRegistryError(
+                "checked availability requires a qualification artifact and checker level"
+            )
+        object.__setattr__(self, "profile_root", self.recompute_profile_root())
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": CAPABILITY_PROFILE_SCHEMA,
+            "jurisdiction": nfc(self.jurisdiction),
+            "capability_profile_id": nfc(self.capability_profile_id),
+            "source_requirements": list(self.source_requirements),
+            "source_languages": list(self.source_languages),
+            "expression_kinds": list(self.expression_kinds),
+            "deepest_qualified_waist": nfc(self.deepest_qualified_waist),
+            "supported_operation_families": list(self.supported_operation_families),
+            "support_manifest_root": self.support_manifest_root,
+            "state_origin": self.state_origin.value,
+            "availability": self.availability.to_canonical_dict(),
+            "coverage_denominator": nfc(self.coverage_denominator),
+            "residual_policy": nfc(self.residual_policy),
+            "qualification_artifact_id": self.qualification_artifact_id,
+            "qualification_date": self.qualification_date,
+            "checker_level": self.checker_level,
+            "currentness_status": self.currentness_status.value,
+            "authority_status": self.authority_status.value,
+            "nonclaims": list(self.nonclaims),
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+
+    def recompute_profile_root(self) -> str:
+        return leaf_hash(_CAPABILITY_PROFILE_DOMAIN, self.to_canonical_dict())
+
+    def validate(self) -> None:
+        expected = self.recompute_profile_root()
+        if expected != self.profile_root:
+            raise CapabilityRegistryError(
+                "capability profile root does not match its descriptive body"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProfileRegistry:
+    """Immutable passive registry for descriptive capability rows."""
+
+    profiles: tuple[CapabilityProfile, ...]
+    registry_scope: CapabilityRegistryScope = "declared_subset"
+    registry_root: str = field(init=False)
+
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.profiles) is not tuple:
+            raise CapabilityRegistryError("profiles must be an exact tuple")
+        if self.registry_scope not in {"declared_subset", "complete"}:
+            raise CapabilityRegistryError("registry_scope is not registered")
+        if self.registry_scope == "complete" and not self.profiles:
+            raise CapabilityRegistryError(
+                "a complete capability registry must contain at least one profile"
+            )
+        profiles = tuple(sorted(self.profiles, key=lambda row: (row.jurisdiction, row.capability_profile_id)))
+        if any(type(row) is not CapabilityProfile for row in profiles):
+            raise CapabilityRegistryError("profiles must contain CapabilityProfile rows")
+        keys = [(row.jurisdiction, row.capability_profile_id) for row in profiles]
+        if len(set(keys)) != len(keys):
+            raise CapabilityRegistryError("duplicate capability profile key")
+        for row in profiles:
+            row.validate()
+        object.__setattr__(self, "profiles", profiles)
+        object.__setattr__(self, "registry_root", self.recompute_registry_root())
+
+    def recompute_registry_root(self) -> str:
+        return map_root(
+            _CAPABILITY_REGISTRY_DOMAIN,
+            {
+                f"{row.jurisdiction}:{row.capability_profile_id}": row.profile_root
+                for row in self.profiles
+            },
+        )
+
+    def profile_for(
+        self, jurisdiction: str, capability_profile_id: str
+    ) -> CapabilityProfile | None:
+        key = (_capability_text(jurisdiction, "jurisdiction"), _capability_text(capability_profile_id, "capability_profile_id"))
+        return next(
+            (
+                row
+                for row in self.profiles
+                if (row.jurisdiction, row.capability_profile_id) == key
+            ),
+            None,
+        )
+
+    def with_profile(self, profile: CapabilityProfile) -> "CapabilityProfileRegistry":
+        if type(profile) is not CapabilityProfile:
+            raise CapabilityRegistryError("profile must be exactly CapabilityProfile")
+        if self.profile_for(profile.jurisdiction, profile.capability_profile_id) is not None:
+            raise CapabilityRegistryError("capability profile key is already registered")
+        return CapabilityProfileRegistry(
+            profiles=(*self.profiles, profile), registry_scope=self.registry_scope
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": CAPABILITY_PROFILE_REGISTRY_SCHEMA,
+            "registry_scope": self.registry_scope,
+            "profiles": [row.to_canonical_dict() for row in self.profiles],
+            "profile_roots": [
+                {
+                    "jurisdiction": row.jurisdiction,
+                    "capability_profile_id": row.capability_profile_id,
+                    "profile_root": row.profile_root,
+                }
+                for row in self.profiles
+            ],
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+
+    def validate(self) -> None:
+        for row in self.profiles:
+            row.validate()
+        expected = self.recompute_registry_root()
+        if expected != self.registry_root:
+            raise CapabilityRegistryError(
+                "capability registry root does not match its profile map"
+            )
+
+
+def _capability_text(value: object, field_name: str) -> str:
+    if type(value) is not str or not value.strip() or value != nfc(value):
+        raise CapabilityRegistryError(
+            f"{field_name} must be non-empty canonical NFC text"
+        )
+    if len(value) > 400:
+        raise CapabilityRegistryError(f"{field_name} exceeds the text bound")
+    return value
+
+
+def _capability_text_tuple(
+    values: object, field_name: str, *, required: bool = False
+) -> tuple[str, ...]:
+    if type(values) is not tuple:
+        raise CapabilityRegistryError(f"{field_name} must be an exact tuple")
+    normalized_values = tuple(
+        _capability_text(value, f"{field_name}[]") for value in values
+    )
+    if len(set(normalized_values)) != len(normalized_values):
+        raise CapabilityRegistryError(f"{field_name} must not contain duplicates")
+    normalized = tuple(sorted(normalized_values))
+    if required and not normalized:
+        raise CapabilityRegistryError(f"{field_name} must not be empty")
+    return normalized
+
+
+def _capability_hash(value: object, field_name: str) -> str:
+    text = _capability_text(value, field_name)
+    if len(text) != 71 or not text.startswith("sha256:"):
+        raise CapabilityRegistryError(f"{field_name} must be a sha256 content hash")
+    try:
+        int(text[7:], 16)
+    except ValueError as error:
+        raise CapabilityRegistryError(
+            f"{field_name} must contain a hexadecimal digest"
+        ) from error
+    return text
+
+
+def _capability_date(value: object, field_name: str) -> str:
+    text = _capability_text(value, field_name)
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError as error:
+        raise CapabilityRegistryError(f"{field_name} must be YYYY-MM-DD") from error
+    if parsed.isoformat() != text:
+        raise CapabilityRegistryError(f"{field_name} must be YYYY-MM-DD")
+    return text
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +684,7 @@ class SurfaceParseResult:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> SurfaceParseResultWire:
         return {
             "frontend_id": self.frontend_id,
             "jurisdiction": self.jurisdiction,
@@ -261,7 +700,7 @@ class SurfaceParseResult:
             "enrichment_rule_ids": list(self.enrichment_rule_ids),
             "supplementary_surface_kinds": list(self.supplementary_surface_kinds),
             "diagnostic_ids": list(self.diagnostic_ids),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SurfaceParseResult.detail"),
         }
 
 
@@ -407,7 +846,7 @@ class DerivedCompatibilityArtifact:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> DerivedCompatibilityArtifactWire:
         return {
             "artifact_id": self.artifact_id,
             "jurisdiction": self.jurisdiction,
@@ -426,7 +865,10 @@ class DerivedCompatibilityArtifact:
             "semantic_authority": self.semantic_authority,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="DerivedCompatibilityArtifact.detail",
+            ),
         }
 
 
@@ -573,7 +1015,9 @@ def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _frontend_capability_mapping(capability: FrontendCapability | Mapping[str, Any]) -> dict[str, Any]:
+def _frontend_capability_mapping(
+    capability: FrontendCapability | Mapping[str, Any],
+) -> Mapping[str, Any]:
     if isinstance(capability, FrontendCapability):
         return capability.to_dict()
     if not isinstance(capability, Mapping):
@@ -700,11 +1144,8 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

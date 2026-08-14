@@ -1560,6 +1560,318 @@ the connector cannot silently consume a compound tail. Pinned by
 `test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail`, and the
 archive-backed Title 10 §1558 replay witness.
 
+## F88 — fresh-section quote-wrapper projection — RESOLVED (comparison classification)
+
+PL 115-72 §1005(a) adds new positive-law §1232 to title 11. The typed
+whole-section INSERT carries the source USLM wrapper quotes and the enacted
+curly apostrophe in `debtor’s`; the annual USC surface drops the wrapper and
+renders `debtor's`. The source-faithful materialization is therefore not a
+replay mismatch. A bounded comparison-only classifier now requires one typed
+SECTION child, an empty before edition, a source quote-boundary witness, and
+exact equality after deleting only the declared editorial quote characters.
+Non-fresh, multi-operation, and changed-word canaries remain `lawvm_wrong`;
+replay retains every source quote and `effect_execution_authorization` remains
+false. The archive-backed Title 11 2016→2018 regression and synthetic
+production-path positives/negatives pin the rule.
+
+## F89 — renamed-subsection catchline expansion — RESOLVED (comparison classification)
+
+PL 117-81 §716(a)(1) renumbers 10 U.S.C. §1110's former subsection (a) as
+subsection (b), while §716(a)(2) inserts the new subsection (a). The 2020 source
+body carries `(a) Procedures for Medical and Administrative Exemptions.—`; the
+2022 annual-edition body carries the renamed `(b)` catchline as `Procedures for
+Medical and Administrative Exemptions From Anthrax Vaccine Immunization
+Program.—` even though no typed amendatory body operation inserts that phrase.
+The source-faithful replay therefore retains the enacted shorter catchline and
+the residual is an oracle-side publisher projection, alongside the existing
+quote-glyph normalization.
+
+The named comparison-only rule
+`us_dry_run_residual_oracle_redesignated_subsection_catchline_projection` admits
+only a uniquely resolved typed subsection `RENUMBER`, a source catchline whose
+terminal punctuation is preserved, a typed after-section heading carrying the
+copied phrase, and complete closure after removing that bounded phrase. A body
+change, missing RENUMBER, or unrelated heading remains `lawvm_wrong`; no oracle
+phrase can authorize a replay mutation. The exact archive-backed Title 10
+§482 chain plus synthetic positive/body-change/no-renumber witnesses pin the
+rule and keep the materialized text free of the oracle-only phrase.
+
+## F90 — fresh-section CONTENT payload enters structured state — RESOLVED (structured execution)
+
+PL 115-72 §1005(a)'s new positive-law Title 11 §1232 is lowered as a typed
+whole-section `INSERT` whose USLM payload is a `CONTENT` carrier containing one
+`SECTION` child. The structured execution seam now admits that exact carrier
+for a fresh section, applies it through the universal core/tree-ops path, and
+emits the normal subtree receipt. The admission is deliberately narrow: an
+occupied destination, a multi-section carrier, or a child with a mismatched
+source kind remains a typed `us_structured_state_payload_projection` refusal;
+the carrier cannot widen into sibling state. Synthetic positive/multi-child
+witnesses and the archive-backed 2016→2018 Title 11 §1232 operation pin the
+boundary. This changes only structured-state candidate execution; the dry-run
+and replay-authority gates remain unchanged.
+
+## F91 — bounded through-tail selectors stay inside typed target subtrees — RESOLVED (structured execution)
+
+PL 115-72 §1005(b)(1)(A)(i) / 11 U.S.C. §1222(a)(2) strikes the text beginning
+`unless—` through the typed `the holder` endpoint in subparagraph (B), then
+inserts `unless the holder`. The structured source conversion now attaches
+each emitted descendant to its exact source parent path, so `(A)` and `(B)` are
+children of paragraph (2) rather than orphan section roots. The structured
+selector executor admits the bounded range only under the source-owned
+through-tail provenance: it replaces the start node, removes only the typed
+descendants through the inclusive end anchor, and carries the proven suffix
+after `the holder` back to the start node. An absent/out-of-order endpoint, a
+non-terminal endpoint for the terminal-punctuation family, or an endpoint on a
+container with unowned descendants remains the named
+`us_structured_state_text_selector_unresolved` residual. Synthetic exact-path
+and cross-node witnesses plus the archive-backed PL 115-72 operation pin the
+mutation boundary and subtree receipt; no sibling paragraph is widened or
+deleted, and replay authorization remains false.
+
+## F92 — child text patches synchronize the typed section aggregate — RESOLVED (structured execution)
+
+The annual USC parser carries both a source-owned section `statutory_text` and
+typed subsection/paragraph descendants.  A child `TEXT_PATCH`, `REPLACE`,
+`INSERT`, `REPEAL`, or `MOVE` therefore must update the section aggregate as a
+derived projection; otherwise structured parity compares a stale parent string
+even when the targeted descendants are correct.  The structured materializer
+now composes the exact normalized descendant surface, replaces it only when the
+old surface occurs uniquely in the section text, and declares the section path
+through a typed `recovery_path` allowance.  The universal apply seam validates
+that allowance against the exact operation and before/candidate trees, so the
+parent change is inside the mutation boundary and remains receipt/accounted.
+
+The archive-backed PL 115-72 §1005(b)(1)(A)(i) / 11 U.S.C. §1222(a)(2) witness
+now carries `unless the holder` in both the paragraph and its section aggregate,
+with a validated `us_structured_state_parent_text_composition` declaration.
+Synthetic production-path witnesses cover the positive projection and a
+duplicate aggregate that must remain a typed
+`us_structured_state_parent_text_composition_unresolved` refusal.  A source
+section whose text is only a typed partial witness emits
+`us_structured_state_parent_text_composition_partial_source` and does not guess
+an ancestor rewrite.  Section-level operations and structurally non-composable
+source aggregates remain explicit residuals rather than implicit fallbacks.
+
+## F93 — annual source-footing metadata stays outside structured parity — RESOLVED (comparison projection)
+
+Annual USC editions carry acquisition coordinates (`year`, locator) and changing
+source-credit strings on section nodes.  Those fields are source/evidence
+footing, not legal-state text; comparing them directly made a replay with exact
+child content appear divergent at the body/section path.  The structured parity
+projection now excludes only these typed source-footing attributes (alongside
+the existing digest/locator fields) while retaining section identity, heading,
+repeal state, container coordinates, and all text/children.  A synthetic
+different-release-coordinate witness proves the projection is live; the
+existing changed-text negative remains divergent.  No oracle text or source
+metadata can authorize a replay mutation.
+
+## F94 — inherited ClauseAST scope reaches typed intermediate nodes — RESOLVED (shadow evidence)
+
+The source-owned ClauseAST shadow previously attached a target only when an
+intermediate USLM node carried its own citation or the incumbent leaf-unit
+iterator yielded that node.  A nested source container could therefore remain
+`target_unresolved` even when its exact source parent already carried a proved
+USC address.  The shadow parser now projects that parent carrier through the
+existing typed sub-unit scope parser, using only the node's shallow source
+content and exact parent identity.  Redesignation nodes stay on their
+family-local paired-target lane and do not receive generic anchor widening.
+
+The projection emits the existing
+`us_clause_ast_source_tree_parent_scope` resolution witness; it never consults
+the live tree, text-similarity matches, or sibling/list order, and the source
+tree remains structurally replay-blocked.  A synthetic production-path USLM
+container proves `title:10/section:123/paragraph:1` inheritance, while the
+archive nested-scope fixture retains its unresolved multi-target wrappers.
+The checked-in 26-fixture shadow census moves from 57/102 to 65/102 resolved
+source nodes; this is evidence only, not the 95% held-out promotion gate.
+
+## F95 — ClauseAST retains typed each-place exception applicability — RESOLVED (shadow evidence)
+
+The U.S. amendatory parser already owns each-place strike exceptions as a
+`ScopePredicate`, but the source-tree shadow previously retained only optional
+exception keys/addresses and could drop the applicability carrier.  The shadow
+now preserves that predicate in the node's temporal frame, including a typed
+`unparsed` value when the owning exception parser cannot prove an item.  A
+title-only source declaration is also carried as a typed title scope so proven
+exception section addresses remain qualified without guessing a section.
+
+Synthetic source-tree witnesses cover a parsed exception and a malformed
+exception.  The malformed form remains `us_clause_ast_exception_set_unresolved`
+and is never converted into an unconditional mutation scope; source-tree and
+ClauseAST objects remain replay-blocked.
+
+## F96 — ClauseAST preserves plural target-list candidates — RESOLVED (shadow evidence)
+
+The incumbent U.S. parser owns bounded plural-section, following-section, and
+explicit sub-unit-list grammars, but a source-tree shadow could previously
+retain only the first resolved address (or lose the list entirely).  The shadow
+now carries every parser-proved candidate in `ClauseASTTarget.candidates` and
+marks the node with `us_clause_ast_source_tree_target_list`; the address remains
+unresolved until a later typed admission proves one subject.  Malformed or
+partial lists still produce no candidate set.  The list parser is reused as the
+owning grammar, and no member is selected by XML order, text similarity, or
+live-state lookup.
+
+A synthetic production source-tree witness retains `title:35/section:111` and
+`title:35/section:112` together and remains replay-blocked.  The new rule is
+catalogued and the existing 26-fixture census remains free of accidental list
+matches.
+
+## F97 — ClauseAST source-tree accounting rejects broken structure — RESOLVED (shadow integrity)
+
+The source-tree shadow previously checked only duplicate node/source identities
+and the replay-authority block.  A malformed carrier could therefore expose a
+missing parent or child edge, a dependency endpoint outside the tree, a source
+span from another artifact, or non-conserving coverage counts to downstream
+evidence.  The typed source-tree waist now validates those edges and requires
+target-resolution and source-span counts to conserve the node denominator under
+`us_clause_ast_source_tree_invariant`.  Invalid structure fails loudly; no edge
+is repaired, dropped, or promoted to replay authority.  Synthetic production-
+path witnesses cover missing child/parent edges and non-conserving coverage.
+
+## F98 — ClauseAST retains typed structural range/list members — RESOLVED (shadow evidence)
+
+The incumbent U.S. lowerer already proves bounded structural child sets for
+explicit-parent lists, contiguous range strikes, mixed structural lists, and
+strike-and-insert ranges/lists.  The source-owned ClauseAST shadow now carries
+those exact child addresses in a separate typed `structural_targets` carrier
+beside the enclosing clause scope.  The parent target is never overwritten, no
+list member is selected, and malformed or unproved ranges remain absent rather
+than being enumerated from labels or source order.  Synthetic positive and
+negative production-path witnesses plus the archive §8101(4) and §845(a)(3)(B)
+fixtures cover the family.  The carrier is residual/shadow evidence only and
+cannot authorize replay.
+
+## F99 — ClauseAST preserves exact sibling source order — RESOLVED (shadow evidence)
+
+The source-tree lane now emits a typed predecessor edge for each adjacent pair
+of exact siblings under the same source parent, ordered by the source-owned
+sequence.  The edge is an evidence dependency under
+`us_clause_ast_source_tree_source_order`; it does not impose replay precedence,
+choose a target, or replace the operation-level group/atomicity contract.
+Duplicate sequence values fail the source-tree invariant instead of allowing
+Python sort stability to choose an order.  A synthetic production-path source
+tree with two sibling paragraphs covers the edge and remains replay-blocked.
+
+## F100 — ClauseAST retains typed intermediate scope witnesses — RESOLVED (shadow evidence)
+
+The U.S. instruction iterator already returns intermediate chapeau text that
+proves how a nested leaf descended from its inherited section target.  The
+ClauseAST source tree previously discarded that carrier after using the typed
+address.  It now retains the exact witness as `scope_witness_text` under
+`us_clause_ast_source_tree_scope_witness`; the text is evidence only, is not
+re-scanned, and cannot authorize target selection or replay.  The archive
+PLAW-116publ283 §1811(d)(4)(D)(iii)(II) nested-scope fixture covers the positive
+leaf and the top-level no-witness negative.
+
+## F101 — terminal strike-insert order and punctuation-word variants lower — RESOLVED (lowering)
+
+The archive-backed lowering census contains terminal edits written as `striking
+at the end the period`, `striking the period at the ending`, and `inserting a
+semi-colon` (PL 117-263 and PL 115-141 witnesses).  These are the same typed
+last-occurrence punctuation boundary as the established `period at the end`
+family; the source-order and `semi-colon` spellings previously fell into the
+generic `us_amendatory_strike_insert_missing_operands` residual.
+
+The existing terminal-punctuation recognizer now admits only those bounded
+lexical variants, maps `semi-colon`/`semi colon` through the shared typed
+punctuation table, and emits the existing `us_amend_strike_insert_end_punctuation`
+TEXT_PATCH.  The selector remains the target's last typed punctuation occurrence;
+no section-wide fallback or raw-text authorization is added.  Synthetic
+production-path positives cover both order forms and the hyphenated spelling;
+an `em dash` negative remains the generic missing-operands finding.  No corpus
+accuracy headline is claimed without a canonical archive rerun.
+
+## F102 — quoted-old strike-inserts with em-dash operands lower — RESOLVED (lowering)
+
+PL 118-159 carries a quoted old phrase followed by the unquoted operand `an em
+dash`.  The source has an exact old-literal selector, so this is the existing
+typed punctuation-word phrase family rather than the held-out positional
+`matter preceding` form.  The lowerer now accepts `a`/`an em dash` and maps it
+through the shared punctuation table to `—`, emitting the ordinary
+`us_amend_strike_insert_punct_word` text patch.  A quoted replacement that merely
+contains the words “em dash” remains the ordinary two-quoted phrase swap, and
+the unquoted positional form remains residual.  Synthetic production-path
+positive and payload-negative witnesses pin the boundary; no corpus accuracy
+headline is claimed without a canonical archive rerun.
+
+## F103 — source-quoted old section-list strike-inserts lower — RESOLVED (lowering)
+
+PL 115-91 §1051(a)(20)(D) quotes the old operand as `striking sections 375 and
+376` while carrying the replacement as one typed `quotedText` operand,
+`sections 275 and 276`.  The source text therefore provides the exact old
+literal selector, but only the typed replacement authorizes the patch.  The
+lowerer now admits this bounded section-list grammar through
+`us_amend_strike_insert_unquoted_section_list`, requiring both lists to parse,
+to have equal cardinality, and to contain no duplicate labels before emitting
+the ordinary TEXT_PATCH.  The target remains the proved
+`title:10/section:2564/subsection:e` text node; no section-wide fallback or
+raw quoted-text authority is introduced.
+
+Synthetic production-path tests cover the accepted two-member list and reject
+an unequal-cardinality replacement with
+`us_amendatory_strike_insert_unquoted_section_list_unparsed`.  A direct
+archive inspection of the PL 115-91 instruction proves the same typed patch;
+the archive-backed pytest is skipped when the canonical-root flag is absent.
+No corpus accuracy headline is claimed without a canonical archive rerun.
+
+## F104 — terminal strike-insert bare-unit and source-order variants lower — RESOLVED (lowering)
+
+The recent residual scan found terminal punctuation edits whose source wording
+was explicit but fell outside the existing bounded recognizer: `at end` without
+the article, `of the paragraph` without a parenthesized label, a quoted
+replacement whose `at the end of ...` qualifier follows the insertion, and
+`each of paragraphs (1) and (2)`.  The recognizer now admits those lexical
+variants, plus the witnessed `and by inserting` connector and an article before
+a quoted punctuation operand.  It preserves the terminal `Last` selector and
+drills only to an explicitly labelled child; the `each of` list emits one
+atomic patch per named sibling.
+
+Synthetic production-path tests cover bare-unit/source-order forms and the
+explicit paragraph list.  Direct archive witnesses cover PL 115-91
+§843(a)(1)(B)(ii), PL 117-167 §10312(f)(2)(D)(ii), PL 118-14 §3(3)(A), PL
+118-31 §3514(k)(2)(B)(iii), and PL 118-272 §2211(a)(4)(B); the archive-backed
+pytest is skipped without the canonical-root flag.  Ordinary phrase swaps and
+unmapped punctuation words remain outside this lane.
+
+## F105 — terminal strike-insert item endpoints lower — RESOLVED (lowering)
+
+Recent residual witnesses PL 117-169 §11201(a)(3)(A)(i)(III) and PL 117-200
+§2(b)(2) name the terminal punctuation of an explicit item nested below a
+resolved clause/subparagraph target.  The bounded terminal recognizer now
+admits `item` as a typed endpoint and accepts the witnessed `as redesignated by
+subclause (I)` modifier.  Lowering appends only the named item to the already
+proved address and emits the existing last-occurrence terminal TEXT_PATCH; it
+does not treat the redesignation citation as a second target or widen to the
+parent node.
+
+Synthetic production-path tests cover both a quoted replacement and a word
+punctuation replacement, with exact item targets and last-occurrence selectors.
+Direct archive checks prove both residual instructions; the archive-backed
+pytest is skipped when the canonical-root flag is absent.  The existing
+unmapped punctuation negative remains residual.
+
+## F106 — duplicated through-tail endpoint phrase — RESOLVED (historical tolerance)
+
+PL 118-159 §806(b)(3)(B) publishes a bounded through-tail endpoint as
+``(2) for the for the engineering and manufacturing development phase, or
+production and deployment phase, includes a cost estimate``.  The 2023 Title 10
+edition contains the source-intended single ``for the`` phrase, so the literal
+typed endpoint otherwise refuses and leaves the preceding sibling patch
+over-materialized.  The lowerer now admits exactly one adjacent duplicate of the
+fixed phrase ``for the`` in the extracted endpoint, removes only the second
+copy, and carries ``us_amend_strike_insert_through_tail_duplicate_for_the`` on
+the operation and finding.  The generic through-tail provenance remains on the
+operation so replay still uses the existing bounded selector; no source or
+oracle text is re-scanned at apply time.
+
+The tolerance is strict-rejectable and refuses to normalize multiple duplicate
+matches.  Synthetic positive and clean-endpoint negative production-path tests,
+plus the archive-backed Title 10 2023→2024 §3222 regression, pin the rule.  The
+real row now reaches exact agreement; the source finding remains in the lowering
+ledger.  This rule is a source-tolerance witness, not a general prose repair or
+permission to widen a through-tail endpoint.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

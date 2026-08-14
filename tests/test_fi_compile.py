@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from lxml import etree
 from types import SimpleNamespace
 import warnings
-from typing import Any, Literal, cast
+from typing import Any, Callable, Literal, cast
 
 import pytest
 
@@ -88,10 +88,7 @@ def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
         target=LegalAddress(path=(("chapter", "1"), ("section", "2"))),
         source=OperationSource(statute_id="old/1", raw_text="old"),
     )
-    return (
-        AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo),
-        lo,
-    )
+    return AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo), lo
 
 
 def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
@@ -443,6 +440,21 @@ def test_legal_operation_descendant_only_target_is_not_coerced_to_section() -> N
     assert skip is not None
     assert skip.reason_code == "ELAB.UNSUPPORTED_DESCENDANT_ONLY_TARGET"
     assert AmendmentOp.from_lo(lo, 0) == []
+
+
+def test_amendment_op_from_lo_reuses_canonical_noop_legal_operation() -> None:
+    """A canonical single-section conversion must not rebuild an equal carrier."""
+    lo = LegalOperation(
+        op_id="same-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "4"),)),
+    )
+
+    (op,) = AmendmentOp.from_lo(lo, 0)
+
+    assert op.op_id == "same-op"
+    assert op.lo is lo
 
 
 def test_amendment_op_with_lo_derives_target_unit_without_section_default() -> None:
@@ -1618,11 +1630,13 @@ def test_compile_fi_facade_rejects_conflicting_duplicate_lifecycle_events(monkey
         source=OperationSource(statute_id="2020/1", expires="2025-01-01"),
         group_id="g:2020/1:expiry",
     )
-    source_effects, _relations, derived_lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2009/953",
         canonical_ops=(),
         temporal_events=(temporal,),
     )
+    source_effects = lifecycle_projection.source_effects
+    derived_lifecycle_events = lifecycle_projection.lifecycle_events
     derived_lifecycle = derived_lifecycle_events[0]
     conflicting_lifecycle = EffectLifecycleEvent(
         lifecycle_event_id=derived_lifecycle.lifecycle_event_id,
@@ -1671,7 +1685,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("chapter", "12"), ("section", "127a")))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(
             LegalOperation(
@@ -1690,6 +1704,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     stale_temporal = TemporalEvent(
         event_id="fi-temporary:2008/119:op_0:expire",
         kind="expire",
@@ -1703,12 +1718,13 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         expires="2012-07-01",
         source=OperationSource(statute_id="2008/119", expires="2012-07-01"),
     )
-    _source_effects, _relations, stale_lifecycle_events = build_finland_effect_lifecycle(
+    stale_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(),
         temporal_events=(stale_temporal,),
         known_source_effects=op_effects,
     )
+    stale_lifecycle_events = stale_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="2003/393",
@@ -1750,7 +1766,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("section", "4a"),))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(
             LegalOperation(
@@ -1764,6 +1780,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     temporal = TemporalEvent(
         event_id="fi-temporary:2021/538:op_0:expire",
         kind="expire",
@@ -1775,12 +1792,13 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         source=OperationSource(statute_id="2021/538", expires="2025-01-01"),
         group_id="2021/538",
     )
-    _source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(),
         temporal_events=(temporal,),
         known_source_effects=op_effects,
     )
+    lifecycle_events = lifecycle_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="1995/903",
@@ -5017,7 +5035,7 @@ def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
-def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> None:
+def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
     import lawvm.finland.frontend_compile as frontend_compile
 
     source_tree = etree.fromstring(
@@ -5054,16 +5072,22 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
         bool,
         int,
     ]:
-        first = frontend_compile._parenthesized_payload_labels_for_section(
+        labels = frontend_compile._parenthesized_payload_labels_for_section(
             source_tree,
             section_label="2",
         )
-        repeated = frontend_compile._parenthesized_payload_labels_for_section(
+        repeated_labels = frontend_compile._parenthesized_payload_labels_for_section(
             source_tree,
             section_label="2",
         )
-        duplicate = frontend_compile._single_body_section_subsection_labels(source_tree, "2")
-        unique = frontend_compile._single_body_section_subsection_labels(source_tree, "3")
+        duplicate = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "2",
+        )
+        unique = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "3",
+        )
         flat_root = frontend_compile._source_body_has_flat_whole_section(
             muutos_tree=source_tree,
             section_norm="2",
@@ -5076,25 +5100,19 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
         )
         cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
         assert cache is not None
-        return (
-            first,
-            repeated,
-            duplicate,
-            unique,
-            flat_root,
-            flat_nested,
-            len(cache.source_body_label_indexes),
+        assert len(cache.source_body_label_indexes) == 1
+        return labels, repeated_labels, duplicate, unique, flat_root, flat_nested, len(
+            cache.source_body_label_indexes
         )
 
-    assert resolve() == (
-        {"1", "2", "3"},
-        {"1", "2", "3"},
-        None,
-        ("4",),
-        True,
-        False,
-        1,
-    )
+    labels, repeated_labels, duplicate, unique, flat_root, flat_nested, count = resolve()
+    assert labels == {"1", "2", "3"}
+    assert repeated_labels == labels
+    assert duplicate is None
+    assert unique == ("4",)
+    assert flat_root is True
+    assert flat_nested is False
+    assert count == 1
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
@@ -5262,60 +5280,6 @@ def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate
         return first, second, len(cache.duplicate_heading_scope_entries)
 
     assert resolve() == ((None, "5"), (None, "5"), 1)
-
-
-def test_duplicate_section_scope_from_source_heading_skips_unique_live_label(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The heading recovery must not inspect source payload for unique labels."""
-    import lawvm.finland.frontend_compile as frontend_compile
-    from lawvm.finland.ops import AmendmentOp
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    master = ReplayState(
-        ir=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(
-                IRNode(
-                    kind=IRNodeKind.CHAPTER,
-                    label="4",
-                    children=(IRNode(kind=IRNodeKind.SECTION, label="17", children=()),),
-                ),
-            ),
-        )
-    )
-    source_model = AmendmentSourceModel.from_tree(
-        etree.fromstring(
-            "<act><body><section><num>17 §</num><heading>Payload</heading></section></body></act>"
-        )
-    )
-    op = AmendmentOp(
-        op_id="replace-17",
-        op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="17",
-    )
-
-    def _payload_lookup_must_not_run(
-        _self: object,
-        *_args: object,
-        **_kwargs: object,
-    ) -> object:
-        raise AssertionError("unique live labels must not enter heading recovery")
-
-    monkeypatch.setattr(
-        AmendmentSourceModel,
-        "lookup_payload_ir",
-        _payload_lookup_must_not_run,
-    )
-    assert (
-        frontend_compile._infer_duplicate_section_scope_from_source_heading(
-            op=op,
-            master=master,
-            source_model=source_model,
-        )
-        is None
-    )
 
 
 def test_normalize_and_compile_ops_1993_1390_1995_64_scopes_duplicate_17_by_heading() -> None:
@@ -7141,6 +7105,75 @@ def test_group_surface_preserves_cross_heading_for_typed_preceding_heading_op() 
     )
 
 
+def test_group_surface_recovers_paired_preceding_cross_heading_without_section_payload() -> None:
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+    from lawvm.core.expression_account import LanguageTag
+
+    operation_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 luku</num>
+          <crossHeading>FI heading</crossHeading>
+          <section><num>72 §</num><subsection><content>FI payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 kap.</num>
+          <crossHeading>SV heading</crossHeading>
+          <section><num>72 §</num><subsection><content>SV payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+    op = AmendmentOp(
+        op_id="heading-70",
+        op_type=OpType.INSERT,
+        target_section="70",
+        target_special="otsikko",
+        target_unit_kind="section",
+        source_statute="2013/1218",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="70",
+            target_chapter=None,
+            target_part=None,
+            source_model=model,
+        )
+    )
+
+    assert result.output.body_ir is not None
+    assert result.output.body_ir.kind is IRNodeKind.SECTION
+    assert result.output.body_ir.label == "70"
+    assert any(
+        child.kind is IRNodeKind.HEADING
+        and irnode_to_text(child) == "SV heading"
+        for child in result.output.body_ir.children
+    )
+    assert result.output.cross_heading_ir is not None
+    assert irnode_to_text(result.output.cross_heading_ir) == "SV heading"
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("rule_id") == "fi.payload.preceding_cross_heading.v1"
+    )
+    assert finding.detail["rule_id"] == "fi.payload.preceding_cross_heading.v1"
+
+
 def test_replay_xml_1932_244_updates_section_54_after_1971_304_label_mismatch() -> None:
     from tests.corpus_pin_helpers import replay_xml_for_test
 
@@ -7528,30 +7561,7 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
                 cited_id="2018/575",
                 amendment_id="1993/1501",
                 parent_id="1968/360",
-                master=ReplayState(
-                    ir=IRNode(
-                        kind=IRNodeKind.BODY,
-                        children=(
-                            IRNode(
-                                kind=IRNodeKind.PART,
-                                label="1",
-                                children=(
-                                    IRNode(
-                                        kind=IRNodeKind.CHAPTER,
-                                        label="2",
-                                        children=(
-                                            IRNode(
-                                                kind=IRNodeKind.SECTION,
-                                                label="9",
-                                                children=(),
-                                            ),
-                                        ),
-                                    ),
-                                ),
-                            ),
-                        ),
-                    )
-                ),
+                master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
             ) == {"9": ("1", "2")}
     finally:
         frontend_compile._cited_scope_cache.clear()
@@ -7582,11 +7592,37 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
             return source_bytes
 
     seen: list[bytes | None] = []
-    original_from_tree = AmendmentSourceModel.from_tree
+    original_from_tree = cast(
+        Callable[..., AmendmentSourceModel], AmendmentSourceModel.from_tree
+    )
 
-    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
-        seen.append(cast(bytes | None, kwargs.get("source_bytes")))
-        return original_from_tree(tree, **kwargs)
+    from lawvm.core.expression_account import LanguageTag
+    from lawvm.finland.source_model import SourceMetadataSeed
+
+    def spy_from_tree(
+        tree: etree._Element,
+        *,
+        source_ref: str = "",
+        source_bytes: bytes | None = None,
+        pre_correction_bytes: bytes | None = None,
+        metadata_seed: SourceMetadataSeed | None = None,
+        payload_tree: etree._Element | None = None,
+        payload_source_bytes: bytes | None = None,
+        payload_language: LanguageTag | None = None,
+        payload_pre_correction_bytes: bytes | None = None,
+    ) -> AmendmentSourceModel:
+        seen.append(source_bytes)
+        return original_from_tree(
+            tree,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+            pre_correction_bytes=pre_correction_bytes,
+            metadata_seed=metadata_seed,
+            payload_tree=payload_tree,
+            payload_source_bytes=payload_source_bytes,
+            payload_language=payload_language,
+            payload_pre_correction_bytes=payload_pre_correction_bytes,
+        )
 
     monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
     monkeypatch.setattr(

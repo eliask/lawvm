@@ -98,6 +98,9 @@ def find_scoped_section_path(
     """
 
     if target_part:
+        # A declared part scope is an explicit source constraint.  Do not let
+        # index or traversal order become an unstated legal precedence rule
+        # when several same-label sections are present in that part.
         if provision_index is not None:
             candidates = section_paths_for_label(
                 provision_index,
@@ -111,32 +114,26 @@ def find_scoped_section_path(
                     for path in candidates
                     if _path_matches_chapter_scope(path, target_chapter_norm)
                 )
-            return candidates[0] if candidates else None
+            candidates = _unique_canonical_legal_paths(ir, candidates)
+            return candidates[0] if len(candidates) == 1 else None
 
-        expected_part = _norm_num_token(target_part)
-        part_path = find_path("part", target_part, None, None)
+        # The non-index path must obey the same uniqueness rule.  Calling the
+        # convenience tree lookup here would reintroduce first-match behavior
+        # for duplicate Roman/Arabic aliases or duplicate sections.
+        part_path = find_unique_part_path(ir, target_part)
         if part_path is None:
-            part_path = find_path("part", expected_part, None, None)
-        if part_path is None or _norm_num_token(part_path[-1][1]) != expected_part:
             return None
         part_node = _tops.resolve(ir, part_path)
         if part_node is None:
             return None
-        if target_chapter:
-            chapter_path = _tops.find(part_node, "chapter", target_chapter)
-            if chapter_path is None:
-                return None
-            chapter_node = _tops.resolve(part_node, chapter_path)
-            if chapter_node is None:
-                return None
-            section_path = _tops.find(chapter_node, "section", target_section)
-            if section_path is None:
-                return None
-            return part_path + chapter_path + section_path
-        section_path = _tops.find(part_node, "section", target_section)
-        if section_path is None:
-            return None
-        return part_path + section_path
+        candidates = _section_paths_under_part(
+            ir,
+            part_node,
+            part_path=part_path,
+            target_section=target_section,
+            target_chapter=target_chapter,
+        )
+        return candidates[0] if len(candidates) == 1 else None
 
     if target_chapter:
         return unique_chapter_scoped_section_path(
@@ -146,6 +143,111 @@ def find_scoped_section_path(
             provision_index=provision_index,
         )
     return find_path("section", target_section, None, None)
+
+
+def section_candidate_paths(
+    ir: IRNode,
+    *,
+    target_section: str,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
+    provision_index: ProvisionIndex | None = None,
+) -> tuple[Path, ...]:
+    """Return the complete same-label candidate census for a scoped query.
+
+    This is an evidence helper, not a resolver: it never selects a path and it
+    deliberately retains every canonical path that satisfies the declared
+    chapter/part scope.  The apply ladder can therefore carry an ambiguity
+    account without exposing traversal or index order as legal precedence.
+    """
+
+    target_section_norm = normalized_label_key(target_section)
+    candidates: tuple[Path, ...]
+    if provision_index is not None:
+        candidates = section_paths_for_label(
+            provision_index,
+            target_section,
+            target_part=target_part,
+        )
+    else:
+        gathered: list[Path] = []
+
+        def walk(
+            node: IRNode,
+            path: Path,
+            current_chapter: str | None,
+        ) -> None:
+            node_kind = _kind_name(node.kind)
+            next_chapter = node.label if node_kind == "chapter" else current_chapter
+            for child in node.children:
+                child_kind = _kind_name(child.kind)
+                child_path = path + ((child_kind, child.label or ""),)
+                if (
+                    child_kind == "section"
+                    and normalized_label_key(child.label) == target_section_norm
+                ):
+                    gathered.append(child_path)
+                walk(child, child_path, next_chapter)
+
+        walk(ir, (), None)
+        candidates = tuple(gathered)
+
+    if target_chapter:
+        target_chapter_norm = _norm_num_token(target_chapter)
+        candidates = tuple(
+            path
+            for path in candidates
+            if _path_matches_chapter_scope(path, target_chapter_norm)
+        )
+    if target_part:
+        candidates = tuple(
+            path for path in candidates if path_matches_part_scope(path, target_part)
+        )
+    return tuple(sorted(_unique_canonical_legal_paths(ir, candidates)))
+
+
+def _section_paths_under_part(
+    ir: IRNode,
+    part_node: IRNode,
+    *,
+    part_path: Path,
+    target_section: str,
+    target_chapter: str | None,
+) -> tuple[Path, ...]:
+    """Collect all section candidates under one uniquely bound part.
+
+    ``tree_ops.find`` is a convenience lookup and may return a first
+    structural match.  A declared part scope needs a complete candidate set
+    before a target can be admitted, including when no provision index was
+    supplied by the caller.
+    """
+
+    target_section_norm = normalized_label_key(target_section)
+    target_chapter_norm = _norm_num_token(target_chapter) if target_chapter else None
+    matches: list[Path] = []
+
+    def walk(node: IRNode, path: Path, current_chapter: str | None) -> None:
+        node_kind = _kind_name(node.kind)
+        next_chapter = node.label if node_kind == "chapter" else current_chapter
+        for child in node.children:
+            child_kind = _kind_name(child.kind)
+            child_path = path + ((child_kind, child.label or ""),)
+            if (
+                child_kind == "section"
+                and normalized_label_key(child.label) == target_section_norm
+                and (
+                    target_chapter_norm is None
+                    or (
+                        next_chapter is not None
+                        and _norm_num_token(next_chapter) == target_chapter_norm
+                    )
+                )
+            ):
+                matches.append(child_path)
+            walk(child, child_path, next_chapter)
+
+    walk(part_node, part_path, None)
+    return _unique_canonical_legal_paths(ir, matches)
 
 
 def find_unique_part_path(

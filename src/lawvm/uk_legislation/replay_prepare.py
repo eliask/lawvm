@@ -15,7 +15,9 @@ from lawvm.uk_legislation.replay_prepare_filters import (
 )
 from lawvm.uk_legislation.replay_prepare_ordering import (
     _classify_same_source_text_patch_overlaps,
+    _classify_text_patch_preimage_chains,
     _collect_renumber_before_insert_edges,
+    _find_before_edge_cycles,
     _order_op_indices_by_before_edges,
 )
 from lawvm.uk_legislation.replay_target_lookup import (
@@ -26,7 +28,9 @@ from lawvm.uk_legislation.replay_records import (
     UKReplayPrepareResult,
     append_same_source_text_patch_overlap_blocked_adjudication,
     append_same_source_text_patch_overlap_disjoint_adjudication,
+    append_ordering_cycle_blocked_adjudication,
     append_schedule_entry_repeal_granularity_blocked_adjudication,
+    append_text_patch_preimage_chain_blocked_adjudication,
     append_unsupported_whole_act_prepare_filter_adjudication,
     append_untyped_whole_container_structural_blocked_adjudication,
 )
@@ -127,14 +131,52 @@ def prepare_replay_uk_ops(
             )
         )
     prepared_input_ops = tuple(entry.operation for entry in prepared_input)
+    preimage_chain_ambiguities = _classify_text_patch_preimage_chains(
+        prepared_input_ops
+    )
+    blocked_preimage_indices = {
+        index: ambiguity
+        for ambiguity in preimage_chain_ambiguities
+        for index in ambiguity.operation_indices
+    }
     overlap_classification = _classify_same_source_text_patch_overlaps(
         prepared_input_ops,
         base_executor=base_executor,
     )
+    preimage_chain_ambiguities = _classify_text_patch_preimage_chains(
+        prepared_input_ops
+    )
+    blocked_preimage_indices = {
+        index: ambiguity
+        for ambiguity in preimage_chain_ambiguities
+        for index in ambiguity.operation_indices
+    }
 
     filtered_entries: list[_PreparedInputOperation] = []
-    for entry in prepared_input:
+    for prepared_position, entry in enumerate(prepared_input):
         op = entry.operation
+        preimage_ambiguity = blocked_preimage_indices.get(prepared_position)
+        if preimage_ambiguity is not None:
+            chain_entries = tuple(
+                prepared_input[index]
+                for index in preimage_ambiguity.operation_indices
+            )
+            rejected_adjudications.append(
+                append_text_patch_preimage_chain_blocked_adjudication(
+                    adjudications_out,
+                    op=op,
+                    chain_operation_ids=tuple(
+                        chain_entry.operation.op_id for chain_entry in chain_entries
+                    ),
+                    chain_input_indices=tuple(
+                        chain_entry.input_index for chain_entry in chain_entries
+                    ),
+                    reason_code=preimage_ambiguity.reason_code,
+                )
+            )
+            rejected_ops.append(op)
+            rejected_input_indices.append(entry.input_index)
+            continue
         if _is_unsafe_schedule_entry_repeal_op(op):
             if verbose:
                 print("  replay_uk_ops: skipping unsafe schedule-entry repeal widened to schedule")
@@ -205,11 +247,61 @@ def prepare_replay_uk_ops(
             )
             continue
         filtered_entries.append(entry)
+    # A unique exact preimage chain is a typed dependency, not a preference.
+    # Reuse the canonical lowering-order helper after the blocking groups have
+    # been removed, then carry each operation's original input position with it.
+    from lawvm.uk_legislation.ordering import _order_uk_text_patch_preimage_chains
+
+    ordered_operations = _order_uk_text_patch_preimage_chains(
+        tuple(entry.operation for entry in filtered_entries)
+    )
+    remaining_entries = list(filtered_entries)
+    ordered_entries_by_chain: list[_PreparedInputOperation] = []
+    for operation in ordered_operations:
+        match_index = next(
+            index
+            for index, entry in enumerate(remaining_entries)
+            if entry.operation is operation
+        )
+        ordered_entries_by_chain.append(remaining_entries.pop(match_index))
+    filtered_entries = ordered_entries_by_chain
     filtered_ops = tuple(entry.operation for entry in filtered_entries)
     before_edges = {
         **overlap_classification.disjoint_before_edges,
         **_collect_renumber_before_insert_edges(filtered_ops),
     }
+    cycles = _find_before_edge_cycles(filtered_ops, before_edges)
+    cycle_operation_ids = tuple(
+        sorted({operation_id for cycle in cycles for operation_id in cycle.operation_ids})
+    )
+    if cycle_operation_ids:
+        cycle_id_set = set(cycle_operation_ids)
+        cycle_witness = tuple(cycle_operation_ids)
+        retained_entries: list[_PreparedInputOperation] = []
+        for entry in filtered_entries:
+            if entry.operation.op_id not in cycle_id_set:
+                retained_entries.append(entry)
+                continue
+            rejected_ops.append(entry.operation)
+            rejected_input_indices.append(entry.input_index)
+            rejected_adjudications.append(
+                append_ordering_cycle_blocked_adjudication(
+                    adjudications_out,
+                    op=entry.operation,
+                    cycle_operation_ids=cycle_witness,
+                )
+            )
+        filtered_entries = retained_entries
+        filtered_ops = tuple(entry.operation for entry in filtered_entries)
+        before_edges = {
+            before_id: {
+                after_id
+                for after_id in after_ids
+                if before_id not in cycle_id_set and after_id not in cycle_id_set
+            }
+            for before_id, after_ids in before_edges.items()
+            if before_id not in cycle_id_set
+        }
     ordered_indices = _order_op_indices_by_before_edges(filtered_ops, before_edges)
     ordered_entries = tuple(filtered_entries[index] for index in ordered_indices)
     ordered_ops = tuple(entry.operation for entry in ordered_entries)

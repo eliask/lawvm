@@ -450,6 +450,12 @@ def _build_import_graph_uncached(src_root: Path) -> dict[str, Any]:
     ``edges`` maps importer-module -> sorted list of imported lawvm modules.
     ``leaf_index`` maps a leaf name -> sorted list of modules whose dotted tail
     is that leaf (used for best-effort owner-string resolution).
+
+    ``dynamic_targets`` records literal targets passed to dynamic imports and
+    ``importlib.resources.files``.  Resource packages are executable package
+    dependencies even when they contain only generated data and an
+    ``__init__.py`` marker; omitting that edge makes a production-consumed
+    resource package look dead.
     """
     mod_to_path: dict[str, Path] = {}
     for path in sorted(src_root.rglob("*.py")):
@@ -466,6 +472,41 @@ def _build_import_graph_uncached(src_root: Path) -> dict[str, Any]:
         except (OSError, SyntaxError, UnicodeDecodeError) as exc:  # pragma: no cover
             parse_failures.append(f"{path}: {exc}")
             continue
+
+        # Resolve the common ``_PACKAGE = "lawvm.foo.generated"`` form used
+        # by ``importlib.resources.files(_PACKAGE)``.  Only unambiguous
+        # module-level literal bindings are admitted; a function-local or
+        # reassigned name remains an unresolved dynamic target.
+        literal_strings: dict[str, str] = {}
+        ambiguous_literals: set[str] = set()
+        for statement in tree.body:
+            targets: tuple[ast.expr, ...]
+            value: ast.expr | None
+            if isinstance(statement, ast.Assign):
+                targets = tuple(statement.targets)
+                value = statement.value
+            elif isinstance(statement, ast.AnnAssign):
+                targets = (statement.target,)
+                value = statement.value
+            else:
+                continue
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                name = target.id
+                if name in ambiguous_literals:
+                    continue
+                is_literal = isinstance(value, ast.Constant) and isinstance(value.value, str)
+                if not is_literal:
+                    ambiguous_literals.add(name)
+                    literal_strings.pop(name, None)
+                    continue
+                previous = literal_strings.get(name)
+                if previous is None and name not in ambiguous_literals:
+                    literal_strings[name] = value.value
+                elif previous != value.value:
+                    ambiguous_literals.add(name)
+                    literal_strings.pop(name, None)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -494,10 +535,30 @@ def _build_import_graph_uncached(src_root: Path) -> dict[str, Any]:
                     if isinstance(fn, ast.Name)
                     else None
                 )
-                if name == "import_module" and node.args:
+                resource_files_call = (
+                    isinstance(fn, ast.Attribute)
+                    and fn.attr == "files"
+                    and (
+                        (
+                            isinstance(fn.value, ast.Name)
+                            and fn.value.id == "resources"
+                        )
+                        or (
+                            isinstance(fn.value, ast.Attribute)
+                            and fn.value.attr == "resources"
+                            and isinstance(fn.value.value, ast.Name)
+                            and fn.value.value.id == "importlib"
+                        )
+                    )
+                )
+                if (name == "import_module" or resource_files_call) and node.args:
                     arg0 = node.args[0]
+                    target: str | None = None
                     if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
                         target = arg0.value
+                    elif isinstance(arg0, ast.Name):
+                        target = literal_strings.get(arg0.id)
+                    if target is not None:
                         dynamic_targets.setdefault(mod, set()).add(target)
                         if target in all_mods:
                             edges[mod].add(target)

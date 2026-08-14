@@ -13,8 +13,9 @@ grafter.py re-exports every public symbol from here for backward compatibility.
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
+import copy
 import datetime as dt
 import copy
 import logging
@@ -25,12 +26,15 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Tuple, assert_never, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.resolver_binding import ResolverCandidateSet
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
 from lawvm.core.semantic_types import (
     FacetKind,
@@ -197,6 +201,8 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_unique_live_section",
         "chapter_scope_from_base_unique_section",
         "chapter_scope_from_base_unique_descendant",
+        "chapter_scope_from_letter_suffix_stem_host",
+        "operation_source_part_scope_without_chapter",
     }
 )
 
@@ -391,6 +397,13 @@ class SectionPathResolution:
     reason_code: SectionPathResolutionReason | None = None
     rung_id: str | None = None
     global_candidate_count: int | None = None
+    candidate_set: ResolverCandidateSet | None = None
+
+    def __post_init__(self) -> None:
+        if self.candidate_set is not None and type(self.candidate_set) is not ResolverCandidateSet:
+            raise TypeError(
+                "candidate_set must be exactly ResolverCandidateSet or None"
+            )
 
     @property
     def used_live_unique_global_fallback(self) -> bool:
@@ -491,6 +504,20 @@ def scope_confidence_from_tags(
             resolved_chapter=resolved_chapter,
             fallback_reason=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
         )
+    if "chapter_scope_from_letter_suffix_stem_host" in normalized:
+        return ScopeConfidence(
+            tag="chapter_scope_from_letter_suffix_stem_host",
+            source=ScopeResolutionSource.LIVE_STEM_HOST,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=resolved_chapter,
+        )
+    if "operation_source_part_scope_without_chapter" in normalized:
+        return ScopeConfidence(
+            tag="operation_source_part_scope_without_chapter",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter=resolved_chapter,
+        )
     if (
         "chapter_scope_from_base_unique_section" in normalized
         or "chapter_scope_from_base_unique_descendant" in normalized
@@ -534,15 +561,14 @@ def runtime_scope_confidence(
     )
 
 
-def runtime_scope_confidence_for_op(op: object) -> ScopeConfidence | None:
+def runtime_scope_confidence_for_op(
+    op: AmendmentOp | ResolvedOp,
+) -> ScopeConfidence | None:
     """Return the governed live runtime/apply scope witness for an op shell.
 
     Stored Finland-local scope carriers are now runtime authority too. Raw tags
     remain a compatibility fallback only when the stored carrier is absent.
     """
-    # Guard: _StructureApplyView and other lightweight views lack scope fields.
-    if not isinstance(op, (AmendmentOp, ResolvedOp)):
-        return None
     return projection_scope_confidence_for_op(op)
 
 
@@ -1112,7 +1138,7 @@ def temporary_signal_for_op(op: "AmendmentOp | ResolvedOp") -> bool:
     The live temporary authority is carried through the replay-side temporal
     event path; the op shell only needs the coarse `is_temporary` flag here.
     """
-    return bool(getattr(op, "is_temporary", False))
+    return op.is_temporary
 
 
 # ---------------------------------------------------------------------------
@@ -1132,7 +1158,7 @@ class LegalOperationConversionSkip:
     message: str
     blocking: bool = False
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "op_id": self.op_id,
             "action": self.action,
@@ -1454,6 +1480,45 @@ class AmendmentOp:
         marker-mutating replace — see ``__init__``).
         """
         self._provenance = self._derive_provenance_from_markers()
+
+    def with_source_metadata(
+        self,
+        *,
+        source_statute: str,
+        source_issue_date: Optional[dt.date],
+        source_title: str,
+        lo: Optional[_LegalOperation],
+    ) -> "AmendmentOp":
+        """Attach source metadata without re-projecting an unchanged target.
+
+        The enrichment pass has already resolved the typed target and scope.
+        When only the operation's source witness changes, avoid re-running the
+        compatibility constructor; if any non-source LegalOperation field
+        differs, fall back to the canonical ``dataclasses.replace`` path.
+        """
+
+        def _fallback() -> AmendmentOp:
+            return dc_replace(
+                self,
+                source_statute=source_statute,
+                source_issue_date=source_issue_date,
+                source_title=source_title,
+                lo=lo,
+            )
+
+        current_lo = self.lo
+        if current_lo is None or lo is None:
+            if current_lo is not lo:
+                return _fallback()
+        elif dc_replace(current_lo, source=None) != dc_replace(lo, source=None):
+            return _fallback()
+
+        cloned = copy.copy(self)
+        cloned.source_statute = source_statute
+        cloned.source_issue_date = source_issue_date
+        cloned.source_title = source_title
+        cloned.lo = lo
+        return cloned
 
     @property
     def resolved_scope_confidence(self) -> ScopeConfidence | None:
@@ -1847,14 +1912,11 @@ class AmendmentOp:
                 target=target,
                 **{path_key: sec},
             )
-            # ``_lo_with_path_update`` already returns the original typed
-            # carrier for the common single-section/no-op path.  Preserve it
-            # when its canonical id is already correct; re-entering
-            # ``dataclasses.replace`` here would rebuild the entire nested
-            # LegalOperation merely to write the same id.  Range expansion or
-            # an op whose source id is absent still takes the canonical
-            # replacement path below, so operation ids and target witnesses
-            # remain unchanged.
+            # The path-update helper already returns the original immutable
+            # carrier for the common single-section/no-op path.  Reuse it when
+            # its source id is already the canonical emitted id; range
+            # expansion, generated ids, and changed paths retain the existing
+            # replacement boundary below.
             operation_lo = (
                 updated_lo
                 if updated_lo.op_id == canonical_op_id
@@ -2009,20 +2071,26 @@ class LawLevelTextPatchApplyObservation:
         if type(self.source_anchor_present) is not bool:
             raise TypeError("text-patch observation source_anchor_present must be bool")
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "record_type": "law_level_text_patch_apply_observation",
-            "op_id": self.op_id,
-            "source_amendment": self.source_amendment,
-            "match_count": self.match_count,
-            "expected_match_count": self.expected_match_count,
-            "exact_match": self.exact_match,
-            "matched_paths": [list(path) for path in self.matched_paths],
-            "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
-            "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
-            "source_anchor_present": self.source_anchor_present,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        encoded = to_wire_jsonable(
+            {
+                "record_type": "law_level_text_patch_apply_observation",
+                "op_id": self.op_id,
+                "source_amendment": self.source_amendment,
+                "match_count": self.match_count,
+                "expected_match_count": self.expected_match_count,
+                "exact_match": self.exact_match,
+                "matched_paths": [list(path) for path in self.matched_paths],
+                "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
+                "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
+                "source_anchor_present": self.source_anchor_present,
+                "replay_authorized": False,
+            },
+            path="LawLevelTextPatchApplyObservation",
+        )
+        if not isinstance(encoded, dict):
+            raise TypeError("LawLevelTextPatchApplyObservation must encode as a mapping")
+        return encoded
 
 
 def _apply_law_level_text_patches(
@@ -2729,11 +2797,6 @@ class ResolvedOp:
         return resolved_special or target_special
 
     @property
-    def resolved_section_lookup_scope(self) -> tuple[str, str | None, str | None]:
-        scope = self.resolved_section_lookup_scope_view
-        return (scope.target_norm, scope.target_chapter, scope.target_part)
-
-    @property
     def resolved_section_lookup_scope_view(self) -> "ResolvedSectionLookupScopeView":
         """Return the neutral section lookup scope for state/path resolution."""
         return ResolvedSectionLookupScopeView(
@@ -2831,11 +2894,6 @@ class ResolvedOp:
         self,
     ) -> PostRepealItemShiftEffect | None:
         return self.post_repeal_item_shift_effect
-
-    @property
-    def resolved_group_key(self) -> tuple[TargetUnitKind, str, Optional[str], Optional[str]]:
-        group = self.resolved_group_key_view
-        return (group.unit_kind, group.target_norm, group.target_chapter, group.target_part)
 
     @property
     def resolved_group_key_view(self) -> "ResolvedGroupKeyView":
@@ -2967,7 +3025,7 @@ class FailedOp:
     def compat_target_kind_code(self) -> str:
         return compat_target_kind_code_for_scope(self.target_unit_kind)
 
-    def scope_detail(self) -> dict[str, object]:
+    def scope_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "target_unit_kind": self.target_unit_kind,
             "target_section": self.target_section,
@@ -2977,7 +3035,7 @@ class FailedOp:
             "target_item": self.target_item,
         }
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "amendment_id": self.amendment_id,
             "description": self.description,

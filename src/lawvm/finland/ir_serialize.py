@@ -34,31 +34,40 @@ Used by:
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 
 IR_FORMAT_VERSION = 1
 
 
-def ir_to_json(node: IRNode) -> dict[str, Any]:
+def ir_to_json(node: IRNode) -> dict[str, WireValue]:
     """Serialize an IRNode tree to a JSON-compatible dict.
 
     Pure transform — no side effects, no I/O. The dict is round-trip-safe
     via :func:`ir_from_json`.
     """
+    attrs = to_wire_jsonable(
+        dict(node.attrs) if node.attrs else {},
+        path="FinlandIR.attrs",
+    )
+    if not isinstance(attrs, dict):
+        raise TypeError("FinlandIR.attrs must encode as a mapping")
+    children: list[WireValue] = [ir_to_json(child) for child in node.children]
     return {
         "kind": str(node.kind.name if hasattr(node.kind, "name") else node.kind),
         "label": node.label,
         "text": node.text,
-        "attrs": dict(node.attrs) if node.attrs else {},
-        "children": [ir_to_json(c) for c in node.children],
+        "attrs": attrs,
+        "children": children,
     }
 
 
-def ir_from_json(d: dict[str, Any]) -> IRNode:
+def ir_from_json(d: Mapping[str, Any]) -> IRNode:
     """Deserialize a JSON-compatible dict back to an IRNode tree.
 
     Unknown ``kind`` values fall back to ``P`` (reasonable — an unknown

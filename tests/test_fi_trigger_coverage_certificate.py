@@ -51,7 +51,7 @@ def _set_runtime_attr(obj: object, name: str, value: object) -> None:
     setattr(obj, name, value)
 
 
-def _runtime_activation_rules(rules: list[ActivationRule]) -> list[object]:
+def _runtime_activation_rules(rules: list[ActivationRule]) -> list[ActivationRule]:
     return list(rules)
 
 
@@ -676,6 +676,19 @@ class TestProduceCertificatesForActivationRules:
             as_of=_TODAY,
         )
         assert len(result.search_failures) == 0
+
+    def test_rejects_untyped_activation_rule_instead_of_skipping(self) -> None:
+        with pytest.raises(
+            TypeError,
+            match="activation_rules must contain only .*ActivationRule",
+        ):
+            produce_certificates_for_activation_rules(
+                statute_id=_STATUTE_ID,
+                amendment_id=_AMENDMENT_ID,
+                activation_rules=cast(list[ActivationRule], [object()]),
+                amendment_children=(),
+                as_of=_TODAY,
+            )
 
 
 # ---------------------------------------------------------------------------

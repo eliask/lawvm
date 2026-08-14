@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, Optional
 
 from lawvm.core.canonical_intent import Move, Relabel
+from lawvm.contracts import WireValue
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -71,6 +72,7 @@ from lawvm.core.tree_ops import (
     normalized_label_key,
     receipt_from_diff,
     remove_at,
+    replace_at,
     resolve,
 )
 from lawvm.core.write_receipt import (
@@ -92,8 +94,15 @@ from lawvm.finland.apply_replay_authorization import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
     op_apply_outcome_consistent,
 )
+from lawvm.finland.apply_ir_ops import (
+    _relabel_chapter_ir,
+    _relabel_paragraph_ir,
+    _relabel_section_ir,
+    _relabel_subsection_ir,
+)
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
+    FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
     _emit_apply_mutation_event_for_rop,
 )
 from lawvm.finland.apply import _apply_op_with_attempt_recorder
@@ -108,6 +117,7 @@ from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
@@ -249,9 +259,70 @@ def _part_container_scope_rebind_prefix(
         prefixes.add(path[: len(target_path) + 1])
     return next(iter(prefixes)) if len(prefixes) == 1 else None
 
+
+def _part_container_scope_repeal_target(
+    rop: ResolvedOp,
+    *,
+    target_path: TreePath,
+    observed_paths: TreePaths,
+) -> TreePath | None:
+    """Prove a whole-section repeal whose diff is only its enclosing host.
+
+    Removing the only changed section child leaves the identity-pruned diff at
+    the enclosing ``part/chapter`` host.  That host is the recovery boundary;
+    the returned path is the *typed* qualified section target that a later
+    receipt refinement may publish.  This is deliberately limited to explicit
+    whole-section REPEAL scope and one exact host path, so a parent diff cannot
+    authorize a sibling or an inferred section.
+    """
+
+    scope = rop.resolved_scope_confidence
+    if (
+        scope is None
+        or scope.rung_id == "fallback"
+        or rop.resolved_action_type != "REPEAL"
+        or not target_path
+        or target_path[0][0] == "part"
+        or target_path[-1][0] != "section"
+        or len(observed_paths) != 1
+    ):
+        return None
+    observed = _normalize_receipt_path_for_comparison(observed_paths[0])
+    if not observed or observed[0][0] != "part" or not observed[0][1]:
+        return None
+    # A destructive section write may be observed either at the physical
+    # qualified section (the normal receipt path) or at its identity-pruned
+    # part/chapter host (the mutation-boundary path).  Both are accepted only
+    # when the typed source target is the exact suffix; neither form licenses
+    # a sibling or a broader container.
+    if len(observed) == len(target_path) + 1 and observed[1:] == target_path:
+        return observed
+    if len(observed) == len(target_path) and observed[1:] == target_path[:-1]:
+        return (*observed, target_path[-1])
+    return None
+
+
+def _part_container_scope_repeal_host(
+    rop: ResolvedOp,
+    *,
+    target_path: TreePath,
+    observed_paths: TreePaths,
+) -> TreePath | None:
+    """Return the observed host path for a typed section-repeal rebind."""
+
+    target = _part_container_scope_repeal_target(
+        rop,
+        target_path=target_path,
+        observed_paths=observed_paths,
+    )
+    return target[:-1] if target is not None else None
+
 if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
+    )
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2MemberSlotScopeAccount,
     )
     from lawvm.finland.promotion_shadow_batch import (
         FiPromotionShadowRequest,
@@ -355,7 +426,7 @@ class ApplyResolvedOpAudit:
     target_special: str
     disposition: ApplyDisposition
 
-    def to_observation(self) -> dict[str, object]:
+    def to_observation(self) -> dict[str, WireValue]:
         return {
             "kind": APPLY_RESOLVED_OP_AUDIT_KIND,
             "source_statute": self.source_statute,
@@ -410,6 +481,7 @@ class ApplyResolvedOpRequest:
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
+    fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
 
 
@@ -488,6 +560,109 @@ class FiPreApplyOccupancyExpectationMismatch(ValueError):
     """The actual immediate-before-write assessment differs from its preview."""
 
 
+def _prepare_fi_s2_apply_subject_at_boundary(
+    request: ApplyResolvedOpRequest,
+) -> tuple[ApplyResolvedOpRequest, FiSectionResolverAttempt | None]:
+    """Bind one fixed S2 member to the live apply resolver.
+
+    The S2 account is only an expected typed denominator.  This function does
+    not read a resolver path from it and never accepts a caller-carried attempt;
+    ``prepare_section_resolution`` is called on the immediate apply state and
+    its exact attempt is threaded into the canonical dispatcher below.
+    """
+
+    account = request.fi_s2_member_account
+    if account is None:
+        return request, None
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2MemberSlotScopeAccount,
+    )
+
+    if type(account) is not FiS2MemberSlotScopeAccount:
+        raise TypeError("S2 apply account must be exactly FiS2MemberSlotScopeAccount")
+    if request.rop.resolved_source_statute != "2022/526":
+        return request, None
+    group_source_member_ids = {
+        member.member_id
+        for member in account.source_members
+        if member.group_ordinal == 1
+    }
+    group_operation_ids = {
+        relation.canonical_operation_id
+        for relation in account.relations
+        if relation.source_member_id in group_source_member_ids
+        and relation.status.value == "matched"
+        and relation.canonical_operation_id is not None
+    }
+    if len(group_operation_ids) != 3:
+        raise ValueError(
+            "FI_S2_APPLY_GROUP_CARDINALITY: registered INSERT group does not "
+            f"have exactly three matched canonical operations ({len(group_operation_ids)})"
+        )
+    matching = tuple(
+        member
+        for member in account.canonical_members
+        if member.operation_id == request.rop.op_id
+        and member.operation_id in group_operation_ids
+    )
+    if not matching:
+        return request, None
+    if len(matching) != 1:
+        raise ValueError(
+            "FI_S2_APPLY_SUBJECT_MEMBER_CARDINALITY: live operation maps to "
+            f"{len(matching)} S2 canonical INSERT members"
+        )
+    from lawvm.finland.apply_typed_dispatch import prepare_section_resolution
+    from lawvm.finland.fi_s2_apply_subject import (
+        build_fi_s2_apply_subject_binding,
+    )
+
+    if request.rop.intent is None:
+        raise ValueError(
+            "FI_S2_APPLY_SUBJECT_INTENT_MISSING: live operation has no typed intent"
+        )
+    preparation = prepare_section_resolution(
+        request.state,
+        request.rop,
+        request.rop.intent,
+        path_hint=request.path_hint,
+        ctx_label=(
+            f"[{request.rop.resolved_source_statute}] "
+            f"{request.rop.description()}"
+        ),
+        migration_ledger=request.migration_ledger,
+    )
+    attempt = preparation.attempt
+    if type(attempt) is not FiSectionResolverAttempt:
+        raise ValueError(
+            "FI_S2_APPLY_SUBJECT_RESOLVER_ATTEMPT_MISSING: live apply did not "
+            "produce one exact resolver attempt"
+        )
+    if attempt.binding is None or attempt.binding.target_path is None:
+        # A new-target member (currently §45a) has an apply-owned resolver
+        # attempt but no pre-existing section occupancy.  Preserve the normal
+        # apply path and let the group account retain a typed missing-terminal
+        # row; never invent a resolver path or an occurrence here.
+        return request, None
+    binding = build_fi_s2_apply_subject_binding(
+        account=account,
+        canonical_member=matching[0],
+        resolved_op=request.rop,
+        attempt=attempt,
+    )
+    return (
+        dc_replace(
+            request,
+            promotion_preapply_occupancy_input=FiPromotionPreApplyOccupancyInput(
+                member=binding.member,
+                resolver_record=binding.resolver_record,
+                sequencer=FiPromotionApplySequencer(binding.subject),
+            ),
+        ),
+        attempt,
+    )
+
+
 def _prepare_ordinary_apply_crosswalk_at_boundary(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
@@ -501,7 +676,51 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
     """
 
     dossier = request.ordinary_candidate_dossier
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossier,
+        FiOrdinaryCandidateMember,
+    )
+
+    # A caller-carried crosswalk is never an additional input alongside the
+    # process-owned dossier.  The old branch simply overwrote/ignored that
+    # value while rebuilding the crosswalk, which made an unsupported evidence
+    # carrier disappear without a terminal.  Reject the mixed shape before any
+    # resolver work; the ordinary legal apply remains unaffected and the
+    # rejection is retained in the evidence sink.
+    if dossier is not None and request.ordinary_apply_subject_crosswalk is not None:
+        rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+        if type(rejection_sink) is not list:
+            raise RuntimeError("ordinary A5 crosswalk rejection sink is required")
+        dossier_id = (
+            dossier.dossier_id
+            if type(dossier) is FiOrdinaryCandidateDossier
+            else ""
+        )
+        rejection_sink.append(
+            FiOrdinaryApplySubjectCrosswalkRejection(
+                dossier_id=dossier_id,
+                member_id="",
+                code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+                detail=(
+                    "caller-carried ordinary A5 crosswalk cannot accompany the "
+                    "process-owned dossier; supply only the dossier"
+                ),
+            )
+        )
+        return (
+            dc_replace(
+                request,
+                ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
+                promotion_preapply_occupancy_input=None,
+                promotion_expected_preapply_occupancy_assessment=None,
+            ),
+            None,
+        )
+
     if dossier is None:
+        if request.fi_s2_member_account is not None:
+            return _prepare_fi_s2_apply_subject_at_boundary(request)
         if request.ordinary_apply_subject_crosswalk is not None:
             crosswalk = request.ordinary_apply_subject_crosswalk
             if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
@@ -530,11 +749,6 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
                 None,
             )
         return request, None
-
-    from lawvm.finland.ordinary_candidate_population import (
-        FiOrdinaryCandidateDossier,
-        FiOrdinaryCandidateMember,
-    )
 
     if type(dossier) is not FiOrdinaryCandidateDossier:
         raise TypeError("ordinary A3 dossier has the wrong exact type")
@@ -829,7 +1043,20 @@ def _capture_promotion_operation_frame(
         raise TypeError(
             "promotion apply requires the exact typed LegalOperation used by apply"
         )
-    detached_legal_operation = deepcopy(legal_operation)
+    # Native parser-order labels are source evidence, not legal-operation
+    # identity.  The FI composite projection and closed execution subject
+    # already commit the source-semantic payload; detach the same typed
+    # projection here so the generic mutation-boundary frame hashes the exact
+    # operation it stores instead of rejecting the otherwise valid candidate as
+    # stale merely because ``closed_ir_projection`` preserves source attrs.
+    detached_payload = legal_operation.payload
+    if detached_payload is not None:
+        detached_payload = strip_native_source_positional_witnesses(detached_payload)
+    detached_legal_operation = deepcopy(
+        legal_operation
+        if detached_payload is legal_operation.payload
+        else dc_replace(legal_operation, payload=detached_payload)
+    )
     operation_projection = fi_composite_operation_projection_for_resolved_op(
         resolved_op
     )
@@ -949,18 +1176,26 @@ def _record_atomic_subsection_wave_block(
     )
 
 
+_APPLY_PATH_RESOLUTION_SCOPE: contextvars.ContextVar[
+    dict[tuple[int, TreePath], IRNode | None] | None
+] = contextvars.ContextVar(
+    "lawvm_apply_path_resolution_cache",
+    default=None,
+)
+
+
 def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
-    """Apply one resolved op with a bounded per-op path-resolution memo."""
+    """Apply one resolved op with a bounded per-operation path memo."""
     token = _APPLY_PATH_RESOLUTION_SCOPE.set({})
     try:
         return _apply_resolved_op_with_audit(request, sinks)
     finally:
-        # The cache is deliberately per apply operation.  Resetting the
-        # ContextVar releases any root-valued result immediately and prevents
-        # an IR identity from being reused across state transitions.
+        # The cache is deliberately per operation. Resetting the ContextVar
+        # releases any IR-valued result immediately and prevents an identity
+        # from being reused across state transitions.
         _APPLY_PATH_RESOLUTION_SCOPE.reset(token)
 
 
@@ -1931,6 +2166,31 @@ def _apply_required_resolved_op(
                 else ()
             ),
             section_attempt=section_attempt,
+            declared_editorial_projection_prefixes=tuple(
+                _normalize_receipt_path_for_comparison(path)
+                for event in mutation_events[event_cursor:]
+                if event.op_id == rop.op_id
+                for allowance in event.declared_allowances
+                if (
+                    allowance.kind == "editorial_projection"
+                    and allowance.rule_id
+                    == FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID
+                )
+                for path in allowance.paths
+            ),
+            declared_editorial_projection_rule_ids=tuple(
+                dict.fromkeys(
+                    allowance.rule_id
+                    for event in mutation_events[event_cursor:]
+                    if event.op_id == rop.op_id
+                    for allowance in event.declared_allowances
+                    if (
+                        allowance.kind == "editorial_projection"
+                        and allowance.rule_id
+                        == FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID
+                    )
+                )
+            ),
         )
     except (NameError, TypeError, AttributeError) as error:
         # Genuine programming defect surfaced in the post-write audit. Record the
@@ -1944,6 +2204,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
@@ -1960,6 +2221,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
@@ -1981,6 +2243,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             # Promotion observation must retain the exact post-write failure
@@ -2036,6 +2299,7 @@ def _emit_landed_non_applied_write_finding(
     findings_out: Optional[list[Finding]],
     source_statute: str,
     post_write_gate_exception: bool = False,
+    post_write_gate_error: Exception | None = None,
 ) -> None:
     """Emit a BLOCKING finding for a LANDED write whose disposition is not APPLIED.
 
@@ -2077,6 +2341,25 @@ def _emit_landed_non_applied_write_finding(
             "a non-authorized disposition cannot authorize the replay."
         )
     )
+    detail = {
+        "message": message,
+        "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+        "op_id": rop.op_id or "",
+        "disposition": disposition,
+        "post_write_gate_exception": bool(post_write_gate_exception),
+    }
+    if post_write_gate_exception and post_write_gate_error is not None:
+        # Preserve the concrete typed failure at the audit boundary.  The old
+        # envelope only said "a gate raised", which made corpus residuals
+        # impossible to diagnose without re-running the entire replay under a
+        # debugger.  Keep the message bounded and diagnostic-only; it never
+        # authorizes or changes the landed legal state.
+        detail.update(
+            {
+                "post_write_gate_error_type": type(post_write_gate_error).__name__,
+                "post_write_gate_error": str(post_write_gate_error)[:400],
+            }
+        )
     findings_out.append(
         Finding(
             kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
@@ -2084,13 +2367,7 @@ def _emit_landed_non_applied_write_finding(
             stage="apply",
             blocking=True,
             source_statute=source_statute,
-            detail={
-                "message": message,
-                "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
-                "op_id": rop.op_id or "",
-                "disposition": disposition,
-                "post_write_gate_exception": bool(post_write_gate_exception),
-            },
+            detail=detail,
         )
     )
 
@@ -2447,6 +2724,8 @@ def _enforce_per_op_apply_authority(
     replay_history_ops: tuple[LegalOperation, ...] | None = None,
     current_apply_findings: tuple[Finding, ...] = (),
     section_attempt: FiSectionResolverAttempt | None = None,
+    declared_editorial_projection_prefixes: tuple[TreePath, ...] = (),
+    declared_editorial_projection_rule_ids: tuple[str, ...] = (),
 ) -> None:
     """Run the per-op apply-authority gates for one landed write.
 
@@ -2484,6 +2763,12 @@ def _enforce_per_op_apply_authority(
         prev_state, new_state, rop=rop, is_strict=is_strict,
         source_statute=source_statute, findings_out=findings_out,
         observed_paths=observed_paths,
+        declared_editorial_projection_prefixes=(
+            declared_editorial_projection_prefixes
+        ),
+        declared_editorial_projection_rule_ids=(
+            declared_editorial_projection_rule_ids
+        ),
     )
     _gate_occupancy_transition_at_op(
         prev_state, rop=rop, is_strict=is_strict,
@@ -2522,6 +2807,8 @@ def _gate_mutation_boundary_at_op(
     source_statute: str,
     findings_out: list[Finding],
     observed_paths: TreePaths | None = None,
+    declared_editorial_projection_prefixes: tuple[TreePath, ...] = (),
+    declared_editorial_projection_rule_ids: tuple[str, ...] = (),
 ) -> None:
     """LS-01: per-op mutation-boundary REJECT gate over the typed LegalOperation."""
     # ``rop.op`` is the AmendmentOp wrapper; its ``.lo`` is the typed core
@@ -2563,6 +2850,11 @@ def _gate_mutation_boundary_at_op(
         target_path=comparison_target_path,
         observed_paths=boundary_observed_paths,
     )
+    part_rebind_prefix = part_rebind_prefix or _part_container_scope_repeal_host(
+        rop,
+        target_path=comparison_target_path,
+        observed_paths=boundary_observed_paths,
+    )
     verdict = verify_per_op(
         prev_state.ir,
         new_state.ir,
@@ -2576,6 +2868,9 @@ def _gate_mutation_boundary_at_op(
         observed_paths=observed_paths,
         declared_recovery_prefixes=(
             (part_rebind_prefix,) if part_rebind_prefix is not None else ()
+        ),
+        declared_editorial_projection_prefixes=(
+            declared_editorial_projection_prefixes
         ),
     )
     if verdict.within_boundary:
@@ -2596,6 +2891,13 @@ def _gate_mutation_boundary_at_op(
     if part_rebind_prefix is not None:
         detail["recovery_rule_id"] = FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID
         detail["recovery_path"] = part_rebind_prefix
+    if declared_editorial_projection_prefixes:
+        detail["declared_editorial_projection_paths"] = list(
+            declared_editorial_projection_prefixes
+        )
+        detail["declared_editorial_projection_rule_ids"] = list(
+            declared_editorial_projection_rule_ids
+        )
     if is_strict:
         findings_out.append(
             Finding(
@@ -3185,12 +3487,101 @@ def _proves_exact_relabel_transition(
         or destination_parent_storage_path is None
     ):
         return False
-    expected_after = insert_sorted(
-        remove_at(before_ir, source_storage_path),
-        destination_parent_storage_path,
-        destination_after,
-    )
-    return expected_after == after_ir
+    if source_path[:-1] == destination_path[:-1]:
+        # A same-parent relabel is an identity migration.  The source family
+        # may be re-sorted around its legal siblings (2 -> 4 in a dense list),
+        # but context carriers such as OMISSION/heading/num nodes must remain
+        # at their native slots.  ``insert_sorted`` alone is too permissive: it
+        # can move an OMISSION while proving an otherwise exact relabel.
+        source_parent = _resolve_canonical_ir_path(before_ir, source_path[:-1])
+        destination_parent = _resolve_canonical_ir_path(
+            after_ir,
+            destination_path[:-1],
+        )
+        if source_parent is None or destination_parent is None:
+            return False
+        source_index = next(
+            (
+                index
+                for index, child in enumerate(source_parent.children)
+                if child is source_before
+            ),
+            None,
+        )
+        if source_index is None:
+            return False
+        relabel_label = destination_path[-1][1]
+        relabel_kind = source_path[-1][0]
+        if relabel_kind == "chapter":
+            relabelled = _relabel_chapter_ir(source_before, relabel_label)
+        elif relabel_kind == "section":
+            relabelled = _relabel_section_ir(source_before, relabel_label)
+        elif relabel_kind == "subsection":
+            relabelled = _relabel_subsection_ir(source_before, relabel_label)
+        elif relabel_kind in {"item", "paragraph"}:
+            relabelled = _relabel_paragraph_ir(source_before, relabel_label)
+        else:
+            relabelled = dc_replace(source_before, label=relabel_label)
+        if destination_after != relabelled:
+            return False
+        remaining_children = (
+            source_parent.children[:source_index]
+            + source_parent.children[source_index + 1 :]
+        )
+        context_kinds = frozenset(
+            {
+                IRNodeKind.NUM,
+                IRNodeKind.HEADING,
+                IRNodeKind.CROSS_HEADING,
+                IRNodeKind.OMISSION,
+                IRNodeKind.INTRO,
+            }
+        )
+        context_slots_before = tuple(
+            (index, child.kind, child.label)
+            for index, child in enumerate(source_parent.children)
+            if child.kind in context_kinds
+        )
+        context_slots_after = tuple(
+            (index, child.kind, child.label)
+            for index, child in enumerate(destination_parent.children)
+            if child.kind in context_kinds
+        )
+        if context_slots_before != context_slots_after:
+            return False
+        expected_after = None
+        for insertion_index in range(len(remaining_children) + 1):
+            candidate_children = (
+                remaining_children[:insertion_index]
+                + (destination_after,)
+                + remaining_children[insertion_index:]
+            )
+            if candidate_children == destination_parent.children:
+                expected_after = candidate_children
+                break
+        if expected_after is None:
+            return False
+        # ``expected_after`` is the exact landed child sequence; rebuilding the
+        # parent through the canonical storage path proves no sibling/container
+        # outside this relabel changed.
+        parent_storage_path = _qualify_canonical_receipt_storage_path(
+            before_ir,
+            source_path[:-1],
+        )
+        if parent_storage_path is None:
+            return False
+        expected_after_ir = replace_at(
+            before_ir,
+            parent_storage_path,
+            dc_replace(source_parent, children=expected_after),
+        )
+    else:
+        expected_after_ir = insert_sorted(
+            remove_at(before_ir, source_storage_path),
+            destination_parent_storage_path,
+            destination_after,
+        )
+    return expected_after_ir == after_ir
 
 
 def _proves_exact_full_tree_transition(
@@ -3500,19 +3891,22 @@ def _qualify_exact_vts_repeal_target_from_event(
     The VTS carrier intentionally keeps a section/subsection target unscoped
     when the foreign statute title does not name a chapter.  Apply nevertheless
     records the uniquely landed chapter path in its mutation event.  This seam
-    admits only that event-owned path after an exact repeal transition proof;
-    it does not broaden a failed target search or infer scope from rendered text.
+    admits only that event-owned path after an exact repeal transition proof.
+    The same proof covers the named FI recovery that inserts a unique live
+    subsection between a bare item target and its landed paragraph.  It does
+    not broaden a failed target search or infer scope from rendered text.
     """
 
     template = rop.op.lo
     parse_witness = template.parse_witness if template is not None else None
+    rebound_tag = RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value
     if (
         rop.resolved_action_type != "REPEAL"
         or template is None
         or parse_witness is None
         or parse_witness.rule_id != "fi.repeal_vts_voimaantulo"
         or not bound_path
-        or bound_path[-1][0] not in {"section", "subsection"}
+        or bound_path[-1][0] not in {"section", "subsection", "paragraph"}
     ):
         return None
     matching_events = tuple(
@@ -3537,15 +3931,31 @@ def _qualify_exact_vts_repeal_target_from_event(
         event_target_path
     )
     parent = _normalize_receipt_path_for_comparison(event_parent_path)
+    item_subsection_rebound = (
+        rebound_tag in event.used_fallback_tags
+        and bound_path[-1][0] == "paragraph"
+        and len(candidate) >= 2
+        and candidate[-1][0] == "paragraph"
+        and len(candidate) == len(bound_path) + 1
+        and candidate[-2][0] == "subsection"
+        and candidate[:-2] == bound_path[:-1]
+        and candidate[-1] == bound_path[-1]
+    )
     if (
         not candidate
         or candidate == bound_path
         or len(candidate) <= len(bound_path)
-        or candidate[-len(bound_path) :] != bound_path
+        or (
+            candidate[-len(bound_path) :] != bound_path
+            and not item_subsection_rebound
+        )
         or parent != candidate[:-1]
-        or any(
-            kind not in {"part", "chapter"}
-            for kind, _label in candidate[: -len(bound_path)]
+        or (
+            not item_subsection_rebound
+            and any(
+                kind not in {"part", "chapter"}
+                for kind, _label in candidate[: -len(bound_path)]
+            )
         )
     ):
         return None
@@ -3575,7 +3985,15 @@ def _qualify_exact_vts_repeal_target_from_event(
     )
     if (
         event.declared_allowances
-        or event.used_fallback_tags
+        or (
+            event.used_fallback_tags
+            if not item_subsection_rebound
+            else tuple(
+                tag
+                for tag in event.used_fallback_tags
+                if tag != rebound_tag
+            )
+        )
         or event.failure_reason
         or event.reason_code
         or normalized_created
@@ -3598,7 +4016,13 @@ def _qualify_exact_vts_repeal_target_from_event(
         if normalized_replaced not in {(), (candidate,)}:
             return None
     elif after_target is None:
-        if normalized_consumed != (candidate,) or normalized_replaced:
+        expected_replaced = (
+            ((), (candidate[:-1],)) if item_subsection_rebound else ((),)
+        )
+        if (
+            normalized_consumed != (candidate,)
+            or normalized_replaced not in expected_replaced
+        ):
             return None
         if normalized_placeholder_created:
             return None
@@ -4683,7 +5107,15 @@ def _collect_op_write_receipt(
         target_path=normalized_bound_path or (),
         observed_paths=normalized_observed_paths_for_rebind,
     )
-    if part_rebind_prefix is not None and not recovery_rule_ids:
+    part_repeal_target = _part_container_scope_repeal_target(
+        rop,
+        target_path=normalized_bound_path or (),
+        observed_paths=normalized_observed_paths_for_rebind,
+    )
+    if (
+        (part_rebind_prefix is not None or part_repeal_target is not None)
+        and not recovery_rule_ids
+    ):
         recovery_rule_ids = (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
 
     _rop_source = rop.resolved_op_source
@@ -4701,7 +5133,7 @@ def _collect_op_write_receipt(
         # run, and its final hash maps are rebuilt from the final declared
         # footprint immediately before the independent write audit. Avoid a
         # throwaway hash pass over the pre-refinement footprint; the public
-        # ``receipt_from_diff`` default remains complete for standalone users.
+        # receipt_from_diff default remains complete for standalone users.
         compute_hashes=False,
         recovery_rule_ids=recovery_rule_ids,
     )
@@ -4854,9 +5286,13 @@ def _collect_op_write_receipt(
             else None
         )
     )
-    if part_rebind_prefix is not None:
+    if (
+        part_rebind_prefix is not None
+        or part_repeal_target is not None
+    ):
         if (
-            rop.effective_target_special in {
+            part_rebind_prefix is not None
+            and rop.effective_target_special in {
                 "otsikko",
                 "heading",
                 "johd",
@@ -4871,6 +5307,15 @@ def _collect_op_write_receipt(
             # hash/path-state account does not compare a chapter/section host
             # against a heading child.
             exact_target_path = normalized_observed_paths[0]
+        elif part_repeal_target is not None and exact_target_path in {
+            None,
+            normalized_bound_path,
+        }:
+            # A section repeal removes the target itself, so the observed
+            # identity-pruned host is one level shorter than the qualified
+            # target.  The typed repeal proof supplies that final section
+            # coordinate; it is never inferred from the host's remaining text.
+            exact_target_path = part_repeal_target
         elif exact_target_path in {None, normalized_bound_path}:
             # Ordinary descendants are still owned by the canonical target,
             # but their physical node is under the source-backed part frame.
@@ -5066,6 +5511,11 @@ def _collect_op_write_receipt(
             not recovery_rule_ids
             or recovery_rule_ids
             == ("section_insert_chapter_merge_absorb",)
+            or (
+                recovery_rule_ids
+                == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+                and part_repeal_target is not None
+            )
             or typed_shifted_subsection_replace_projection
             or typed_sparse_omission_item_merge_projection
         )
@@ -5400,6 +5850,12 @@ def _collect_op_write_receipt(
             normalized_bound_path is not None
             and qualified_bound_path != normalized_bound_path
         )
+        relabel_transition_proved = _proves_exact_relabel_transition(
+            prev_state.ir,
+            new_state.ir,
+            source_path=source_path,
+            destination_path=destination_path,
+        )
         if (
             qualified_bound_path != source_path
             or _normalize_receipt_path_for_comparison(
@@ -5413,12 +5869,7 @@ def _collect_op_write_receipt(
             or normalized_allowance_paths != (source_path, destination_path)
             or migration_allowances[0].rule_id
             != expected_migration_rule_id
-            or not _proves_exact_relabel_transition(
-                prev_state.ir,
-                new_state.ir,
-                source_path=source_path,
-                destination_path=destination_path,
-            )
+            or not relabel_transition_proved
         ):
             raise RuntimeError("FI_RELABEL_RECEIPT_TRANSITION_INVALID")
         receipt = dc_replace(

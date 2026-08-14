@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
@@ -71,15 +72,15 @@ class SourceAcquisitionAssertion:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "assertion_id": self.assertion_id,
             "jurisdiction": self.jurisdiction,
             "artifact_id": self.artifact_id,
             "source_lane": self.source_lane,
             "assertion_kind": self.assertion_kind,
             "acquisition_status": self.acquisition_status,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SourceAcquisitionAssertion.detail"),
         }
         if self.witness is not None:
             payload["source_witness"] = self.witness.to_dict()
@@ -114,14 +115,14 @@ class SourceAcquisitionAttestation:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "attestation_id": self.attestation_id,
             "assertion_id": self.assertion_id,
             "attestation_kind": self.attestation_kind,
             "producer_id": self.producer_id,
             "attestation_status": self.attestation_status,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SourceAcquisitionAttestation.detail"),
         }
         if self.witness is not None:
             payload["source_witness"] = self.witness.to_dict()
@@ -161,7 +162,7 @@ class SourceBundleAdmission:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "assertion_id": self.assertion_id,
             "admitted": self.admitted,
@@ -172,7 +173,7 @@ class SourceBundleAdmission:
             "blocking_attestation_ids": list(self.blocking_attestation_ids),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SourceBundleAdmission.detail"),
         }
 
     def to_execution_authorization(self, *, owner_phase: str = "source_acquisition") -> ExecutionAuthorization:
@@ -492,14 +493,13 @@ def _string_tuple(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project source-acquisition detail through the exact wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _count_by(values: Iterable[object]) -> dict[str, int]:

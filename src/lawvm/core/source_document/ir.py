@@ -22,9 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Mapping, Optional, Tuple
-
-from typing_extensions import override
+from typing import Mapping, Optional, Tuple, override
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_document.anchors import SourceAnchor

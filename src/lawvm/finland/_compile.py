@@ -35,7 +35,11 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.target_scope import NeutralTargetUnitKind, resolve_internal_target_scope
 from lawvm.core.temporal import TemporalEvent
-from lawvm.finland.op_provenance import ProvenanceBag, serialized_provenance_bag
+from lawvm.finland.op_provenance import (
+    ProvenanceBag,
+    _as_serialized_provenance,
+    serialized_provenance_bag,
+)
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
@@ -108,7 +112,7 @@ class _CompiledOpTargetScope:
     target_special: str
 
     @classmethod
-    def from_row(cls, row: dict[str, object]) -> "_CompiledOpTargetScope":
+    def _from_row(cls, row: dict[str, object]) -> "_CompiledOpTargetScope":
         scope = resolve_internal_target_scope(row)
         target_unit_kind = scope.target_unit_kind
         target_norm = scope.target_norm
@@ -135,7 +139,7 @@ class _ReplayObservationScope:
     target_chapter: str
 
     @classmethod
-    def from_row(cls, row: dict[str, object]) -> "_ReplayObservationScope":
+    def _from_row(cls, row: dict[str, object]) -> "_ReplayObservationScope":
         return cls(
             target_unit_kind=str(row.get("target_unit_kind") or ""),
             target_norm=str(row.get("target_norm") or ""),
@@ -152,12 +156,12 @@ class _ReplayElaborationObservation:
     detail: dict[str, object]
 
     @classmethod
-    def from_row(cls, row: dict[str, object]) -> "_ReplayElaborationObservation":
+    def _from_row(cls, row: dict[str, object]) -> "_ReplayElaborationObservation":
         return cls(
             kind=str(row.get("kind") or ""),
             stage=str(row.get("stage") or ""),
             source_statute=str(row.get("source_statute") or ""),
-            scope=_ReplayObservationScope.from_row(row),
+            scope=_ReplayObservationScope._from_row(row),
             detail=cast(dict[str, object], row.get("detail")) if isinstance(row.get("detail"), dict) else {},
         )
 
@@ -184,11 +188,11 @@ class _ReplaySparsePayloadLeftover:
     unassigned_slots: tuple[str, ...]
 
     @classmethod
-    def from_row(cls, row: dict[str, object]) -> "_ReplaySparsePayloadLeftover":
+    def _from_row(cls, row: dict[str, object]) -> "_ReplaySparsePayloadLeftover":
         raw_slots = row.get("unassigned_slots")
         return cls(
             source_statute=str(row.get("source_statute") or ""),
-            scope=_ReplayObservationScope.from_row(row),
+            scope=_ReplayObservationScope._from_row(row),
             unassigned_slots=tuple(
                 str(slot or "") for slot in (raw_slots if isinstance(raw_slots, list) else []) if str(slot or "")
             ),
@@ -208,11 +212,11 @@ class _ReplaySparseSlotBinding:
     payload_slot_label: str
 
     @classmethod
-    def from_row(cls, row: dict[str, object]) -> "_ReplaySparseSlotBinding":
+    def _from_row(cls, row: dict[str, object]) -> "_ReplaySparseSlotBinding":
         slot_raw = row.get("payload_slot_index")
         return cls(
             source_statute=str(row.get("source_statute") or ""),
-            scope=_ReplayObservationScope.from_row(row),
+            scope=_ReplayObservationScope._from_row(row),
             op_description=str(row.get("op_description") or ""),
             op_type=str(row.get("op_type") or ""),
             target_paragraph=row.get("target_paragraph"),
@@ -443,9 +447,10 @@ def _compile_findings(
     seen_hints: Set[tuple[str, str, NeutralTargetUnitKind | str | object, str, str]] = set()
     for row in compiled_ops:
         source_statute = str(row.get("source_statute") or "")
-        target_scope = _CompiledOpTargetScope.from_row(row)
+        target_scope = _CompiledOpTargetScope._from_row(row)
         target_guessing_tags = serialized_provenance_bag(
-            row.get("provenance"), ProvenanceBag.TARGET_GUESSING
+            _as_serialized_provenance(row.get("provenance")),
+            ProvenanceBag.TARGET_GUESSING,
         )
         if target_guessing_tags:
             for tag in (str(part).strip() for part in target_guessing_tags if str(part).strip()):
@@ -562,7 +567,7 @@ def _compile_findings(
             if not isinstance(_obs, dict):
                 continue
             # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            obs = _ReplayElaborationObservation.from_row(cast(dict[str, object], _obs))
+            obs = _ReplayElaborationObservation._from_row(cast(dict[str, object], _obs))
             obs_kind = obs.kind
             stage = obs.stage
             source_statute = obs.source_statute
@@ -627,7 +632,7 @@ def _compile_findings(
             if not isinstance(_lo, dict):
                 continue
             # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            leftover = _ReplaySparsePayloadLeftover.from_row(cast(dict[str, object], _lo))
+            leftover = _ReplaySparsePayloadLeftover._from_row(cast(dict[str, object], _lo))
             source_statute = leftover.source_statute
             scope = leftover.scope
             slots = leftover.unassigned_slots
@@ -656,7 +661,7 @@ def _compile_findings(
             if not isinstance(_bi, dict):
                 continue
             # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            binding = _ReplaySparseSlotBinding.from_row(cast(dict[str, object], _bi))
+            binding = _ReplaySparseSlotBinding._from_row(cast(dict[str, object], _bi))
             source_statute = binding.source_statute
             scope = binding.scope
             op_description = binding.op_description
@@ -914,12 +919,15 @@ def compile_fi_facade_from_replay(
     artifact_findings = tuple(artifacts.findings)
     builder.add_findings(artifact_findings)
     resolved_temporal_events = tuple(replay_result.temporal_events)
-    derived_source_effects, derived_effect_relations, derived_effect_lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute=parent_id,
         canonical_ops=tuple(canonical_ops),
         temporal_events=resolved_temporal_events,
         known_source_effects=replay_result.products.source_effects,
     )
+    derived_source_effects = lifecycle_projection.source_effects
+    derived_effect_relations = lifecycle_projection.relations
+    derived_effect_lifecycle_events = lifecycle_projection.lifecycle_events
     source_effects = merge_unique_effect_refs(
         replay_result.products.source_effects,
         derived_source_effects,

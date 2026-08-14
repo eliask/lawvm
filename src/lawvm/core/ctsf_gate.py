@@ -100,7 +100,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Literal, Optional
+from typing import Any, Iterable, Literal, Optional, cast
 
 _LOG = logging.getLogger(__name__)
 
@@ -112,6 +112,7 @@ from lawvm.core.ctsf_residual_report import (
     residual_set_report,
 )
 from lawvm.core.ctsf_state_index import StateIndex
+from lawvm.contracts import WireValue
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
 # The gate baseline artifact (committed, frozen). The current typed-residual set of
@@ -1321,15 +1322,15 @@ class GateResult:
     def failed(self) -> bool:
         return self.verdict == "FAIL"
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "gate_version": GATE_VERSION,
             "verdict": self.verdict,
             "new_billable": list(self.new_billable),
             "typed_moves": list(self.typed_moves),
             "resolved": list(self.resolved),
-            "current": self.current,
-            "baseline": self.baseline,
+            "current": cast(WireValue, self.current),
+            "baseline": cast(WireValue, self.baseline),
         }
 
 

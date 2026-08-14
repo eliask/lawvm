@@ -42,11 +42,13 @@ from lawvm.core.manual_claims.primitive import (
     GapDiscoveryRow,
 )
 from lawvm.core.manual_claims.proposal_backend import (
+    ClaimProposalFrontierRow,
     ClaimProposalBackend,
     ClaimSchema,
     MockProposalBackend,
     ProposedClaim,
     QuotedSource,
+    claim_proposal_row_fields,
 )
 from lawvm.core.manual_claims.source_provider import (
     get_source_provider,
@@ -132,11 +134,12 @@ def _make_backend(backend_name: str) -> ClaimProposalBackend:
 
 
 def _fetch_source_for_frontier(
-    frontier_row: object,
+    frontier_row: ClaimProposalFrontierRow,
     jurisdiction: str = "fi",
 ) -> Optional[Tuple[bytes, str]]:
-    statute_id = getattr(frontier_row, "statute_id", "")
-    provision_ref = getattr(frontier_row, "provision_ref", None)
+    row_fields = claim_proposal_row_fields(frontier_row)
+    statute_id = row_fields.statute_id
+    provision_ref = row_fields.provision_ref
     scope = ClaimScope(
         statute_id=statute_id,
         provision_ref=provision_ref,
@@ -233,13 +236,14 @@ def _proposed_triple_exists(
 
 def _build_assertion_from_proposed(
     proposed: ProposedClaim,
-    frontier_row: object,
+    frontier_row: ClaimProposalFrontierRow,
     quoted_source: QuotedSource,
     producer: Producer,
     supersedes: tuple[str, ...] = (),
 ) -> ProvenanceAssertion:
-    statute_id = getattr(frontier_row, "statute_id", "unknown/0000")
-    provision_ref = getattr(frontier_row, "provision_ref", None)
+    row_fields = claim_proposal_row_fields(frontier_row)
+    statute_id = row_fields.statute_id
+    provision_ref = row_fields.provision_ref
 
     target_dict = dict(proposed.target) if proposed.target else {}
     value_dict = dict(proposed.value) if proposed.value else {}
@@ -477,7 +481,7 @@ def _write_live_snapshot(store: GraphStore) -> str:
 
 
 def _process_one_frontier(
-    frontier_row: object,
+    frontier_row: ClaimProposalFrontierRow,
     store: GraphStore,
     backend: ClaimProposalBackend,
     claim_kind: str,

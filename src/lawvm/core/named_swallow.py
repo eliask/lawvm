@@ -47,14 +47,17 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, TypeVar
+from dataclasses import dataclass
+from typing import TypeVar, final
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "NAMED_SWALLOW_FINDING_KIND",
     "NamedSwallowNonEmittingSinkError",
+    "NamedSwallowFindingDetail",
     "build_named_swallow_finding",
     "log_emitter",
     "named_swallow",
@@ -110,6 +113,66 @@ class NamedSwallowNonEmittingSinkError(RuntimeError):
         )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class NamedSwallowFindingDetail:
+    """Validated detail carrier for one named-swallow residual.
+
+    ``Finding.detail`` remains a compatibility mapping, but the swallow
+    primitive owns the failure fields as a typed carrier before projecting it.
+    Optional context fields are omitted from the projection when the caller
+    does not have them, preserving the established wire shape.
+    """
+
+    message: str
+    rule_id: str
+    exception_type: str
+    exception_message: str
+    clause_text: str
+    op_id: str | None = None
+    source_artifact: str | None = None
+    jurisdiction: str | None = None
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "message",
+            "rule_id",
+            "exception_type",
+            "exception_message",
+            "clause_text",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(f"NamedSwallowFindingDetail.{field_name} must be a string")
+            if not value and field_name in {"message", "rule_id", "exception_type"}:
+                raise ValueError(
+                    f"NamedSwallowFindingDetail.{field_name} must be non-empty"
+                )
+        for field_name in ("op_id", "source_artifact", "jurisdiction"):
+            value = getattr(self, field_name)
+            if value is not None and type(value) is not str:
+                raise TypeError(
+                    f"NamedSwallowFindingDetail.{field_name} must be a string or None"
+                )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project onto the established optional-field finding mapping."""
+        detail: dict[str, JsonValue] = {
+            "message": self.message,
+            "rule_id": self.rule_id,
+            "exception_type": self.exception_type,
+            "exception_message": self.exception_message,
+            "clause_text": self.clause_text,
+        }
+        if self.op_id is not None:
+            detail["op_id"] = self.op_id
+        if self.source_artifact is not None:
+            detail["source_artifact"] = self.source_artifact
+        if self.jurisdiction is not None:
+            detail["jurisdiction"] = self.jurisdiction
+        return detail
+
+
 def _truncate_clause_text(text: str | None) -> str:
     """Truncate the source-text snippet to ~400 chars with a marker when longer."""
     if text is None:
@@ -144,8 +207,8 @@ def build_named_swallow_finding(
     source_artifact in scope can still construct a typed witness carrying the
     fields it does have.
     """
-    detail: dict[str, Any] = {
-        "message": (
+    detail = NamedSwallowFindingDetail(
+        message=(
             f"named_swallow[{rule_id}] caught an unexpected "
             f"{type(exception).__name__} and swallowed the exception to its "
             f"declared default. The original exception_type and the offending "
@@ -153,17 +216,14 @@ def build_named_swallow_finding(
             f"not require re-running extraction. Fix: route this residual to "
             f"the rule_id-named source-pathology family."
         ),
-        "rule_id": rule_id,
-        "exception_type": type(exception).__name__,
-        "exception_message": str(exception),
-        "clause_text": _truncate_clause_text(clause_text),
-    }
-    if op_id is not None:
-        detail["op_id"] = op_id
-    if source_artifact is not None:
-        detail["source_artifact"] = source_artifact
-    if jurisdiction is not None:
-        detail["jurisdiction"] = jurisdiction
+        rule_id=rule_id,
+        exception_type=type(exception).__name__,
+        exception_message=str(exception),
+        clause_text=_truncate_clause_text(clause_text),
+        op_id=op_id,
+        source_artifact=source_artifact,
+        jurisdiction=jurisdiction,
+    )
     spec = get_finding_spec(NAMED_SWALLOW_FINDING_KIND)
     if spec is None:
         raise ValueError(
@@ -189,7 +249,7 @@ def build_named_swallow_finding(
         stage=spec.phase,
         blocking=True,
         source_statute=source_statute,
-        detail=detail,
+        detail=detail.to_jsonable(),
     )
 
 

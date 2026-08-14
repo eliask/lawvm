@@ -164,31 +164,25 @@ def test_uk_partial_strict_profile_observation_default_assumption_is_well_formed
     )
 
 
-def test_uk_fixed_term_expiry_absent_assumption_is_well_formed() -> None:
+def test_uk_fixed_term_expiry_partial_assumption_is_well_formed() -> None:
     register = build_uk_assumption_register()
     entry = next(
         a
         for a in register
         if a.witness_rule_id
-        == "TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT"
+        == "uk_fixed_term_expiry.explicit_date_v1"
     )
-    # Capability gap (no UK fixed_term_expiry module built yet), NOT doctrine.
+    # The narrow explicit-date owner exists, while the broader UK grammar is
+    # still a typed parser frontier, NOT doctrine.
     assert entry.kind == "parser_incomplete"
-    # The claim is QUALIFIED (sunset clauses are a materialized-as-perpetual
-    # boundary, not outside claim scope).
+    # The claim is QUALIFIED: only the explicit whole-law date family is
+    # promoted; unsupported forms stay residual/expiry_unverified.
     assert entry.effect == "qualifies"
-    # The FI prior-art module is named in scope so the missing UK analogue is
-    # findable — the cross-jurisdiction mirror is the §2.3 contract.
+    # The UK owner and its residual boundary are named in scope.
     assert "fixed_term_expiry" in entry.scope
-    assert "uk" in entry.scope.lower() and "no analogue" in entry.scope.lower()
-    # expires_when names the concrete unblocker: a UK analogue of the FI module
-    # + the cross-jurisdiction finding_kind emission. Not a hand-wave.
-    assert "fixed_term_expiry" in entry.expires_when
-    assert "StatuteValidityBound" in entry.expires_when
-    # The cross-jurisdiction finding_kind witness is anchored in core.
-    assert any(
-        "core/observation_registry.py" in ref for ref in entry.finding_refs
-    )
+    assert "explicit calendar date" in entry.scope
+    assert "duration/event" in entry.expires_when
+    assert "StatuteValidityBound" in entry.scope
     # The FI prior-art module is cross-linked so a future UK port has the
     # reference implementation to mirror (per AGENTS.md §2.3 core/frontend
     # boundary — proven-shared primitives migrate cross-jurisdiction).

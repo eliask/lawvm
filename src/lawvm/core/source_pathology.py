@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -107,7 +108,7 @@ class SourcePathologyProjection:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "pathology_id": self.pathology_id,
             "jurisdiction": self.jurisdiction,
@@ -122,7 +123,7 @@ class SourcePathologyProjection:
             "evidence_refs": list(self.evidence_refs),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SourcePathologyProjection.detail"),
         }
 
 
@@ -366,6 +367,15 @@ def _counts(values: Any) -> dict[str, int]:
         key = str(value or "__blank__")
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project source-pathology detail through the exact wire boundary."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _plain_jsonable(value: Any) -> Any:

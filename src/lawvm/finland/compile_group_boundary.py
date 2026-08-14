@@ -46,8 +46,8 @@ class CompileGroupRequest:
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
     # The amendment compiler may already have run this exact typed recovery
-    # for shadow-pruning ownership.  Reuse only that same unsplit group
-    # result; split subgroups leave this unset and recompute locally.
+    # for shadow-pruning ownership. Reuse only that same unsplit-group result;
+    # split subgroups leave it unset and recompute locally.
     scope_recovery: PhaseResult[CompileGroupScopeRecoveryResult] | None = None
 
 

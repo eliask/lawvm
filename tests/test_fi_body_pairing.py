@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import lxml.etree as etree
 
-from lawvm.finland import body_pairing as body_pairing_module
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.clause_ast import (
     ClauseAST,
     LabelAmend,
@@ -173,25 +173,16 @@ class TestBuildObservedBodyInventory:
         assert structural_by_kind[IRNodeKind.CHAPTER.value] == ""
         assert structural_by_kind[IRNodeKind.SECTION.value] == full_by_kind[IRNodeKind.SECTION.value]
 
-    def test_nested_subsections_use_no_orphan_clone_path(self, monkeypatch) -> None:
-        """A normal section body must not pay for the orphan-only deep copy."""
-        xml = _make_amendment_xml(
-            """
-      <section>
-        <num>2 §</num>
-        <subsection><num>1</num><content><p>Ensimmäinen.</p></content></subsection>
-        <subsection><num>2</num><content><p>Toinen.</p></content></subsection>
-      </section>
-            """
-        )
+    def test_supplied_body_view_is_used_without_recloning(self) -> None:
+        xml = _make_amendment_xml(_make_section("2"))
+        body = xml.find(".//{*}body")
+        assert body is not None
+        supplied = etree.fromstring(etree.tostring(body))
 
-        def fail_deepcopy(_value):
-            raise AssertionError("normal section body should not be deep-copied")
+        inventory = build_observed_body_inventory(body, _body_view=supplied)
 
-        monkeypatch.setattr(body_pairing_module.copy, "deepcopy", fail_deepcopy)
-        inventory = build_observed_body_inventory(xml)
-
-        assert [(unit.kind, unit.label) for unit in inventory] == [("section", "2")]
+        assert [unit.label for unit in inventory] == ["2"]
+        assert supplied.find(".//{*}section") is not None
 
     def test_sections_in_chapters(self) -> None:
         xml = _make_amendment_xml(
@@ -1259,6 +1250,7 @@ class TestAnalyzeAmendmentPairing:
         assert d["unmatched"] == 1
         assert len(d["findings"]) >= 1
         assert d["findings"][0]["kind"] == "unmatched_body_unit"
+        assert to_wire_jsonable(d) == d
 
     def test_does_not_reparse_supplied_tree(self, monkeypatch) -> None:
         """Regression: analyze_amendment_pairing must not re-parse its supplied tree.

@@ -48,7 +48,11 @@ _HEADING_FACET_SUBSTITUTE_RE = re.compile(
     r"(?:\s+to\s+(?:the\s+)?"
     r"(?:section|part|chapter|schedule|article|rule|regulation)\s+[0-9A-Za-z]+)?"
     r"(?:\s+to\s+(?:the|that)\s+section)?"
-    r"\s+substitute\s*[—–-]?\s*(?P<replacement>.{0,2000})$",
+    # Official CLML sometimes retains the comma after the deictic heading
+    # phrase (``For the heading to that section, substitute``).  It is
+    # punctuation around the same typed production, not a new target/action
+    # family; keep the acceptance bounded to this exact slot.
+    r"\s*,?\s+substitute\s*[—–-]?\s*(?P<replacement>.{0,2000})$",
     flags=re.I | re.S,
 )
 _HEADING_FACET_INSERT_RE = re.compile(
@@ -106,6 +110,9 @@ _CROSSHEADING_STRUCTURAL_INSERT_RE = re.compile(
 )
 UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID = (
     "uk_effect_crossheading_structural_insert_before_target"
+)
+UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID = (
+    "uk_replay_crossheading_structural_heading_sibling_recovered"
 )
 
 
@@ -582,6 +589,9 @@ _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE = (
 )
 _CROSSHEADING_SOURCE_PARENT_GOVERNING_WORDS_SUBSTITUTION_RULE = (
     "uk_effect_crossheading_source_parent_governing_words_substitution_text_patch"
+)
+_CROSSHEADING_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RULE = (
+    "uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
 )
 _CROSSHEADING_SOURCE_PARENT_TAIL_SUBSTITUTION_RULE = (
     "uk_effect_crossheading_source_parent_tail_substitution_text_patch"

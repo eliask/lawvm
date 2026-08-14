@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, Optional, get_args
+from typing import Literal, Optional, cast, final, get_args
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus
+from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
@@ -86,7 +86,8 @@ def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) ->
     return MappingProxyType(normalized)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationLineagePlan:
     """Typed PIT lineage plan chosen by a producer or caller."""
 
@@ -210,7 +211,8 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
             raise LineageCycleError(cycle)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationLineageDecision:
     """Typed PIT lineage decision coupling timeline source and execution plan."""
 
@@ -262,6 +264,9 @@ TimelineIssueKind = Literal[
     "missing_operation_date",
     "missing_renumber_destination",
     "missing_renumber_source",
+    "range_migration_payload_forbidden",
+    "range_migration_source_missing",
+    "range_migration_destination_occupied",
     "renumber_destination_payload_root_mismatch",
     "renumber_source_bound_from_active_ancestor",
     "renumber_source_shadowed_by_active_ancestor",
@@ -332,7 +337,8 @@ MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON = (
 )
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationCoverage:
     """Positive certificate summarizing one PIT materialization decision."""
 
@@ -385,7 +391,8 @@ def _address_wire_path(address: Optional[LegalAddress]) -> tuple[dict[str, str],
     return tuple({"kind": kind, "label": label} for kind, label in address.path)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineIssue:
     """Typed diagnostic emitted while compiling timelines."""
 
@@ -469,22 +476,50 @@ class TimelineIssue:
     def quirks_disposition(self) -> QuirksDisposition:
         return QuirksDisposition.RECORD
 
-    def to_jsonable_dict(self) -> dict[str, object]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         """Return the stable wire shape for this timeline issue."""
         return {
             "kind": self.kind,
             "rule_id": self.rule_id,
             "phase": self.phase,
             "message": self.message,
-            "address": _address_wire_path(self.address),
+            "address": cast(WireValue, _address_wire_path(self.address)),
             "source_statute": self.source_statute,
-            "witness_event_ids": self.witness_event_ids,
-            "witness_source_statutes": self.witness_source_statutes,
-            "witness_execution_dates": self.witness_execution_dates,
+            "witness_event_ids": cast(WireValue, self.witness_event_ids),
+            "witness_source_statutes": cast(WireValue, self.witness_source_statutes),
+            "witness_execution_dates": cast(WireValue, self.witness_execution_dates),
             "blocking": self.blocking,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
         }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueFindingDetail:
+    """Typed projection carrier for one ``TimelineIssue`` finding.
+
+    ``TimelineIssue`` owns the timeline diagnostic semantics.  This wrapper
+    owns the TIME finding projection boundary so the producer does not pass an
+    untyped detail mapping directly into ``Finding``.  It is intentionally
+    evidence-only: projecting a timeline issue cannot grant replay authority
+    or alter the issue's blocking/severity decision.
+    """
+
+    issue: TimelineIssue
+
+    def __post_init__(self) -> None:
+        if type(self.issue) is not TimelineIssue:
+            raise TypeError("TimelineIssueFindingDetail.issue must be TimelineIssue")
+
+    def _to_jsonable(self) -> dict[str, WireValue]:
+        """Project the established timeline finding detail without mutation.
+
+        The projection is deliberately private: it is a compatibility wire
+        mapping for the legacy ``Finding.detail`` boundary, not a second
+        public semantic carrier.
+        """
+        return self.issue.to_jsonable_dict()
 
 
 def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
@@ -540,7 +575,7 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         stage=issue.phase,
         source_statute=issue.source_statute,
         blocking=issue.blocking,
-        detail=issue.to_jsonable_dict(),
+        detail=TimelineIssueFindingDetail(issue=issue)._to_jsonable(),
     )
 
 
@@ -550,7 +585,8 @@ def timeline_issues_to_findings(issues: tuple[TimelineIssue, ...]) -> tuple[Find
     return tuple(timeline_issue_to_finding(issue) for issue in issues)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TombstoneRecord:
     """Typed tombstone for an address whose selected PIT version is a sourced repeal.
 
@@ -627,7 +663,7 @@ class TombstoneRecord:
             "TombstoneRecord.disposition",
         )
 
-    def to_jsonable_dict(self) -> dict[str, object]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         """Return the complete wire representation of this typed absence.
 
         Tombstones are evidence for materialization-time absences, not nodes in
@@ -637,7 +673,7 @@ class TombstoneRecord:
         unaccounted drop.
         """
         return {
-            "address": _address_wire_path(self.address),
+            "address": cast(WireValue, _address_wire_path(self.address)),
             "kind": self.kind,
             "label": self.label,
             "source_statute": self.source_statute,
@@ -649,7 +685,8 @@ class TombstoneRecord:
         }
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationResult:
     """Explicit PIT materialization result with degradation metadata."""
 
@@ -923,7 +960,8 @@ def materialization_result_to_stage_account(
     )
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompilationResult:
     """Explicit compile_timelines result with typed diagnostics."""
 

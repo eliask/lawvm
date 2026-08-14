@@ -1797,3 +1797,21 @@ class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
             f"(ceiling {_CEILING_MS} ms); @lru_cache factory may have regressed "
             f"into a fresh re.compile per call"
         )
+
+
+def test_uk_after_insert_payload_recognizers_are_fast_on_nested_quote_near_miss() -> None:
+    """The bounded UK after-insert family must reject quote-heavy near misses quickly."""
+    from lawvm.uk_legislation.nlp_parser import (
+        _AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE,
+        _AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE,
+    )
+
+    text = 'after “anchor” insert— “' + ('x“y”' * 1400) + ""
+    t0 = time.perf_counter()
+    assert list(_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE.finditer(text)) == []
+    assert list(_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE.finditer(text)) == []
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert elapsed_ms < _CEILING_MS, (
+        "UK nested after-insert payload classifier adversarial: "
+        f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+    )

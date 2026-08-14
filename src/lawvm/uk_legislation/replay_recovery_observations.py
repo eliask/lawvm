@@ -57,6 +57,16 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         family="definition_entry_predicate_recovery",
         strict_disposition="record",
     ),
+    "uk_replay_definition_entry_article_normalized": UKReplayRecoveryObservation(
+        message=(
+            "UK replay applied a definition-entry text op after admitting the "
+            "bounded drafting-article variant (for example, 'the filing date') "
+            "for the source-named term."
+        ),
+        family="definition_entry_predicate_recovery",
+        strict_disposition="record",
+        source_shape="definition_entry_article_variant",
+    ),
     "uk_replay_definition_entry_orphan_separator_normalized": UKReplayRecoveryObservation(
         message=(
             "UK replay applied definition-entry text op after normalizing "
@@ -83,6 +93,26 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         family="definition_list_placement_recovery",
         strict_disposition="record",
         source_shape="appropriate_place_definition_entry_selector",
+    ),
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved": UKReplayRecoveryObservation(
+        message=(
+            "UK replay resolved the source-owned offence-definition schedule "
+            "entry through bounded transparent wrappers and inserted into its "
+            "physical parent."
+        ),
+        family="target_resolution_recovery",
+        strict_disposition="record",
+        source_shape="offence_definition_section_22_anchor_selector",
+    ),
+    "uk_replay_schedule_list_entry_nested_anchor_resolved": UKReplayRecoveryObservation(
+        message=(
+            "UK replay resolved a schedule-list-entry anchor below a bounded "
+            "transparent schedule wrapper and mutated that wrapper's physical "
+            "entry parent."
+        ),
+        family="target_resolution_recovery",
+        strict_disposition="record",
+        source_shape="nested_schedule_entry_anchor_selector",
     ),
     "uk_replay_contextual_word_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
@@ -522,6 +552,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="flat_definition_text_selector",
     ),
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay inserted source-owned text immediately before a unique "
+            "anchor inside the named definition entry."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="in_definition_before_anchor_selector",
+    ),
     "uk_replay_in_definition_at_end_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied an at-end definition text rewrite after "
@@ -566,6 +605,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         family="text_rewrite_recovery",
         strict_disposition="record",
         source_shape="definition_after_anchor_selector",
+    ),
+    "uk_replay_in_definition_anchor_text_rewrite_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay replaced a source-owned anchor inside one named "
+            "definition entry after proving a unique entry and preimage."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="definition_anchor_replace_selector",
     ),
     "uk_replay_in_definition_quoted_word_delete_applied": UKReplayRecoveryObservation(
         message=(

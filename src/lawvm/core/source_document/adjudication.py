@@ -23,9 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Protocol, Tuple, cast
-
-from typing_extensions import override
+from typing import Optional, Protocol, Tuple, cast, override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import ExtractionAssertion

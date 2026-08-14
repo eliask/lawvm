@@ -4,11 +4,12 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Dict, List, Optional, Set
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_ir_ops import _relabel_section_ir
 from lawvm.finland.constraints import DEBUG
@@ -35,6 +36,10 @@ from lawvm.finland.uncovered_dispose import (
 from lawvm.finland.uncovered_recovery_state import (
     RecoveryState,
     UncoveredRecoveryGuards,
+)
+from lawvm.finland.target_version_recovery import (
+    FI_TARGET_VERSION_RECOVERY_REBIND_RULE_ID,
+    TargetVersionRecoveryBindingSet,
 )
 from lawvm.finland.uncovered_recovery_support import (
     ChapterPayloadOutcome,
@@ -102,6 +107,10 @@ class UncoveredRecoveryRun:
     johto_insert_subsection_section_targets: Set[str]
     payload_bindings_by_target: Dict[LegalAddress, List[PayloadRealizationBinding]] = field(
         default_factory=dict,
+        repr=False,
+    )
+    target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
+        default_factory=TargetVersionRecoveryBindingSet,
         repr=False,
     )
     active_admission_rule_id: str = field(default="", init=False, repr=False)
@@ -188,6 +197,14 @@ class UncoveredRecoveryRun:
         return destination is not None and _norm_num_token(destination) == _norm_num_token(chapter)
 
     def make_uncovered_rop(self, draft: UncoveredRopDraft) -> ResolvedOp:
+        recovery_binding = self.target_version_recovery_bindings.for_target(
+            draft.target_label
+        )
+        if recovery_binding is not None and draft.target_version_binding is None:
+            draft = dc_replace(
+                draft,
+                target_version_binding=recovery_binding,
+            )
         return _build_uncovered_rop(
             draft,
             amendment_id=self.amendment_id,
@@ -202,6 +219,36 @@ class UncoveredRecoveryRun:
             reason=reason,
             admission_rule_id=self.active_admission_rule_id,
         )
+        dependency = (
+            rop.op.lo.target_version_dependency
+            if rop.op.lo is not None
+            else None
+        )
+        if dependency is not None and self.rstate.findings_out is not None:
+            self.rstate.findings_out.append(
+                Finding(
+                    kind="ELAB.TARGET_VERSION_SELECTOR_RECOVERY_REBOUND",
+                    role="observation",
+                    stage="uncovered_body_recovery",
+                    detail={
+                        "message": (
+                            "A unique parser-validated cited-version selector was "
+                            "rebound to the canonical operation minted by "
+                            "uncovered-body recovery."
+                        ),
+                        "rule_id": FI_TARGET_VERSION_RECOVERY_REBIND_RULE_ID,
+                        "op_id": rop.op_id,
+                        "target_section": rop.target_norm,
+                        "target_path": dependency.target.path,
+                        "cited_statute_id": dependency.source_statute_id,
+                        "source_rule_id": dependency.rule_id,
+                        "source_span": dependency.source_span,
+                        "replay_authorized": False,
+                    },
+                    source_statute=self.amendment_id,
+                    blocking=False,
+                )
+            )
         target = rop.resolved_target_address
         if target is None:
             return

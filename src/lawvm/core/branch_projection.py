@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, LegalBranch, branch_graph_edges_from_operations
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
@@ -64,10 +65,22 @@ class BranchImpactRow:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> dict[str, WireValue]:
+        return {
+            "row_id": self.row_id,
+            "branch_id": self.branch_id,
+            "edge_kind": self.edge_kind,
+            "target_statute_id": self.target_statute_id,
+            "scenario_id": self.scenario_id,
+            "target_address": self.target_address,
+            "operation_id": self.operation_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_unit_id": self.source_unit_id,
+            "current_text": self.current_text,
+            "branch_text": self.branch_text,
+            "projection_status": self.projection_status,
+            "detail": _wire_mapping(self.detail, path="BranchImpactRow.detail"),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,13 +132,13 @@ class BranchImpactProjection:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
-            "branch": self.branch.to_dict(),
+            "branch": to_wire_jsonable(self.branch.to_dict(), path="BranchImpactProjection.branch"),
             "rows": [row.to_dict() for row in self.rows],
             "projection_status": self.projection_status,
             "message": self.message,
-            "detail": dict(self.detail),
+            "detail": _wire_mapping(self.detail, path="BranchImpactProjection.detail"),
         }
 
 
@@ -288,3 +301,12 @@ def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str
     if allow_empty and value and not value.strip():
         raise ValueError(f"{name} must be empty or non-blank")
     return value
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project branch detail through the exact public/storage wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

@@ -155,3 +155,20 @@ def test_parity_probe_report_schema_is_stable() -> None:
     # The classifier must map the documented blocker shapes to stable labels.
     assert callable(module.run_probe)
     assert callable(module._classify_mismatch)
+
+    # Phase C removed the raw columns from AmendmentOp.  The probe must read
+    # the explicit compatibility projection rather than getattr(op, column),
+    # otherwise the corpus run dies before it can account for any shape.
+    from lawvm.finland.ops import AmendmentOp
+
+    op = AmendmentOp(op_id="probe", target_unit_kind="section", target_section="5")
+    assert module._legacy_tuple_of(op) == {
+        "target_unit_kind": "section",
+        "target_section": "5",
+        "target_chapter": None,
+        "target_part": None,
+        "target_paragraph": None,
+        "target_item": None,
+        "target_subitem": None,
+        "target_special": None,
+    }

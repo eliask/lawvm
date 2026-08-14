@@ -8,7 +8,12 @@ frontend-local finding/adjudication classes.
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional
+
+from lawvm.contracts import WireValue, register_wire_codec
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.frozen_values import (
+    require_frozen_diagnostic_mapping,
+)
 
 
 BLOCKING_STRICT_DISPOSITIONS = frozenset({"block", "reject", "fail", "hard_fail", "strict_block"})
@@ -27,6 +32,26 @@ DIAGNOSTIC_DETAIL_ENVELOPE_KEYS = frozenset(
 DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID = "diagnostic_records.required_string"
 
 
+class DiagnosticDetail(dict[str, Any]):
+    """Legacy mutable diagnostic envelope with a validated initial payload.
+
+    The shared builder freezes and validates every value it creates, but a few
+    older frontend adapters append one explicitly owned projection field after
+    construction.  Naming that compatibility waist keeps the mutation visible
+    without pretending those adapters already share a final fixed-field detail
+    schema.  The carrier is evidence/projection only and never grants replay
+    authority.
+    """
+
+
+def _diagnostic_detail_wire_codec(value: object) -> WireValue:
+    """Project the named compatibility carrier through the exact wire waist."""
+
+    if type(value) is not DiagnosticDetail:
+        raise TypeError("diagnostic detail codec received the wrong value type")
+    return dict(value)
+
+
 def diagnostic_detail(
     *,
     rule_id: str,
@@ -39,7 +64,7 @@ def diagnostic_detail(
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     detail: Optional[Mapping[str, Any]] = None,
     **extra: Any,
-) -> dict[str, Any]:
+) -> DiagnosticDetail:
     """Build a standard diagnostic detail dictionary.
 
     The envelope is a projection contract only. Source-pathology, replay, and
@@ -67,7 +92,17 @@ def diagnostic_detail(
     if detail:
         payload.update(dict(detail))
     payload.update(extra)
-    return payload
+    # Keep the legacy top-level mapping mutable because phase-local callers
+    # still append one explicitly owned projection field after construction.
+    # Nested values nevertheless cross this shared evidence waist only after
+    # the frozen diagnostic algebra has validated and recursively frozen them.
+    # The broad legacy return annotation is intentional compatibility at this
+    # in-memory envelope: older frontend callers append local ``detail`` rows
+    # before their own typed projection.  Runtime values are nevertheless
+    # recursively frozen above; core carriers that own the frozen boundary
+    # cast this result to ``dict[str, FrozenDiagnosticValue]``.
+    frozen = require_frozen_diagnostic_mapping(payload, path="diagnostic_detail")
+    return DiagnosticDetail(frozen)
 
 
 def _reject_envelope_overrides(source: str, values: Mapping[str, Any]) -> None:
@@ -128,3 +163,6 @@ def _require_builder_string(value: object, field_name: str) -> str:
             f"rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}"
         )
     return value
+
+
+register_wire_codec(DiagnosticDetail, _diagnostic_detail_wire_codec)

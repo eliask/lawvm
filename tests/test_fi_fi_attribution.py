@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
@@ -347,6 +348,8 @@ def test_d5_idempotent_repeat_proof_closes_repeat_join_only() -> None:
         noop_code="FI.REPEAL.TARGET_ABSENT_IDEMPOTENT",
     )
     evidence = replace(evidence, idempotent_repeat_proofs=(repeat,))
+    assert repeat.to_dict()["target_path"] == [["section", "3"], ["subsection", "2"]]
+    assert repeat.to_dict()["replay_authorized"] is False
     comparison = _comparison(_section("old"), _section("new"), key="section:3")
     event = SemanticDiffEvent(
         kind="editorial_repeal_notice",
@@ -412,6 +415,8 @@ def test_d6_exact_match_proof_closes_cardinality_residual() -> None:
         postimage_hashes=(("section:1", "after"),),
         source_anchor_present=False,
     )
+    assert proof.to_dict()["matched_paths"] == [[ ["section", "1"] ]]
+    assert proof.to_dict()["replay_authorized"] is False
     evidence = replace(evidence, text_patch_match_proofs=(proof,))
     _, events = attribute_fi_fi_comparisons(
         "2006/395",
@@ -425,6 +430,7 @@ def test_d6_exact_match_proof_closes_cardinality_residual() -> None:
     assert witness is not None
     assert witness.exact_match_status == "proved"
     assert "exact_match_count" not in witness.missing_proofs
+    assert witness.to_dict()["replay_authorized"] is False
     assert events[0].text_patch_match_proof == proof
 
 
@@ -470,6 +476,7 @@ def test_d7_parameter_source_proof_is_required_for_parameter_owner() -> None:
     assert witness.source_manifestation_id == "sha256:parameter-source"
     assert "parameter_source_join" not in witness.missing_proofs
     assert "typed_parameter_operation" not in witness.missing_proofs
+    assert witness.to_dict()["replay_authorized"] is False
     assert events[0].parameter_source_proof == proof
 
 
@@ -515,6 +522,8 @@ def test_first_transition_proof_requires_equal_pre_and_divergent_post_state() ->
         replay_after_state_root="state:replay-after",
         oracle_after_state_root="state:oracle-after",
     )
+    assert proof.to_dict()["event_ids"] == [initial_events[0].event_id]
+    assert proof.to_dict()["replay_authorized"] is False
     evidence = replace(evidence, first_transition_witnesses=(proof,))
     _, events = attribute_fi_fi_comparisons(
         "2006/395",
@@ -636,6 +645,7 @@ def test_event_rows_carry_typed_checkpoint_commensurability_without_replay_autho
     assert events[0].checkpoint_witness is not None
     assert events[0].checkpoint_witness.source_account_head == "synthetic/temporal"
     assert events[0].checkpoint_witness.latest_common_event_id == "synthetic/temporal"
+    assert events[0].checkpoint_witness.to_dict()["replay_authorized"] is False
     assert events[0].cause is FiFiCause.TEMPORAL_MISMATCH
     assert (
         events[0].evidence_reason
@@ -789,7 +799,9 @@ def test_trailing_promulgation_formula_is_a_witnessed_representation_candidate()
         "subsection:2",
     )
     assert event.safe_default == "preserve_residual_without_replay_mutation"
-    assert event.to_dict()["source_furniture_witness"]["source_text"].startswith("Tätä")
+    event_data = cast(dict[str, Any], event.to_dict())
+    furniture_witness = cast(dict[str, Any], event_data["source_furniture_witness"])
+    assert furniture_witness["source_text"].startswith("Tätä")
 
 
 def test_promulgation_formula_not_trailing_stays_unclassified() -> None:
@@ -1686,7 +1698,7 @@ def test_statute_selection_blocker_is_typed_residual_not_generic_error() -> None
     assert [blocker.code for blocker in report.blockers] == [
         "STATUTE_RESIDUAL_BLOCKER"
     ]
-    record = row.to_dict()
+    record = cast(dict[str, Any], row.to_dict())
     assert record["error_code"] == ""
     assert record["residuals"][0]["replay_authorized"] is False
 
@@ -1757,7 +1769,7 @@ def test_duplicate_structural_event_is_accounted_by_typed_multiplicity() -> None
     assert statute.event_count == 12
     assert len(ledger.event_rows) == 11
     assert [row.occurrence_count for row in duplicate_rows] == [2]
-    summary = ledger.summary()
+    summary = cast(dict[str, Any], ledger.summary())
     assert summary["event_count"] == 12
     assert summary["event_row_count"] == 11
     assert sum(summary["cause_counts"].values()) == 12

@@ -1,7 +1,7 @@
 """Typed carriers for the Open Law Library frontend."""
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 from dataclasses import dataclass
 from enum import Enum

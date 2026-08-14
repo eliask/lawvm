@@ -60,7 +60,12 @@ class FrontierScoreRefresh:
 
     statute_id: str
     similarity: float
-    status: str
+    refresh_status: str
+
+    @property
+    def status(self) -> str:
+        """Compatibility view; the refresh status is namespaced on the wire."""
+        return self.refresh_status
 
 
 def _record_frontier_oracle_failure(sid: str, exc: Exception) -> ClassifyResult:
@@ -78,7 +83,7 @@ def _record_frontier_score_failure(
     return FrontierScoreRefresh(
         statute_id=sid,
         similarity=-1.0,
-        status=f"frontier_score_refresh_failed:{type(exc).__name__}: {exc}"[:400],
+        refresh_status=f"frontier_score_refresh_failed:{type(exc).__name__}: {exc}"[:400],
     )
 
 # ---------------------------------------------------------------------------
@@ -490,7 +495,7 @@ def _run_score_refresh_parallel(
                 score_sid, sim, status = (
                     failed.statute_id,
                     failed.similarity,
-                    failed.status,
+                    failed.refresh_status,
                 )
             done += 1
             if progress and (done % 10 == 0 or done == total):

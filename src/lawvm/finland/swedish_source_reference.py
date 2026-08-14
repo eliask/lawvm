@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.helpers import (
     _norm_num_token,
@@ -42,7 +43,7 @@ class SwedishSourceReference:
         if self.start < 0 or self.end < self.start:
             raise ValueError("SwedishSourceReference has an invalid source span")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "address": str(self.address),
             "source_span": self.source_span,
@@ -75,7 +76,7 @@ class SwedishSourceReferenceParse:
         if len(self.residual_text) > 400:
             raise ValueError("residual_text must be at most 400 characters")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "status": self.status,

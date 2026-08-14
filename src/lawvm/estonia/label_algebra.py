@@ -1,6 +1,6 @@
 """Estonia's concrete ``LabelAlgebra`` — superscript / division-suffix (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. This encodes Estonia's ACTUAL label calculus as data for the
 neutral ``core.label_algebra.LabelAlgebra`` seam type, so the calculus that
 today lives IMPLICITLY in ``estonia/grafter.py`` (superscript inserts
@@ -115,7 +115,7 @@ def ee_parse_label(label: str) -> ParsedLabel:
     # carries is ``71_1``, not ``§71_1``).
     if normalized.startswith("§"):
         normalized = normalized[1:].strip()
-    sort_key = default_label_sort_key(normalized)
+    sort_key = default_label_sort_key(normalized)._as_tuple()
     collision_key = normalized_label_key(normalized)
     stem, components = _ee_stem_and_components(normalized, sort_key)
     return ParsedLabel(

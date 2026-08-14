@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from typing_extensions import override
+from typing import override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import (

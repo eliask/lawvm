@@ -33,6 +33,7 @@ from lawvm.core.operation_observation import (
     ReceiptObservationRule,
     capture_operation_observation,
 )
+from lawvm.core.state_head import StateHeadCache
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 
@@ -141,6 +142,32 @@ def test_real_apply_seam_captures_replace_and_checker_qualifies() -> None:
     assert capture.check.expected_account_root is not None
     assert capture.receipt_binding.rule is None
     assert capture.receipt_binding.producer_paths == capture.receipt_binding.effective_paths
+
+
+def test_sequential_apply_reuses_exact_immutable_state_head() -> None:
+    cache = StateHeadCache()
+    first = apply_op(
+        _before(),
+        _operation(op_id="capture-cache-first"),
+        provenance=None,
+        profile=_profile(),
+        state_head_cache=cache,
+    )
+    assert first.new_state is not None
+    second = apply_op(
+        first.new_state,
+        _operation(op_id="capture-cache-second", text="latest"),
+        provenance=None,
+        profile=_profile(),
+        state_head_cache=cache,
+    )
+    assert second.operation_observation is not None
+    assert first.operation_observation is not None
+    assert (
+        first.operation_observation.snapshot.after_state_head
+        == second.operation_observation.snapshot.before_state_head
+    )
+    assert len(cache._entries) <= 2
 
 
 def test_real_apply_ir_statute_capture_qualifies_rooted_compartment() -> None:

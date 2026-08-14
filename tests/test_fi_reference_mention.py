@@ -13,7 +13,7 @@ Per AGENTS.md §15 test categories:
 Module coverage:
   - lawvm.core.reference_mention (ReferenceMention, CiteKind, CiteConfidence, etc.)
   - lawvm.finland.references.ref_mention_extractor (extraction entry points)
-  - lawvm.finland.conformance_corpus.refs.fixtures (conformance fixtures)
+  - tests.fi_conformance_corpus.refs.fixtures (conformance fixtures)
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ from lawvm.finland.references.ref_mention_extractor import (
     extract_preparatory_reference_mentions,
     extract_reference_mentions,
 )
-from lawvm.finland.conformance_corpus.refs.fixtures import (
+from tests.fi_conformance_corpus.refs.fixtures import (
     ALL_FIXTURES,
     EU_EMBEDDED_REPEAL,
     EXACT_CROSS_STATUTE,
@@ -55,7 +55,7 @@ from lawvm.finland.conformance_corpus.refs.fixtures import (
     NO_LEAK_SYNTHETIC_MARKER,
     XML_PARSE_FAILURE,
 )
-from lawvm.finland.conformance_corpus.preparatory.fixtures import FULL_CHAIN
+from tests.fi_conformance_corpus.preparatory.fixtures import FULL_CHAIN
 from lawvm.core.preparatory_reference import PreparatoryReferenceKind
 
 

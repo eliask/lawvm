@@ -83,19 +83,10 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
                     f"non-string mapping key of type {type(key).__name__} at {path}; "
                     "§1.4 requires string keys"
                 )
-            value_type = type(value)
-            # Exact builtin canonical scalars need no recursive validation.
-            # Keep float out of this bypass: floats are explicitly forbidden
-            # by §1.4 and must reach the typed rejection below.
-            if value is None or value_type is str or value_type is bool or value_type is int:
-                continue
             _reject_non_canonical(value, f"{path}.{key}")
         return
     if obj_type is list or obj_type is tuple:
         for index, value in enumerate(cast(Sequence[object], obj)):
-            value_type = type(value)
-            if value is None or value_type is str or value_type is bool or value_type is int:
-                continue
             _reject_non_canonical(value, f"{path}[{index}]")
         return
     # Preserve the original broad acceptance surface for subclasses and

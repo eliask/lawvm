@@ -24,6 +24,7 @@ from lawvm.core.canonical_intent import (
     Replace,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.compile_result import AdmissibleBindingCoverage
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.promotion_chain_carriers import (
@@ -66,6 +67,7 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
 )
 from lawvm.finland.payload_normalize import (
+    SparsePayloadSlotBinding,
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
 )
@@ -207,15 +209,17 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v9"
-    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v8"
-    assert _d(closed["projection_schema"])["adapter_version"] == "v9"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v10"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v9"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v10"
     assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
-        "fi.execution_subject_read_set.v8"
+        "fi.execution_subject_read_set.v9"
     )
     boundary_binding = _d(closed["mutation_boundary_binding"])
+    expected_projection = closed_legal_operation_projection(rop.op.lo)
+    expected_projection.setdefault("range_migration", None)
     assert boundary_binding["legal_operation_projection_hash"] == (
-        fi_composite_operation_projection_for_resolved_op(rop).selected_hash
+        canonical_json_hash(expected_projection)
     )
     assert boundary_binding["strip_root_prefix"] == [
         list(step) for step in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
@@ -501,6 +505,45 @@ def test_candidate_elaboration_projection_accepts_exact_empty_slot_assignment():
     assert _d(bundle)["selected_slot_ir"] is None
     assert _d(bundle)["sparse_slot_bindings"] == []
     assert projected == absent
+
+
+def test_candidate_elaboration_projection_projects_complete_slot_assignment():
+    rop, _address, payload = _replace_rop()
+    slot_map = SubsectionSlotMap()
+    slot_map.assign(rop.op, payload)
+    rop.slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(
+            SparsePayloadSlotBinding(
+                op_description="REPLACE section 1",
+                op_type="REPLACE",
+                target_paragraph=1,
+                target_item=None,
+                target_special=None,
+                payload_slot_index=0,
+                payload_slot_label="1",
+                op_id=rop.op_id,
+            ),
+        ),
+        used_subs=(0,),
+        unassigned_payload_slots=(),
+        binding_certificates=(
+            AdmissibleBindingCoverage(
+                slot_id=0,
+                amendment_id="1234/2020",
+                candidate_count=1,
+                admissibility="single",
+            ),
+        ),
+        binding_admissibility_by_op_id=((rop.op_id, "single"),),
+    )
+    projected = extract_closed_executable_operation(rop)
+    bundle = _d(projected["elaboration_bundle"])
+    assert _d(bundle)["selected_slot_ir"] == payload.to_jsonable_dict()
+    rows = cast("list[dict[str, Any]]", bundle["sparse_slot_bindings"])
+    assert rows[0]["op_id"] == rop.op_id
+    assert rows[0]["binding_admissibility"] == "single"
+    assert _d(rows[0]["binding_certificate"])["candidate_count"] == 1
 
 
 def test_candidate_elaboration_projection_rejects_live_slot_binding():

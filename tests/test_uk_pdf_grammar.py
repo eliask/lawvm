@@ -16,6 +16,7 @@ asserts the expected spine + legislation.gov.uk-style eIds.
 from __future__ import annotations
 
 import textwrap
+from dataclasses import replace
 
 import pytest
 
@@ -216,6 +217,40 @@ def test_enacted_stub_url() -> None:
         pdf_acquire.enacted_stub_url("ukpga/1983/38")
         == "https://www.legislation.gov.uk/ukpga/1983/38/enacted/data.xml"
     )
+
+
+def test_pdf_acquisition_carriers_reject_untyped_lanes() -> None:
+    alternative = pdf_acquire.PdfAlternative(url="https://example.test/a.pdf")
+    with pytest.raises(ValueError, match="size_bytes must be non-negative"):
+        replace(alternative, size_bytes=True)
+    with pytest.raises(ValueError, match="date must be non-empty"):
+        replace(alternative, date="")
+
+    report = pdf_acquire.PdfAcquireReport(statute_id="ukpga/1983/38")
+    with pytest.raises(TypeError, match="stored must be bool"):
+        replace(report, stored=1)
+    with pytest.raises(ValueError, match="fetched_bytes must be non-negative"):
+        replace(report, fetched_bytes=-1)
+
+    sample = pdf_acquire.PdfSampleReport(reports=[report])
+    with pytest.raises(TypeError, match="reports must be a list"):
+        replace(sample, reports=(report,))
+    with pytest.raises(TypeError, match="reports must contain"):
+        replace(sample, reports=[object()])
+
+    item = pdf_acquire.PdfWorklistItem(
+        statute_id="ukpga/1983/38",
+        alternative=alternative,
+        pdf_only=True,
+    )
+    with pytest.raises(TypeError, match="pdf_only must be bool"):
+        replace(item, pdf_only=1)
+
+    crawl = pdf_acquire.PdfCrawlReport(error_reports=[report])
+    with pytest.raises(TypeError, match="error_reports must be a list"):
+        replace(crawl, error_reports=(report,))
+    with pytest.raises(ValueError, match="worklist_total must be non-negative"):
+        replace(crawl, worklist_total=-1)
 
 
 # ---------------------------------------------------------------------------

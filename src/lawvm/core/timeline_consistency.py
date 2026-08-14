@@ -1,10 +1,8 @@
 """States-first ingestion and consistency comparison helpers."""
 
 from __future__ import annotations
-from typing_extensions import override
-
 from dataclasses import dataclass, replace as dc_replace
-from typing import Callable, Optional
+from typing import Callable, Optional, override
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Mapping, cast
 
 from lawvm.corpus_store import get_corpus_store
+from lawvm.contracts import WireValue
 from lawvm.finland.source_xml_label_policy_audit import (
     audit_source_xml_label_policies,
     summarize_label_policy_rows,
@@ -56,11 +57,16 @@ def main(args: Any) -> None:
     if isinstance(examples, list) and examples:
         print("  examples:")
         for example in examples[: int(getattr(args, "examples", 10))]:
-            policies = example.get("policies", {})
+            if not isinstance(example, Mapping):
+                raise TypeError(
+                    "source-label audit examples must remain wire mappings"
+                )
+            example_row = cast(dict[str, WireValue], example)
+            policies = example_row.get("policies", {})
             print(
                 "   - "
-                f"{example.get('statute_id')}:{example.get('sourceline')} "
-                f"{example.get('element_kind')} raw={example.get('raw_num')!r} "
+                f"{example_row.get('statute_id')}:{example_row.get('sourceline')} "
+                f"{example_row.get('element_kind')} raw={example_row.get('raw_num')!r} "
                 f"policies={policies}"
             )
 

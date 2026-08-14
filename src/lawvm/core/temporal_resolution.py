@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -159,8 +159,10 @@ class TemporalResolutionEvidence:
             )
         _reject_temporal_overrides(self.detail)
 
-    def to_diagnostic_detail(self) -> dict[str, Any]:
-        temporal_fields: dict[str, Any] = {"temporal_resolution_status": self.temporal_evidence_status}
+    def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        temporal_fields: dict[str, str] = {
+            "temporal_resolution_status": self.temporal_evidence_status
+        }
         if self.effective_date:
             temporal_fields["effective_date"] = self.effective_date
         if self.as_of:
@@ -196,7 +198,10 @@ def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
         field_name="detail",
         rule_id=TEMPORAL_RESOLUTION_DETAIL_RULE_ID,
     )
-    return freeze_mapping(detail)
+    return require_frozen_diagnostic_mapping(
+        detail,
+        path="TemporalResolutionEvidence.detail",
+    )
 
 
 def _require_non_empty_string(field_name: str, value: Any) -> None:

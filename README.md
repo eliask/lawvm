@@ -85,6 +85,7 @@ Release docs:
 - [src/lawvm/norway/](src/lawvm/norway/): Norway structured-amendment and commencement-sidecar
   frontend.
 - [src/lawvm/sweden/](src/lawvm/sweden/): Sweden source/current/official-act lane.
+- [src/lawvm/poland/](src/lawvm/poland/): source-first ELI/Sejm frontend with typed v1 amendment lowering and conservative replay.
 - [src/lawvm/tools/](src/lawvm/tools/): developer CLI surface.
 - [notes/](notes/): current public specs and architecture records.
 - [docs/](docs/): public getting-started, Open Law demo, benchmark,

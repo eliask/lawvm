@@ -66,6 +66,7 @@ from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchIncomplete,
     FiPromotionApplyBatchRejected,
     FiPromotionApplyBatchResult,
+    FiPromotionBatchRejectionCode,
     FiPromotionBatchExecutionStatus,
     finalize_fi_promotion_apply_batch,
 )
@@ -90,6 +91,7 @@ from lawvm.finland.promotion_occupancy import (
 )
 from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validation
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.pilot_candidate_account import _source_semantic_resolved_op
 from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
     FiClaimActionFamily,
@@ -1362,7 +1364,10 @@ def run_fi_promotion_shadow_batch(
         revision=request.starting_state.revision,
     )
     failures: list[FiPromotionShadowExecutionFailure] = []
+    batch_rejection_from_execution: FiPromotionApplyBatchRejected | None = None
     for binding in request.ordered_bindings:
+        occurrence_cursor = len(occurrences)
+        semantic_resolved_op = _source_semantic_resolved_op(binding.resolved_op)
         promotion_input = FiPromotionPreApplyOccupancyInput(
             member=binding.member,
             resolver_record=binding.resolver_record,
@@ -1373,7 +1378,7 @@ def run_fi_promotion_shadow_batch(
                 ApplyResolvedOpRequest(
                     state=state,
                     ctx=request.context,
-                    rop=binding.resolved_op,
+                    rop=semantic_resolved_op,
                     amendment_id=request.amendment_id,
                     replay_mode=request.replay_mode,
                     path_hint=environment.path_hint,
@@ -1389,6 +1394,24 @@ def run_fi_promotion_shadow_batch(
             )
         except Exception as error:  # noqa: BLE001 - named total-accounting boundary
             diagnostic = nfc(str(error).strip())[:400] or type(error).__name__
+            if diagnostic in {
+                "landed path state before-node disagrees with receipt",
+                "landed path state after-node disagrees with receipt",
+                "landed path state is missing its receipt hash commitment",
+            }:
+                # A forged post-apply occurrence can fail its carrier
+                # constructor before the batch finalizer receives the
+                # occurrence.  Preserve that typed contradiction as the batch
+                # rejection arm instead of letting a raw execution interruption
+                # hide the forged receipt evidence.
+                batch_rejection_from_execution = FiPromotionApplyBatchRejected(
+                    code=FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
+                    diagnostic=diagnostic,
+                    carrier_path=(
+                        f"occurrences[{binding.member.member_ordinal}]"
+                        ".landed_write_evidence"
+                    ),
+                )
             failures.append(
                 FiPromotionShadowExecutionFailure(
                     member_ordinal=binding.member.member_ordinal,
@@ -1402,16 +1425,31 @@ def run_fi_promotion_shadow_batch(
             # factual evidence in the occurrence snapshot, never a state to
             # continue folding or publish.
             break
+        if len(occurrences) == occurrence_cursor + 1:
+            # Keep the original typed resolved-op carrier as the occurrence's
+            # source witness.  The apply/frame/state identity was computed from
+            # the source-semantic projection above; the adapter's projection
+            # hash deliberately proves those carriers equivalent.
+            occurrence = occurrences[occurrence_cursor]
+            if occurrence.resolved_op != binding.resolved_op:
+                occurrences[occurrence_cursor] = dc_replace(
+                    occurrence,
+                    resolved_op=binding.resolved_op,
+                )
         apply_results.append(applied)
         state = applied.state
 
-    batch_result = finalize_fi_promotion_apply_batch(
-        execution_subject=request.execution_subject,
-        occurrence_population=request.occurrence_population,
-        resolver_evidence=request.resolver_evidence,
-        expected_batch_before=starting_snapshot,
-        occurrences=tuple(occurrences),
-        terminal_residuals=tuple(terminal_residuals),
+    batch_result = (
+        batch_rejection_from_execution
+        if batch_rejection_from_execution is not None
+        else finalize_fi_promotion_apply_batch(
+            execution_subject=request.execution_subject,
+            occurrence_population=request.occurrence_population,
+            resolver_evidence=request.resolver_evidence,
+            expected_batch_before=starting_snapshot,
+            occurrences=tuple(occurrences),
+            terminal_residuals=tuple(terminal_residuals),
+        )
     )
     artifacts = _artifacts(
         apply_results=apply_results,

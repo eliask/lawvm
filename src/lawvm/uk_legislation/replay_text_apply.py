@@ -52,6 +52,12 @@ _EXCEPT_SOURCE_SIBLING_OCCURRENCE_SELECTOR_PREFIX = (
 )
 _REFERENT_QUALIFIED_SELECTOR_PREFIX = f"TEXT_REFERENT_QUALIFIED{US}"
 _ALTERNATE_UNIQUE_SELECTOR_PREFIX = f"TEXT_ALTERNATE_UNIQUE{US}"
+UK_REPLAY_IN_DEFINITION_BEFORE_ANCHOR_TEXT_REWRITE_RULE_ID = (
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied"
+)
+UK_REPLAY_DEFINITION_ENTRY_ARTICLE_NORMALIZED_RULE_ID = (
+    "uk_replay_definition_entry_article_normalized"
+)
 
 
 class DefinitionTextRewriteResult(NamedTuple):
@@ -394,6 +400,94 @@ def _insert_uk_appropriate_place_definition_entry_text(
         "preimage_terms": tuple(entries),
     }
 
+
+def _insert_uk_appropriate_place_definition_entry_structured(
+    node: IRNode,
+    *,
+    term: str,
+    replacement: str,
+) -> tuple[IRNode, dict[str, Any]] | None:
+    """Insert an appropriate-place definition into a typed child list.
+
+    Enacted UK XML commonly preserves a ``Definition`` list as direct
+    ``paragraph`` children under the marked subsection.  The legacy helper
+    above owns the flat-text representation; this companion consumes only the
+    grafter-owned ``definition_term`` attributes and creates one new paragraph
+    at the unique alphabetical boundary.  It never flattens children or
+    derives a slot from rendered/oracle text.
+    """
+    if not term or not replacement or not node.children:
+        return None
+    entries: list[tuple[int, IRNode, str]] = []
+    for child_index, child in enumerate(node.children):
+        raw_term = str(child.attrs.get("definition_term") or "").strip()
+        if raw_term:
+            entries.append((child_index, child, " ".join(raw_term.split()).strip()))
+    if len(entries) < 2:
+        return None
+
+    normalized_term = " ".join(term.split()).strip()
+    new_key = _uk_definition_list_sort_key(normalized_term)
+    keys = [_uk_definition_list_sort_key(entry_term) for _, _, entry_term in entries]
+    if not new_key or normalized_term.casefold() in {
+        entry_term.casefold() for _, _, entry_term in entries
+    }:
+        return None
+
+    # Match the flat carrier's conservative local-boundary proof.  A prior
+    # source-authorized insertion may leave the entire list non-sorted, so
+    # require exactly one boundary rather than assuming global order.
+    boundary_candidates: list[int] = []
+    if new_key < min(keys):
+        boundary_candidates.append(0)
+    for index, (left, right) in enumerate(zip(keys, keys[1:], strict=False), start=1):
+        if left < new_key < right:
+            boundary_candidates.append(index)
+    if max(keys) < new_key:
+        boundary_candidates.append(len(entries))
+    if len(boundary_candidates) != 1:
+        return None
+
+    insertion_index = boundary_candidates[0]
+    if insertion_index < len(entries):
+        child_insert_index = entries[insertion_index][0]
+        terminal_punctuation = ";"
+        after_term = entries[insertion_index][2]
+    else:
+        child_insert_index = entries[-1][0] + 1
+        terminal_punctuation = "."
+        after_term = ""
+    entry_text = " ".join(replacement.split()).strip(" ,;.")
+    if not entry_text:
+        return None
+    entry_text = f"{entry_text}{terminal_punctuation}"
+    # Carry only the definition-item carrier facts owned by this insertion;
+    # copying a neighbouring child's attrs could smuggle its child label,
+    # ordinal, or post-child tail onto the new entry.
+    source_attrs = {
+        "source_rule_id": "uk_definition_unordered_list_item_preserved",
+        "source_tag": "ListItem",
+        "definition_term": normalized_term,
+    }
+    inserted = IRNode(
+        kind=entries[0][1].kind,
+        label=None,
+        text=entry_text,
+        attrs=source_attrs,
+    )
+    children = list(node.children)
+    children.insert(child_insert_index, inserted)
+    return dc_replace(node, children=tuple(children)), {
+        "definition_term": normalized_term,
+        "definition_entry_count": len(entries),
+        "insertion_index": insertion_index,
+        "before_term": entries[insertion_index - 1][2] if insertion_index else "",
+        "after_term": after_term,
+        "ordering_rule_id": UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
+        "preimage_terms": tuple(entry_term for _, _, entry_term in entries),
+        "carrier": "structured_definition_children",
+    }
+
 _UK_FEE_SUM_PATTERN = re.compile(
     r"£\d+(?:,\d{3})*(?:[\.·]\d{2})?\b"
     r"|\bNIL\b"
@@ -486,6 +580,58 @@ def _definition_term_pattern(
     )
 
 
+def _definition_entry_term_candidates(term: str) -> tuple[tuple[str, bool], ...]:
+    """Return exact definition terms plus a bounded article variant.
+
+    Source amendments sometimes name ``filing date`` while the enacted
+    definition carries the drafting article ``the filing date``.  The variant
+    is admitted only as a unique typed definition-entry candidate; it is not a
+    general text search fallback.
+    """
+
+    cleaned = " ".join(str(term or "").split())
+    if not cleaned:
+        return ()
+    candidates: list[tuple[str, bool]] = [(cleaned, False)]
+    for variant in _uk_definition_term_lexical_variants(cleaned):
+        candidates.append((variant, True))
+    if cleaned.casefold().startswith("the "):
+        candidates.append((cleaned[4:].strip(), True))
+    else:
+        candidates.append((f"the {cleaned}", True))
+    return tuple(dict.fromkeys(candidates))
+
+
+@lru_cache(maxsize=256)
+def _compile_definition_entry_rewrite_pattern(
+    term: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> re.Pattern[str]:
+    """Cache the bounded definition-entry rewrite grammar per typed term."""
+
+    term_pattern = _text_patch_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    return re.compile(
+        rf"""
+        (?P<prefix>(?:^|[;\.:\u2014]\s*,?\s*))
+        \s*
+        [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
+        (?:\s*\([^;]*?\))*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019]
+            (?:\s*\([^;]*?\))?)*
+        (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
+        \s+
+        (?P<predicate>{_UK_DEFINITION_PREDICATE_PATTERN})\b
+        """,
+        flags=re.I | re.S | re.X,
+    )
+
+
 def _compile_definition_entry_start_pattern(
     term: str,
     *,
@@ -504,7 +650,9 @@ def _compile_definition_entry_start_pattern(
         (?P<prefix>{prefix_pattern})
         [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
         (?:\s*\([^;]*?\))*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
         (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
         \s+
         (?:{predicate_pattern})\b
         """,
@@ -530,6 +678,8 @@ def _compile_definition_entry_range_pattern(
         (?P<prefix>{prefix_pattern})
         [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
         (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
         \s+
         (?:{predicate_pattern})\b
         .*?
@@ -642,6 +792,8 @@ def _insert_after_definition_text(
             [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
             (?P<parenthetical_translation>(?:\s*\([^;]*?\))*)
             (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
+            (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+            (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
             \s+
             (?:{_UK_DEFINITION_PREDICATE_PATTERN})\b
             """,
@@ -688,6 +840,48 @@ def _insert_after_definition_text(
         True,
         tuple(recovery_rule_ids),
     )
+
+
+def _insert_before_definition_text(
+    text: str,
+    *,
+    term: str,
+    replacement: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> tuple[str, bool]:
+    """Insert source-owned text immediately before one definition entry.
+
+    The caller proves the logical definition target and applies this helper to
+    one unique text carrier.  The prefix and predicate are bounded so a term
+    in ordinary prose or a duplicate sibling cannot authorize an insertion.
+    """
+    term_pattern = _text_patch_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    definition_pattern = re.compile(
+        rf"(?P<prefix>^|[;\.—–-]\s*|(?<!\w)\s*)"
+        rf"(?P<body>[“\"'‘]?\s*{term_pattern}\s*[”\"'’]?)"
+        # A definition may name related expressions in a bounded parenthetical
+        # before its predicate (for example ``\"Exit day\" (and related
+        # expressions) have the same meaning as ...``).  The parenthetical is
+        # part of the typed definition-entry anchor; without it the source
+        # owned before-entry selector would be downgraded to a synthetic gap
+        # even though the named entry is unique.
+        rf"(?:\s*\([^;]{{0,240}}?\))*"
+        rf"(?:\s*,\s*[^;]{{1,240}}?\s*,|\s*[,;:]?)\s+"
+        rf"(?:{_UK_DEFINITION_PREDICATE_PATTERN})\b",
+        re.I | re.S | re.X,
+    )
+    definition_matches = list(definition_pattern.finditer(text))
+    if len(definition_matches) != 1:
+        return text, False
+    insert_at = definition_matches[0].start("body")
+    joiner = "" if replacement.endswith(" ") else " "
+    new_text = f"{text[:insert_at]}{replacement}{joiner}{text[insert_at:]}"
+    return " ".join(new_text.split()).strip(), True
 
 
 def _rewrite_flat_definition_child_ordinal_text(
@@ -1013,40 +1207,31 @@ def _rewrite_definition_entry_text(
     allow_punctuation_spacing: bool,
     allow_word_punctuation_elision: bool,
 ) -> DefinitionTextRewriteResult:
-    term_pattern = _text_patch_pattern(
-        term,
-        allow_punctuation_spacing=allow_punctuation_spacing,
-        allow_word_punctuation_elision=allow_word_punctuation_elision,
-    )
-    definition_pattern = re.compile(
-        rf"""
-        (?P<prefix>(?:^|[;\.:\u2014]\s*,?\s*))
-        \s*
-        [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
-        (?:\s*\([^;]*?\))*
-        (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
-        (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
-        \s+
-        (?P<predicate>
-            means
-            |have\s+the\s+same\s+meaning\s+as
-            |has\s+the\s+same\s+meaning\s+as
-            |have\s+the\s+meaning
-            |has\s+the\s+meaning
-            |are\s+to\s+be\s+construed
-            |is\s+to\s+be\s+construed
-            |shall\s+be\s+construed
-            |includes
-        )\b
-        .*?
-        (?P<terminator>;|$)
-        """,
-        flags=re.I | re.S | re.X,
-    )
-    matches = list(definition_pattern.finditer(text))
-    if len(matches) != 1:
+    match: re.Match[str] | None = None
+    recovered_article = False
+    for candidate_term, is_recovery in _definition_entry_term_candidates(term):
+        definition_pattern = _compile_definition_entry_rewrite_pattern(
+            candidate_term,
+            allow_punctuation_spacing,
+            allow_word_punctuation_elision,
+        )
+        matches = list(definition_pattern.finditer(text))
+        if len(matches) == 1:
+            match = matches[0]
+            recovered_article = is_recovery
+            break
+    if match is None:
         return DefinitionTextRewriteResult(text, False, ())
-    match = matches[0]
+    next_definition = _UK_NEXT_DEFINITION_PATTERN.search(text, match.end())
+    if next_definition is not None:
+        entry_end = next_definition.start() + 1
+    else:
+        terminal = re.search(r";\s*$", text[match.end() :])
+        entry_end = (
+            match.end() + terminal.end()
+            if terminal is not None
+            else len(text)
+        )
     predicate = " ".join(str(match.group("predicate") or "").lower().split())
     used_shall_construed = predicate == "shall be construed"
     used_qualifier = bool(str(match.group("qualifier") or "").strip())
@@ -1062,11 +1247,11 @@ def _rewrite_definition_entry_text(
         )
         new_text = (
             f"{text[: match.start()]}{replacement_prefix}{joiner}"
-            f"{replacement}{text[match.end():]}"
+            f"{replacement}{text[entry_end:]}"
         )
     else:
-        replacement_prefix = "" if match.start() == 0 or prefix.strip() == "." else prefix
-        new_text = f"{text[: match.start()]}{replacement_prefix}{text[match.end():]}"
+        replacement_prefix = "" if match.start() == 0 else prefix
+        new_text = f"{text[: match.start()]}{replacement_prefix}{text[entry_end:]}"
     recovery_rule_ids = []
     if used_shall_construed:
         recovery_rule_ids.append("uk_replay_definition_predicate_shall_construed_normalized")
@@ -1074,6 +1259,8 @@ def _rewrite_definition_entry_text(
         recovery_rule_ids.append("uk_replay_definition_entry_qualifier_phrase_normalized")
     if used_orphan_separator:
         recovery_rule_ids.append("uk_replay_definition_entry_orphan_separator_normalized")
+    if recovered_article:
+        recovery_rule_ids.append(UK_REPLAY_DEFINITION_ENTRY_ARTICLE_NORMALIZED_RULE_ID)
     return DefinitionTextRewriteResult(
         " ".join(new_text.split()).strip(),
         True,
@@ -1522,12 +1709,83 @@ def _rewrite_anchor_in_definition_entry_text(
         allow_word_punctuation_elision=allow_word_punctuation_elision,
     )
     anchor_matches = list(re.finditer(anchor_pattern, entry_text, flags=re.I | re.S))
+    if not anchor_matches and anchor[:1] in {",", ";"}:
+        # A definition list may render a source phrase such as `, police
+        # authority` as a comma-separated quoted alias: `, " police
+        # authority "`.  The source anchor owns the punctuation and words;
+        # this bounded quote wrapper recovery preserves that ownership.
+        anchor_body = anchor[1:].strip()
+        anchor_body_pattern = _text_patch_pattern(
+            anchor_body,
+            allow_punctuation_spacing=allow_punctuation_spacing,
+            allow_word_punctuation_elision=allow_word_punctuation_elision,
+        )
+        quoted_anchor_pattern = (
+            rf"{re.escape(anchor[:1])}\s*"
+            rf"[“\"'\u2018]?\s*{anchor_body_pattern}\s*[”\"'\u2019]?"
+        )
+        anchor_matches = list(
+            re.finditer(quoted_anchor_pattern, entry_text, flags=re.I | re.S)
+        )
+        anchor_pattern = quoted_anchor_pattern
     if len(anchor_matches) != 1:
         return text, False
     anchor_match = anchor_matches[0]
     rewritten_entry = (
         entry_text[: anchor_match.start()] + replacement + entry_text[anchor_match.end() :]
     )
+    new_text = f"{text[:definition_match.start()]}{rewritten_entry}{text[definition_match.end():]}"
+    return " ".join(new_text.split()).strip(), True
+
+
+def _insert_before_anchor_in_definition_entry_text(
+    text: str,
+    *,
+    term: str,
+    anchor: str,
+    replacement: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> tuple[str, bool]:
+    """Insert source-owned text immediately before an anchor in one entry."""
+    definition_pattern = _compile_definition_entry_range_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+        predicate_pattern=_UK_DEFINITION_PREDICATE_PATTERN_WITHOUT_SHALL,
+    )
+    definition_matches = list(definition_pattern.finditer(text))
+    if len(definition_matches) != 1:
+        return text, False
+    definition_match = definition_matches[0]
+    entry_text = definition_match.group(0)
+    anchor_pattern = _text_patch_pattern(
+        anchor,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    anchor_matches = list(re.finditer(anchor_pattern, entry_text, flags=re.I | re.S))
+    if len(anchor_matches) != 1:
+        return text, False
+    anchor_match = anchor_matches[0]
+    prefix = entry_text[: anchor_match.start()]
+    suffix = entry_text[anchor_match.start() :]
+    insertion = replacement.strip()
+    if not insertion:
+        return text, False
+    before_joiner = (
+        ""
+        if prefix.endswith((" ", "\t", "\n", "\r"))
+        or insertion.startswith((",", ".", ";", ":", ")"))
+        else " "
+    )
+    after_joiner = (
+        ""
+        if insertion.endswith((" ", "\t", "\n", "\r"))
+        or suffix.startswith((" ", "\t", "\n", "\r", ",", ".", ";", ":", ")"))
+        else " "
+    )
+    rewritten_entry = f"{prefix}{before_joiner}{insertion}{after_joiner}{suffix}"
     new_text = f"{text[:definition_match.start()]}{rewritten_entry}{text[definition_match.end():]}"
     return " ".join(new_text.split()).strip(), True
 
@@ -2695,6 +2953,7 @@ class UKReplayTextApplyMixin:
         *,
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
+        allow_flat_definition_entry_parent: bool = False,
         recovery_rule_ids_out: Optional[list[str]] = None,
     ) -> tuple[IRNode, bool]:
         """Walk the subtree rooted at *node*, find *match* in text fields, and substitute.
@@ -3749,29 +4008,26 @@ class UKReplayTextApplyMixin:
             term = match[len("TEXT_BEFORE_DEFINITION_") :].strip()
             if not term:
                 return node, False
-            if node.children:
+            # The ordinary selector target must be a flat text carrier.  The
+            # only parent recovery admitted here is the executor's typed
+            # ``schedule_entry``-to-explicit-schedule fallback; it proves the
+            # logical entry and requires this opt-in bit, so a generic parent
+            # target cannot widen into a child mutation.
+            if node.children and not allow_flat_definition_entry_parent:
                 return node, False
-            full_text = " ".join(tn.text.strip() for _, tn in text_nodes if tn.text).strip()
-            if not full_text:
-                return node, False
-            term_pattern = _text_patch_pattern(
-                term,
-                allow_punctuation_spacing=allow_punctuation_spacing,
-                allow_word_punctuation_elision=allow_word_punctuation_elision,
+            rebuilt, applied = self._apply_unique_text_node_rewrite(
+                node,
+                text_nodes,
+                lambda text: _insert_before_definition_text(
+                    text,
+                    term=term,
+                    replacement=replacement,
+                    allow_punctuation_spacing=allow_punctuation_spacing,
+                    allow_word_punctuation_elision=allow_word_punctuation_elision,
+                ),
             )
-            definition_pattern = re.compile(
-                rf"(?P<prefix>^|[;\.—–-]\s*)"
-                rf"(?P<body>[“\"'‘]?\s*{term_pattern}\s*[”\"'’]?(?:\s*[,;:])?\s+)",
-                re.I | re.S,
-            )
-            definition_match = definition_pattern.search(full_text)
-            if definition_match is None:
+            if not applied:
                 return node, False
-            insert_at = definition_match.start("body")
-            joiner = "" if replacement.endswith(" ") else " "
-            new_text = f"{full_text[:insert_at]}{replacement}{joiner}{full_text[insert_at:]}"
-            rebuilt = dc_replace(node, text=" ".join(new_text.split()).strip(), children=[])
-            self._replace_node_in_statute(node, rebuilt)
             if recovery_rule_ids_out is not None:
                 recovery_rule_ids_out.append("uk_replay_before_definition_text_rewrite_applied")
             return rebuilt, True
@@ -3849,6 +4105,58 @@ class UKReplayTextApplyMixin:
                 if recovery_rule_ids_out is not None:
                     recovery_rule_ids_out.append(
                         "uk_replay_in_definition_quoted_word_delete_applied"
+                    )
+                return rebuilt, True
+
+            if len(parts) == 3 and parts[1] == "REPLACE":
+                term = parts[0].strip()
+                anchor = parts[2].strip()
+                if not term or not anchor or not replacement:
+                    return node, False
+
+                rebuilt, applied = self._apply_unique_text_node_rewrite(
+                    node,
+                    text_nodes,
+                    lambda text: _rewrite_anchor_in_definition_entry_text(
+                        text,
+                        term=term,
+                        anchor=anchor,
+                        replacement=replacement,
+                        allow_punctuation_spacing=allow_punctuation_spacing,
+                        allow_word_punctuation_elision=allow_word_punctuation_elision,
+                    ),
+                )
+                if not applied:
+                    return node, False
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        "uk_replay_in_definition_anchor_text_rewrite_applied"
+                    )
+                return rebuilt, True
+
+            if len(parts) == 3 and parts[1] == "BEFORE":
+                term = parts[0].strip()
+                anchor = parts[2].strip()
+                if not term or not anchor:
+                    return node, False
+
+                rebuilt, applied = self._apply_unique_text_node_rewrite(
+                    node,
+                    text_nodes,
+                    lambda text: _insert_before_anchor_in_definition_entry_text(
+                        text,
+                        term=term,
+                        anchor=anchor,
+                        replacement=replacement,
+                        allow_punctuation_spacing=allow_punctuation_spacing,
+                        allow_word_punctuation_elision=allow_word_punctuation_elision,
+                    ),
+                )
+                if not applied:
+                    return node, False
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        UK_REPLAY_IN_DEFINITION_BEFORE_ANCHOR_TEXT_REWRITE_RULE_ID
                     )
                 return rebuilt, True
 
@@ -4075,20 +4383,29 @@ class UKReplayTextApplyMixin:
                     )
                 return rebuilt, True
 
-            if len(text_nodes) != 1:
+            # A schedule target may contain many flattened definition text
+            # nodes.  Search them only through the source-named term and
+            # ordinal boundary, then require exactly one changed candidate;
+            # the old ``len(text_nodes) == 1`` shortcut incorrectly rejected
+            # a valid flat definition child whenever sibling definitions were
+            # present in the same schedule.
+            candidate_rewrites: list[TextNodeRewriteCandidate] = []
+            for text_path, text_node in text_nodes:
+                if not text_node.text:
+                    continue
+                new_text, changed = _rewrite_flat_definition_child_ordinal_text(
+                    text_node.text,
+                    term=term,
+                    child_label=child_label,
+                    replacement=replacement,
+                    allow_punctuation_spacing=allow_punctuation_spacing,
+                    allow_word_punctuation_elision=allow_word_punctuation_elision,
+                )
+                if changed:
+                    candidate_rewrites.append((text_path, text_node, new_text))
+            if len(candidate_rewrites) != 1:
                 return node, False
-
-            text_path, text_node = text_nodes[0]
-            new_text, changed = _rewrite_flat_definition_child_ordinal_text(
-                text_node.text or "",
-                term=term,
-                child_label=child_label,
-                replacement=replacement,
-                allow_punctuation_spacing=allow_punctuation_spacing,
-                allow_word_punctuation_elision=allow_word_punctuation_elision,
-            )
-            if not changed:
-                return node, False
+            text_path, text_node, new_text = candidate_rewrites[0]
             replacement_node = dc_replace(text_node, text=new_text)
             if not text_path:
                 self._replace_node_in_statute(text_node, replacement_node)
@@ -4331,20 +4648,60 @@ class UKReplayTextApplyMixin:
             return rebuilt, True
 
         if match.startswith("TEXT_APPROPRIATE_DEFINITION_ENTRY_"):
-            if str(node.attrs.get("source_definition_list_class") or "").lower() != "definition":
-                return node, False
             term = match[len("TEXT_APPROPRIATE_DEFINITION_ENTRY_") :].strip()
             if not term:
                 return node, False
+            # The source target may name the whole schedule while the enacted
+            # IR carries the typed Definition marker on its unique
+            # ``Definitions`` crossheading.  Select that exact marked carrier;
+            # never broaden to the first descendant or infer a slot from raw
+            # schedule text.  A direct marker remains the ordinary body-list
+            # path, while a unique marked descendant handles schedule lists.
+            marked_nodes: list[tuple[tuple[int, ...], IRNode]] = []
+
+            def _collect_marked(current: IRNode, path: tuple[int, ...]) -> None:
+                if str(current.attrs.get("source_definition_list_class") or "").lower() == "definition":
+                    marked_nodes.append((path, current))
+                    return
+                for child_index, child in enumerate(current.children):
+                    _collect_marked(child, path + (child_index,))
+
+            _collect_marked(node, ())
+            if len(marked_nodes) != 1:
+                return node, False
+            marked_path, marked_node = marked_nodes[0]
+            structured_insertion = _insert_uk_appropriate_place_definition_entry_structured(
+                marked_node,
+                term=term,
+                replacement=replacement,
+            )
+            if structured_insertion is not None:
+                rebuilt_marked, _detail = structured_insertion
+                rebuilt = (
+                    rebuilt_marked
+                    if not marked_path
+                    else self._replace_descendant_at_path(node, marked_path, rebuilt_marked)
+                )
+                self._replace_node_in_statute(node, rebuilt)
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        "uk_replay_appropriate_place_definition_entry_insert_resolved"
+                    )
+                return rebuilt, True
+            if marked_path:
+                # A marked structured carrier with no valid local boundary must
+                # not fall back to flat text, which would flatten siblings or
+                # derive an editorial placement from a rendered projection.
+                return node, False
             insertion = _insert_uk_appropriate_place_definition_entry_text(
-                node.text or "",
+                marked_node.text or "",
                 term=term,
                 replacement=replacement,
             )
             if insertion is None:
                 return node, False
             new_text, _detail = insertion
-            rebuilt = dc_replace(node, text=new_text)
+            rebuilt = dc_replace(marked_node, text=new_text)
             self._replace_node_in_statute(node, rebuilt)
             if recovery_rule_ids_out is not None:
                 recovery_rule_ids_out.append(

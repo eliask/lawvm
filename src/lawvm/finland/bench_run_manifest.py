@@ -5,9 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
-from typing import Any
 
 from lawvm.core.bench_contract import BenchStatus
+from lawvm.contracts import WireValue, to_wire_jsonable
+
+
+FINLAND_BENCH_RUN_MANIFEST_SCHEMA = "lawvm.finland_bench_manifest.v2"
+FINLAND_BENCH_RUN_MANIFEST_RULE_ID = "fi.bench.run_manifest.v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,19 +52,22 @@ class FinlandBenchRunDisposition:
         if not self.commensurability_status.strip():
             raise ValueError("commensurability_status must be non-empty")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "unit_id": self.unit_id,
-            "amendment_count": self.amendment_count,
-            "bench_status": self.bench_status.value,
-            "raw_status": self.raw_status,
-            "structural_similarity": self.structural_similarity,
-            "text_similarity": self.text_similarity,
-            "elapsed_seconds": self.elapsed_seconds,
-            "replay_elapsed_seconds": self.replay_elapsed_seconds,
-            "commensurability_status": self.commensurability_status,
-            "commensurability_proof_id": self.commensurability_proof_id,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "unit_id": self.unit_id,
+                "amendment_count": self.amendment_count,
+                "bench_status": self.bench_status.value,
+                "raw_status": self.raw_status,
+                "structural_similarity": self.structural_similarity,
+                "text_similarity": self.text_similarity,
+                "elapsed_seconds": self.elapsed_seconds,
+                "replay_elapsed_seconds": self.replay_elapsed_seconds,
+                "commensurability_status": self.commensurability_status,
+                "commensurability_proof_id": self.commensurability_proof_id,
+            },
+            path="FinlandBenchRunDisposition",
+        )
 
 
 def _sha256_file(path: Path) -> str:
@@ -133,23 +140,33 @@ class FinlandBenchRunManifest:
         if len(unit_ids) != len(set(unit_ids)):
             raise ValueError("benchmark manifest contains duplicate unit IDs")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema": "lawvm.finland_bench_manifest.v2",
-            "rule_id": "fi.bench.run_manifest.v2",
-            "label": self.label,
-            "timestamp": self.timestamp,
-            "mode": self.mode,
-            "language": self.language,
-            "corpus_path": self.corpus_path,
-            "selection_as_of": self.selection_as_of,
-            "corpus_sha256": self.corpus_sha256,
-            "lock_sha256": self.lock_sha256,
-            "source_archive_path": self.source_archive_path,
-            "source_archive_fingerprint": self.source_archive_fingerprint,
-            "unit_count": len(self.dispositions),
-            "dispositions": [row.to_dict() for row in self.dispositions],
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "schema": FINLAND_BENCH_RUN_MANIFEST_SCHEMA,
+                "rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
+                "label": self.label,
+                "timestamp": self.timestamp,
+                "mode": self.mode,
+                "language": self.language,
+                "corpus_path": self.corpus_path,
+                "selection_as_of": self.selection_as_of,
+                "corpus_sha256": self.corpus_sha256,
+                "lock_sha256": self.lock_sha256,
+                "source_archive_path": self.source_archive_path,
+                "source_archive_fingerprint": self.source_archive_fingerprint,
+                "unit_count": len(self.dispositions),
+                "dispositions": [row.to_dict() for row in self.dispositions],
+            },
+            path="FinlandBenchRunManifest",
+        )
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode to a mapping")
+    return encoded
 
 
 def build_finland_bench_run_manifest(
@@ -185,6 +202,8 @@ def build_finland_bench_run_manifest(
 
 
 __all__ = (
+    "FINLAND_BENCH_RUN_MANIFEST_RULE_ID",
+    "FINLAND_BENCH_RUN_MANIFEST_SCHEMA",
     "FinlandBenchRunDisposition",
     "FinlandBenchRunManifest",
     "build_finland_bench_run_manifest",

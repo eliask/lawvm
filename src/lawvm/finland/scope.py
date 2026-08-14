@@ -756,7 +756,10 @@ def _unique_section_chapter(
 ) -> str | None:
     if chapter_section_index is None:
         chapter_section_index = _chapter_section_index(master)
-    chapters = chapter_section_index.section_chapters(section_label, part_label=part_label)
+    chapters = chapter_section_index.section_chapters(
+        section_label,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
@@ -775,8 +778,7 @@ def infer_letter_suffix_section_chapter_from_stem_host(
         if chapter_section_index.section_chapters(section_norm, part_label=part_label):
             return None
     else:
-        find_section_path = getattr(master, "find_section_path", None)
-        if callable(find_section_path) and find_section_path(section_norm, None, part_label) is not None:
+        if master.find_section_path(section_norm, None, part_label) is not None:
             return None
     stem_match = re.fullmatch(r"(\d+)([a-z])", section_norm, flags=re.I)
     if stem_match is None:
@@ -880,7 +882,10 @@ def _unique_base_section_chapter(
     base_norm = match.group(1)
     if chapter_section_index is None:
         chapter_section_index = _chapter_section_index(master)
-    chapters = chapter_section_index.section_chapters(base_norm, part_label=part_label)
+    chapters = chapter_section_index.section_chapters(
+        base_norm,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
@@ -1972,15 +1977,18 @@ def source_targets_plain_subsection_moment(text: str, target_paragraph: int) -> 
 
 
 @lru_cache(maxsize=512)
-def _johtolause_explicitly_binds_chapter_section(johto: str, chapter: str, section: str) -> bool:
-    """Return the typed scope prefilter result for one source/query triple.
+def _johtolause_explicitly_binds_chapter_section(
+    johto: str,
+    chapter: str,
+    section: str,
+) -> bool:
+    """Return a pure prefilter result for one source/query triple.
 
-    The predicate is pure over its normalized source witness and labels.  Scope
-    recovery asks the same `(johto, chapter, section)` combinations repeatedly
-    while elaborating one amendment group, so a bounded cache avoids rebuilding
-    the same parametrized regexes and rescanning the same text.  This remains a
-    prefilter only; typed scope carriers and replay validation still own the
-    legal decision.
+    Scope recovery asks the same normalized clause and labels repeatedly while
+    elaborating one amendment group.  This bounded cache avoids rebuilding the
+    same parametrized regexes and rescanning the same text.  The result remains
+    a prefilter only; typed scope carriers and replay validation own the legal
+    decision.
     """
     def _chapter_pat(label: str) -> str:
         norm = _norm_num_token(str(label))
@@ -2493,11 +2501,8 @@ def assign_chapter_scope_from_johtolause(
                         or paragraph_value
                         or facet in {"intro", "heading"}
                     ):
-                        find_section_path = getattr(master, "find_section_path", None)
-                        live_path = (
-                            find_section_path(section_norm, None, part_label)
-                            if callable(find_section_path)
-                            else None
+                        live_path = master.find_section_path(
+                            section_norm, None, part_label
                         )
                         live_chapter = (
                             next((label for kind, label in live_path if kind == "chapter"), None)
@@ -2931,6 +2936,17 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
             continue
         lo_prov = provenance_from_witness_and_tags(lo.witness_rule_id, lo.provenance_tags)
         if not _is_jolloin_renumber_operation(lo, lo_prov):
+            continue
+        existing_scope = lo_scope_confidence(lo)
+        if (
+            existing_scope is not None
+            and existing_scope.source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
+        ):
+            # The immutable base/descendant proof is the identity waist.  A
+            # companion insert with no source or group identity is only a
+            # lower-confidence carry-forward candidate; it must not overwrite
+            # the proved historical chapter merely because another synthetic
+            # same-label insert happens to occur later in the operation list.
             continue
         if source_counts.get((lo.source, lo.group_id), 0) != 1:
             continue

@@ -637,6 +637,7 @@ def summarize_uk_effect(
     )
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=extracted_tag or "",
         extracted_text=extracted_text,
@@ -1507,7 +1508,7 @@ def _effect_report_row_jsonable(
     source_acquisition_rejections = _blocking_rows(source_acquisition_observations)
     lowering_observations = tuple(summary.lowering_rejections)
     lowering_rejections = _blocking_rows(lowering_observations)
-    execution_authorization: dict[str, Any] = {}
+    execution_authorization: Mapping[str, Any] = {}
     owner_phase = (
         summary.manual_compile_owner_phase
         or uk_phase_owner_for_manual_frontier(

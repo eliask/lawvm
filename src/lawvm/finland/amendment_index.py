@@ -36,6 +36,7 @@ from lawvm.finland.citation_routing import johtolause_cited_target_ids
 from lawvm.finland.fi_dates import parse_fi_day_month_year
 from lawvm.finland.metadata import _statute_issue_date, get_johtolause
 from lawvm.finland.vts import extract_voimaantulo_repeals
+from lawvm.finland.source_formula import finlex_repeal_has_operative_cue
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 # Pattern for /akn/fi/act/statute-consolidated/YEAR/NUMBER...
@@ -232,7 +233,7 @@ def _extract_explicit_cross_statute_vts_parents(
         seen_texts.add(text)
         lower = text.lower()
         is_relevant = (
-            "kumotaan" in lower
+            finlex_repeal_has_operative_cue(text)
             or ("jää" in lower and "lukuun ottamatta" in lower and "voimaan" in lower)
         )
         if not is_relevant:

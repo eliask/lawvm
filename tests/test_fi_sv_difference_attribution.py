@@ -48,6 +48,29 @@ def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> No
     assert row.to_dict()["cause"] == "SV_PAYLOAD_BINDING_GAP"
 
 
+def test_source_pair_contradiction_owns_payload_missing_terminal() -> None:
+    """A typed FI/SV source contradiction outranks its payload-gap consequence."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1988/460",
+            address="section:4",
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+            source_pathology_codes=("SOURCE.EXPRESSION_PAIR_CONTRADICTION",),
+        ),
+        events=(
+            {
+                "kind": "facet_removed",
+                "semantic_path": ["section:4", "heading"],
+                "left_text": "Budgeten och dess verkställighet",
+                "right_text": "",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+
+
 def test_attribution_output_rejects_source_shaped_structural_address() -> None:
     with pytest.raises(ValueError, match="canonical structural labels"):
         SvDifferenceAttribution(
@@ -625,6 +648,41 @@ def test_timeline_authority_witness_beats_pair_shape_for_structure() -> None:
     )
 
     assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+
+
+def test_typed_payload_free_repeal_witness_owns_tombstone_presentation() -> None:
+    instrument = SourceInstrumentRef(instrument_id="2011/535", effective="2012-01-01")
+    repeal = EffectRef(
+        effect_id="effect-repeal-16",
+        source_instrument=instrument,
+        target_statute="2002/197",
+        target_address=LegalAddress(
+            path=(("chapter", "3"), ("section", "16")),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="repeal-16",
+            rule_id="fi.legal_operation.repeal_effect_declaration",
+        ),
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2002/197",
+            address="chapter:3/section:16",
+            source_pathology_codes=("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",),
+            source_effect_witnesses=(repeal,),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:16"],
+                "left_text": "",
+                "right_text": "16 §",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
 
 
 def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:

@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, Optional, cast
 
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.payload_surface import TargetUnitKind
@@ -21,6 +26,7 @@ from lawvm.finland.ops import (
     ScopeConfidence,
 )
 from lawvm.finland.target_selector_facades import fi_section_target
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
     UncoveredRecoveryGuards,
@@ -155,6 +161,7 @@ class UncoveredRopDraft:
     cross_ir: IRNode | None = None
     move_clause_target_unit_kind: TargetUnitKind | None = None
     scope_confidence: ScopeConfidence | None = None
+    target_version_binding: TargetVersionRecoveryBinding | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +212,11 @@ def build_uncovered_rop(
             "uncovered-body recovery only mints INSERT/REPLACE neutral operations; "
             f"got op_type={draft.op_type!r} op_id={draft.op_id!r}"
         )
+    target_version_dependency = (
+        draft.target_version_binding.dependency_for(target_address)
+        if draft.target_version_binding is not None
+        else None
+    )
     # Recovery is a named lowering lane, not an anonymous late-waist shell.
     # Mint the neutral operation at the same seam as parsed producers so the
     # scope-totality audit can compare source-owned target identity to the
@@ -220,6 +232,7 @@ def build_uncovered_rop(
         group_id=f"finland-johto:{amendment_id}",
         witness_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
         scope_confidence=draft.scope_confidence,
+        target_version_dependency=target_version_dependency,
     )
     am_op = AmendmentOp(
         op_id=draft.op_id,
@@ -230,6 +243,11 @@ def build_uncovered_rop(
             part=draft.target_part,
         ),
         source_statute=amendment_id,
+        target_version_statute_id=(
+            draft.target_version_binding.cited_statute_id
+            if draft.target_version_binding is not None
+            else None
+        ),
         scope_confidence=draft.scope_confidence,
         move_clause_target_unit_kind=draft.move_clause_target_unit_kind,
         # M2: stamp the recognizer directly (replaces the deleted

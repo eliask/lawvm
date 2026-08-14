@@ -33,9 +33,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict
+from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict, cast
 
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.invariant_profiles import TimelineInvariantFamily
 from lawvm.core.statute_facets import is_statute_title_address
@@ -49,6 +50,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import (
@@ -1838,30 +1840,44 @@ def check_all_timeline_invariants_typed(
     return filtered
 
 
-def timeline_invariant_violation_row(violation: TimelineInvariantViolation) -> dict[str, Any]:
-    """Serialize a typed violation for evidence and bench diagnostic surfaces."""
-    row = {
+def timeline_invariant_violation_row(
+    violation: TimelineInvariantViolation,
+) -> dict[str, WireValue]:
+    """Serialize a typed violation at the exact evidence/bench wire boundary.
+
+    ``TimelineInvariantViolation.detail`` is an immutable phase-local mapping,
+    but it may still contain tuple carriers or registered frozen mappings.  The
+    row is a persisted/projection surface, so encode the complete mapping
+    rather than relying on a ``repr`` or leaking Python container shape.
+    """
+    row: dict[str, object] = {
         "kind": violation.kind,
         "section_label": violation.section_label,
         "address_path": violation.address_path,
         "message": violation.message,
     }
     row.update(dict(violation.detail))
-    return row
+    encoded = to_wire_jsonable(row, path="timeline_invariant_violation_row")
+    if type(encoded) is not dict:
+        raise TypeError("timeline_invariant_violation_row must encode to a mapping")
+    return encoded
 
 
 def collect_apply_phase_shadow_paths(
-    findings: Sequence[Any],
+    findings: Sequence[Mapping[str, Any] | Finding],
 ) -> frozenset[str]:
     """Collect descendant paths already witnessed by apply-phase transition detectors."""
     paths: set[str] = set()
     for finding in findings:
         if isinstance(finding, Mapping):
-            kind = str(finding.get("kind") or "")
-            detail = finding.get("detail") or {}
+            mapping_finding = cast(Mapping[str, Any], finding)
+            kind = str(mapping_finding.get("kind") or "")
+            detail = mapping_finding.get("detail") or {}
+        elif isinstance(finding, Finding):
+            kind = finding.kind
+            detail = finding.detail
         else:
-            kind = str(getattr(finding, "kind", "") or "")
-            detail = getattr(finding, "detail", None) or {}
+            continue
         if kind != "REPLAY.TRANSITION_DETECTOR":
             continue
         if not isinstance(detail, Mapping):

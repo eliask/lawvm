@@ -315,10 +315,13 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             terminals=terminal_account,
         )
         request.signals.elaboration_observations.extend(
-            row.to_observation() for row in terminal_account
+            cast(dict[str, object], row.to_observation()) for row in terminal_account
         )
         request.signals.elaboration_observations.append(
-            terminal_coverage.to_observation(source_statute=request.parent_id)
+            cast(
+                dict[str, object],
+                terminal_coverage.to_observation(source_statute=request.parent_id),
+            )
         )
         products = replace(
             products,
@@ -393,19 +396,18 @@ def _project_final_cross_act_commencement_changes(
                 blocking=not disposition.accepted,
             )
         )
-    source_effects, relations, lifecycle_events = (
-        build_finland_effect_lifecycle(
-            target_statute=request.parent_id,
-            canonical_ops=canonical_ops,
-            temporal_events=tuple(request.signals.temporal_events),
-            lifecycle_overrides=tuple(disposition_overrides),
-            known_source_effects=tuple(request.signals.source_effects),
-            canonical_op_stages=tuple(
-                request.signals.canonical_op_stages
-            ),
-            mutation_events=tuple(request.signals.mutation_events),
-        )
+    lifecycle_projection = build_finland_effect_lifecycle(
+        target_statute=request.parent_id,
+        canonical_ops=canonical_ops,
+        temporal_events=tuple(request.signals.temporal_events),
+        lifecycle_overrides=tuple(disposition_overrides),
+        known_source_effects=tuple(request.signals.source_effects),
+        canonical_op_stages=tuple(request.signals.canonical_op_stages),
+        mutation_events=tuple(request.signals.mutation_events),
     )
+    source_effects = lifecycle_projection.source_effects
+    relations = lifecycle_projection.relations
+    lifecycle_events = lifecycle_projection.lifecycle_events
     append_unique_effect_refs(
         request.signals.source_effects,
         source_effects,

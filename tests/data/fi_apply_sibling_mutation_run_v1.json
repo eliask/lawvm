@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_structure_ops.py",
-  "kernel_source_sha256": "9d84e0c9a728088e3814f88b39c0c370506385a5ac131d9fed63318c58d14a0c",
+  "kernel_source_sha256": "adaf539faafe5e2cd214dc7c61af024debb816fbe2131e61053d68fad2db3c45",
   "manual_frontier_rows": [
     "fi_apply_precedence_reversal",
     "fi_apply_receipt_or_coverage_omission"
@@ -30,7 +30,7 @@
       ],
       "meaning": "drop an unstated live subsection tail during sparse section replace",
       "mutant_id": "fi_apply_sibling_drop",
-      "source_sha256": "252c429fc07f3350853e84af71126a7413364426724be2427eb009e9d5f4923a",
+      "source_sha256": "b9a437d89e4d9e3cdc75f85e2252e678bd2e6a1c44e7de831fcf7e3876c9b8bc",
       "uniquely_killed": true,
       "witnesses": [
         {

@@ -21,6 +21,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Literal, Optional
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
 from lawvm.core.ir import LegalOperation as _LegalOperation
@@ -224,7 +225,7 @@ def classify_apply_dispatch_lane(rop: ResolvedOp | None) -> ApplyDispatchLane | 
     return "legacy_strict_only"
 
 
-def apply_intent_lane_summary() -> dict[str, object]:
+def apply_intent_lane_summary() -> dict[str, WireValue]:
     """Machine-readable catalog of Finland apply granularity lanes."""
     by_granularity: dict[str, list[dict[str, str]]] = {}
     for lane in APPLY_INTENT_LANES:
@@ -235,13 +236,17 @@ def apply_intent_lane_summary() -> dict[str, object]:
                 "symbol": lane.symbol,
             }
         )
-    return {
+    payload = {
         "catalog_kind": "finland_apply_intent_lanes",
         "lane_count": len(APPLY_INTENT_LANES),
         "typed_intent_helpers": list(TYPED_INTENT_HELPERS),
         "legacy_dispatch_fallback_kind": LEGACY_DISPATCH_FALLBACK_KIND,
         "lanes_by_granularity": by_granularity,
     }
+    encoded = to_wire_jsonable(payload, path="apply_intent_lane_summary")
+    if not isinstance(encoded, dict):
+        raise TypeError("apply_intent_lane_summary must encode as a mapping")
+    return encoded
 
 
 def _dispatch_apply_intent_with_prepared_section_attempt(

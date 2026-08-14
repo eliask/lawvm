@@ -459,6 +459,23 @@ def _has_effect_after_oracle_cutoff(evidence: SvDifferenceEvidence) -> bool:
     return False
 
 
+def _has_payload_free_repeal_effect(evidence: SvDifferenceEvidence) -> bool:
+    """Return whether the exact event has a typed FI repeal witness.
+
+    Repeals are legal-state effects but carry no Swedish replacement payload.
+    Their source-effect witness therefore survives outside the payload terminal
+    account.  This helper consumes only that typed carrier; it never inspects
+    rendered text or promotes the comparison witness into replay authority.
+    """
+
+    return any(
+        effect.source_provision is not None
+        and effect.source_provision.rule_id
+        == "fi.legal_operation.repeal_effect_declaration"
+        for effect in evidence.source_effect_witnesses
+    )
+
+
 def _cause_from_source_pathology(
     codes: tuple[str, ...],
     *,
@@ -639,6 +656,27 @@ def _classify_event(
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if correction in {"corrigendum", "official_corrigendum"}:
         return SvDifferenceCause.SV_OFFICIAL_CORRIGENDUM_MISSING
+    # A paired-expression contradiction is the source-level proof that the
+    # Finnish operation expression has no corresponding Swedish payload for
+    # this exact section.  It therefore explains a downstream
+    # ``BLOCKED_PAYLOAD_MISSING`` terminal; do not misreport that consequence
+    # as a Swedish payload-binding defect.
+    if any(
+        "EXPRESSION_PAIR_CONTRADICTION" in code.upper()
+        for code in evidence.source_pathology_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+    if _has_payload_free_repeal_effect(evidence) and event.kind.strip().lower() in {
+        "unit_missing_left",
+        "unit_missing_right",
+        "empty_oracle_shell",
+        "editorial_repeal_notice",
+    }:
+        # The FI state has a typed repeal at this exact address, while the SV
+        # comparison surface still exposes a shell or body.  This is a
+        # presentation/comparison divergence, not an FI timeline gap and not
+        # permission to synthesize a Swedish operation.
+        return SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause

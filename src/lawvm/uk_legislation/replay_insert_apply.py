@@ -45,6 +45,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
 from lawvm.uk_legislation.replay_target_lookup import (
     _uk_node_in_target_root,
     _uk_statute_is_eur_metadata,
+    uk_target_lookup_root,
 )
 from lawvm.uk_legislation.target_anchors import _body_target_eid_suffixes, uk_match_kind_label
 from lawvm.uk_legislation.source_definition_structural_insert import (
@@ -205,7 +206,21 @@ class _InsertReplaySelf(Protocol):
         eid: str,
         *,
         allow_sequence_match: bool = True,
+        root: str | None = None,
     ) -> NodeLookupResult: ...
+
+    def _cached_exact_eid_lookup(self, eid: str) -> NodeLookupResult: ...
+
+    def _cached_suffix_eid_lookup(self, eid: str) -> NodeLookupResult: ...
+
+    def _cached_eid_search_lookup(
+        self,
+        eid: str,
+        *,
+        allow_sequence_match: bool,
+    ) -> NodeLookupResult | None: ...
+
+    def _node_root_for_lookup(self, node: IRNode) -> str | None: ...
 
     def _log(self, message: str) -> None: ...
 
@@ -1053,7 +1068,7 @@ class UKReplayInsertApplyMixin:
                 inserted_crossheading_identity=identity_key,
                 identity_crosswalk={
                     "source_target_ref": str(attrs.get("target_ref") or ""),
-                    "target_address": str(target),
+                    "target_address": legal_address_identity_token(target),
                     "target_eid": str(
                         target_node.attrs.get("eId") or target_node.attrs.get("id") or ""
                     ),
@@ -1137,13 +1152,29 @@ class UKReplayInsertApplyMixin:
             """
 
             nonlocal anchor_root_mismatch_reported
-            result = self._find_node_and_parent_statute(eid)
-            if result.node is None or _uk_node_in_target_root(
+            result = self._find_node_and_parent_statute(
+                eid,
+                root=uk_target_lookup_root(target),
+            )
+            if result.node is not None and _uk_node_in_target_root(
                 self.statute,
                 target,
                 result.node,
             ):
                 return result
+            if result.node is None:
+                # The unscoped probe is observation-only: it can explain why
+                # an anchor was withheld, but its node is never returned as a
+                # replay parent.  This keeps the mismatch visible without
+                # reintroducing a cross-compartment authority path.
+                global_result = self._find_node_and_parent_statute(eid)
+                if global_result.node is None or _uk_node_in_target_root(
+                    self.statute,
+                    target,
+                    global_result.node,
+                ):
+                    return result
+                result = global_result
             if not anchor_root_mismatch_reported:
                 anchor_root_mismatch_reported = True
                 _append_uk_replay_adjudication(
@@ -1378,7 +1409,10 @@ class UKReplayInsertApplyMixin:
 
         if "-" in target_eid:
             parent_eid = "-".join(target_eid.split("-")[:-1])
-            p_node, _, _ = self._find_node_and_parent_statute(parent_eid)
+            p_node, _, _ = self._find_node_and_parent_statute(
+                parent_eid,
+                root=uk_target_lookup_root(parent_addr or target),
+            )
             # Defense-in-depth against a §1.1 silent target hijack: the
             # EID-derived parent lookup uses sequence-token matching, which
             # collapses a section-level eId like ``section-75b`` onto a
@@ -1737,8 +1771,55 @@ class UKReplayInsertApplyMixin:
         eid: str,
         *,
         allow_sequence_match: bool = True,
+        root: str | None = None,
     ) -> NodeLookupResult:
         replay = _insert_replay_self(self)
+        if root is not None:
+            def _candidate_in_root(node: IRNode) -> bool:
+                return replay._node_root_for_lookup(node) == root
+
+            # Keep the warm global indexes on the common path.  A global EID
+            # hit is only a candidate: its physical path must prove the
+            # requested compartment before it can be returned.  Ambiguous or
+            # cross-root hits fall through to a root-local walk below.
+            cached_node, cached_parent, cached_idx = replay._cached_exact_eid_lookup(eid)
+            if cached_node is not None and _candidate_in_root(cached_node):
+                return NodeLookupResult(node=cached_node, parent=cached_parent, index=cached_idx)
+            suffix_node, suffix_parent, suffix_idx = replay._cached_suffix_eid_lookup(eid)
+            if suffix_node is not None and _candidate_in_root(suffix_node):
+                return NodeLookupResult(node=suffix_node, parent=suffix_parent, index=suffix_idx)
+            cached_search = replay._cached_eid_search_lookup(
+                eid,
+                allow_sequence_match=allow_sequence_match,
+            )
+            if cached_search is not None and cached_search.node is not None and _candidate_in_root(cached_search.node):
+                return cached_search
+            if root == "body":
+                if self.statute.body.attrs.get("eId") == eid or self.statute.body.attrs.get("id") == eid:
+                    return NodeLookupResult(node=self.statute.body, parent=None, index=None)
+                node, parent, idx = self._find_node_and_parent(
+                    self.statute.body,
+                    eid,
+                    allow_sequence_match=allow_sequence_match,
+                )
+                return NodeLookupResult(node=node, parent=parent, index=idx)
+            if root == "supplements":
+                for supplement_idx, supplement in enumerate(self.statute.supplements):
+                    if supplement.attrs.get("eId") == eid or supplement.attrs.get("id") == eid:
+                        return NodeLookupResult(
+                            node=supplement,
+                            parent=None,
+                            index=supplement_idx,
+                        )
+                    node, parent, idx = self._find_node_and_parent(
+                        supplement,
+                        eid,
+                        allow_sequence_match=allow_sequence_match,
+                    )
+                    if node is not None:
+                        return NodeLookupResult(node=node, parent=parent, index=idx)
+                return _MISSING_NODE_LOOKUP
+            return _MISSING_NODE_LOOKUP
         cached_node, cached_parent, cached_idx = replay._cached_exact_eid_lookup(eid)
         if cached_node is not None:
             return NodeLookupResult(node=cached_node, parent=cached_parent, index=cached_idx)

@@ -42,7 +42,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from lawvm.finland.conformance_corpus.he_projection.fixtures import (
+from tests.fi_conformance_corpus.he_projection.fixtures import (
     FULL_AKN_HE,
     PDF_WRAPPER_HE,
 )

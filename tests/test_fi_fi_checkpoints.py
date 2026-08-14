@@ -108,6 +108,9 @@ def test_checkpoint_collector_captures_exact_oracle_roots_and_binds_transition()
     assert len(captures) == 1
     capture = captures[0]
     assert capture.oracle_manifestation_id == "sha256:oracle-manifestation"
+    capture_row = capture.to_dict()
+    assert capture_row["step_index"] == 0
+    assert capture_row["replay_authorized"] is False
     bound = capture.bind(
         operation_occurrence_id="fi-fi-operation:one",
         event_ids=("fi-fi-event:one",),
@@ -149,6 +152,12 @@ def test_checkpoint_collector_keeps_missing_pit_as_typed_residual() -> None:
         "oracle_checkpoint_roots",
         "oracle_manifestation",
     )
+    residual_row = residuals[0].to_dict()
+    assert residual_row["missing_proofs"] == [
+        "oracle_checkpoint_roots",
+        "oracle_manifestation",
+    ]
+    assert residual_row["replay_authorized"] is False
 
 
 def test_checkpoint_collector_requires_authoritative_snapshot() -> None:

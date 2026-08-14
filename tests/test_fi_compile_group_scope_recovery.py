@@ -13,6 +13,9 @@ from lawvm.finland.compile_group_scope_recovery import (
     resolve_compile_group_scope_recovery as _resolve_compile_group_scope_recovery,
     resolve_compile_group_scope_recovery,
 )
+from lawvm.finland.frontend_compile import (
+    _infer_flat_reinstated_section_scope_from_base,
+)
 from lawvm.finland.ops import (
     OpType,
     AmendmentOp,
@@ -138,6 +141,61 @@ def test_normalization_reuses_exact_source_body_part_scope_completion(
         )
     )
     source_model = AmendmentSourceModel.from_tree(tree, source_ref="2000/1")
+    phase = frontend_compile_module.normalize_and_compile_ops(
+        "muutetaan 5 luvun 53 § seuraavasti: muutetaan 5 luvun 53 § seuraavasti:",
+        tree,
+        master,
+        "2000/1",
+        "",
+        False,
+        source_model=source_model,
+    )
+
+    assert len(phase.output) == 1
+    assert phase.output[0].target_cols.target_part == "2"
+    assert phase.output[0].target_cols.target_chapter == "5"
+
+
+def test_source_body_part_scope_completion_cache_reuses_exact_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The call-local scope cache reuses one exact typed query."""
+    tree = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><part><num>II OSA</num><chapter><num>5 luku</num>
+            <section><num>53 §</num></section>
+          </chapter></part></body>
+        </act>
+        """
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="5",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="53"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    source_model = AmendmentSourceModel.from_tree(tree, source_ref="2000/1")
+    op = AmendmentOp(
+        op_id="insert_53",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="53",
+        target_chapter="5",
+        source_statute="2000/1",
+    )
     original = AmendmentSourceModel.body_section_wrapper_scope
     calls = 0
 
@@ -151,25 +209,80 @@ def test_normalization_reuses_exact_source_body_part_scope_completion(
         calls += 1
         return original(self, target_norm, target_chapter=target_chapter)
 
-    monkeypatch.setattr(
-        AmendmentSourceModel,
-        "body_section_wrapper_scope",
-        wrapped,
+    monkeypatch.setattr(AmendmentSourceModel, "body_section_wrapper_scope", wrapped)
+
+    def query_twice() -> tuple[object, object]:
+        def query() -> object:
+            return frontend_compile_module._source_body_part_scope_completion(
+                op=op,
+                muutos_tree=tree,
+                source_model=source_model,
+                master=master,
+            )
+
+        return query(), query()
+
+    run = frontend_compile_module.with_flat_body_scope_inference_cache(query_twice)
+    first, second = run()
+
+    assert first == second
+    assert calls == 1
+
+
+def test_part_omitted_reinstatement_citation_preserves_operation_part_scope() -> None:
+    """A chapter citation without a part is not a root-level conflict."""
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="17",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="163"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
     )
-    phase = frontend_compile_module.normalize_and_compile_ops(
-        "muutetaan 5 luvun 53 § seuraavasti: muutetaan 5 luvun 53 § seuraavasti:",
-        tree,
-        master,
-        "2000/1",
-        "",
-        False,
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><part><num>II osa</num>
+            <section><num>163 §</num><content><p>new 163</p></content></section>
+          </part></body>
+        </act>
+        """
+    )
+    source_model = AmendmentSourceModel.from_tree(source, source_ref="2002/971")
+    op = AmendmentOp(
+        op_id="insert_163",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="163",
+        target_part="2",
+        source_statute="2002/971",
+    )
+    scope = _infer_flat_reinstated_section_scope_from_base(
+        op=op,
+        muutos_tree=source,
+        master=master,
+        base_ir=master.ir,
+        johto=(
+            "lisätään lakiin siitä lailla 915/2001 kumotun 163 §:n "
+            "tilalle uusi 163 § seuraavasti:"
+        ),
+        amendment_id="2002/971",
+        parent_id="1993/1501",
         source_model=source_model,
     )
 
-    assert calls == 1
-    assert len(phase.output) == 1
-    assert phase.output[0].target_cols.target_part == "2"
-    assert phase.output[0].target_cols.target_chapter == "5"
+    assert scope == ("2", "17")
 
 
 @pytest.mark.parametrize(

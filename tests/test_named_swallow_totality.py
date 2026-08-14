@@ -39,12 +39,13 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from lawvm.core.named_swallow import (
     NAMED_SWALLOW_FINDING_KIND,
+    NamedSwallowFindingDetail,
     NamedSwallowNonEmittingSinkError,
     build_named_swallow_finding,
     log_emitter,
@@ -446,6 +447,53 @@ def test_named_swallow_re_raises_programming_bugs() -> None:
                 raise exc_class("boom")
     # No Finding emitted for programming bugs — they surface to the developer.
     assert sink == []
+
+
+def test_named_swallow_detail_is_typed_before_legacy_projection() -> None:
+    """The fail-loud diagnostic carrier validates fields and optional context."""
+    detail = NamedSwallowFindingDetail(
+        message="failure",
+        rule_id="rule-1",
+        exception_type="ValueError",
+        exception_message="boom",
+        clause_text="clause",
+        op_id="op-1",
+        source_artifact="source.xml",
+        jurisdiction="fi",
+    )
+    assert not hasattr(detail, "__dict__")
+    assert detail.to_jsonable()["op_id"] == "op-1"
+    minimal = NamedSwallowFindingDetail(
+        message="failure",
+        rule_id="rule-1",
+        exception_type="ValueError",
+        exception_message="boom",
+        clause_text="clause",
+    )
+    assert minimal.to_jsonable() == {
+        "message": "failure",
+        "rule_id": "rule-1",
+        "exception_type": "ValueError",
+        "exception_message": "boom",
+        "clause_text": "clause",
+    }
+    with pytest.raises(ValueError, match="rule_id must be non-empty"):
+        NamedSwallowFindingDetail(
+            message="failure",
+            rule_id="",
+            exception_type="ValueError",
+            exception_message="boom",
+            clause_text="clause",
+        )
+    with pytest.raises(TypeError, match="jurisdiction must be a string or None"):
+        NamedSwallowFindingDetail(
+            message="failure",
+            rule_id="rule-1",
+            exception_type="ValueError",
+            exception_message="boom",
+            clause_text="clause",
+            jurisdiction=cast(Any, 7),
+        )
 
 
 def test_named_swallow_emits_typed_finding_via_emit() -> None:
@@ -854,6 +902,7 @@ def test_transition_graph_extract_source_reference_finding_fires_on_swallow(
     ``fi_transition_graph_extract_source_reference_read_amendment``.
     """
     import lawvm.core.named_swallow as ns
+    from lawvm.corpus_store import CorpusStore
     from lawvm.finland.transition_graph_profile import extract_fi_source_reference
 
     captured: list[Finding] = []
@@ -869,7 +918,13 @@ def test_transition_graph_extract_source_reference_finding_fires_on_swallow(
         def read_amendment(self, _sid: str) -> bytes:
             raise RuntimeError("simulated corpus.read_amendment boom")
 
-    result = extract_fi_source_reference(BoomCorpus(), engine_source_id="2023/100")
+    # The fixture deliberately implements only the read axis needed to drive
+    # the production swallow.  Keep that malformed test boundary explicit
+    # rather than widening the jurisdiction function back to ``object``.
+    result = extract_fi_source_reference(
+        cast(CorpusStore, BoomCorpus()),
+        engine_source_id="2023/100",
+    )
     # Empty default preserved.
     assert result == ""
     # Typed Finding emitted.

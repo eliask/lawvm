@@ -121,6 +121,24 @@ class TestExpectedPlans:
         assert _has_lit(p, "real"), f"expected 'real' in plan but got {p!r}"
         assert not _has_lit(p, "lookahead"), f"'lookahead' should not appear in plan but got {p!r}"
 
+    def test_compile_classifier_regex_accepts_explicit_required_literal(self) -> None:
+        pattern = compile_classifier_regex(
+            r"prefix\s+\d{3,4}/\d{4}",
+            classifier_id="tests.explicit_required_literal",
+            required_literals=("/",),
+        )
+        assert isinstance(pattern, PrefilteredPattern)
+        assert pattern.search("prefix 123/2020") is not None
+        assert pattern.search("prefix 123 2020") is None
+
+    def test_compile_classifier_regex_rejects_malformed_required_literal(self) -> None:
+        with pytest.raises(TypeError, match="required_literals"):
+            compile_classifier_regex(
+                r"prefix",
+                classifier_id="tests.invalid_required_literal",
+                required_literals=("",),
+            )
+
     def test_flat_literal_checks_precompute_mixed_case_flags(self) -> None:
         """The flat evaluator caches case mode without changing soundness."""
         rx = re.compile(r"foo.*(?i:bar)")

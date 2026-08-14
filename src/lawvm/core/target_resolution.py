@@ -9,10 +9,11 @@ was resolved, rejected, or left ambiguous.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_mapping_string
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -98,11 +99,22 @@ class TargetResolutionCandidate:
         _reject_target_candidate_overrides(self.detail)
         _reject_target_resolution_overrides(self.detail)
 
-    def to_dict(self) -> dict[str, Any]:
-        row: dict[str, Any] = {"target": str(self.target)}
+    def to_dict(self) -> dict[str, WireValue]:
+        """Return the exact JSON/storage projection for one candidate."""
+
+        row: dict[str, object] = {"target": self.target}
         if self.reason:
-            row["reason"] = str(self.reason)
+            row["reason"] = self.reason
         row.update(dict(self.detail))
+        return _wire_mapping(row, path="TargetResolutionCandidate")
+
+    def _to_diagnostic_dict(self) -> dict[str, FrozenDiagnosticValue]:
+        """Preserve the phase-local diagnostic shape, including tuples."""
+
+        row: dict[str, FrozenDiagnosticValue] = {"target": self.target}
+        if self.reason:
+            row["reason"] = self.reason
+        row.update(cast(dict[str, FrozenDiagnosticValue], dict(self.detail)))
         return row
 
 
@@ -212,14 +224,21 @@ class TargetResolutionCoverage:
             )
         _reject_target_resolution_overrides(self.detail)
 
-    def to_diagnostic_detail(self) -> dict[str, Any]:
-        target_fields: dict[str, Any] = {
+    def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        # ``diagnostic_detail`` is the legacy in-memory evidence envelope and
+        # accepts frontend-local values before the exact wire projection below.
+        target_fields: dict[str, FrozenDiagnosticValue] = {
             "target_resolution_status": self.resolution_status,
             "source_target": self.source_target,
             "candidate_count": self.candidate_count,
         }
         if self.candidates:
-            target_fields["target_candidates"] = tuple(candidate.to_dict() for candidate in self.candidates)
+            target_fields["target_candidates"] = cast(
+                FrozenDiagnosticValue,
+                tuple(
+                    candidate._to_diagnostic_dict() for candidate in self.candidates
+                ),
+            )
         if self.selected_target:
             target_fields["selected_target"] = self.selected_target
             target_fields["selected_target_differs_from_source"] = (
@@ -235,7 +254,9 @@ class TargetResolutionCoverage:
             blocking=self.blocking,
             strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
             quirks_disposition=self.quirks_disposition,
-            **target_fields,
+            # ``diagnostic_detail`` accepts the legacy keyword projection;
+            # this typed target field map remains owned by this carrier.
+            **cast(dict[str, Any], target_fields),
             detail=self.detail,
         )
 
@@ -306,3 +327,10 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 def _require_bool(field_name: str, value: Any) -> None:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be a boolean")
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

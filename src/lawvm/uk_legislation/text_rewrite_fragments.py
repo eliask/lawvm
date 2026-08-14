@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, cast
 
 from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -515,7 +516,7 @@ def append_all_occurrences_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(rewrite_fragment.get("original") or ""),
                     "replacement": str(rewrite_fragment.get("replacement") or ""),
                     "occurrence": int(str(rewrite_fragment.get("occurrence") or "0") or "0"),
@@ -563,7 +564,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -591,7 +592,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -616,7 +617,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -644,7 +645,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "excluded_phrase": excluded_phrase,
@@ -674,7 +675,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "excluded_child_kind": child_kind,
@@ -707,7 +708,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": selector,
                     "replacement": str(fragment.get("replacement") or ""),
                     "referent": referent,
@@ -741,7 +742,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": selector,
                     "replacement": str(fragment.get("replacement") or ""),
                     "negative_left_context": negative_left_context,
@@ -775,7 +776,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": selector,
                     "replacement": str(fragment.get("replacement") or ""),
                     "excluded_child_kind": child_kind,
@@ -806,7 +807,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -835,7 +836,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -864,7 +865,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": "TEXT_END",
                     "canonical_text_match": "TEXT_END",
                     "replacement": str(fragment.get("replacement") or ""),
@@ -894,7 +895,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": "TEXT_END",
                     "canonical_text_match": "TEXT_END",
                     "replacement": str(fragment.get("replacement") or ""),
@@ -925,7 +926,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -954,7 +955,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": 0,
@@ -983,7 +984,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1008,7 +1009,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1034,7 +1035,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1061,7 +1062,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1087,7 +1088,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1113,7 +1114,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1142,7 +1143,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1167,7 +1168,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1192,7 +1193,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1218,7 +1219,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1247,7 +1248,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1277,7 +1278,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1302,7 +1303,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1328,7 +1329,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1357,7 +1358,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "occurrence": int(str(fragment.get("occurrence") or "0") or "0"),
@@ -1383,7 +1384,7 @@ def append_basic_text_rewrite_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "text_match": str(fragment.get("original") or ""),
                     "replacement": str(fragment.get("replacement") or ""),
                     "scope_note": _scope_note_for_quoted_substitution(
@@ -1409,7 +1410,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "occurrence": op_text_occurrence,
@@ -1432,7 +1433,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "occurrence": op_text_occurrence,
@@ -1455,7 +1456,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "occurrence": op_text_occurrence,
@@ -1478,7 +1479,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "occurrence": op_text_occurrence,
@@ -1500,7 +1501,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "occurrence": op_text_occurrence,
@@ -1522,7 +1523,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1544,7 +1545,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1567,7 +1568,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1590,7 +1591,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1612,7 +1613,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                    "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1634,7 +1635,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1656,7 +1657,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1677,7 +1678,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1699,7 +1700,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1721,7 +1722,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1743,7 +1744,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1765,7 +1766,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "end_occurrence": op_text_end_occurrence,
@@ -1787,7 +1788,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1809,7 +1810,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1832,7 +1833,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1855,7 +1856,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -1878,7 +1879,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "fragment_count": len(fragment_subs or []),
             },
         )
@@ -1900,7 +1901,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1922,7 +1923,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "fragment_count": len(fragment_subs or []),
             },
         )
@@ -1944,7 +1945,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -1966,7 +1967,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
             },
         )
@@ -1987,7 +1988,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2019,7 +2020,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2044,7 +2045,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "definition_entry_selectors": tuple(
                     str(fragment.get("original") or "")
                     for fragment in fragment_subs or []
@@ -2070,7 +2071,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2094,7 +2095,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "definition_entry_selectors": tuple(
                     str(fragment.get("original") or "")
                     for fragment in fragment_subs or []
@@ -2120,7 +2121,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
             },
@@ -2147,7 +2148,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrences": [
@@ -2179,7 +2180,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrences": [
@@ -2210,7 +2211,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrences": [
@@ -2241,7 +2242,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrences": [
@@ -2273,7 +2274,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrences": [
@@ -2298,7 +2299,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2321,7 +2322,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2345,7 +2346,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2368,7 +2369,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2390,7 +2391,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2413,7 +2414,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2435,7 +2436,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2457,7 +2458,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2481,7 +2482,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2503,7 +2504,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2525,7 +2526,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "listed_text_matches": tuple(
                     str(item.get("original") or "")
@@ -2554,7 +2555,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2577,7 +2578,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2601,7 +2602,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "canonical_text_match": "TEXT_END",
                 "replacement": op_text_replacement,
@@ -2626,7 +2627,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "canonical_text_match": "TEXT_END",
                 "replacement": op_text_replacement,
@@ -2651,7 +2652,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "canonical_text_match": "TEXT_END",
                 "replacement": op_text_replacement,
@@ -2676,7 +2677,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "canonical_text_match": "TEXT_END",
                 "replacement": op_text_replacement,
@@ -2700,7 +2701,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "canonical_text_match": "TEXT_END",
                 "replacement": op_text_replacement,
@@ -2724,7 +2725,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2749,7 +2750,7 @@ def append_basic_text_rewrite_observations(
             detail={
                 "owner_phase": UK_PHASE_CANONICAL_OP_COMPILATION,
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2771,7 +2772,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2793,7 +2794,7 @@ def append_basic_text_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -2831,7 +2832,7 @@ def append_source_carried_tail_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_anchor_child_kind": str(primary.get("source_anchor_child_kind") or ""),
             },
@@ -2853,7 +2854,7 @@ def append_source_carried_tail_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_anchor_child_kind": str(primary.get("source_anchor_child_kind") or ""),
                 "source_anchor_child_label": str(primary.get("source_anchor_child_label") or ""),
@@ -2880,7 +2881,7 @@ def append_source_carried_tail_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_anchor_child_label": str(primary.get("source_anchor_child_label") or ""),
                 "source_deictic_antecedent": str(
@@ -2929,7 +2930,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "source_anchor_child_label": str(primary.get("source_anchor_child_label") or ""),
@@ -2953,7 +2954,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "source_between_child_kind": str(primary.get("source_between_child_kind") or ""),
@@ -2982,7 +2983,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_child_labels": str(primary.get("source_child_labels") or ""),
                 "source_section_label": str(primary.get("source_section_label") or ""),
@@ -3005,7 +3006,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "source_child_labels": str(primary.get("source_child_labels") or ""),
@@ -3029,7 +3030,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "fragments": tuple(str(item.get("original") or "") for item in fragment_subs or []),
             },
         )
@@ -3050,7 +3051,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_paragraph_label": str(primary.get("source_paragraph_label") or ""),
                 "source_item_label": str(primary.get("source_item_label") or ""),
@@ -3073,7 +3074,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "source_subparagraph_label": str(
@@ -3105,7 +3106,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
                 "occurrence": op_text_occurrence,
@@ -3128,7 +3129,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_parent_id": str(primary.get("source_parent_id") or ""),
             },
@@ -3150,7 +3151,7 @@ def append_source_carried_substitution_rewrite_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match,
                 "source_anchor_child_kind": str(primary.get("source_anchor_child_kind") or ""),
                 "source_anchor_child_label": str(primary.get("source_anchor_child_label") or ""),
@@ -3236,7 +3237,7 @@ def lower_labeled_child_end_range_selector(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": str(primary.get("original") or ""),
                 "target_suffix_kind": target_suffix[0],
                 "target_suffix_label": target_suffix[1],
@@ -3270,7 +3271,7 @@ def lower_labeled_child_end_range_selector(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "target_suffix_kind": target_suffix[0],
                 "target_suffix_label": target_suffix[1],
             },
@@ -3297,7 +3298,7 @@ def lower_labeled_child_end_range_selector(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "text_match": labeled_child_end_selector,
             "source_text_match": str(primary.get("original") or ""),
             "target_suffix_kind": target_suffix[0],
@@ -3325,6 +3326,7 @@ def _separate_definition_repeal_fragments(
             "uk_effect_definition_entry_repeal_text_patch",
             UK_INTERPRETATION_ENTRIES_RELATING_REPEAL_RULE_ID,
             UK_METADATA_CARRIED_DEFINITION_ENTRY_REPEAL_RULE_ID,
+            "uk_effect_source_definition_entry_repeal",
         } or replacement or not original.startswith("TEXT_DEFINITION_ENTRY_"):
             return ()
         fragments.append(

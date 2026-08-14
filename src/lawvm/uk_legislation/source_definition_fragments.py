@@ -6,6 +6,8 @@ from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.definition_grammar import (
     predicate_substring_regex,
     predicate_substrings,
@@ -19,6 +21,7 @@ from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.provision_extractor import _instruction_text_before_amendment_container
 from lawvm.uk_legislation.source_context import (
     _source_ancestor_chain,
+    _source_text_before_extracted_child,
     _unique_source_ancestor_chain_by_tag_text,
 )
 from lawvm.uk_legislation.source_definition_context import (
@@ -26,6 +29,7 @@ from lawvm.uk_legislation.source_definition_context import (
     UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID,
     _source_definition_child_context_from_ancestors,
     _source_definition_child_refined_target,
+    _source_definition_term_from_payload,
     _source_definition_term_from_ancestors,
     _source_definition_term_from_local_ancestor_context,
 )
@@ -41,6 +45,493 @@ _SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
     r"\b(?:omit|repeal|substitute|insert)\b",
     flags=re.I,
 )
+
+# A carried definition payload may borrow an instruction from its nearest
+# source carrier, but broad document containers are not source ownership
+# boundaries.  Their flattened text includes unrelated sibling amendments;
+# searching them can bind a complete inserted section to an earlier
+# ``after the definition of ...`` clause.  Keep the local P*/Pblock carriers
+# eligible and stop at the first document-wide containers.
+_SOURCE_DEFINITION_CONTEXT_DOCUMENT_TAGS = frozenset(
+    {
+        "Legislation",
+        "Primary",
+        "Secondary",
+        "Body",
+        "Part",
+        "Chapter",
+        "Schedule",
+        "ScheduleBody",
+    }
+)
+
+
+def _source_definition_context_is_local(ancestor: ET._Element) -> bool:
+    return _tag(ancestor) not in _SOURCE_DEFINITION_CONTEXT_DOCUMENT_TAGS
+
+# Source-owned definition-entry edits that are easy to misclassify as a
+# schedule-list mutation.  These productions deliberately require a named
+# definition entry in the same source clause; a bare quoted-word omission or
+# insertion remains owned by the ordinary text-fragment parser.  The returned
+# selectors are still legacy-compatible sentinels at the phase waist, but the
+# source formula (term, anchor, and action) is captured here once and replay
+# consumes only that typed fragment.
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_OMISSION_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_omission"
+)
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_insertion"
+)
+UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_after_insert"
+)
+UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_before_insert"
+)
+UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID = (
+    "uk_effect_source_definition_entry_repeal"
+)
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_substitution"
+)
+
+_SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
+_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
+_SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = compile_classifier_regex(
+    r"^(?:[,;]\s*+)?+(?:and|or)$",
+    flags=re.I,
+    classifier_id="uk.source_definition.trailing_conjunction",
+)
+_SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = compile_classifier_regex(
+    r"(?:\bin\s++(?:the\s++)?+definition\s++of|\bof\s++the\s++definition\s++of)\s++"
+    r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
+    r"[\u201d\"'\u2019]"
+    # Some Parliamentary drafting inserts the abbreviation ``etc.`` between
+    # the named definition and the operative ``for ... substitute`` formula.
+    # Consume that one bounded abbreviation explicitly; the ordinary bounded
+    # span then remains unable to cross an unrelated sentence boundary.
+    r"(?:\s++etc\.)?+"
+    r"[^.;]{0,320}?\bfor\s++(?:the\s++)?+(?:words?\s++)?+"
+    r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,120}?(?:there\s++shall\s++be\s++)?+substitut(?:e|ed)\s++"
+    r"(?:(?:the\s++)?+words?\s++)?+"
+    r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]",
+    flags=re.I | re.S,
+    classifier_id="uk.source_definition.entry_substitution",
+)
+_SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE = compile_classifier_regex(
+    r"\bin\s++(?:the\s++)?+entry\s++(?:headed|that\s++begins|for)\s++"
+    r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,320}?\bfor\s++(?:the\s++)?+(?:words?\s++)?+"
+    r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,120}?(?:there\s++shall\s++be\s++)?+substitut(?:e|ed)\s++"
+    r"(?:(?:the\s++)?+words?\s++)?+"
+    r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]",
+    flags=re.I | re.S,
+    classifier_id="uk.source_definition.entry_for_substitution",
+)
+_SOURCE_DEFINITION_CONTEXT_RE = compile_classifier_regex(
+    r"\b(?:definitions?|words?\s+and\s+expressions?\s+defined)\b",
+    flags=re.I,
+    classifier_id="uk.source_definition.definition_context",
+)
+
+
+def _has_definition_entry_context(
+    *,
+    text: str,
+    source_root: Optional[ET._Element],
+    extracted_el: Optional[ET._Element],
+) -> bool:
+    """Require source-owned definition-list context for a bare entry repeal.
+
+    Some UK source rows carry only ``omit the entry for ...`` while their
+    immediate parent says ``In Schedule 1 (words and expressions defined)``.
+    The row alone is indistinguishable from a schedule/table entry repeal, so
+    the parent carrier is part of the typed source witness.  Restrict the
+    context vocabulary to explicit definitions phrases; ``defined expressions``
+    in an index schedule does not qualify.
+    """
+    if _SOURCE_DEFINITION_CONTEXT_RE.search(text):
+        return True
+    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        lead = _source_text_before_extracted_child(ancestor, extracted_el)
+        if _SOURCE_DEFINITION_CONTEXT_RE.search(lead):
+            return True
+    return False
+
+
+def source_definition_entry_text_fragments(
+    *,
+    effect_type: str,
+    extracted_text: Optional[str],
+    source_root: Optional[ET._Element] = None,
+    extracted_el: Optional[ET._Element] = None,
+) -> tuple[dict[str, str], ...]:
+    """Parse direct source formulas that edit a named definition entry.
+
+    The effects feed often describes these rows only as ``words inserted`` or
+    ``words omitted`` and points at the containing Schedule 1.  A structural
+    schedule-list lowerer must not consume them: the source explicitly owns a
+    text anchor inside one named entry.  This parser is source-local and
+    bounded; it emits no operation authority by itself.
+    """
+    normalized_effect_type = " ".join(str(effect_type or "").lower().split())
+    if normalized_effect_type not in {
+        "word inserted",
+        "words inserted",
+        "word omitted",
+        "words omitted",
+        "word repealed",
+        "words repealed",
+        "word substituted",
+        "words substituted",
+        # Some archived P3 rows are typed only as ``amended`` even though the
+        # source clause itself carries the complete quoted substitution.
+        "amended",
+    }:
+        return ()
+    text = " ".join((extracted_text or "").split()).strip()
+    if not text:
+        return ()
+
+    # ``In the entry that begins/headed X, omit Y`` and the longer
+    # ``in Schedule 1 ..., in the definition of X, omit Y`` forms.
+    omission_patterns = (
+        rf"\bin\s+(?:the\s+)?entry\s+(?:that\s+begins|headed)\s+{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,220}}?\bomit\s+(?:the\s+)?(?:words?\s+)?{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+        rf"\bin\s+(?:the\s+)?definition\s+of\s+{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,260}}?\b(?:omit|repeal)\s+(?:the\s+)?(?:words?\s+)?{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+    )
+    for pattern in omission_patterns:
+        match = re.search(pattern, text, flags=re.I | re.S)
+        if match is None:
+            continue
+        term = " ".join(match.group("term").split()).strip()
+        anchor = " ".join(match.group("text").split()).strip()
+        if not term or not anchor:
+            continue
+        return (
+            {
+                "original": f"TEXT_IN_DEFINITION_{term}{US}DELETE{US}{anchor}",
+                "replacement": "",
+                "source_definition_term": term,
+                "source_definition_anchor": anchor,
+                "target_refinement": "source_definition_entry",
+                "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_OMISSION_RULE_ID,
+            },
+        )
+
+    # ``in the definition of X, for Y substitute Z`` (including the OPC
+    # ``for words Y there shall be substituted Z`` spelling) is an exact
+    # source-owned edit inside one named definition entry.  Keep this
+    # production separate from the generic substitution parser: the named
+    # term and quoted preimage are the proof that the broad feed target may be
+    # refined, while replay still proves one live entry and one anchor.
+    text_casefold = text.casefold()
+    substitution_match = (
+        _SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE.search(text)
+        if "for " in text_casefold and "substitut" in text_casefold
+        else None
+    )
+    if substitution_match is None and "entry " in text_casefold and "for " in text_casefold:
+        entry_substitution_match = _SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE.search(text)
+        if entry_substitution_match is not None and _has_definition_entry_context(
+            text=text,
+            source_root=source_root,
+            extracted_el=extracted_el,
+        ):
+            substitution_match = entry_substitution_match
+    if substitution_match is not None and re.search(
+        r"\b(?:first|second|third|fourth|fifth)\s+place\b"
+        r"|\(\s*before\s+[\u201c\"'\u2018]",
+        text[substitution_match.start() : substitution_match.end()],
+        flags=re.I,
+    ):
+        # An occurrence/parenthetical qualifier is semantic selector scope,
+        # not incidental definition context.  The canonical fragment parser
+        # owns that qualifier and carries its occurrence into replay; letting
+        # the broader definition-entry carrier win here would erase it while
+        # retaining the same quoted preimage.
+        substitution_match = None
+    if substitution_match is not None:
+        trailing_source = text[substitution_match.end() :].strip().strip(".;").strip()
+        if not trailing_source or _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(
+            trailing_source
+        ):
+            term = " ".join(substitution_match.group("definition_term").split()).strip()
+            anchor = " ".join(substitution_match.group("anchor").split()).strip()
+            replacement = " ".join(
+                substitution_match.group("replacement").split()
+            ).strip()
+            if term and anchor and replacement:
+                return (
+                    {
+                        "original": f"TEXT_IN_DEFINITION_{term}{US}REPLACE{US}{anchor}",
+                        "replacement": replacement,
+                        "source_definition_term": term,
+                        "source_definition_anchor": anchor,
+                        "target_refinement": "source_definition_entry",
+                        "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID,
+                    },
+                )
+
+    # ``in the definition/entry X, before|after Y insert Z``.  The paragraph
+    # qualifier, when present, is source context; replay still proves the
+    # unique named definition entry and anchor before changing text.
+    insert_match = re.search(
+        rf"\bin\s+(?:the\s+)?(?:definition\s+of|entry\s+(?:headed|that\s+begins))\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,320}}?\b(?P<direction>before|after)\s+"
+        rf"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{{1,300}})[\u201d\"'\u2019]"
+        rf"[^.;]{{0,100}}?\binsert(?:ed|ion)?\s*[^\u201c\"'\u2018\u2019\u201d]*"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+        text,
+        flags=re.I | re.S,
+    )
+    if insert_match is not None:
+        # The bounded quote capture above deliberately does not attempt to
+        # parse nested quoted definitions.  If material text remains after the
+        # captured closing quote, this is a nested-quote source clause owned by
+        # the canonical fragment parser, not this simple definition-entry
+        # production; reject the candidate rather than truncating the payload
+        # at the first inner quote.
+        trailing_source = text[insert_match.end() :].strip().strip(".;").strip()
+        if trailing_source and not _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(
+            trailing_source
+        ):
+            insert_match = None
+        # ``after ... in both places where it appears`` is the canonical
+        # all-occurrences construction.  Leave that richer selector to the
+        # existing text-fragment parser instead of collapsing it to one
+        # ordinary ``AFTER`` anchor here.
+        if insert_match is not None and re.search(
+            r"\b(?:both\s+places(?:\s+where\s+it\s+appears)?|each\s+(?:occurrence|occasion))\b",
+            text[insert_match.start() :],
+            flags=re.I,
+        ):
+            insert_match = None
+    if insert_match is not None:
+        term = " ".join(insert_match.group("term").split()).strip()
+        anchor = " ".join(insert_match.group("anchor").split()).strip()
+        inserted = " ".join(insert_match.group("text").split()).strip()
+        direction = str(insert_match.group("direction") or "").lower()
+        if term and anchor and inserted and direction in {"before", "after"}:
+            replacement = inserted
+            if direction == "after":
+                joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+                replacement = f"{anchor}{joiner}{inserted}"
+            return (
+                {
+                    "original": f"TEXT_IN_DEFINITION_{term}{US}{direction.upper()}{US}{anchor}",
+                    "replacement": replacement,
+                    "source_definition_term": term,
+                    "source_definition_anchor": anchor,
+                    "source_definition_inserted_text": inserted,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_INSERT_RULE_ID,
+                },
+            )
+
+    # ``After/before the entry that begins/for X insert— [definition payload]``
+    # is an entry-level insertion, but its anchor is still a named definition
+    # term.  The ``entry for`` form may carry a bounded parenthetical heading
+    # qualifier before ``insert``; that qualifier is source context, not part
+    # of the inserted payload.
+    entry_insert_match = re.search(
+        rf"\b(?P<direction>after|before)\s+(?:the\s+)?entry\s+(?P<entry_form>that\s+begins|headed|for)\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if (
+        entry_insert_match is not None
+        and str(entry_insert_match.group("entry_form") or "").casefold() == "for"
+        and not _has_definition_entry_context(
+            text=text,
+            source_root=source_root,
+            extracted_el=extracted_el,
+        )
+    ):
+        # Generic ``entry for`` rows are usually schedule/table-list edits.
+        # A definition-entry claim needs an explicit definitions witness (in
+        # the clause or its source context); otherwise the ordinary structural
+        # lowerer retains ownership.
+        entry_insert_match = None
+    if entry_insert_match is not None:
+        direction = str(entry_insert_match.group("direction") or "").lower()
+        term = " ".join(entry_insert_match.group("term").split()).strip()
+        payload = " ".join(entry_insert_match.group("payload").split()).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            if direction == "before":
+                selector = f"TEXT_BEFORE_DEFINITION_{term}"
+                rule_id = UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID
+            else:
+                selector = f"TEXT_AFTER_DEFINITION_{term}"
+                rule_id = UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID
+            return (
+                {
+                    "original": selector,
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "source_anchor_definition_term": term,
+                    "source_definition_inserted_text": payload,
+                    "target_refinement": "source_definition_entry",
+                    "source_definition_insert_direction": direction,
+                    "rule_id": rule_id,
+                },
+            )
+
+    # A complete replacement can name only the definition term and then carry
+    # the new entry after ``substitute—`` (without a quoted old-word anchor).
+    # Keep this distinct from the anchored ``for the words ... substitute``
+    # production: the complete payload owns the replacement entry, while the
+    # target still requires replay to prove one live definition preimage.
+    complete_substitution_match = re.search(
+        rf"\bfor\s+(?:the\s+)?definition\s+of\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf".{{0,260}}?\bsubstitute\s*[\u2014\u2013-]?\s*"
+        rf"(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if complete_substitution_match is not None:
+        term = " ".join(
+            str(complete_substitution_match.group("term") or "").split()
+        ).strip()
+        payload = " ".join(
+            str(complete_substitution_match.group("payload") or "").split()
+        ).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            return (
+                {
+                    "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID,
+                },
+            )
+
+    # The same source-owned insertion is also published as ``before the
+    # definition of X insert`` (without the word ``entry``).  This is an
+    # explicit named-definition witness, not a generic schedule insertion:
+    # retain the existing typed definition-entry selector and let lowering
+    # refine the broad schedule target only after this parser has proved the
+    # term/payload boundary.  Keep the production bounded so a neighbouring
+    # instruction cannot be absorbed into the payload.
+    definition_insert_match = re.search(
+        rf"\b(?P<direction>after|before)\s+(?:the\s+)?definition\s+of\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]?\s*(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if definition_insert_match is not None:
+        direction = str(definition_insert_match.group("direction") or "").lower()
+        term = " ".join(definition_insert_match.group("term").split()).strip()
+        payload = " ".join(definition_insert_match.group("payload").split()).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            selector = (
+                f"TEXT_BEFORE_DEFINITION_{term}"
+                if direction == "before"
+                else f"TEXT_AFTER_DEFINITION_{term}"
+            )
+            rule_id = (
+                UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID
+                if direction == "before"
+                else UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID
+            )
+            return (
+                {
+                    "original": selector,
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "source_anchor_definition_term": term,
+                    "source_definition_inserted_text": payload,
+                    "target_refinement": "source_definition_entry",
+                    "source_definition_insert_direction": direction,
+                    "rule_id": rule_id,
+                },
+            )
+
+    # ``omit the entry for X, Y ...`` is a structural-looking feed row, but
+    # the source names definition terms rather than an arbitrary schedule
+    # child.  Emit one typed whole-entry text selector per quoted term.
+    entry_repeal_match = re.search(
+        r"\bomit\s+(?:the\s+)?(?:entry|entries)\s+for\s+(?P<terms>.+?)\s*[;.]?$",
+        text,
+        flags=re.I | re.S,
+    )
+    # A bare ``omit the entry for ...`` is the ordinary schedule-list family
+    # (including tables and index schedules).  Require an explicit
+    # ``definition(s)`` context before claiming that the quoted labels are
+    # definition entries; source wording such as ``defined expressions`` is
+    # intentionally left to the existing schedule-list recognizer.
+    if entry_repeal_match is not None and _has_definition_entry_context(
+        text=text,
+        source_root=source_root,
+        extracted_el=extracted_el,
+    ):
+        terms = tuple(
+            " ".join(match.group("term").split()).strip()
+            for match in re.finditer(
+                _SOURCE_DEFINITION_ENTRY_QUOTED_TERM,
+                entry_repeal_match.group("terms"),
+                flags=re.I | re.S,
+            )
+        )
+        terms = tuple(term for term in terms if term)
+        if terms:
+            return tuple(
+                {
+                    "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                    "replacement": "",
+                    "source_definition_term": term,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID,
+                }
+                for term in terms
+            )
+    return ()
+
+
+def _source_definition_parent_prefix_before_payload(
+    parent: ET._Element,
+    extracted_el: Optional[ET._Element],
+) -> str:
+    """Collect the parent instruction without prior carried payload rows.
+
+    A CLML instruction may put one shared formula in a ``Text`` child and
+    several sibling ``BlockAmendment`` rows after it.  The generic source-lead
+    helper intentionally treats only numbered ``P*`` rows as subordinate, so
+    it would include the first definition payload while compiling the second
+    one.  Definition-entry lowering needs the immediate parent prefix only;
+    carried amendment rows are payload, never context for their siblings.
+    """
+    extracted_id = extracted_el.get("id") if extracted_el is not None else None
+    parts: list[str] = []
+    if parent.text:
+        parts.append(parent.text)
+    for child in parent:
+        if child is extracted_el or (extracted_id and child.get("id") == extracted_id):
+            break
+        if _tag(child) in {"BlockAmendment", "InlineAmendment"}:
+            # A tail can carry punctuation joining the next source clause, but
+            # the amendment body itself is never an instruction witness.
+            if child.tail:
+                parts.append(child.tail)
+            continue
+        parts.append(_text_content(child))
+        if child.tail:
+            parts.append(child.tail)
+    return " ".join(" ".join(parts).split())
 UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID = (
     "uk_effect_definition_child_range_substitution_text_patch"
 )
@@ -532,8 +1023,8 @@ def lower_metadata_pseudo_definition_entry_insertions(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "target": str(base_target),
+            "original_target": legal_address_identity_token(target),
+            "target": legal_address_identity_token(base_target),
             "text_match": str(fragment.get("original") or ""),
             "replacement": str(fragment.get("replacement") or ""),
             "source_anchor_definition_term": str(
@@ -636,7 +1127,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "text_match": str(fragment.get("original") or ""),
                 "replacement": str(fragment.get("replacement") or ""),
                 "source_anchor_definition_term": str(
@@ -679,7 +1170,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "inserted_text": str(entry.get("inserted_text") or ""),
                 "source_row_id": str(entry.get("source_row_id") or ""),
                 "source_row_text": str(entry.get("source_row_text") or ""),
@@ -718,7 +1209,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "unsupported_rows": tuple(unsupported_rows),
             },
         )
@@ -781,8 +1272,8 @@ def lower_metadata_pseudo_definition_child_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "target": str(target_parts.base_target),
+            "original_target": legal_address_identity_token(target),
+            "target": legal_address_identity_token(target_parts.base_target),
             "source_definition_term": target_parts.term,
             "source_child_label": target_parts.child_label,
             "text_match": text_match,
@@ -830,8 +1321,8 @@ def refine_source_definition_child_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "refined_target": str(refined_target),
+            "original_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined_target),
             "source_definition_term": str(fragment.get("source_definition_term") or ""),
             "source_child_label": str(fragment.get("source_child_label") or ""),
         },
@@ -880,7 +1371,7 @@ def append_source_definition_fragment_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(source_definition_fragment.get("source_parent_id") or ""),
                 "source_definition_term": str(source_definition_fragment.get("source_definition_term") or ""),
                 "source_unscoped_match_text": str(
@@ -929,7 +1420,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_anchor_definition_term": str(
                         definition_entry_context_fragment.get("source_anchor_definition_term") or ""
@@ -966,7 +1457,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_anchor_definition_term": str(
                         definition_entry_context_fragment.get(
                             "source_anchor_definition_term"
@@ -1020,7 +1511,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_original_definition_term": str(
                         definition_entry_context_fragment.get("source_original_definition_term") or ""
@@ -1047,7 +1538,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_definition_term": str(
                         definition_entry_context_fragment.get("source_definition_term") or ""
@@ -1088,7 +1579,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_definition_term": str(
                         definition_entry_context_fragment.get("source_definition_term") or ""
@@ -1187,9 +1678,32 @@ def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional
 
 
 _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
-    r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s+"
-    r"insert(?:ed|ion)?\s*[—–-]\s*",
+    r"(?:"
+    r"\b(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+place\s*"
+    # Some historical instruments name the definition list between the
+    # placement phrase and ``insert`` (``at the appropriate place in Schedule
+    # 1 (list of definitions) insert—``).  Keep that qualifier bounded and
+    # source-local; the typed replay carrier still proves the live
+    # source-marked list and unique alphabetical boundary.
+    r"(?:[^.;]{0,180}?\b(?:in|within)\s+(?:Schedule|Part|section)\s+[^.;]{0,100}?)?"
+    # UK drafting commonly places a comma between the placement phrase and
+    # ``insert`` (``at the appropriate place, insert—``).  The comma is
+    # formula punctuation, not a source-named anchor; keep it inside this
+    # canonical grammar so the typed definition-entry marker can reach the
+    # existing source-marked alphabetical-list replay carrier.
+    r",?\s*insert(?:ed|ion)?\s*[—–-]\s*"
+    r"|\binsert(?:ed|ion)?\s*,?\s+"
+    r"(?:(?:an?|the)\s+following\s+definitions?\s+)?"
+    r"(?:at|in)\s+(?:(?:an?|the)\s+)?"
+    r"appropriate\s+place(?:s)?\b[^.;]{0,180}?[—–-]\s*"
+    r")",
     flags=re.I,
+)
+_UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE = compile_classifier_regex(
+    r";\s*[“\"'‘][^”\"'’]{1,240}[”\"'’]\s+"
+    r"(?:means|has\s+the\s+same\s+meaning|includes|is|are|shall\s+be)\b",
+    flags=re.I,
+    classifier_id="uk.source_definition.multiple_entry_tail",
 )
 
 
@@ -1234,9 +1748,21 @@ def parse_uk_appropriate_place_definition_entry(
     if not term or not body:
         return None
     entry_text = f"{open_quote} {term} {close_quote} {body}"
+    # A BlockAmendment can contain several independent definition rows.  They
+    # require an explicit list/anchor elaboration, so do not let the first row
+    # absorb its sibling merely because the bounded alias grammar permits more
+    # than one quoted expression.  Alias entries remain admissible because the
+    # second quote is joined by ``and`` rather than starting after a semicolon.
+    if _UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE.search(entry_text):
+        return None
     if not _looks_like_definition_entry_payload(entry_text):
         return None
-    if len(re.findall(r"[“\"'‘]", entry_text)) != 1:
+    # A single definition-list entry may introduce aliases (for example two
+    # quoted police-service expressions joined by ``and``).  The first quoted
+    # term owns the typed alphabetical selector; the complete replacement
+    # carries the alias text.  Keep the grammar bounded rather than requiring
+    # one quote pair and silently rejecting a legally single entry.
+    if not 1 <= len(re.findall(r"[“\"'‘]", entry_text)) <= 4:
         return None
     return {
         "original": f"TEXT_APPROPRIATE_DEFINITION_ENTRY_{term}",
@@ -1274,6 +1800,66 @@ def _looks_like_definition_entry_payload(text: str, *, include_includes: bool = 
         if any(predicate in tail for predicate in predicates):
             return True
     return False
+
+
+def _looks_like_complete_schedule_payload(text: str) -> bool:
+    """Reject whole-schedule source payloads from definition-entry recovery.
+
+    A UK ``for Schedule N ... substitute the Schedule set out in Schedule M``
+    clause carries the replacement schedule as a ``BlockAmendment`` child.  A
+    broad source-context walk can otherwise see a neighbouring ``after the
+    definition of ...`` clause and mis-own that complete payload as one
+    definition entry.  The structural replacement lowerer owns this shape;
+    the definition-entry family must remain leaf-scoped.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized or len(normalized) < 240:
+        return False
+    if not re.match(r"^SCHEDULE\s+[0-9A-Z]+\b", normalized, flags=re.I):
+        return False
+    return bool(
+        re.search(r"\bPART\s+1\b", normalized, flags=re.I)
+        and re.search(r"\b(?:PART|SCHEDULE)\s+2\b", normalized, flags=re.I)
+    )
+
+
+def _looks_like_complete_section_payload(text: str) -> bool:
+    """Keep a complete numbered section in the structural payload lane.
+
+    A ``BlockAmendment`` child can carry the replacement body for a whole
+    section while a nearby parent contains a definition-entry instruction.
+    The child text may therefore look like a quoted ``means`` definition to
+    the source-context classifier even though it owns the section node.  A
+    heading, section number, and several numbered clauses are a deliberately
+    narrow witness for that shape; leaf definition payloads do not satisfy the
+    heading/numbered-clause sequence and remain eligible for the definition
+    recognizer.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if len(normalized) < 120:
+        return False
+    if re.match(
+        r"^.{3,180}?\.\s+[0-9]+[A-Za-z]?\s+1\s+(?=[A-Z])",
+        normalized,
+        flags=re.S,
+    ) is None:
+        return False
+    numbered_clause_count = len(
+        re.findall(
+            r"(?:^|[.;])\s*(?:[0-9]+[A-Za-z]?\s+)?"
+            r"[0-9]+[A-Za-z]?\s+(?=[A-Z])",
+            normalized,
+            flags=re.S,
+        )
+    )
+    return numbered_clause_count >= 3
+
+
+UK_SOURCE_COMPLETE_SECTION_PAYLOAD_STRUCTURAL_RULE_ID = (
+    "uk_effect_source_complete_section_payload_structural"
+)
 
 
 def _normalize_trailing_double_comma(text: str) -> str:
@@ -1384,7 +1970,18 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
-        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        if not _source_definition_context_is_local(ancestor):
+            continue
+        # The immediate parent may contain several sibling BlockAmendments.
+        # Use only the text preceding this payload so one definition cannot
+        # absorb the next sibling while proving the shared placement formula.
+        candidate_text = (
+            _source_definition_parent_prefix_before_payload(ancestor, extracted_el)
+            if ancestor_index == 0
+            else _source_local_instruction_text_for_carried_payload(ancestor)
+        )
+        if not candidate_text:
+            candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         if not _looks_like_appropriate_place_definition_entry_insert_text(
             f"{candidate_text} {inserted}"
         ):
@@ -1402,6 +1999,70 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
         return {
             "source_parent_id": source_parent_id,
             "source_parent_context_preview": candidate_text[:500],
+        }
+    return None
+
+
+def _source_parent_definition_entry_insert_fragment(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    inserted: str,
+) -> Optional[dict[str, str]]:
+    """Parse an appropriate-place definition entry from a carried payload.
+
+    CLML often puts the operative formula on the parent ``P1para`` and leaves
+    the ``BlockAmendment`` with only the quoted definition entry.  The source
+    parent is the authority for the placement production; replay receives a
+    typed marker and proves the live Definition-list boundary separately.
+    """
+    normalized_inserted = " ".join((inserted or "").split()).strip()
+    if not normalized_inserted:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
+        # The immediate parent may contain several sibling BlockAmendments.
+        # Use only the text preceding this payload so one definition cannot
+        # absorb the next sibling while proving the shared placement formula.
+        candidate_text = (
+            _source_definition_parent_prefix_before_payload(ancestor, extracted_el)
+            if ancestor_index == 0
+            else _source_local_instruction_text_for_carried_payload(ancestor)
+        )
+        if not candidate_text:
+            candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        if not candidate_text:
+            continue
+        candidate_norm = " ".join(candidate_text.split()).strip()
+        # The local-context helper normally carries the BlockAmendment text;
+        # synthetic/source adapters may return only the parent formula.  Do not
+        # duplicate a payload that is already present in that witness.
+        parse_text = (
+            candidate_norm
+            if normalized_inserted in candidate_norm
+            else f"{candidate_norm} {normalized_inserted}"
+        )
+        parsed = parse_uk_appropriate_place_definition_entry(parse_text)
+        if parsed is None:
+            continue
+        source_parent_id = str(ancestor.get("id") or "")
+        if not source_parent_id:
+            source_parent_id = next(
+                (
+                    str(candidate.get("id"))
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id")
+                ),
+                "",
+            )
+        return {
+            **parsed,
+            "source_parent_id": source_parent_id,
+            "source_parent_context_preview": candidate_norm[:500],
         }
     return None
 
@@ -1438,6 +2099,71 @@ def _source_definition_term_from_quoted_definition_phrase(text: str) -> str:
             start = pos + 1
             continue
         return normalized[pos + 1 : close].strip()
+
+
+def _source_definition_term_from_substitution_formula(text: str) -> str:
+    """Extract the old definition term from a bounded substitution formula.
+
+    Some CLML rows have a dangling or split quote around the old term.  A
+    greedy quote regex then consumes the replacement payload and can invent a
+    cross-sibling selector.  This source-local recognizer instead bounds the
+    term between ``for the definition of`` and the substitution verb.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized:
+        return ""
+    lower = normalized.lower()
+    start = 0
+    end_phrases = (
+        "there shall be substituted",
+        "there is substituted",
+        "shall be substituted",
+        "is substituted",
+        "substitute",
+    )
+    while True:
+        formula_index = lower.find("for the definition of", start)
+        if formula_index < 0:
+            return ""
+        term_start = formula_index + len("for the definition of")
+        # The statutory term is normally the first quoted token after the
+        # formula, even when a qualifier follows it (``“Registered” in
+        # relation to nurses and midwives, substitute—``).  Stop at that
+        # closing quote before considering the longer fallback span; otherwise
+        # the qualifier is silently smuggled into the legal address and the
+        # later replay selector can no longer name the definition entry.
+        while term_start < len(normalized) and normalized[term_start].isspace():
+            term_start += 1
+        opening_quote = normalized[term_start : term_start + 1]
+        closing_quote = _SOURCE_DEFINITION_QUOTE_CLOSE.get(opening_quote)
+        if closing_quote is not None:
+            closing_index = normalized.find(closing_quote, term_start + 1)
+            if closing_index > term_start and closing_index - term_start <= 240:
+                quoted_term = normalized[term_start + 1 : closing_index].strip()
+                if quoted_term:
+                    return quoted_term
+        end_candidates = [
+            lower.find(phrase, term_start)
+            for phrase in end_phrases
+            if lower.find(phrase, term_start) >= 0
+        ]
+        if not end_candidates:
+            return ""
+        term_end = min(end_candidates)
+        if term_end - term_start > 320:
+            start = formula_index + 1
+            continue
+        term = normalized[term_start:term_end].strip(" ,;:—–-.")
+        # Quotes are punctuation around the source phrase, including the
+        # malformed ``“Registered” in relation ...`` shape; the legal term
+        # selector is the normalized wording, not those delimiters.
+        term = term.replace("“", "").replace("”", "")
+        term = term.replace("‘", "").replace("’", "")
+        term = term.replace('"', "").replace("'", "")
+        term = " ".join(term.split()).strip(" ,;:—–-.")
+        if term and len(term) <= 260:
+            return term
+        start = formula_index + 1
 
 
 def _previous_same_parent_structural_sibling(el: ET._Element) -> Optional[ET._Element]:
@@ -1704,7 +2430,7 @@ def lower_source_carried_definition_child_text_omission(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+                "target": legal_address_identity_token(target),
             "source_parent_id": str(detail.get("source_parent_id") or ""),
             "source_definition_term": str(detail.get("source_definition_term") or ""),
             "source_child_label": str(detail.get("source_child_label") or ""),
@@ -1785,7 +2511,7 @@ def lower_source_carried_definition_child_at_end_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(lowered_target),
+            "target": legal_address_identity_token(lowered_target),
             "source_parent_id": str(detail.get("source_parent_id") or ""),
             "source_definition_term": str(detail.get("source_definition_term") or ""),
             "source_child_label": str(detail.get("source_child_label") or ""),
@@ -1827,6 +2553,15 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         payload_rule_ids.append(
             "uk_effect_source_carried_definition_entry_payload_punctuation_normalized"
         )
+    # A complete schedule replacement is structurally owned by the schedule
+    # lowerer, even when its payload contains quoted ``means`` definitions.
+    # Do this gate before the source-context ancestor walk: that walk may find
+    # an unrelated neighbouring definition formula and would otherwise smuggle
+    # a whole schedule through a leaf text selector.
+    if _looks_like_complete_schedule_payload(inserted) or _looks_like_complete_section_payload(
+        inserted
+    ):
+        return None
     if not inserted or not _looks_like_definition_entry_payload(inserted):
         deictic_fragment = _source_carried_deictic_definition_entry_insert(
             extracted_el=extracted_el,
@@ -1834,12 +2569,27 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         if deictic_fragment is not None:
             return deictic_fragment
         return None
+
+    parent_appropriate_place_fragment = _source_parent_definition_entry_insert_fragment(
+        extracted_el=extracted_el,
+        source_root=source_root,
+        inserted=inserted,
+    )
+    if parent_appropriate_place_fragment is not None:
+        if payload_rule_ids:
+            parent_appropriate_place_fragment = {
+                **parent_appropriate_place_fragment,
+                "payload_normalization_rule_ids": US.join(payload_rule_ids),
+            }
+        return parent_appropriate_place_fragment
     if appropriate_place_without_anchor:
         return None
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
         candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         anchor_term = _source_after_definition_insert_term(candidate_text)
         if not anchor_term:
@@ -1853,6 +2603,7 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         return {
             "original": f"TEXT_AFTER_DEFINITION_{anchor_term}",
             "replacement": inserted,
+            "definition_term": _source_definition_term_from_payload(inserted),
             "source_parent_id": source_parent_id,
             "source_anchor_definition_term": anchor_term,
             "payload_normalization_rule_ids": US.join(payload_rule_ids),
@@ -1871,18 +2622,31 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
     replacement = " ".join((extracted_text or "").split()).strip()
     if _looks_like_appropriate_place_definition_entry_insert_text(replacement):
         return None
+    # Whole-schedule substitutions are complete structural payloads.  They
+    # must not be reduced to a definition-entry text selector merely because
+    # the replacement schedule happens to contain quoted ``means`` clauses.
+    if _looks_like_complete_schedule_payload(
+        replacement
+    ) or _looks_like_complete_section_payload(replacement):
+        return None
     if not replacement or not _looks_like_definition_entry_payload(
         replacement,
         include_includes=True,
     ):
         return None
     ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
-        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
-        match = _SOURCE_FOR_DEFINITION_SUBSTITUTE_RE.search(candidate_text)
-        if match is None:
+        if not _source_definition_context_is_local(ancestor):
             continue
-        original_term = " ".join(match.group("term").split()).strip()
+        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        original_term = _source_definition_term_from_substitution_formula(candidate_text)
+        if not original_term:
+            match = _SOURCE_FOR_DEFINITION_SUBSTITUTE_RE.search(candidate_text)
+            if match is None:
+                continue
+            original_term = " ".join(match.group("term").split()).strip()
         if not original_term:
             return None
         source_parent_id = str(ancestor.get("id") or "")
@@ -1894,6 +2658,7 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
         return {
             "original": f"TEXT_DEFINITION_ENTRY_{original_term}",
             "replacement": replacement,
+            "definition_term": _source_definition_term_from_payload(replacement),
             "source_parent_id": source_parent_id,
             "source_original_definition_term": original_term,
             "rule_id": "uk_effect_source_carried_definition_entry_substitution_text_patch",

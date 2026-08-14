@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -77,8 +78,8 @@ class ProofSurfaceRow:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "row_id": self.row_id,
             "subject_id": self.subject_id,
             "row_kind": self.row_kind,
@@ -88,7 +89,7 @@ class ProofSurfaceRow:
             "assertion_refs": list(self.assertion_refs),
             "proof_refs": list(self.proof_refs),
             "residual_refs": list(self.residual_refs),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="ProofSurfaceRow.detail"),
         }
         if self.authorization_ref:
             payload["authorization_ref"] = self.authorization_ref
@@ -165,8 +166,8 @@ class ProofSurface:
         object.__setattr__(self, "summary", freeze_mapping(summary))
         object.__setattr__(self, "rows", rows)
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "surface_id": self.surface_id,
             "surface_kind": self.surface_kind,
             "jurisdiction": self.jurisdiction,
@@ -174,8 +175,8 @@ class ProofSurface:
             "profile_id": self.profile_id,
             "graph_snapshot_hash": self.graph_snapshot_hash,
             "generated_at": self.generated_at,
-            "claim_flags": _plain_jsonable(self.claim_flags),
-            "summary": _plain_jsonable(self.summary),
+            "claim_flags": _wire_mapping(self.claim_flags, path="ProofSurface.claim_flags"),
+            "summary": _wire_mapping(self.summary, path="ProofSurface.summary"),
             "rows": [row.to_dict() for row in self.rows],
         }
         return {key: value for key, value in payload.items() if value not in ("", None)}
@@ -485,7 +486,12 @@ def _default_surface_id(data: Mapping[str, Any]) -> str:
 
 
 def _stable_row_id(report_kind: str, index: int, row: Mapping[str, Any]) -> str:
-    payload = json.dumps(_plain_jsonable(row), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    payload = json.dumps(
+        to_wire_jsonable(row, path="ProofSurface.row_identity"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
     return f"{report_kind}:row:{index}:{digest}"
 
@@ -579,11 +585,10 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project proof-surface mappings through the exact wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

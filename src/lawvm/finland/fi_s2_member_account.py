@@ -17,6 +17,9 @@ from typing import cast
 
 from lawvm.core.clause_ast import ClauseAST, ClauseNode, RefAmend, ScopedBlock, VerbGroup
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_events import mutation_event_touched_paths
+from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.parse_witness import ParseWitness, parse_witness_to_dict
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import (
@@ -29,6 +32,53 @@ from lawvm.core.stage_result import Residual, StageResult
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.apply_policy import observe_fi_section_occupancy
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyUnresolved,
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalStatus,
+)
+from lawvm.finland.promotion_occupancy import FiPreApplyOccupancyUnresolvedReason
+from lawvm.finland.statute import ReplayState
+from lawvm.substrate.canonical_json import nfc
+
+
+def _occurrence_intrinsic_id(occurrence: FiPromotionApplyOccurrence) -> str:
+    return intrinsic_operation_id_v1(
+        occurrence.operation_frame.legal_operation,
+        source_statute=occurrence.resolved_op.resolved_source_statute,
+    )
+
+
+def _occurrence_target_path(
+    occurrence: FiPromotionApplyOccurrence,
+) -> TreePath | None:
+    assessment = occurrence.assessment
+    if type(assessment) is FiPreApplyOccupancyAssessed:
+        return assessment.target_path
+    if type(assessment) is FiPreApplyOccupancyNotApplicable:
+        equivalence = assessment.target_equivalence
+        return equivalence.resolver_target_path if equivalence is not None else None
+    if type(assessment) is FiPreApplyOccupancyUnresolved:
+        return assessment.evaluated_path
+    raise TypeError("occurrence assessment has an unknown exact type")
+
+
+def _s2_changed_path_projection(path: TreePath) -> TreePath:
+    """Normalize the core replay wrapper before the S2 path carrier.
+
+    Mutation events are emitted in the canonical replay-root coordinate frame,
+    which may include the anonymous ``hcontainer`` wrapper.  The S2 account's
+    exact apply-path grammar deliberately excludes that empty presentation
+    wrapper; retaining the substantive path is a projection, not a resolver
+    reinterpretation.
+    """
+
+    if path and path[0] == ("hcontainer", ""):
+        return path[1:]
+    return path
 
 FI_S2_MEMBER_ACCOUNT_RULE_ID = "fi.s2.member_slot_scope_account.2022_526.v1"
 FI_S2_MEMBER_ACCOUNT_SCHEMA = "lawvm.fi.s2_member_slot_scope_account.v1"
@@ -38,6 +88,7 @@ FI_S2_SOURCE_ARTIFACT_HASH = "sha256:f685cdd0be7b0c81faa57a475fd9595ae9cdeb99f4d
 FI_S2_SOURCE_CLAUSE_HASH = "sha256:f3da3772380cea2853e4ee108715a895a15fdff29f3a1fc2937bd5c6c363535f"
 FI_S2_UNMATCHED_SOURCE_MEMBER = "FI_S2_SOURCE_MEMBER_UNMATCHED"
 FI_S2_UNMATCHED_CANONICAL_MEMBER = "FI_S2_CANONICAL_MEMBER_UNMATCHED"
+FI_S2_RESOLVER_TARGET_DIVERGENT = "FI_S2_RESOLVER_TARGET_DIVERGENT"
 
 
 class FiS2AccountStatus(StrEnum):
@@ -392,15 +443,20 @@ _FI_S2_EXPECTED_SLOT_FACTS: tuple[_FiS2ExpectedSlotFact, ...] = (
 class FiS2Relation:
     """One source↔canonical relation, including explicit unmatched rows."""
 
-    status: FiS2RelationStatus
+    relation_status: FiS2RelationStatus
     source_member_id: str | None
     canonical_member_id: str | None
     canonical_operation_id: str | None
     reason_code: str
 
+    @property
+    def status(self) -> FiS2RelationStatus:
+        """Compatibility view; the serialized field is relation-scoped."""
+        return self.relation_status
+
     def identity_projection(self) -> dict[str, JsonValue]:
         return {
-            "status": self.status.value,
+            "relation_status": self.relation_status.value,
             "source_member_id": self.source_member_id,
             "canonical_member_id": self.canonical_member_id,
             "reason_code": self.reason_code,
@@ -433,10 +489,15 @@ class FiS2MemberSlotScopeAccount:
     parser_evidence: tuple[FiS2EvidenceRow, ...]
     canonical_evidence: tuple[FiS2EvidenceRow, ...]
     residuals: tuple[FiS2ResidualRow, ...]
-    status: FiS2AccountStatus
+    account_status: FiS2AccountStatus
     qualification_blocked: bool = True
     replay_authorized: bool = False
     mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2AccountStatus:
+        """Compatibility view; account status is namespaced on the wire."""
+        return self.account_status
 
     def __post_init__(self) -> None:
         if not is_content_hash(self.account_id):
@@ -484,7 +545,7 @@ class FiS2MemberSlotScopeAccount:
                     key=lambda item: (
                         item.source_member_id or "",
                         item.canonical_member_id or "",
-                        item.status.value,
+                        item.relation_status.value,
                     ),
                 )
             ],
@@ -506,7 +567,7 @@ class FiS2MemberSlotScopeAccount:
             "parser_evidence": [row.projection() for row in self.parser_evidence],
             "canonical_evidence": [row.projection() for row in self.canonical_evidence],
             "residuals": [row.projection() for row in self.residuals],
-            "status": self.status.value,
+            "account_status": self.account_status.value,
             "qualification_blocked": self.qualification_blocked,
             "replay_authorized": False,
             "mutation_authorized": False,
@@ -525,6 +586,795 @@ class FiS2MemberSlotScopeAccount:
             "replay_authorized": False,
             "mutation_authorized": False,
         }
+
+
+FI_S2_APPLY_ACCOUNT_RULE_ID = "fi.s2.group_apply_account.2022_526.v1"
+FI_S2_APPLY_ACCOUNT_SCHEMA = "lawvm.fi.s2_group_apply_account.v1"
+
+
+class FiS2ApplyAccountStatus(StrEnum):
+    """Observation-only closure status for the three-member INSERT group."""
+
+    OBSERVED_WITH_RESIDUALS = "observed_with_residuals"
+    BLOCKED = "blocked"
+
+
+@dataclass(frozen=True, slots=True)
+class FiS2ApplyResidualRow:
+    """One explicit apply-account gap; no missing terminal is implicit."""
+
+    kind: str
+    reason: str
+    member_id: str
+    expected: str
+    actual: str
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("kind", self.kind),
+            ("reason", self.reason),
+            ("member_id", self.member_id),
+            ("expected", self.expected),
+            ("actual", self.actual),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{name} must be canonical NFC text")
+
+    def projection(self) -> dict[str, JsonValue]:
+        return {
+            "kind": self.kind,
+            "reason": self.reason,
+            "member_id": self.member_id,
+            "expected": self.expected,
+            "actual": self.actual,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiS2ApplyOrderEvidence:
+    """Named source/apply order lanes; neither lane is an identity key."""
+
+    source_member_ids: tuple[str, ...]
+    apply_intrinsic_operation_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for field_name, values in (
+            ("source_member_ids", self.source_member_ids),
+            ("apply_intrinsic_operation_ids", self.apply_intrinsic_operation_ids),
+        ):
+            if type(values) is not tuple or any(
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or value != nfc(value)
+                for value in values
+            ):
+                raise TypeError(f"{field_name} must be an exact text tuple")
+
+    def projection(self) -> dict[str, JsonValue]:
+        return {
+            "source_member_ids": list(self.source_member_ids),
+            "apply_intrinsic_operation_ids": list(
+                self.apply_intrinsic_operation_ids
+            ),
+        }
+
+
+def _exact_apply_path(value: object) -> bool:
+    return type(value) is tuple and all(
+        type(step) is tuple
+        and len(step) == 2
+        and type(step[0]) is str
+        and type(step[1]) is str
+        and bool(step[0])
+        and bool(step[1])
+        and step[0] == nfc(step[0])
+        and step[1] == nfc(step[1])
+        for step in value
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FiS2ApplyMemberObservation:
+    """One canonical S2 member joined to an apply-owned occurrence, if any."""
+
+    source_member_id: str
+    canonical_member_id: str
+    operation_id: str
+    intrinsic_operation_id: str
+    occurrence: FiPromotionApplyOccurrence | None
+    terminal_status: FiPromotionApplyTerminalStatus | None
+    before_state_root: str | None
+    after_state_root: str | None
+    resolver_target_path: TreePath | None
+    pre_occupancy: OccupancyClass | None
+    post_occupancy: OccupancyClass | None
+    receipt_op_id: str | None
+    receipt_declared_paths: tuple[TreePath, ...]
+    changed_paths: tuple[TreePath, ...]
+    residual_codes: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("source_member_id", self.source_member_id),
+            ("canonical_member_id", self.canonical_member_id),
+            ("operation_id", self.operation_id),
+            ("intrinsic_operation_id", self.intrinsic_operation_id),
+        ):
+            if type(value) is not str or not value or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical non-empty text")
+        for field_name, value in (
+            ("before_state_root", self.before_state_root),
+            ("after_state_root", self.after_state_root),
+        ):
+            if value is not None and (type(value) is not str or not is_content_hash(value)):
+                raise ValueError(f"{field_name} must be a content hash or None")
+        if self.resolver_target_path is not None and not _exact_apply_path(
+            self.resolver_target_path
+        ):
+            raise TypeError("resolver_target_path must be an exact TreePath or None")
+        for field_name, paths in (
+            ("receipt_declared_paths", self.receipt_declared_paths),
+            ("changed_paths", self.changed_paths),
+        ):
+            if type(paths) is not tuple or any(not _exact_apply_path(path) for path in paths):
+                raise TypeError(f"{field_name} must be an exact TreePath tuple")
+        if type(self.receipt_op_id) is not str and self.receipt_op_id is not None:
+            raise TypeError("receipt_op_id must be canonical text or None")
+        if self.receipt_op_id is not None and not self.receipt_op_id:
+            raise ValueError("receipt_op_id must be non-empty when present")
+        if type(self.terminal_status) is not FiPromotionApplyTerminalStatus and (
+            self.terminal_status is not None
+        ):
+            raise TypeError("terminal_status must be exact or None")
+        for field_name, value in (
+            ("pre_occupancy", self.pre_occupancy),
+            ("post_occupancy", self.post_occupancy),
+        ):
+            if value is not None and type(value) is not OccupancyClass:
+                raise TypeError(f"{field_name} must be exact OccupancyClass or None")
+        if type(self.residual_codes) is not tuple or any(
+            type(code) is not str
+            or not code
+            or code != code.strip()
+            or code != nfc(code)
+            for code in self.residual_codes
+        ):
+            raise TypeError("residual_codes must be an exact canonical text tuple")
+        occurrence = self.occurrence
+        if occurrence is None:
+            if any(
+                value is not None
+                for value in (
+                    self.terminal_status,
+                    self.before_state_root,
+                    self.after_state_root,
+                    self.resolver_target_path,
+                    self.pre_occupancy,
+                    self.post_occupancy,
+                    self.receipt_op_id,
+                )
+            ) or self.receipt_declared_paths or self.changed_paths:
+                raise ValueError("a missing occurrence cannot claim apply facts")
+            if not self.residual_codes:
+                raise ValueError("a missing occurrence requires a typed residual")
+            return
+        if type(occurrence) is not FiPromotionApplyOccurrence:
+            raise TypeError("occurrence must be exactly FiPromotionApplyOccurrence or None")
+        if self.operation_id != occurrence.resolved_op.op_id:
+            raise ValueError("operation_id disagrees with the occurrence")
+        if self.intrinsic_operation_id != _occurrence_intrinsic_id(occurrence):
+            raise ValueError("intrinsic_operation_id disagrees with the occurrence")
+        if self.terminal_status is not occurrence.terminal_status:
+            raise ValueError("terminal status disagrees with the occurrence")
+        if self.before_state_root != occurrence.before_state.snapshot_root:
+            raise ValueError("before state root disagrees with the occurrence")
+        expected_after_root = (
+            occurrence.after_state.snapshot_root if occurrence.after_state is not None else None
+        )
+        if self.after_state_root != expected_after_root:
+            raise ValueError("after state root disagrees with the occurrence")
+        expected_target = _occurrence_target_path(occurrence)
+        if self.resolver_target_path != expected_target:
+            raise ValueError("resolver target path disagrees with the occurrence")
+        expected_pre = (
+            occurrence.assessment.observed_before
+            if type(occurrence.assessment) is FiPreApplyOccupancyAssessed
+            else None
+        )
+        if self.pre_occupancy is not expected_pre:
+            raise ValueError("pre-occupancy fact disagrees with the occurrence")
+        expected_post = None
+        if occurrence.after_state is not None:
+            expected_post = observe_fi_section_occupancy(
+                ReplayState(occurrence.after_state.to_ir_node()),
+                expected_target,
+            )
+        if self.post_occupancy is not expected_post:
+            raise ValueError("post-occupancy fact disagrees with the occurrence")
+        evidence = occurrence.landed_write_evidence
+        expected_receipt_op_id = evidence.receipt.op_id if evidence is not None else None
+        expected_receipt_paths = evidence.receipt.declared_footprint if evidence is not None else ()
+        if self.receipt_op_id != expected_receipt_op_id:
+            raise ValueError("receipt operation id disagrees with the occurrence")
+        if self.receipt_declared_paths != expected_receipt_paths:
+            raise ValueError("receipt footprint disagrees with the occurrence")
+        expected_changed_paths = tuple(
+            sorted(
+                {
+                    _s2_changed_path_projection(path)
+                    for event in occurrence.mutation_events
+                    for path in mutation_event_touched_paths(event)
+                }
+            )
+        )
+        if self.changed_paths != expected_changed_paths:
+            raise ValueError("changed paths disagree with the occurrence")
+
+    def identity_projection(self) -> dict[str, JsonValue]:
+        return {
+            "source_member_id": self.source_member_id,
+            "canonical_member_id": self.canonical_member_id,
+            "operation_id": self.operation_id,
+            "intrinsic_operation_id": self.intrinsic_operation_id,
+            "terminal_status": (
+                self.terminal_status.value if self.terminal_status is not None else None
+            ),
+            "before_state_root": self.before_state_root,
+            "after_state_root": self.after_state_root,
+            "resolver_target_path": (
+                [list(step) for step in self.resolver_target_path]
+                if self.resolver_target_path is not None
+                else None
+            ),
+            "pre_occupancy": self.pre_occupancy.value if self.pre_occupancy is not None else None,
+            "post_occupancy": self.post_occupancy.value if self.post_occupancy is not None else None,
+            "receipt_op_id": self.receipt_op_id,
+            "receipt_declared_paths": [
+                [list(step) for step in path] for path in self.receipt_declared_paths
+            ],
+            "changed_paths": [[list(step) for step in path] for path in self.changed_paths],
+            "residual_codes": list(self.residual_codes),
+        }
+
+    def projection(self) -> dict[str, JsonValue]:
+        return self.identity_projection()
+
+
+@dataclass(frozen=True, slots=True)
+class FiS2GroupApplyAccount:
+    """Group-local apply evidence; never a standalone execution subject."""
+
+    account_id: str
+    s2_account_id: str
+    amendment_id: str
+    affected_work_id: str
+    source_member_ids: tuple[str, ...]
+    canonical_member_ids: tuple[str, ...]
+    member_observations: tuple[FiS2ApplyMemberObservation, ...]
+    order_evidence: FiS2ApplyOrderEvidence
+    outer_residuals: tuple[FiS2ResidualRow, ...]
+    unmatched_occurrences: tuple[FiPromotionApplyOccurrence, ...]
+    residuals: tuple[FiS2ApplyResidualRow, ...]
+    apply_status: FiS2ApplyAccountStatus
+    sequential_nonatomic: bool = True
+    atomicity_not_computed: bool = True
+    qualification_blocked: bool = True
+    replay_authorized: bool = False
+    mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2ApplyAccountStatus:
+        """Compatibility view; apply status is namespaced on the wire."""
+        return self.apply_status
+
+    def __post_init__(self) -> None:
+        if not is_content_hash(self.account_id) or self.account_id != self.recompute_account_id():
+            raise ValueError("S2 apply account_id is stale")
+        if self.s2_account_id != self.s2_account_id.strip() or not is_content_hash(
+            self.s2_account_id
+        ):
+            raise ValueError("s2_account_id must be a content hash")
+        if self.amendment_id != FI_S2_AFFECTING_WORK_ID or self.affected_work_id != FI_S2_AFFECTED_WORK_ID:
+            raise ValueError("S2 apply account has the wrong fixed work pair")
+        for field_name, values in (
+            ("source_member_ids", self.source_member_ids),
+            ("canonical_member_ids", self.canonical_member_ids),
+        ):
+            if type(values) is not tuple or any(type(value) is not str or not value for value in values):
+                raise TypeError(f"{field_name} must be an exact text tuple")
+        if type(self.member_observations) is not tuple or any(
+            type(row) is not FiS2ApplyMemberObservation for row in self.member_observations
+        ):
+            raise TypeError("member_observations must be exact typed rows")
+        if type(self.outer_residuals) is not tuple or any(
+            type(row) is not FiS2ResidualRow for row in self.outer_residuals
+        ):
+            raise TypeError("outer_residuals must be exact S2 residual rows")
+        if type(self.unmatched_occurrences) is not tuple or any(
+            type(row) is not FiPromotionApplyOccurrence for row in self.unmatched_occurrences
+        ):
+            raise TypeError("unmatched_occurrences must be exact occurrences")
+        if type(self.residuals) is not tuple or any(
+            type(row) is not FiS2ApplyResidualRow for row in self.residuals
+        ):
+            raise TypeError("residuals must be exact apply residual rows")
+        if type(self.apply_status) is not FiS2ApplyAccountStatus:
+            raise TypeError("status must be exact FiS2ApplyAccountStatus")
+        for field_name, value in (
+            ("sequential_nonatomic", self.sequential_nonatomic),
+            ("atomicity_not_computed", self.atomicity_not_computed),
+            ("qualification_blocked", self.qualification_blocked),
+            ("replay_authorized", self.replay_authorized),
+            ("mutation_authorized", self.mutation_authorized),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"{field_name} must be bool")
+        if not self.sequential_nonatomic or not self.atomicity_not_computed:
+            raise ValueError("S2 apply account must stay sequential and non-atomic")
+        if self.replay_authorized or self.mutation_authorized or not self.qualification_blocked:
+            raise ValueError("S2 apply account cannot carry authority or qualification")
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        return _s2_apply_identity_body(self)
+
+    def recompute_account_id(self) -> str:
+        return canonical_json_hash(self._identity_body())
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            **self._identity_body(),
+            "account_id": self.account_id,
+            "member_observations": [row.projection() for row in self.member_observations],
+            "outer_residuals": [row.projection() for row in self.outer_residuals],
+            "replay_authorized": False,
+            "mutation_authorized": False,
+        }
+
+
+def _s2_apply_identity_body(account: FiS2GroupApplyAccount) -> dict[str, JsonValue]:
+    return {
+        "schema": FI_S2_APPLY_ACCOUNT_SCHEMA,
+        "rule_id": FI_S2_APPLY_ACCOUNT_RULE_ID,
+        "s2_account_id": account.s2_account_id,
+        "amendment_id": account.amendment_id,
+        "affected_work_id": account.affected_work_id,
+        "source_member_ids": list(account.source_member_ids),
+        "canonical_member_ids": list(account.canonical_member_ids),
+        "member_observations": [
+            row.identity_projection()
+            for row in sorted(
+                account.member_observations,
+                key=lambda item: item.canonical_member_id,
+            )
+        ],
+        "order_evidence": account.order_evidence.projection(),
+        "outer_residuals": [
+            row.projection()
+            for row in sorted(
+                account.outer_residuals,
+                key=lambda item: (item.kind, item.source_unit_id, item.text),
+            )
+        ],
+        "unmatched_occurrences": [
+            {
+                "op_id": occurrence.resolved_op.op_id,
+                "intrinsic_operation_id": _occurrence_intrinsic_id(occurrence),
+                "member_ordinal": occurrence.member_ordinal,
+                "apply_sequence_ordinal": occurrence.apply_sequence_ordinal,
+                "before_state_root": occurrence.before_state.snapshot_root,
+                "after_state_root": (
+                    occurrence.after_state.snapshot_root
+                    if occurrence.after_state is not None
+                    else None
+                ),
+            }
+            for occurrence in sorted(
+                account.unmatched_occurrences,
+                key=lambda item: (
+                    _occurrence_intrinsic_id(item),
+                    item.apply_sequence_ordinal,
+                ),
+            )
+        ],
+        "residuals": [
+            row.projection()
+            for row in sorted(
+                account.residuals,
+                key=lambda item: (item.kind, item.member_id, item.actual),
+            )
+        ],
+        "apply_status": account.apply_status.value,
+        "sequential_nonatomic": True,
+        "atomicity_not_computed": True,
+        "qualification_blocked": True,
+        "replay_authorized": False,
+        "mutation_authorized": False,
+    }
+
+
+def _new_s2_apply_residual(
+    *,
+    kind: str,
+    reason: str,
+    member_id: str,
+    expected: str = "",
+    actual: str = "",
+) -> FiS2ApplyResidualRow:
+    return FiS2ApplyResidualRow(
+        kind=kind,
+        reason=reason,
+        member_id=member_id,
+        expected=expected[:400],
+        actual=actual[:400],
+    )
+
+
+def _s2_apply_member_observation(
+    *,
+    source_member_id: str,
+    canonical_member: FiS2CanonicalMember,
+    occurrence: FiPromotionApplyOccurrence | None,
+    residual_codes: list[str],
+) -> FiS2ApplyMemberObservation:
+    if occurrence is None:
+        return FiS2ApplyMemberObservation(
+            source_member_id=source_member_id,
+            canonical_member_id=canonical_member.member_id,
+            operation_id=canonical_member.operation_id,
+            intrinsic_operation_id=canonical_member.intrinsic_operation_id,
+            occurrence=None,
+            terminal_status=None,
+            before_state_root=None,
+            after_state_root=None,
+            resolver_target_path=None,
+            pre_occupancy=None,
+            post_occupancy=None,
+            receipt_op_id=None,
+            receipt_declared_paths=(),
+            changed_paths=(),
+            residual_codes=tuple(sorted(set(residual_codes))),
+        )
+
+    pre_occupancy = (
+        occurrence.assessment.observed_before
+        if type(occurrence.assessment) is FiPreApplyOccupancyAssessed
+        else None
+    )
+    if pre_occupancy is None:
+        residual_codes.append("FI_S2_PRE_OCCUPANCY_NOT_COMPUTED")
+    if (
+        type(occurrence.assessment) is FiPreApplyOccupancyUnresolved
+        and occurrence.assessment.reason
+        is FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT
+    ):
+        # Keep the apply-owned resolver mismatch visible at the S2 account
+        # waist as well as inside the nested occurrence.  The account remains
+        # residual-bearing; this code never selects or repairs a target.
+        residual_codes.append(FI_S2_RESOLVER_TARGET_DIVERGENT)
+    post_occupancy = None
+    if occurrence.after_state is not None:
+        post_occupancy = observe_fi_section_occupancy(
+            ReplayState(occurrence.after_state.to_ir_node()),
+            _occurrence_target_path(occurrence),
+        )
+    if post_occupancy is None:
+        residual_codes.append("FI_S2_POST_OCCUPANCY_NOT_COMPUTED")
+    if occurrence.projection_residuals:
+        residual_codes.append("FI_S2_OCCURRENCE_PROJECTION_RESIDUAL")
+    evidence = occurrence.landed_write_evidence
+    receipt_op_id = evidence.receipt.op_id if evidence is not None else None
+    receipt_declared_paths = evidence.receipt.declared_footprint if evidence is not None else ()
+    changed_paths = tuple(
+        sorted(
+            {
+                _s2_changed_path_projection(path)
+                for event in occurrence.mutation_events
+                for path in mutation_event_touched_paths(event)
+            }
+        )
+    )
+    return FiS2ApplyMemberObservation(
+        source_member_id=source_member_id,
+        canonical_member_id=canonical_member.member_id,
+        operation_id=occurrence.resolved_op.op_id,
+        intrinsic_operation_id=_occurrence_intrinsic_id(occurrence),
+        occurrence=occurrence,
+        terminal_status=occurrence.terminal_status,
+        before_state_root=occurrence.before_state.snapshot_root,
+        after_state_root=(
+            occurrence.after_state.snapshot_root
+            if occurrence.after_state is not None
+            else None
+        ),
+        resolver_target_path=_occurrence_target_path(occurrence),
+        pre_occupancy=pre_occupancy,
+        post_occupancy=post_occupancy,
+        receipt_op_id=receipt_op_id,
+        receipt_declared_paths=receipt_declared_paths,
+        changed_paths=changed_paths,
+        residual_codes=tuple(sorted(set(residual_codes))),
+    )
+
+
+def build_fi_s2_group_apply_account(
+    account: FiS2MemberSlotScopeAccount,
+    occurrences: Sequence[FiPromotionApplyOccurrence],
+) -> FiS2GroupApplyAccount:
+    """Join apply-owned occurrences to the fixed S2 INSERT group.
+
+    The S2 parser/canonical account supplies only the expected member set.  It
+    never creates a resolver attempt or a terminal.  Missing, duplicate, or
+    foreign occurrences remain typed residuals/rows, and the returned account
+    is always non-authorizing.
+    """
+
+    if type(account) is not FiS2MemberSlotScopeAccount:
+        raise TypeError("account must be exactly FiS2MemberSlotScopeAccount")
+    if type(occurrences) not in (tuple, list):
+        raise TypeError("occurrences must be an exact tuple or list")
+    residuals: list[FiS2ApplyResidualRow] = []
+    typed_occurrences: list[FiPromotionApplyOccurrence] = []
+    for index, occurrence in enumerate(occurrences):
+        if type(occurrence) is not FiPromotionApplyOccurrence:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_OCCURRENCE_TYPE",
+                    reason="apply occurrence is not the exact typed owner",
+                    member_id=f"occurrence:{index}",
+                    expected="FiPromotionApplyOccurrence",
+                    actual=f"{type(occurrence).__module__}.{type(occurrence).__qualname__}",
+                )
+            )
+            continue
+        typed_occurrences.append(occurrence)
+
+    source_members = tuple(
+        sorted(
+            (
+                member
+                for member in account.source_members
+                if member.group_ordinal == 1
+            ),
+            key=lambda member: member.member_ordinal,
+        )
+    )
+    if len(source_members) != 3:
+        residuals.append(
+            _new_s2_apply_residual(
+                kind="FI_S2_APPLY_GROUP_CENSUS",
+                reason="fixed S2 INSERT group is not exactly three source members",
+                member_id="group:1",
+                expected="3",
+                actual=str(len(source_members)),
+            )
+        )
+
+    canonical_by_id = {
+        member.member_id: member for member in account.canonical_members
+    }
+    canonical_group: dict[str, FiS2CanonicalMember] = {}
+    source_to_canonical: dict[str, str] = {}
+    for source_member in source_members:
+        matching_relations = tuple(
+            relation
+            for relation in account.relations
+            if relation.source_member_id == source_member.member_id
+        )
+        if len(matching_relations) != 1:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_SOURCE_RELATION",
+                    reason="source member lacks one exact canonical relation",
+                    member_id=source_member.member_id,
+                    expected="one matched relation",
+                    actual=str(len(matching_relations)),
+                )
+            )
+            continue
+        relation = matching_relations[0]
+        if relation.canonical_member_id is None:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_CANONICAL_MEMBER_MISSING",
+                    reason="S2 relation has no canonical member",
+                    member_id=source_member.member_id,
+                    expected="canonical member id",
+                    actual="none",
+                )
+            )
+            continue
+        canonical_member = canonical_by_id.get(relation.canonical_member_id)
+        if canonical_member is None:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_CANONICAL_MEMBER_MISSING",
+                    reason="S2 relation points outside the canonical population",
+                    member_id=source_member.member_id,
+                    expected=relation.canonical_member_id,
+                    actual="absent",
+                )
+            )
+            continue
+        source_to_canonical[source_member.member_id] = canonical_member.member_id
+        canonical_group[canonical_member.member_id] = canonical_member
+        if source_member.action is not StructuralAction.INSERT or canonical_member.action is not StructuralAction.INSERT:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_ACTION_FAMILY_MISMATCH",
+                    reason="group-local apply account is limited to INSERT members",
+                    member_id=source_member.member_id,
+                    expected="insert",
+                    actual=f"{source_member.action.value}/{canonical_member.action.value}",
+                )
+            )
+
+    if len(canonical_group) != 3:
+        residuals.append(
+            _new_s2_apply_residual(
+                kind="FI_S2_APPLY_CANONICAL_GROUP_CENSUS",
+                reason="fixed S2 INSERT group is not exactly three canonical members",
+                member_id="group:1",
+                expected="3",
+                actual=str(len(canonical_group)),
+            )
+        )
+
+    expected_by_intrinsic = {
+        member.intrinsic_operation_id: member
+        for member in canonical_group.values()
+    }
+    matched: dict[str, FiPromotionApplyOccurrence] = {}
+    unmatched: list[FiPromotionApplyOccurrence] = []
+    for occurrence in typed_occurrences:
+        intrinsic_id = _occurrence_intrinsic_id(occurrence)
+        expected_member = expected_by_intrinsic.get(intrinsic_id)
+        if expected_member is None:
+            unmatched.append(occurrence)
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_SURPLUS_OCCURRENCE",
+                    reason="occurrence is outside the exact S2 INSERT group",
+                    member_id=intrinsic_id,
+                    expected="one of the three S2 canonical intrinsic ids",
+                    actual=occurrence.resolved_op.op_id,
+                )
+            )
+            continue
+        if intrinsic_id in matched:
+            unmatched.append(occurrence)
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_DUPLICATE_TERMINAL",
+                    reason="more than one apply terminal claims one canonical member",
+                    member_id=expected_member.member_id,
+                    expected="one occurrence",
+                    actual=occurrence.resolved_op.op_id,
+                )
+            )
+            continue
+        matched[intrinsic_id] = occurrence
+
+    observations: list[FiS2ApplyMemberObservation] = []
+    for source_member in source_members:
+        canonical_id = source_to_canonical.get(source_member.member_id)
+        if canonical_id is None:
+            continue
+        canonical_member = canonical_by_id[canonical_id]
+        occurrence = matched.get(canonical_member.intrinsic_operation_id)
+        member_residuals: list[str] = []
+        if occurrence is None:
+            member_residuals.append("FI_S2_APPLY_TERMINAL_MISSING")
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_TERMINAL_MISSING",
+                    reason="the ordinary replay path supplied no apply-owned occurrence",
+                    member_id=canonical_member.member_id,
+                    expected=canonical_member.operation_id,
+                    actual="missing",
+                )
+            )
+        else:
+            if occurrence.resolved_op.op_id != canonical_member.operation_id:
+                member_residuals.append("FI_S2_APPLY_OPERATION_ID_MISMATCH")
+                residuals.append(
+                    _new_s2_apply_residual(
+                        kind="FI_S2_APPLY_OPERATION_ID_MISMATCH",
+                        reason="occurrence intrinsic identity is paired with a different producer id",
+                        member_id=canonical_member.member_id,
+                        expected=canonical_member.operation_id,
+                        actual=occurrence.resolved_op.op_id,
+                    )
+                )
+            if occurrence.operation_frame.legal_operation.action is not StructuralAction.INSERT:
+                member_residuals.append("FI_S2_APPLY_ACTION_FAMILY_MISMATCH")
+            if occurrence.resolved_op.resolved_source_statute != FI_S2_AFFECTING_WORK_ID:
+                member_residuals.append("FI_S2_APPLY_SOURCE_STATUTE_MISMATCH")
+        observation = _s2_apply_member_observation(
+            source_member_id=source_member.member_id,
+            canonical_member=canonical_member,
+            occurrence=occurrence,
+            residual_codes=member_residuals,
+        )
+        observations.append(observation)
+        for code in observation.residual_codes:
+            if not any(
+                row.kind == code and row.member_id == canonical_member.member_id
+                for row in residuals
+            ):
+                residuals.append(
+                    _new_s2_apply_residual(
+                        kind=code,
+                        reason="member apply observation is not complete",
+                        member_id=canonical_member.member_id,
+                    )
+                )
+
+    ordered_occurrences = tuple(
+        sorted(
+            matched.values(),
+            key=lambda occurrence: occurrence.apply_sequence_ordinal,
+        )
+    )
+    for previous, current in zip(
+        ordered_occurrences,
+        ordered_occurrences[1:],
+        strict=False,
+    ):
+        if previous.after_state is None or previous.after_state.snapshot_root != current.before_state.snapshot_root:
+            residuals.append(
+                _new_s2_apply_residual(
+                    kind="FI_S2_APPLY_STATE_CHAIN_DISCONTINUITY",
+                    reason="sequential apply occurrences do not share an exact state root",
+                    member_id=current.resolved_op.op_id,
+                    expected=(
+                        previous.after_state.snapshot_root
+                        if previous.after_state is not None
+                        else "after-state-root"
+                    ),
+                    actual=current.before_state.snapshot_root,
+                )
+            )
+
+    order_evidence = FiS2ApplyOrderEvidence(
+        source_member_ids=tuple(member.member_id for member in source_members),
+        apply_intrinsic_operation_ids=tuple(
+            _occurrence_intrinsic_id(occurrence)
+            for occurrence in ordered_occurrences
+        ),
+    )
+    status = (
+        FiS2ApplyAccountStatus.OBSERVED_WITH_RESIDUALS
+        if not residuals
+        else FiS2ApplyAccountStatus.BLOCKED
+    )
+    provisional = object.__new__(FiS2GroupApplyAccount)
+    object.__setattr__(provisional, "s2_account_id", account.account_id)
+    object.__setattr__(provisional, "amendment_id", account.amendment_id)
+    object.__setattr__(provisional, "affected_work_id", account.affected_work_id)
+    object.__setattr__(provisional, "source_member_ids", tuple(member.member_id for member in source_members))
+    object.__setattr__(provisional, "canonical_member_ids", tuple(sorted(canonical_group)))
+    object.__setattr__(provisional, "member_observations", tuple(observations))
+    object.__setattr__(provisional, "order_evidence", order_evidence)
+    object.__setattr__(provisional, "outer_residuals", tuple(account.residuals))
+    object.__setattr__(provisional, "unmatched_occurrences", tuple(unmatched))
+    object.__setattr__(provisional, "residuals", tuple(residuals))
+    object.__setattr__(provisional, "apply_status", status)
+    account_id = canonical_json_hash(_s2_apply_identity_body(provisional))
+    return FiS2GroupApplyAccount(
+        account_id=account_id,
+        s2_account_id=account.account_id,
+        amendment_id=account.amendment_id,
+        affected_work_id=account.affected_work_id,
+        source_member_ids=tuple(member.member_id for member in source_members),
+        canonical_member_ids=tuple(sorted(canonical_group)),
+        member_observations=tuple(observations),
+        order_evidence=order_evidence,
+        outer_residuals=tuple(account.residuals),
+        unmatched_occurrences=tuple(unmatched),
+        residuals=tuple(residuals),
+        apply_status=status,
+    )
 
 
 def _jsonable(value: object) -> JsonValue:
@@ -751,7 +1601,7 @@ def _canonical_member(resolved: ResolvedOp, *, amendment_id: str) -> FiS2Canonic
     scope_hash = canonical_json_hash(
         {
             "target": _address_projection(target),
-            "confidence": confidence_text,
+            "scope_resolution_confidence": confidence_text,
             "source_scope": _detail_json(resolved._source_descendant_scope_result),
         }
     )
@@ -1169,7 +2019,7 @@ def build_fi_s2_member_slot_scope_account(
             canonical_member = canonical_rows[0]
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.MATCHED,
+                    relation_status=FiS2RelationStatus.MATCHED,
                     source_member_id=source_member.member_id,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -1191,7 +2041,7 @@ def build_fi_s2_member_slot_scope_account(
         for source_member in source_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_SOURCE,
+                    relation_status=FiS2RelationStatus.UNMATCHED_SOURCE,
                     source_member_id=source_member.member_id,
                     canonical_member_id=None,
                     canonical_operation_id=None,
@@ -1222,7 +2072,7 @@ def build_fi_s2_member_slot_scope_account(
         for canonical_member in canonical_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_CANONICAL,
+                    relation_status=FiS2RelationStatus.UNMATCHED_CANONICAL,
                     source_member_id=None,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -1368,7 +2218,7 @@ def build_fi_s2_member_slot_scope_account(
                 key=lambda item: (
                     item.source_member_id or "",
                     item.canonical_member_id or "",
-                    item.status.value,
+                    item.relation_status.value,
                 ),
             )
         ],
@@ -1390,7 +2240,7 @@ def build_fi_s2_member_slot_scope_account(
         "parser_evidence": [row.projection() for row in parser_evidence],
         "canonical_evidence": [row.projection() for row in canonical_evidence],
         "residuals": [row.projection() for row in all_residuals],
-        "status": account_status.value,
+        "account_status": account_status.value,
         "qualification_blocked": True,
         "replay_authorized": False,
         "mutation_authorized": False,
@@ -1413,7 +2263,7 @@ def build_fi_s2_member_slot_scope_account(
         parser_evidence=parser_evidence,
         canonical_evidence=canonical_evidence,
         residuals=all_residuals,
-        status=account_status,
+        account_status=account_status,
     )
 
 
@@ -1424,9 +2274,17 @@ __all__ = [
     "FI_S2_MEMBER_ACCOUNT_SCHEMA",
     "FI_S2_SOURCE_ARTIFACT_HASH",
     "FI_S2_SOURCE_CLAUSE_HASH",
+    "FI_S2_APPLY_ACCOUNT_RULE_ID",
+    "FI_S2_APPLY_ACCOUNT_SCHEMA",
+    "FI_S2_RESOLVER_TARGET_DIVERGENT",
     "FiS2AccountStatus",
+    "FiS2ApplyAccountStatus",
+    "FiS2ApplyMemberObservation",
+    "FiS2ApplyOrderEvidence",
+    "FiS2ApplyResidualRow",
     "FiS2CanonicalMember",
     "FiS2Coverage",
+    "FiS2GroupApplyAccount",
     "FiS2EvidenceRow",
     "FiS2MemberSlotScopeAccount",
     "FiS2Relation",
@@ -1434,5 +2292,6 @@ __all__ = [
     "FiS2ResidualRow",
     "FiS2SlotFact",
     "FiS2SourceMember",
+    "build_fi_s2_group_apply_account",
     "build_fi_s2_member_slot_scope_account",
 ]

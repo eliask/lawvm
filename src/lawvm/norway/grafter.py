@@ -2305,7 +2305,7 @@ def _append_no_parse_adjudication(
     kind: str,
     message: str,
     source_id: str,
-    detail: dict[str, object],
+    detail: Mapping[str, object],
 ) -> None:
     if adjudications_out is None:
         return
@@ -2832,7 +2832,7 @@ def _no_sort_key(
         roman = _roman_to_int(cased)
         if roman is not None:
             return (roman, "", 0)
-    return tree_ops.default_label_sort_key(normalized)
+    return tree_ops.default_label_sort_key(normalized)._as_tuple()
 
 
 def _no_sibling_group_uses_roman_single_letters(labels: Sequence[Optional[str]]) -> bool:

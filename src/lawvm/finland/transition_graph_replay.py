@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.tools.export_transition_graph import (
     ReplayBundle,
     compute_change_dates,
@@ -45,7 +46,7 @@ def run_fi_transition_graph_replay(
     lo_ops: list[Any] = ReplayLegalOperationCaptureList()
     replay_findings: list[Any] = []
     failed_ops: list[Any] = []
-    source_pathologies: list[Any] = []
+    source_pathologies: list[SourcePathology] = []
     far_result = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -71,12 +72,9 @@ def run_fi_transition_graph_replay(
     # silently compressing the interval away.
     gap_dates: set[str] = set()
     for pathology in source_pathologies:
-        if str(getattr(pathology, "code", "")) != (
-            "fi.expression_lane.amendment_payload_source_gap"
-        ):
+        if pathology.code != "fi.expression_lane.amendment_payload_source_gap":
             continue
-        detail = getattr(pathology, "detail", {})
-        effective_date = detail.get("effective_date") if hasattr(detail, "get") else ""
+        effective_date = pathology.detail.get("effective_date", "")
         if effective_date:
             gap_dates.add(str(effective_date))
     change_dates = sorted({*change_dates, *(date for date in gap_dates if date)})

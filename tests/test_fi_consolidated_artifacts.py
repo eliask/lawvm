@@ -186,6 +186,8 @@ def test_consolidated_locator_sort_key_prefers_embedded_identity_over_path_suffi
     )
 
     assert lower_key < higher_key
+    assert lower_key.embedded_version_score == 20190011
+    assert higher_key.embedded_version_score == 20240012
 
 
 def test_best_cached_consolidated_path_index_returns_canonical_locator_from_identity() -> None:

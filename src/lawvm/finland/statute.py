@@ -25,8 +25,12 @@ from lawvm.xml_ingest import _IngestSink
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
+    strip_native_source_positional_witnesses,
 )
-from lawvm.finland.projection_rows import projection_rows as _projection_rows
+from lawvm.finland.projection_rows import (
+    FindingProjectionRow,
+    projection_rows as _projection_rows,
+)
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
@@ -301,6 +305,12 @@ class StatuteContext:
             sid,
             profile=normalization_profile,
         )
+        if normalization_profile is SourceNormalizationProfile.NATIVE_FINLEX:
+            # Native parser-order labels remain available on the raw/source
+            # carrier and ingest observations, but the StatuteContext base IR
+            # is the legal-state waist.  Do not let source-order evidence
+            # become node identity or replay-state hash input.
+            base_ir = strip_native_source_positional_witnesses(base_ir)
         # Fold the witnessed ingest observations + coverage into a metadata
         # channel mirroring IRStatute.metadata. Published only when non-empty so
         # a clean parse does not dirty the context for the common case.
@@ -729,11 +739,9 @@ class ReplayState:
         target_part: Optional[str] = None,
     ) -> Optional[Path]:
         """Convenience: find path to a section by number, optionally scoped to chapter/part."""
-        # FI part lookup deliberately treats Roman and Arabic labels as the
-        # same scope (``path_matches_part_scope`` owns that equivalence). Use
-        # the same canonical part token for the per-snapshot cache so repeated
-        # ``II``/``2`` probes share one entry without changing the resolver's
-        # authority or the arguments it receives.
+        # FI part lookup treats Roman and Arabic labels as the same scope;
+        # canonicalize only the cache key so equivalent probes share an entry
+        # without changing the resolver arguments or its authority.
         cache_key = (
             target_norm,
             target_chapter,
@@ -943,7 +951,7 @@ class ReplayResult:
 
         return qualify_fi_replay_source_history(self)
 
-    def projection_rows(self) -> tuple[dict[str, object], ...]:
+    def projection_rows(self) -> tuple[FindingProjectionRow, ...]:
         """Preferred compatibility read model for replay-facing tooling/tests."""
         return _projection_rows(self.findings)
 

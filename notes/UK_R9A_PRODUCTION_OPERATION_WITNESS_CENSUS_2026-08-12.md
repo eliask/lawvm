@@ -17,10 +17,10 @@ an oracle for mutation.
 ## Pinned environment and command
 
 - active integration head observed: `0794a31c0`;
-- repository: the LawVM checkout;
-- export `LAWVM_CANONICAL_DATA_ROOT` with the canonical data directory;
+- repository: the active LawVM checkout;
+- `LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root>`;
 - UK archive: `data/uk_legislation.farchive` resolves to the readable
-  `$LAWVM_CANONICAL_DATA_ROOT/data/uk_legislation.farchive` (5.5G);
+  canonical-root `data/uk_legislation.farchive` (5.5G);
 - subject: affected statute `ukpga/1978/30`;
 - enacted base locator:
   `https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml`;
@@ -32,9 +32,11 @@ an oracle for mutation.
 The bounded commands were:
 
 ```text
+LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root> \
   UV_CACHE_DIR=/tmp/uv-cache uv run pytest \
   tests/test_uk_source_anchor.py -q
 
+LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root> \
   UV_CACHE_DIR=/tmp/uv-cache uv run pytest \
   tests/test_uk_write_receipts.py tests/test_uk_effect_witness_surface.py \
   tests/test_uk_effect_accounting.py -q
@@ -170,3 +172,82 @@ R9b may reopen only after a narrowly owned seam packet provides:
 Until then, keep the existing UK effect-accounting and witness-attribution
 surfaces observation-only, and keep R9b conditional with no positive adapter
 result.
+
+## Follow-up qualification: bounded apply-account seam (2026-08-12)
+
+The current integration head adds a typed, evidence-only crosswalk and normal
+batch terminal sink.  `build_uk_effect_operation_bindings` recomputes an
+effect-row semantic digest, matches the affecting-act identity, target
+reference, and action family, and re-verifies the operation's byte anchor
+against the archived affecting-act bytes.  `group_id`, an `op_id` prefix, and
+the witness sidecar are not used as proof.  `WriteReceipt` now carries the
+operation's parser-owned `SourceAnchor` at the UK write boundary, and the
+receipt also retains the resolver's already-declared physical recovery paths
+and rule ids for transparent-wrapper/copy-on-write shapes.
+
+The archive-backed production recheck for `ukpga/1978/30` was run through
+`UKReplayPipeline.compile_ops_for_statute` and `apply_ops` with
+`apply_terminals_out` (oracle alignment disabled).  It produced:
+
+| carrier | result |
+|---|---:|
+| loaded effect rows | 257 |
+| compiled operations | 111 |
+| actual terminals | 111 |
+| landed / no-write / rejected / exception | 67 / 44 / 0 / 0 |
+| landed receipts carrying a source anchor | 28 |
+| independently `BOUND` effect-operation rows | 21 |
+| independently `AMBIGUOUS` / `MISSING` rows | 28 / 62 |
+
+The terminal account proves positional cardinality and the sequential
+before/after-root chain.  It remains residual-bearing rather than a positive
+R9b qualification: 13 landed rows retain
+`uk_apply_terminal_account_changed_footprint_mismatch` findings.  Those rows
+are source-named inserts whose physical copy-on-write diff is an ancestor
+carrier (`crossheading`/`p1group` or a section/schedule wrapper) not yet
+declared by the existing typed recovery allowance; the account does not widen
+the footprint or guess a sibling.  The independent crosswalk also leaves
+ambiguous/missing rows visible.  These residuals are the next exact reopening
+triggers, not a reason to downgrade the validator.
+
+The bounded falsifier packet is green for receipt/op swap, source-anchor swap,
+foreign root-chain, changed-footprint, duplicate/missing terminal positions,
+exception-tail conservation, and sink-on/off replay neutrality.  Unsupported
+operation-family qualification and the remaining ambiguous/missing production
+crosswalk rows stay open.  This closes the apply-account instrumentation and
+reopens R9b only as a conditional, residual-bearing observation seam; it does
+**not** emit a positive adapter result or grant replay authority.
+
+## Follow-up qualification: exact physical recovery coverage (2026-08-12)
+
+The UK apply seam now owns two additional, exact physical-path witnesses: the
+direct body `crossheading → anonymous p1group → section` carrier and the
+single-root schedule/Part/table/list parent shapes.  The recognizers strip only
+the named transparent wrappers, compare the resulting logical address to the
+operation target, and reject a wrong label or wrapper shape.  Specialized
+schedule/table lanes declare the selected path before their early return, while
+retaining their existing source-elaboration adjudication vocabulary; the early
+declaration carries receipt/allowance evidence only and does not add a duplicate
+diagnostic.  The seam validator accepts the two typed source-elaboration witness
+families only for the same operation and a non-blocking result.
+
+The archive-backed `ukpga/1978/30` run was repeated after this coverage landed:
+
+| carrier | result |
+|---|---:|
+| loaded effect rows | 257 |
+| compiled operations / actual terminals | 111 / 111 |
+| landed / no-write / rejected / exception | 67 / 44 / 0 / 0 |
+| terminal account | complete; 0 violations |
+| landed receipts with source anchors | 28 |
+| effect-operation crosswalk | 21 `BOUND`; 28 `AMBIGUOUS`; 62 `MISSING` |
+
+The previously observed 13 physical copy-on-write footprint mismatches are now
+closed on this witness by named allowances; no sibling or ancestor is admitted
+outside an exact wrapper proof.  The independent crosswalk still has 90
+ambiguous/missing rows, and unsupported operation-family qualification remains
+open, so this is not a positive R9b adapter or authority promotion.  The focused
+account/receipt packet passed **32** tests; downstream replay adjudications passed
+**414** and schedule compilation passed **1,476** tests.  The source/effect
+crosswalk and apply account remain observation-only until their remaining
+independent bindings are resolved.

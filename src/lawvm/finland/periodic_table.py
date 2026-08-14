@@ -8,7 +8,9 @@ Read-only catalog — no replay semantics.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
+
+from lawvm.contracts import WireValue
 
 PeriodicAxis = Literal[
     "phase",
@@ -390,11 +392,11 @@ def cell_by_id(cell_id: str) -> PeriodicTableCell | None:
     return None
 
 
-def periodic_table_summary() -> dict[str, object]:
+def periodic_table_summary() -> dict[str, WireValue]:
     """Machine-readable summary grouped by axis for CLI and audit tooling."""
 
     cells = finland_periodic_table_cells()
-    by_axis: dict[str, list[dict[str, object]]] = {}
+    by_axis: dict[str, list[dict[str, WireValue]]] = {}
     for cell in cells:
         by_axis.setdefault(cell.axis, []).append(
             {
@@ -411,8 +413,8 @@ def periodic_table_summary() -> dict[str, object]:
     return {
         "catalog_kind": "finland_periodic_table",
         "cell_count": len(cells),
-        "status_counts": status_counts,
-        "axes": by_axis,
+        "status_counts": cast(dict[str, WireValue], status_counts),
+        "axes": cast(dict[str, WireValue], by_axis),
     }
 
 

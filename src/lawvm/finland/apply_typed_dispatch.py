@@ -69,6 +69,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
     DeclaredMutationAllowance,
+    FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
     RenumberedTreePaths,
     TreePath,
     TreePaths,
@@ -103,6 +104,15 @@ from lawvm.substrate.canonical_json import nfc
 # idempotent_repeal_parent_section_absent, ...). Non-blocking so quirks mode
 # continues; the existing FailedOp path for typed-target skips is preserved.
 _APPLY_OP_SKIPPED_WITNESSED_KIND = "APPLY.OP_SKIPPED_WITNESSED"
+
+# A section attempt carries two typed views of the same lookup: the resolver's
+# ladder result and the binding that the apply contract is allowed to consume.
+# They must agree before a write is even considered. Keep the diagnostic
+# stable so a production-path falsifier can distinguish this stale-envelope
+# failure from an ordinary unresolved target.
+FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE = (
+    "FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH"
+)
 
 
 def _emit_apply_op_skipped_witness(
@@ -365,20 +375,31 @@ def _whole_section_move_rebind_paths(
         return ()
     if normalized_label_key(payload_label) != normalized_label_key(target_norm):
         return ()
-    matches = section_paths_for_label(state.provision_index, target_norm)
-    existing_path = unique_root_or_only_section_path(matches)
+    # The provision index is a performance aid, not semantic authority.  A
+    # persistent replay state can retain an index entry for a section that a
+    # prior migration already removed (the 2008/521 witness leaves a stale
+    # root-level ``section:26`` alias).  Rebind only paths that resolve in the
+    # live IR; otherwise a stale alias can select the wrong move source and the
+    # mutation event will under-declare the actual source container touch.
+    matches = tuple(
+        path
+        for path in section_paths_for_label(state.provision_index, target_norm)
+        if _tops.resolve(state.ir, path) is not None
+    )
+    target_part = str(rop.resolved_target_scope_part_label or "").strip() or None
+    # An explicit part scope outranks the convenience preference for a
+    # root-level duplicate.  A malformed/replayed body can expose both a
+    # direct ``section:26`` and the actual source ``part:deliv/chapter:25``;
+    # the target's part/chapter scope identifies the latter as the node being
+    # vacated.  Only fall back to the root/unique rule when that scoped proof
+    # is unavailable.
+    existing_path = unique_same_part_different_chapter_section_path(
+        matches,
+        target_part=target_part,
+        target_chapter=target_chapter,
+    )
     if existing_path is None:
-        # Same-labeled sections in several parts make the unscoped lookup
-        # ambiguous, but the op's part scope can still single out the move
-        # source: the only same-labeled section in the target part that sits
-        # under a different chapter is the node this write vacates. Mirrors
-        # the part-scoped disambiguation in
-        # _find_scoped_section_insert_parent_path.
-        existing_path = unique_same_part_different_chapter_section_path(
-            matches,
-            target_part=str(rop.resolved_target_scope_part_label or "").strip() or None,
-            target_chapter=target_chapter,
-        )
+        existing_path = unique_root_or_only_section_path(matches)
     if existing_path is None:
         return ()
     existing_chapter = next((label for kind, label in existing_path if kind == "chapter"), None)
@@ -422,15 +443,26 @@ def _whole_section_move_rebind_allowances(
         rule_id = "section_move_insert_destination_rebind"
     if not rule_id:
         return ()
+    # Removing a nested source section is observed at its source container
+    # when the immutable tree diff conservatively reports the child-list
+    # change at that host.  Carry both exact source section and non-empty host
+    # paths; root-level moves deliberately omit the empty body path because it
+    # would authorize unrelated state.
+    source_host_paths = tuple(
+        path[:-1]
+        for path in rebind_paths
+        if len(path) > 1
+    )
+    declared_paths = tuple(dict.fromkeys((*rebind_paths, *source_host_paths)))
     return (
         DeclaredMutationAllowance(
             kind="recovery_path",
-            paths=rebind_paths,
+            paths=declared_paths,
             rule_id=rule_id,
         ),
         DeclaredMutationAllowance(
             kind="migration_path",
-            paths=rebind_paths,
+            paths=declared_paths,
             rule_id=rule_id,
         ),
     )
@@ -1171,6 +1203,30 @@ def _apply_intent_section_level(
             use_resolved_target_path=True,
         )
         return state
+    if binding.target_path != section_resolution.path:
+        mismatch_reason = (
+            "section resolver binding target path differs from the resolver "
+            f"result (binding={binding.target_path!r}, "
+            f"resolution={section_resolution.path!r})"
+        )
+        used_fallback_tags = (
+            FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE,
+        )
+        _fail(
+            mismatch_reason,
+            reason_code=FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE,
+            helper="section_resolver_binding",
+            resolved_target_path=(
+                _resolved_target_path_for_rop_event(
+                    rop,
+                    section_resolution.path,
+                )
+                if section_resolution.path is not None
+                else None
+            ),
+            use_resolved_target_path=True,
+        )
+        return state
     logger.debug(
         "  %s → resolver binding %s rung=%s status=%s candidates=%s",
         ctx_label,
@@ -1179,7 +1235,11 @@ def _apply_intent_section_level(
         binding.binding_status,
         binding.candidate_count,
     )
-    sec_path = section_resolution.path
+    # The validated binding is the mutation-facing owner of the target path.
+    # ``SectionPathResolution`` remains ladder evidence; consuming it directly
+    # here would leave a stale resolver result able to steer the write after
+    # the binding boundary.
+    sec_path = binding.target_path
     if (
         section_resolution.reason_code
         is SectionPathResolutionReason.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
@@ -1332,36 +1392,43 @@ def _apply_intent_section_level(
         replaced_paths: TreePaths = ()
         removed_paths: TreePaths = ()
         placeholder_created_paths: TreePaths = ()
-        if rop.resolved_action_type == "INSERT":
-            if resolved_target_path is not None:
-                created_paths = (resolved_target_path,)
-            if rebind_paths:
-                removed_paths = rebind_paths
-            if migration_rebase_source_path is not None:
-                removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
-        elif rop.resolved_action_type == "REPLACE":
-            if resolved_target_path is not None:
-                if sec_path is None:
-                    if resolved_target_path[-1][0] == "section":
-                        created_paths = (resolved_target_path,)
-                    else:
-                        replaced_paths = (resolved_target_path,)
-                else:
-                    replaced_paths = (resolved_target_path,)
+        # Mutation-event paths are an observed write footprint, not a
+        # prediction from the requested action.  Several whole-section
+        # helpers legitimately return the exact input state for an unresolved
+        # or idempotent operation; emitting the nominal remove/create path in
+        # that case manufactured ``REPLAY_FAILED_OP_MUTATED_TREE`` findings.
+        # Keep the target coordinate as evidence, but only declare paths when
+        # the helper returned a distinct replay state.
+        if whole_result is not state:
+            if rop.resolved_action_type == "INSERT":
+                if resolved_target_path is not None:
+                    created_paths = (resolved_target_path,)
                 if rebind_paths:
                     removed_paths = rebind_paths
                 if migration_rebase_source_path is not None:
                     removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
-                if consumed_unscoped_duplicate_paths:
-                    removed_paths = tuple(
-                        dict.fromkeys((*removed_paths, *consumed_unscoped_duplicate_paths))
-                    )
-        elif rop.resolved_action_type == "REPEAL":
-            if profile.synthesize_repeal_placeholders:
+            elif rop.resolved_action_type == "REPLACE":
                 if resolved_target_path is not None:
-                    placeholder_created_paths = (resolved_target_path,)
-            else:
-                if resolved_target_path is not None:
+                    if sec_path is None:
+                        if resolved_target_path[-1][0] == "section":
+                            created_paths = (resolved_target_path,)
+                        else:
+                            replaced_paths = (resolved_target_path,)
+                    else:
+                        replaced_paths = (resolved_target_path,)
+                    if rebind_paths:
+                        removed_paths = rebind_paths
+                    if migration_rebase_source_path is not None:
+                        removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
+                    if consumed_unscoped_duplicate_paths:
+                        removed_paths = tuple(
+                            dict.fromkeys((*removed_paths, *consumed_unscoped_duplicate_paths))
+                        )
+            elif rop.resolved_action_type == "REPEAL":
+                if profile.synthesize_repeal_placeholders:
+                    if resolved_target_path is not None:
+                        placeholder_created_paths = (resolved_target_path,)
+                elif resolved_target_path is not None:
                     removed_paths = (resolved_target_path,)
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
@@ -1412,7 +1479,7 @@ def _apply_intent_section_level(
             root_move_paths = _materialization_root_move_paths(state, rop, muutos_ir, sec_path)
             materialized_created_paths: TreePaths = ()
             materialized_replaced_paths: TreePaths = ()
-            if resolved_target_path is not None:
+            if mat_result is not state and resolved_target_path is not None:
                 if resolved_target_path[-1][0] == "section":
                     materialized_created_paths = (resolved_target_path,)
                 else:
@@ -1427,7 +1494,7 @@ def _apply_intent_section_level(
                 declared_allowances=_materialization_root_move_allowances(state, rop, muutos_ir, sec_path),
                 created_paths=materialized_created_paths,
                 replaced_paths=materialized_replaced_paths,
-                removed_paths=root_move_paths,
+                removed_paths=root_move_paths if mat_result is not state else (),
                 used_fallback_tags=used_fallback_tags,
             )
             return mat_result
@@ -1512,7 +1579,27 @@ def _apply_intent_section_level(
         migration_ledger=migration_ledger,
     )
     if subsection_result is not None:
-        resolved_target_path = _resolved_target_path_for_rop_event(rop, sec_path)
+        # The subsection helper applies ``subsection_rop`` after typed target
+        # normalization.  Keep the mutation event on that same resolved
+        # coordinate: the outer ROP may still carry the source's bare
+        # ``section/item`` spelling, while the live tree write is proved at
+        # ``section/subsection/paragraph``.  This is evidence propagation, not
+        # a second target resolver; ``_normalize_subsection_dispatch_inputs``
+        # already emitted the named recovery pathology and strict mode still
+        # withholds the rebound.
+        dispatch_target_recovery_tags = tuple(
+            tag
+            for tag in subsection_rop.target_guessing_provenance_tags
+            if tag == RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value
+        )
+        event_rop = subsection_rop if dispatch_target_recovery_tags else rop
+        event_fallback_tags = tuple(
+            dict.fromkeys((*used_fallback_tags, *dispatch_target_recovery_tags))
+        )
+        resolved_target_path = _resolved_target_path_for_rop_event(
+            event_rop,
+            sec_path,
+        )
         parent_path = _parent_path(resolved_target_path)
         new_pathologies: tuple[SourcePathology, ...] = ()
         if source_pathologies_out is not None:
@@ -1550,6 +1637,23 @@ def _apply_intent_section_level(
         )
         created_paths = created_paths + heading_created
         replaced_paths = replaced_paths + heading_replaced
+        heading_projection_paths = heading_created + heading_replaced
+        heading_projection_allowances = (
+            (
+                DeclaredMutationAllowance(
+                    kind="editorial_projection",
+                    paths=heading_projection_paths,
+                    rule_id=FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
+                    note=(
+                        "section heading is source-owned by the typed payload "
+                        "carried through subsection dispatch"
+                    ),
+                ),
+            )
+            if heading_projection_paths
+            else ()
+        )
+        declared_allowances = heading_projection_allowances
         # The nominal subsection:N/item:M suffix can disagree with the live
         # subsection index the elaboration rails landed on; declare the landed
         # section-subtree touches so the declaration reflects reality, not the
@@ -1572,16 +1676,29 @@ def _apply_intent_section_level(
                 sec_path,
             )
             if path not in already_declared
+            # Rebuilding an immutable subsection to update one descendant
+            # changes the subsection node's identity in the structural diff,
+            # but does not authorize a host-level mutation.  The target and
+            # its immediate parent already explain that container-ancestor
+            # touch; retain only genuine sibling/descendant drift here.
+            and not any(
+                path_is_strict_prefix(path, effect_root)
+                for effect_root in (resolved_target_path, parent_path)
+                if effect_root
+            )
             and not _path_is_alias_equivalent_effect_root(
                 path,
                 alias_effect_roots,
             )
         )
-        declared_allowances = _subsection_dispatch_landed_recovery_allowances(
-            new_pathologies=new_pathologies,
-            landed_paths=landed_paths,
-            resolved_target_path=resolved_target_path,
-            parent_path=parent_path,
+        declared_allowances = (
+            *heading_projection_allowances,
+            *_subsection_dispatch_landed_recovery_allowances(
+                new_pathologies=new_pathologies,
+                landed_paths=landed_paths,
+                resolved_target_path=resolved_target_path,
+                parent_path=parent_path,
+            ),
         )
         replaced_paths = replaced_paths + landed_paths
         suffix_renumbered_paths = _proved_item_insert_suffix_renumber_paths(
@@ -1659,6 +1776,7 @@ def _apply_intent_section_level(
                 for path in migration
             )
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="migration_path",
                     paths=migration_paths,
@@ -1686,6 +1804,7 @@ def _apply_intent_section_level(
                 for path in migration
             )
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="migration_path",
                     paths=migration_paths,
@@ -1750,6 +1869,7 @@ def _apply_intent_section_level(
             resolved_target_path = numeric_replace_insert_target
             parent_path = resolved_target_path[:-1]
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="recovery_path",
                     paths=(resolved_target_path,),
@@ -1766,13 +1886,13 @@ def _apply_intent_section_level(
             renumbered_paths = ()
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
-            rop=rop,
+            rop=event_rop,
             helper="_apply_deterministic_subsection_op",
             outcome="applied" if subsection_result is not state else "failed",
             resolved_target_path=resolved_target_path,
             parent_path=parent_path,
             declared_allowances=declared_allowances,
-            used_fallback_tags=used_fallback_tags,
+            used_fallback_tags=event_fallback_tags,
             consumed_paths=consumed_paths,
             created_paths=created_paths,
             replaced_paths=replaced_paths,
@@ -3620,7 +3740,6 @@ def _apply_canonical_intent(
             ctx_label=ctx_label,
             migration_ledger=migration_ledger,
         )
-    occupancy_resolution = section_preparation.resolution
     section_attempt = section_preparation.attempt
     if (
         section_attempt_recorder is not None
@@ -3629,7 +3748,21 @@ def _apply_canonical_intent(
         section_attempt_recorder.record(state, rop, section_attempt)
     if section_attempts_out is not None and section_attempt is not None:
         section_attempts_out.append(section_attempt)
-    sec_path = occupancy_resolution.path if occupancy_resolution is not None else None
+    # Section apply consumes the exact binding path after the envelope check
+    # above. Keep the ladder result as evidence, but do not let it become a
+    # second target authority at occupancy/apply time.
+    if section_attempt is not None and section_attempt.binding is not None:
+        sec_path = section_attempt.binding.target_path
+    else:
+        # Non-structural section intents (notably relabel) do not emit a
+        # ``FiSectionResolverAttempt`` and keep their existing observation-only
+        # resolution path. Structural section lanes are the ones whose binding
+        # was validated and now owns the mutation target above.
+        sec_path = (
+            section_preparation.resolution.path
+            if section_preparation.resolution is not None
+            else None
+        )
     _check_occupancy_policy(
         state,
         rop,

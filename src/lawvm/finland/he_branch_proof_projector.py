@@ -21,7 +21,8 @@ from lawvm.core.branch_authority import (
 from lawvm.core.branch_projection import BranchImpactProjection, branch_impact_projection_from_edges
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.finland.proof_surface_row_helpers import field as _field
+from lawvm.contracts import WireValue
+from lawvm.finland.proof_surface_row_helpers import _field
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ _HE_BRANCH_REQUIRED_PROOFS: tuple[str, ...] = (
 
 def finland_he_branch_evidence_surface(
     parsed: HEParsedBranch | Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap a parsed Finland HE branch in a passive proof-surface envelope.
 
     HE branches are future-law/proposal diagnostics.  This surface makes typed

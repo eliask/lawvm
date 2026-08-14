@@ -1,12 +1,14 @@
 """Frozen mapping and JSON-safe value helpers used by core IR types."""
 
 from __future__ import annotations
-from typing_extensions import override
-
 from copy import deepcopy
-from typing import Any, Dict, Mapping, Self, SupportsIndex
+from enum import StrEnum
+import json
+from math import isfinite
+from typing import Any, Dict, Mapping, Self, SupportsIndex, cast, override
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
+FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
 
 
 class FrozenDict(dict[str, Any]):
@@ -59,6 +61,87 @@ class FrozenDict(dict[str, Any]):
         return (FrozenDict, (dict(self),))
 
 
+type FrozenDiagnosticValue = (
+    str
+    | int
+    | float
+    | bool
+    | None
+    | tuple["FrozenDiagnosticValue", ...]
+    | frozenset["FrozenDiagnosticValue"]
+    | FrozenDict
+)
+
+FROZEN_DIAGNOSTIC_VALUE_RULE_ID = "frozen_values.diagnostic_value"
+
+
+def _require_frozen_diagnostic_value(value: object, *, path: str) -> FrozenDiagnosticValue:
+    """Validate one recursively frozen, tuple-preserving diagnostic value.
+
+    String-enum values are normalized to their string representation because
+    diagnostic projections historically accept ``StrEnum`` members anywhere a
+    string status is accepted.  Other unsupported object values fail loudly.
+    """
+
+    if type(value) is str:
+        return value
+    if isinstance(value, StrEnum):
+        enum_value = value.value
+        if type(enum_value) is str:
+            return enum_value
+        raise TypeError(
+            f"{path} contains a non-string StrEnum value; "
+            f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    if type(value) in _SCALAR_VALUE_TYPES:
+        return cast(FrozenDiagnosticValue, value)
+    if type(value) is tuple:
+        return tuple(
+            _require_frozen_diagnostic_value(item, path=f"{path}[{index}]")
+            for index, item in enumerate(value)
+        )
+    if type(value) is frozenset:
+        return frozenset(
+            _require_frozen_diagnostic_value(item, path=f"{path}[]")
+            for item in value
+        )
+    if type(value) is FrozenDict:
+        result: dict[str, FrozenDiagnosticValue] = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError(
+                    f"{path} has a non-string key; "
+                    f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+                )
+            result[key] = _require_frozen_diagnostic_value(item, path=f"{path}.{key}")
+        return FrozenDict(result)
+    raise TypeError(
+        f"{path} contains unsupported diagnostic value {type(value).__name__}; "
+        f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+    )
+
+
+def require_frozen_diagnostic_mapping(
+    values: Mapping[str, Any],
+    *,
+    path: str,
+) -> FrozenDict:
+    """Validate and recursively freeze a diagnostic detail mapping."""
+
+    if not isinstance(values, Mapping):
+        raise TypeError(
+            f"{path} must be a mapping; rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    frozen = freeze_mapping(values)
+    result = _require_frozen_diagnostic_value(frozen, path=path)
+    if type(result) is not FrozenDict:
+        raise TypeError(
+            f"{path} must encode as a mapping; "
+            f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    return result
+
+
 def _freeze_value(value: Any) -> Any:
     """Recursively freeze mutable container values used inside kernel payloads."""
     value_type = type(value)
@@ -92,74 +175,63 @@ def freeze_mapping(values: Mapping[str, Any]) -> FrozenDict:
 
 
 def _jsonable_value(value: Any, *, path: str) -> Any:
-    """Validate and convert a Python value into a JSON-safe value."""
-    # IR attributes and metadata overwhelmingly contain exact builtin values
-    # plus the core FrozenDict wrapper. Keep the broad isinstance branches
-    # below for subclasses and third-party containers, but avoid repeating
-    # their dispatch on the recursive hot path.
+    """Validate and convert one IR value into a JSON-safe projection.
+
+    The projection accepts only exact built-in containers and scalars (plus
+    declared string enums).  This is deliberately stricter than
+    ``_freeze_value``: a frozen in-memory value is not automatically a wire
+    value, and a subclass must not get to execute custom ``items``/``repr``
+    behavior at this boundary.  Set membership is projected as an array, but
+    its order is derived from the normalized JSON bytes rather than ambient
+    iteration or ``repr``.
+    """
     value_type = type(value)
-    if (
-        value is None
-        or value_type is str
-        or value_type is int
-        or value_type is float
-        or value_type is bool
-    ):
+    if value is None or value_type in (str, int, float, bool):
+        if value_type is float and not isfinite(cast(float, value)):
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: non-finite float; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            )
         return value
-    if value_type is dict or value_type is FrozenDict:
+    if isinstance(value, StrEnum):
+        enum_value = value.value
+        if type(enum_value) is not str:
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: non-string StrEnum; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            )
+        return enum_value
+    if value_type in (dict, FrozenDict):
         out: Dict[str, Any] = {}
         for key, inner in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"Non-string key at {path}: {key!r}")
-            inner_type = type(inner)
-            # Exact builtin scalar values are already JSON-safe.  Avoid a
-            # recursive dispatch for the overwhelmingly common frozen-IR
-            # mapping leaves while retaining the broad subclass/diagnostic
-            # path below for every non-exact value.
-            if (
-                inner is None
-                or inner_type is str
-                or inner_type is int
-                or inner_type is float
-                or inner_type is bool
-            ):
-                out[key] = inner
-            else:
-                out[key] = _jsonable_value(inner, path=f"{path}.{key}")
-        return out
-    if value_type is list or value_type is tuple:
-        out_list: list[Any] = []
-        for idx, inner in enumerate(value):
-            inner_type = type(inner)
-            if (
-                inner is None
-                or inner_type is str
-                or inner_type is int
-                or inner_type is float
-                or inner_type is bool
-            ):
-                out_list.append(inner)
-            else:
-                out_list.append(_jsonable_value(inner, path=f"{path}[{idx}]"))
-        return out_list
-    if value_type is set or value_type is frozenset:
-        normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
-        return sorted(normalized, key=repr)
-    # Preserve the incumbent acceptance/error surface for subclasses and
-    # third-party containers.  These are cold relative to frozen builtin IR
-    # payloads, but remain part of the helper's typed boundary contract.
-    if isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        out = {}
-        for key, inner in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"Non-string key at {path}: {key!r}")
+            if type(key) is not str:
+                raise TypeError(
+                    f"Non-string key at {path}: type {type(key).__name__}; "
+                    f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+                )
             out[key] = _jsonable_value(inner, path=f"{path}.{key}")
         return out
-    if isinstance(value, (list, tuple)):
+    if value_type in (list, tuple):
         return [_jsonable_value(inner, path=f"{path}[{idx}]") for idx, inner in enumerate(value)]
-    if isinstance(value, set | frozenset):
+    if value_type in (set, frozenset):
         normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
-        return sorted(normalized, key=repr)
-    raise TypeError(f"Value at {path} is not JSON-serializable: {type(value).__name__}")
+        try:
+            return sorted(
+                normalized,
+                key=lambda item: json.dumps(
+                    item,
+                    ensure_ascii=True,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: set member ordering failed; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            ) from exc
+    raise TypeError(
+        f"Value at {path} is not JSON-serializable: {value_type.__name__}; "
+        f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+    )

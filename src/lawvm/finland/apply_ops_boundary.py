@@ -25,6 +25,7 @@ from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
@@ -49,6 +50,9 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
+    )
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2MemberSlotScopeAccount,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
@@ -106,6 +110,13 @@ class ApplyOpsRequest:
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
     ordinary_candidate_dossier: Optional["FiOrdinaryCandidateDossier"] = None
+    # Private process-owned S2 denominator used only to reconstruct an
+    # apply-local singleton evidence subject. It never selects or authorizes a
+    # mutation; the live apply resolver still owns the binding.
+    fi_s2_member_account: Optional["FiS2MemberSlotScopeAccount"] = None
+    target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
+        default_factory=TargetVersionRecoveryBindingSet,
+    )
 
 
 @dataclass(frozen=True, slots=True)

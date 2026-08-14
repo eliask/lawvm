@@ -1597,10 +1597,6 @@ def rekey_timelines_with_migration_events(
     renumber_events_by_source_path: dict[
         tuple[str | None, TreePath], tuple[MigrationEvent, ...]
     ] = {}
-    # The index is a candidate generator, not a new matching policy.  It is
-    # safe only for the core predicate whose semantics are exact path-prefix
-    # matching; callers with a frontend-local predicate retain the complete
-    # scan below so the index cannot narrow their legal scope.
     if address_prefix_matches is _default_address_prefix_matches:
         grouped_renumber_events: dict[
             tuple[str | None, TreePath], list[MigrationEvent]

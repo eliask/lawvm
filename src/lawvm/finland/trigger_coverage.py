@@ -17,7 +17,7 @@ the materialization.
 See also
 --------
 - ``notes/CONDITIONAL_ENACTMENT_AND_TEMPORAL_EFFECTS.md`` — architecture spec
-- ``notes_internal/feature_briefs/COVERAGE_CERTIFICATE_END_TO_END.md`` — feature brief
+-  — feature brief
 
 API tier
 --------
@@ -30,6 +30,13 @@ import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
+
+from lawvm.contracts import WireValue
+from lawvm.core.temporal import (
+    ActivationRule,
+    PENDING_CONDITION_KIND,
+    PENDING_DECREE_KIND,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +129,7 @@ class TriggerCoverage:
                 "coverage_status is not SATISFIED"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         """Return a JSON-serializable dict representation."""
         return {
             "predicate_activation_id": self.predicate_activation_id,
@@ -168,7 +175,7 @@ class TriggerCoverageSearchFailure:
                 "TriggerCoverageSearchFailure.failure_kind must be non-empty"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "kind": "trigger_coverage_search_failure",
             "predicate_activation_id": self.predicate_activation_id,
@@ -447,7 +454,7 @@ def produce_certificates_for_activation_rules(
     *,
     statute_id: str,
     amendment_id: str,
-    activation_rules: tuple[object, ...] | list[object],
+    activation_rules: tuple[ActivationRule, ...] | list[ActivationRule],
     amendment_children: tuple[str, ...],
     as_of: dt.date,
 ) -> CertificateProductionResult:
@@ -479,17 +486,17 @@ def produce_certificates_for_activation_rules(
     CertificateProductionResult
         All certificates and any search failures.
     """
-    from lawvm.core.temporal import (
-        PENDING_DECREE_KIND,
-        PENDING_CONDITION_KIND,
-    )
-
     certificates: list[TriggerCoverage] = []
     failures: list[TriggerCoverageSearchFailure] = []
 
     contingent_sequence = 0
     for rule in activation_rules:
-        rule_kind = getattr(rule, "kind", None)
+        if not isinstance(rule, ActivationRule):
+            raise TypeError(
+                "trigger_coverage.activation_rules must contain only "
+                "core.temporal.ActivationRule values"
+            )
+        rule_kind = rule.kind
         if rule_kind not in (PENDING_DECREE_KIND, PENDING_CONDITION_KIND):
             continue
 

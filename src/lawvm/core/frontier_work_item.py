@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
@@ -20,6 +21,7 @@ from lawvm.core.typed_carrier_protocols import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
     from lawvm.core.typed_carrier_protocols import (
         ClaimAssertion,
         ExecutionAuthorizationResult,
@@ -44,8 +46,64 @@ _FRONTIER_CLAIM_TEMPLATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontier_claim_template_as_validator_result",
 )
 
-_PLAIN_JSONABLE_SCALAR_TYPES = (str, int, float, bool, type(None))
 FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID = "frontier_work_item.string_sequence"
+
+
+class FrontierWorkItemWire(TypedDict):
+    work_item_id: str
+    jurisdiction: str
+    source_artifact_id: str
+    source_unit_id: str
+    source_witness: dict[str, WireValue]
+    target_witness: dict[str, WireValue]
+    compare_witness: dict[str, WireValue]
+    owner_phase: str
+    frontier_family: str
+    frontier_status: str
+    candidate_operation_family: str
+    candidate_targets: list[str]
+    guidance_refs: list[str]
+    required_claim_kind: str
+    required_validator_checks: list[str]
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    executable: bool
+    effect_execution_authorization: bool
+    authorization_status: str
+    suggested_claim_template_status: str
+    suggested_claim_template: dict[str, WireValue]
+    detail: dict[str, WireValue]
+
+
+class FrontierClaimTemplateWire(TypedDict):
+    """Fixed passive claim-template projection; never a replay operation."""
+
+    schema: str
+    template_id: str
+    frontier_ref: str
+    claim_target_seed: dict[str, WireValue]
+    jurisdiction: str
+    claim_kind: str
+    claim_layer: str
+    claim_description: str
+    registered_claim_kind: bool
+    semantic_compilation_claim: bool
+    source_witness: dict[str, WireValue]
+    target_witness: dict[str, WireValue]
+    compare_witness: dict[str, WireValue]
+    candidate_operation_family: str
+    candidate_targets: list[str]
+    required_target_fields: list[str]
+    required_value_fields: list[str]
+    required_validator_checks: list[str]
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    executable: bool
+    effect_execution_authorization: bool
+    authorization_status: str
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,15 +225,24 @@ class FrontierWorkItem:
         if issues:
             raise ValueError("; ".join(issues))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontierWorkItemWire:
         return {
             "work_item_id": self.work_item_id,
             "jurisdiction": self.jurisdiction,
             "source_artifact_id": self.source_artifact_id,
             "source_unit_id": self.source_unit_id,
-            "source_witness": _plain_jsonable(self.source_witness),
-            "target_witness": _plain_jsonable(self.target_witness),
-            "compare_witness": _plain_jsonable(self.compare_witness),
+            "source_witness": _wire_mapping(
+                self.source_witness,
+                path="FrontierWorkItem.source_witness",
+            ),
+            "target_witness": _wire_mapping(
+                self.target_witness,
+                path="FrontierWorkItem.target_witness",
+            ),
+            "compare_witness": _wire_mapping(
+                self.compare_witness,
+                path="FrontierWorkItem.compare_witness",
+            ),
             "owner_phase": self.owner_phase,
             "frontier_family": self.frontier_family,
             "frontier_status": self.frontier_status,
@@ -191,8 +258,11 @@ class FrontierWorkItem:
             "effect_execution_authorization": self.effect_execution_authorization,
             "authorization_status": self.authorization_status,
             "suggested_claim_template_status": self.suggested_claim_template_status,
-            "suggested_claim_template": _plain_jsonable(self.suggested_claim_template),
-            "detail": _plain_jsonable(self.detail),
+            "suggested_claim_template": _wire_mapping(
+                self.suggested_claim_template,
+                path="FrontierWorkItem.suggested_claim_template",
+            ),
+            "detail": _wire_mapping(self.detail, path="FrontierWorkItem.detail"),
         }
 
 
@@ -291,7 +361,7 @@ def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> dict[str,
 
 def frontier_work_item_claim_template(
     work_item: FrontierWorkItem | Mapping[str, Any],
-) -> dict[str, Any]:
+) -> FrontierClaimTemplateWire:
     """Return a passive manual-claim template for a frontier work item.
 
     The template is review scaffolding only.  It names the claim kind, target
@@ -303,11 +373,11 @@ def frontier_work_item_claim_template(
     row = _frontier_mapping(work_item)
     claim_kind = str(row.get("required_claim_kind") or "")
     spec = _registered_claim_kind_spec(claim_kind)
-    target_fields = tuple(getattr(spec, "target_fields", ()) or ())
-    value_fields = tuple(getattr(spec, "value_fields", ()) or ())
-    layer = str(getattr(spec, "layer", "") or "")
-    description = str(getattr(spec, "description", "") or "")
-    semantic = bool(getattr(spec, "is_semantic_compilation_claim", False))
+    target_fields = tuple(spec.target_fields) if spec is not None else ()
+    value_fields = tuple(spec.value_fields) if spec is not None else ()
+    layer = spec.layer if spec is not None else ""
+    description = spec.description if spec is not None else ""
+    semantic = spec.is_semantic_compilation_claim if spec is not None else False
     forbidden_shortcuts = tuple(
         dict.fromkeys(
             (
@@ -321,16 +391,28 @@ def frontier_work_item_claim_template(
         "schema": "lawvm.frontier_work_item_claim_template.v1",
         "template_id": f"{row.get('work_item_id')}:claim-template",
         "frontier_ref": str(row.get("work_item_id") or ""),
-        "claim_target_seed": target_seed,
+        "claim_target_seed": _wire_mapping(
+            target_seed,
+            path="FrontierWorkItem.claim_template.claim_target_seed",
+        ),
         "jurisdiction": str(row.get("jurisdiction") or ""),
         "claim_kind": claim_kind,
         "claim_layer": layer,
         "claim_description": description,
         "registered_claim_kind": spec is not None,
         "semantic_compilation_claim": semantic,
-        "source_witness": _plain_jsonable(row.get("source_witness") or {}),
-        "target_witness": _plain_jsonable(row.get("target_witness") or {}),
-        "compare_witness": _plain_jsonable(row.get("compare_witness") or {}),
+        "source_witness": _wire_mapping(
+            row.get("source_witness") or {},
+            path="FrontierWorkItem.claim_template.source_witness",
+        ),
+        "target_witness": _wire_mapping(
+            row.get("target_witness") or {},
+            path="FrontierWorkItem.claim_template.target_witness",
+        ),
+        "compare_witness": _wire_mapping(
+            row.get("compare_witness") or {},
+            path="FrontierWorkItem.claim_template.compare_witness",
+        ),
         "candidate_operation_family": str(row.get("candidate_operation_family") or ""),
         "candidate_targets": list(_sequence(row.get("candidate_targets"))),
         "required_target_fields": list(target_fields),
@@ -342,14 +424,17 @@ def frontier_work_item_claim_template(
         "executable": False,
         "effect_execution_authorization": False,
         "authorization_status": "claim_template_not_replay_authority",
-        "detail": {
-            "frontier_family": str(row.get("frontier_family") or ""),
-            "frontier_status": str(row.get("frontier_status") or ""),
-            "owner_phase": str(row.get("owner_phase") or ""),
-            "source_artifact_id": str(row.get("source_artifact_id") or ""),
-            "source_unit_id": str(row.get("source_unit_id") or ""),
-            "claim_target_seed_status": "partial_review_seed",
-        },
+        "detail": _wire_mapping(
+            {
+                "frontier_family": str(row.get("frontier_family") or ""),
+                "frontier_status": str(row.get("frontier_status") or ""),
+                "owner_phase": str(row.get("owner_phase") or ""),
+                "source_artifact_id": str(row.get("source_artifact_id") or ""),
+                "source_unit_id": str(row.get("source_unit_id") or ""),
+                "claim_target_seed_status": "partial_review_seed",
+            },
+            path="FrontierWorkItem.claim_template.detail",
+        ),
     }
 
 
@@ -985,7 +1070,7 @@ def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _registered_claim_kind_spec(claim_kind: str) -> Any:
+def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":
     if not claim_kind:
         return None
     from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
@@ -1001,13 +1086,8 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if type(value) in _PLAIN_JSONABLE_SCALAR_TYPES:
-        return value
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

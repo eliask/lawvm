@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -82,7 +83,7 @@ class RedactionsFeedDiagnostic:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return diagnostic_detail(
             rule_id=self.rule_id,
             family=self.family,
@@ -130,8 +131,8 @@ class RTXmlMetadataDiagnostic:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
-        payload = diagnostic_detail(
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        payload = dict(diagnostic_detail(
             rule_id=self.rule_id,
             family=self.family,
             phase=self.phase,
@@ -142,8 +143,10 @@ class RTXmlMetadataDiagnostic:
             extractor=self.extractor,
             exception_type=self.exception_type,
             element_name=self.element_name,
+        ))
+        payload["detail"] = require_frozen_diagnostic_mapping(
+            self.detail, path="RTXmlMetadataDiagnostic.detail"
         )
-        payload["detail"] = self.detail
         return payload
 
 

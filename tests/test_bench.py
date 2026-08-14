@@ -167,6 +167,50 @@ def test_sv_source_effect_join_bridges_typed_paragraph_aliases() -> None:
     ) == (effect,)
 
 
+def test_sv_source_effect_join_keeps_payload_free_repeal_witness_without_terminal_row() -> None:
+    """A typed repeal effect still owns comparison evidence without SV payload."""
+
+    instrument = SourceInstrumentRef(instrument_id="2011/535", effective="2012-01-01")
+    effect = EffectRef(
+        effect_id="effect-repeal-section-16",
+        source_instrument=instrument,
+        target_statute="2002/197",
+        target_address=LegalAddress(
+            path=(("chapter", "3"), ("section", "16")),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="repeal-16",
+            rule_id="fi.legal_operation.repeal_effect_declaration",
+        ),
+    )
+
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(),
+        work_id="2002/197",
+        event={"semantic_path": ["section:16"]},
+        section_key="chapter:3/section:16",
+    ) == (effect,)
+
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2011/535",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (("chapter", "3"), ("section", "16")),
+        },
+    )
+    assert bench._source_pathology_codes_for_event(
+        {"semantic_path": ["section:16"]},
+        (finding,),
+        (),
+        section_key="chapter:3/section:16",
+        work_id="2002/197",
+        source_effects=(effect,),
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+
 def test_sv_terminal_section_key_rejects_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
@@ -281,6 +325,39 @@ def test_sv_expression_projection_join_uses_typed_operation_source_address() -> 
     ) == (
         "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
     )
+
+
+def test_sv_expression_pair_contradiction_join_uses_missing_section_labels() -> None:
+    """A multi-section FI/SV source contradiction joins only named sections."""
+
+    finding = SimpleNamespace(
+        kind="SOURCE.EXPRESSION_PAIR_CONTRADICTION",
+        source_statute="1992/172",
+        detail={
+            "missing_payload_section_labels": ["3", "4", "6"],
+        },
+    )
+    row = SimpleNamespace(source_statute="1992/172", op_id="op-4")
+
+    matching_event = {
+        "semantic_path": ["section:4", "heading"],
+    }
+    assert bench._source_pathology_codes_for_event(
+        matching_event,
+        (finding,),
+        (row,),
+        section_key="section:4",
+    ) == ("SOURCE.EXPRESSION_PAIR_CONTRADICTION",)
+
+    non_matching_event = {
+        "semantic_path": ["section:5", "heading"],
+    }
+    assert bench._source_pathology_codes_for_event(
+        non_matching_event,
+        (finding,),
+        (row,),
+        section_key="section:5",
+    ) == ()
 
 
 def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
@@ -1555,12 +1632,13 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
         comparison_disposition="penalized",
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=run_path,
         event_rows={"2000/1": (row,)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["schema"] == "lawvm.semantic_bench_event.v2"
     assert payload["event_id"] == "e" * 64
@@ -1614,12 +1692,13 @@ def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path
         ),
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "candidate.csv",
         event_rows={"2009/1182": (row,)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["candidate_rule_ids"] == ["fi.sv.oracle_suspect_candidate.v1"]
     assert payload["candidate_witness_refs"] == [
@@ -1651,12 +1730,13 @@ def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_pat
         comparison_disposition="penalized",
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "duplicate.csv",
         event_rows={"2000/1": (row, row)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["event_id"] == "d" * 64
     assert payload["event_multiplicity"] == 2
@@ -1689,12 +1769,13 @@ def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tm
     first = _row("right-a")
     second = _row("right-b")
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "collision.csv",
         event_rows={"2000/1": (first, second)},
     )
 
     assert path is not None
+    assert row_count == 2
     payloads = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert len(payloads) == 2
     assert {row["producer_event_id"] for row in payloads} == {"c" * 64}
@@ -2190,6 +2271,90 @@ def test_score_one_with_warning_summary_uses_typed_sv_commensurability(monkeypat
     assert counts["oracle_commensurability:SV_ORACLE_OLDER"] == 1
 
 
+def test_score_one_with_warning_summary_exports_events_for_noncommensurate_sv(
+    monkeypatch,
+) -> None:
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="sv",
+                        status=OracleCommensurabilityStatus.SV_ORACLE_NEWER,
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    row = BenchSemanticDiffEventRow(
+        work_id="2015/147",
+        language="sv",
+        state_coordinate="bench",
+        section_key="section:1",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1",),
+        match_basis="exact_label",
+        unit_kind="section",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="FI wording",
+        right_text="SV wording",
+        left_badge="1 §",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+    calls: list[bool] = []
+
+    def fake_semantic_score(
+        sid,
+        master,
+        *,
+        text_scores,
+        lang="fi",
+        collect_event_rows=False,
+    ):
+        calls.append(collect_event_rows)
+        return bench._BenchSemanticScore(
+            structural_similarity=0.2,
+            adjusted_levenshtein_similarity=0.3,
+            event_counts=Counter({"wording_text_changed": 2}),
+            sv_attribution_cause_counts=Counter({"SV_SOURCE_EXPRESSION_CONTRADICTION": 1}),
+            event_rows=(row,),
+        )
+
+    monkeypatch.setattr(bench, "_semantic_section_score", fake_semantic_score)
+    event_rows: list[BenchSemanticDiffEventRow] = []
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2015/147",
+        lang="sv",
+        semantic_event_rows_out=event_rows,
+    )
+
+    assert (sid, sim, status, lev_sim) == (
+        "2015/147",
+        -1.0,
+        "SV_ORACLE_NEWER",
+        -1.0,
+    )
+    assert calls == [True]
+    assert event_rows == [row]
+    assert counts["oracle_commensurability:SV_ORACLE_NEWER"] == 1
+    assert counts["structural:wording_text_changed"] == 2
+    assert counts["sv_attribution_cause:SV_SOURCE_EXPRESSION_CONTRADICTION"] == 1
+
+
 def test_section_score_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
     monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
     monkeypatch.setattr(
@@ -2219,6 +2384,95 @@ def test_section_score_with_warning_summary_does_not_charge_stale_sv_oracle(monk
         "ORACLE_STALE",
     )
     assert counts["oracle_commensurability:ORACLE_STALE"] == 1
+
+
+def test_section_score_with_warning_summary_exports_events_for_noncommensurate_sv(
+    monkeypatch,
+) -> None:
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="sv",
+                        status=OracleCommensurabilityStatus.SV_ORACLE_OLDER,
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    row = BenchSemanticDiffEventRow(
+        work_id="2015/147",
+        language="sv",
+        state_coordinate="bench",
+        section_key="section:1",
+        event_id="f" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="unit_missing_right",
+        semantic_path=("section:1",),
+        match_basis="unmatched",
+        unit_kind="section",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="FI wording",
+        right_text="",
+        left_badge="1 §",
+        right_badge="",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+
+    def fake_semantic_score(
+        sid,
+        master,
+        *,
+        text_scores,
+        lang="fi",
+        collect_event_rows=False,
+    ):
+        assert text_scores is False
+        assert collect_event_rows is True
+        return bench._BenchSemanticScore(
+            structural_similarity=0.1,
+            adjusted_levenshtein_similarity=-1.0,
+            event_counts=Counter({"unit_missing_right": 1}),
+            event_rows=(row,),
+        )
+
+    monkeypatch.setattr(bench, "_semantic_section_score", fake_semantic_score)
+    monkeypatch.setattr(
+        bench,
+        "get_ground_truth",
+        lambda *args, **kwargs: pytest.fail(
+            "non-commensurate SV section must not enter score computation"
+        ),
+    )
+    event_rows: list[BenchSemanticDiffEventRow] = []
+
+    sid, text_sim, section_sim, status, counts = (
+        bench._section_score_with_warning_summary(
+            "2015/147",
+            lang="sv",
+            semantic_event_rows_out=event_rows,
+        )
+    )
+
+    assert (sid, text_sim, section_sim, status) == (
+        "2015/147",
+        -1.0,
+        -1.0,
+        "SV_ORACLE_OLDER",
+    )
+    assert event_rows == [row]
+    assert counts["structural:unit_missing_right"] == 1
 
 
 def test_score_one_with_warning_summary_classifies_missing_sv_expression(monkeypatch) -> None:

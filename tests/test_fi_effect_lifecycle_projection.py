@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import lxml.etree as etree
@@ -41,9 +42,10 @@ from lawvm.finland.effect_lifecycle_signals import (
 )
 from lawvm.finland import effect_lifecycle_projection as elp
 from lawvm.finland.effect_lifecycle_projection import (
+    FinlandEffectLifecycleProjection,
     _lifecycle_events_from_resolved_signal_relations,
     authorize_cross_act_commencement_candidate,
-    build_finland_effect_lifecycle,
+    build_finland_effect_lifecycle as _build_finland_effect_lifecycle,
 )
 from lawvm.finland.effective_date_authority import (
     FixedEntryIntoForceQualificationStatus,
@@ -70,6 +72,40 @@ from lawvm.finland.temporal_rewrites import (
     _rebind_base_temporal_events_to_scoped_operations,
 )
 from tests.corpus_pin_helpers import pinned_replay
+
+
+def build_finland_effect_lifecycle(
+    *,
+    target_statute: str,
+    canonical_ops: Sequence[LegalOperation],
+    temporal_events: Sequence[TemporalEvent],
+    lifecycle_overrides: Sequence[EffectLifecycleOverride] = (),
+    relation_signals: Sequence[EffectRelationSignal] = (),
+    known_source_effects: Sequence[EffectRef] = (),
+    canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]] = (),
+    mutation_events: Sequence[MutationEvent] = (),
+) -> tuple[
+    tuple[EffectRef, ...],
+    tuple[EffectRelation, ...],
+    tuple[EffectLifecycleEvent, ...],
+]:
+    """Keep legacy test unpacking local to the test fixture.
+
+    Production callers use ``FinlandEffectLifecycleProjection``'s named
+    fields.  This adapter lets the older corpus tests retain their compact
+    assertions without reintroducing a positional carrier in production.
+    """
+    projection = _build_finland_effect_lifecycle(
+        target_statute=target_statute,
+        canonical_ops=canonical_ops,
+        temporal_events=temporal_events,
+        lifecycle_overrides=lifecycle_overrides,
+        relation_signals=relation_signals,
+        known_source_effects=known_source_effects,
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    return projection.source_effects, projection.relations, projection.lifecycle_events
 
 
 def _op() -> LegalOperation:
@@ -288,6 +324,19 @@ def test_known_source_effect_empty_excerpt_is_canonicalized_from_operation_sourc
         known_source_effects=(known_effect,),
     )
     assert source_effects == ()
+
+
+def test_effect_lifecycle_builder_returns_named_projection() -> None:
+    projection = _build_finland_effect_lifecycle(
+        target_statute="1990/1",
+        canonical_ops=(),
+        temporal_events=(),
+    )
+
+    assert isinstance(projection, FinlandEffectLifecycleProjection)
+    assert projection.source_effects == ()
+    assert projection.relations == ()
+    assert projection.lifecycle_events == ()
 
 
 def test_finland_temporal_event_projects_to_effect_lifecycle_event() -> None:

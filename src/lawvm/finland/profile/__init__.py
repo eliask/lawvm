@@ -34,6 +34,7 @@ from lawvm.finland.labels import (
     AlphaSequence,
     AnyFinlandLabel,
     FinlandLabel,
+    FinlandLabelSortKey,
     ImplicitOrdinal,
     InsertableArabic,
     RomanOrdinal,
@@ -253,7 +254,7 @@ class FinlandProfile:
         """Render a typed label as canonical Finnish display text."""
         return render_label(label, unit_kind)
 
-    def label_sort_key(self, label: AnyFinlandLabel) -> Tuple[int, int, str]:
+    def label_sort_key(self, label: AnyFinlandLabel) -> FinlandLabelSortKey:
         """Return a sort key for ordering labels."""
         return label_sort_key(label)
 

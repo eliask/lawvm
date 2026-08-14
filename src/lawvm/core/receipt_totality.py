@@ -48,10 +48,11 @@ it on the same ``landed`` branch), and the non-emitting profiles set
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal, Optional, final
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
@@ -59,6 +60,7 @@ __all__ = [
     "ReceiptTotalityMode",
     "ReceiptLedgerEntry",
     "ReceiptTotalityReport",
+    "ReceiptTotalityFindingDetail",
     "check_receipt_totality",
 ]
 
@@ -75,6 +77,7 @@ RECEIPT_TOTALITY_OBSERVED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_OBSERVED"
 RECEIPT_TOTALITY_REQUIRED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_REQUIRED"
 
 ReceiptTotalityMode = Literal["observe", "block"]
+ReceiptTotalityFindingArm = Literal["missing_receipt", "spurious_receipt"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,9 +150,59 @@ class ReceiptTotalityReport:
         return not self.missing_receipt_op_ids and not self.spurious_receipt_op_ids
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ReceiptTotalityFindingDetail:
+    """Typed detail carrier for one receipt-totality finding.
+
+    The legacy ``Finding`` surface stores a mapping for compatibility, but the
+    APPLY producer must not assemble that mapping while it is deciding which
+    receipt-bijection arm broke.  This carrier owns the fields first; the
+    explicit ``to_jsonable`` projection is the only compatibility boundary.
+    """
+
+    message: str
+    arm: ReceiptTotalityFindingArm
+    op_id: str
+    jurisdiction: str
+    owner: str
+
+    def __post_init__(self) -> None:
+        for field_name in ("message", "op_id", "jurisdiction", "owner"):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(
+                    f"ReceiptTotalityFindingDetail.{field_name} must be a string"
+                )
+        if not self.message:
+            raise ValueError(
+                "ReceiptTotalityFindingDetail.message must be non-empty"
+            )
+        if self.arm not in {"missing_receipt", "spurious_receipt"}:
+            raise ValueError(
+                "ReceiptTotalityFindingDetail.arm must be missing_receipt or "
+                "spurious_receipt"
+            )
+        if self.owner != "apply_seam_receipt_totality":
+            raise ValueError(
+                "ReceiptTotalityFindingDetail.owner must be "
+                "apply_seam_receipt_totality"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project the carrier onto the established ``Finding.detail`` shape."""
+        return {
+            "message": self.message,
+            "arm": self.arm,
+            "op_id": self.op_id,
+            "jurisdiction": self.jurisdiction,
+            "owner": self.owner,
+        }
+
+
 def _totality_finding(
     *,
-    arm: str,
+    arm: ReceiptTotalityFindingArm,
     op_id: str,
     source_statute: str,
     jurisdiction: str,
@@ -178,19 +231,20 @@ def _totality_finding(
         code = RECEIPT_TOTALITY_REQUIRED_FINDING_CODE
         role = "violation"
         blocking = True
+    detail = ReceiptTotalityFindingDetail(
+        message=message,
+        arm=arm,
+        op_id=op_id,
+        jurisdiction=jurisdiction,
+        owner="apply_seam_receipt_totality",
+    )
     return Finding(
         kind=code,
         role=role,
         stage="apply",
         blocking=blocking,
         source_statute=source_statute,
-        detail={
-            "message": message,
-            "arm": arm,
-            "op_id": op_id,
-            "jurisdiction": jurisdiction,
-            "owner": "apply_seam_receipt_totality",
-        },
+        detail=detail.to_jsonable(),
     )
 
 

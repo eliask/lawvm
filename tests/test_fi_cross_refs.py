@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.finland.references.cross_refs import (
     CrossRefDiagnostic,
     extract_affected_document_refs,
@@ -84,6 +85,7 @@ def test_extract_affected_document_refs_skips_self_reference() -> None:
     assert edges == []
     assert [d.rule_id for d in diagnostics] == ["fi_cross_ref_self_reference_skipped"]
     assert diagnostics[0].edge_type == "AMENDS"
+    assert to_wire_jsonable(diagnostics[0].as_detail()) == diagnostics[0].as_detail()
 
 
 def test_extract_cross_refs_records_xml_parse_failure_when_diagnostics_requested() -> None:

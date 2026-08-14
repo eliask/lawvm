@@ -57,6 +57,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_TABLE_CONTINUATION_HEADER_REPAIR,
     BASE_TAIL_PROSE_ABSORB,
     BASE_UNNUMBERED_SUBPARAGRAPH_MOMENT_SPLIT,
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     TRAILING_CHAPTER_REPARENT,
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
@@ -139,8 +140,6 @@ def _plain_subsection_node() -> IRNode:
 
 
 def test_strip_native_source_positional_witnesses_shares_untouched_subtrees() -> None:
-    """The source-plane projection strips only native markers it owns."""
-
     untouched = IRNode(kind=IRNodeKind.CONTENT, text="no positional witness")
     native_marker = IRNode(
         kind=IRNodeKind.PARAGRAPH,
@@ -213,16 +212,25 @@ def test_combined_fi_projection_marker_strip_matches_two_owned_passes() -> None:
     assert fused.expression_changed is True
     assert fused.node.children[0] is untouched
     assert "lawvm_source_positional_label" not in fused.node.children[1].attrs
-    assert (
-        "lawvm_source_positional_label"
-        in fused.node.children[2].attrs
-    )
+    assert "lawvm_source_positional_label" in fused.node.children[2].attrs
     assert (
         EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
         not in fused.node.children[2].attrs
     )
     assert FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR not in fused.node.children[3].attrs
     assert strip_fi_projection_markers(untouched).node is untouched
+
+
+def test_fused_marker_projection_preserves_unchanged_subtree_identity() -> None:
+    child = IRNode(kind=IRNodeKind.CONTENT, text="unchanged")
+    root = IRNode(kind=IRNodeKind.SECTION, children=(child,))
+
+    result = strip_fi_projection_markers(root)
+
+    assert result.node is root
+    assert result.node.children[0] is child
+    assert result.native_changed is False
+    assert result.expression_changed is False
 
 
 # ---------------------------------------------------------------------------

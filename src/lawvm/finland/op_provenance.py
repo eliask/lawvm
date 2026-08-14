@@ -53,8 +53,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
+from lawvm.contracts import WireValue
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
 
@@ -209,6 +210,15 @@ class RecognizerId(Enum):
     Written into the target-guessing bag, then stripped before serialization;
     typed here so the write site is covered by the closed namespace."""
 
+    PRESERVE_SAME_WAVE_INSERT_DESCENDANT = "preserve_same_wave_insert_descendant"
+    """An exact payload slot proves a descendant belongs to a same-wave insert.
+
+    The migration ledger may also contain the old address (for example, an
+    old subsection 5 moved to 6).  A same-target subsection INSERT plus an
+    item-level binding to that INSERT's payload slot proves that the descendant
+    targets the newly inserted provision, so migration-follow is suppressed.
+    """
+
     # --- scope_provenance_tags: serialized tags ---
     SCOPE_CARRY_FORWARD = "chapter_scope_carry_forward"
     """Chapter scope carried forward from a prior op (scope resolution)."""
@@ -221,6 +231,12 @@ class RecognizerId(Enum):
 
     SCOPE_FROM_SAME_AMENDMENT_STEM = "chapter_scope_from_same_amendment_stem"
     """Chapter scope from a same-amendment letter-suffix stem (scope resolution)."""
+
+    SCOPE_FROM_LETTER_SUFFIX_STEM_HOST = "chapter_scope_from_letter_suffix_stem_host"
+    """Chapter scope for a partial suffix edit from its live numeric stem."""
+
+    SCOPE_FROM_OPERATION_PART_ONLY = "operation_source_part_scope_without_chapter"
+    """FI operation source proved a part-only section target after stale chapter carry."""
 
     SCOPE_GROUPED_CHAPTER = "grouped_chapter_scope"
     """Chapter scope from a grouped-chapter merge (group scope)."""
@@ -604,6 +620,7 @@ _RECOGNIZER_BAG: dict[RecognizerId, ProvenanceBag] = {
     RecognizerId.REBASE_SPARSE_STALE_PREDECESSOR: ProvenanceBag.TARGET_GUESSING,
     RecognizerId.NUMBERED_TABLE_XML_SUBSECTION_OFFSET: ProvenanceBag.TARGET_GUESSING,
     RecognizerId.FOLLOW_SAME_WAVE_MIGRATION: ProvenanceBag.TARGET_GUESSING,
+    RecognizerId.PRESERVE_SAME_WAVE_INSERT_DESCENDANT: ProvenanceBag.TARGET_GUESSING,
     # scope_provenance_tags (and the core LegalOperation provenance_tags that the
     # scope authority reads as a scope tag).
     RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION: ProvenanceBag.SCOPE,
@@ -613,6 +630,8 @@ _RECOGNIZER_BAG: dict[RecognizerId, ProvenanceBag] = {
     RecognizerId.SCOPE_FROM_EXPLICIT_CHUNK: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_FROM_PREAMBLE: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_FROM_SAME_AMENDMENT_STEM: ProvenanceBag.SCOPE,
+    RecognizerId.SCOPE_FROM_LETTER_SUFFIX_STEM_HOST: ProvenanceBag.SCOPE,
+    RecognizerId.SCOPE_FROM_OPERATION_PART_ONLY: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_GROUPED_CHAPTER: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_GROUPED_PART: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_CHAPTER_SEED: ProvenanceBag.SCOPE,
@@ -686,7 +705,30 @@ def bag_tags(
 # field rather than stored data.
 
 
-def serialize_provenance(provenance: OpProvenance | None) -> dict[str, object] | None:
+# The row-level codec is a JSON/projection boundary, not a semantic escape hatch.
+# Naming its exact carrier keeps the public readers from accepting an arbitrary
+# ``object`` and makes the wire shape explicit to callers that cross this seam.
+type SerializedProvenance = Mapping[str, WireValue]
+
+
+def _as_serialized_provenance(value: object) -> SerializedProvenance | None:
+    """Admit an internal projection value to the named provenance wire carrier.
+
+    Compiled-op rows are still a compatibility ``dict[str, object]`` envelope at
+    a few report/census edges.  This private adapter is the only place those
+    rows cross into the canonical provenance codec: non-mappings and mappings
+    with non-string keys are rejected, while the typed readers own the remaining
+    discriminant/value checks.  The dynamic row shape therefore cannot become
+    replay or evidence authority by being passed through as ``object``.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    if any(type(key) is not str for key in value):
+        return None
+    return cast(SerializedProvenance, value)
+
+
+def serialize_provenance(provenance: OpProvenance | None) -> dict[str, WireValue] | None:
     """Serialize a typed :class:`OpProvenance` into a JSON-safe transport dict.
 
     ``None`` (no recovery stamp) serializes to ``None`` so a canonical
@@ -698,31 +740,34 @@ def serialize_provenance(provenance: OpProvenance | None) -> dict[str, object] |
         return None
     if isinstance(provenance, Parsed):
         return {"kind": "parsed", "grammar_rule_id": provenance.grammar_rule_id}
-    return {
-        "kind": "recovered",
-        "surface": provenance.surface.value,
-        "tier": provenance.tier.value,
-        "recognizer_ids": sorted(member.value for member in provenance.recognizer_ids),
-        "from_fallback_provenance": provenance.from_fallback_provenance,
-        "recognized_spans": [list(span) for span in provenance.coverage.recognized_spans],
-        "skipped_spans": [list(span) for span in provenance.coverage.skipped_spans],
-        # Per-bag tag views, DERIVED from recognizer_ids by the codec at serialize
-        # time. A cross-jurisdiction (``core``) consumer that needs the
-        # extraction-vs-target-guessing-vs-scope split reads these without
-        # importing the FI codec; the typed ``recognizer_ids`` set above stays the
-        # single source of truth (these views are reconstructible from it).
-        "bags": {
-            ProvenanceBag.EXTRACTION.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.EXTRACTION)
-            ),
-            ProvenanceBag.TARGET_GUESSING.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.TARGET_GUESSING)
-            ),
-            ProvenanceBag.SCOPE.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.SCOPE)
-            ),
+    return cast(
+        dict[str, WireValue],
+        {
+            "kind": "recovered",
+            "surface": provenance.surface.value,
+            "tier": provenance.tier.value,
+            "recognizer_ids": sorted(member.value for member in provenance.recognizer_ids),
+            "from_fallback_provenance": provenance.from_fallback_provenance,
+            "recognized_spans": [list(span) for span in provenance.coverage.recognized_spans],
+            "skipped_spans": [list(span) for span in provenance.coverage.skipped_spans],
+            # Per-bag tag views, DERIVED from recognizer_ids by the codec at serialize
+            # time. A cross-jurisdiction (``core``) consumer that needs the
+            # extraction-vs-target-guessing-vs-scope split reads these without
+            # importing the FI codec; the typed ``recognizer_ids`` set above stays the
+            # single source of truth (these views are reconstructible from it).
+            "bags": {
+                ProvenanceBag.EXTRACTION.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.EXTRACTION)
+                ),
+                ProvenanceBag.TARGET_GUESSING.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.TARGET_GUESSING)
+                ),
+                ProvenanceBag.SCOPE.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.SCOPE)
+                ),
+            },
         },
-    }
+    )
 
 
 def serialized_provenance_from_bags(
@@ -730,7 +775,7 @@ def serialized_provenance_from_bags(
     extraction_tags: tuple[str, ...] = (),
     target_guessing_tags: tuple[str, ...] = (),
     scope_tags: tuple[str, ...] = (),
-) -> dict[str, object] | None:
+) -> dict[str, WireValue] | None:
     """Build a serialized ``provenance`` row field from raw per-bag tag lists.
 
     The bag-thinking entry point: a producer (or test) that has the three raw
@@ -773,7 +818,9 @@ def serialized_provenance_from_bags(
     return serialized
 
 
-def serialized_provenance_bag(serialized: object, bag: ProvenanceBag) -> tuple[str, ...]:
+def serialized_provenance_bag(
+    serialized: SerializedProvenance | None, bag: ProvenanceBag
+) -> tuple[str, ...]:
     """Return one bag's tag list from a serialized provenance dict.
 
     Prefers the pre-derived ``bags`` view embedded at serialize time; falls back
@@ -781,13 +828,14 @@ def serialized_provenance_bag(serialized: object, bag: ProvenanceBag) -> tuple[s
     equals ``bag_tags(provenance.recognizer_ids, bag)``.
     """
     if isinstance(serialized, Mapping):
-        bags = cast(Mapping[str, Any], serialized).get("bags")
+        bags = serialized.get("bags")
         if isinstance(bags, Mapping):
-            view = cast(Mapping[str, Any], bags).get(bag.value)
+            bag_views = cast(Mapping[str, WireValue], bags)
+            view = bag_views.get(bag.value)
             if isinstance(view, (list, tuple)):
                 return tuple(
                     str(tag).strip()
-                    for tag in cast("list[Any] | tuple[Any, ...]", view)
+                    for tag in view
                     if str(tag).strip()
                 )
     return serialized_bag_tags(serialized, bag)
@@ -797,14 +845,16 @@ def _coerce_spans(value: object) -> tuple[tuple[int, int], ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     spans: list[tuple[int, int]] = []
-    for entry in cast("list[Any] | tuple[Any, ...]", value):
+    for entry in cast("list[object] | tuple[object, ...]", value):
         if isinstance(entry, (list, tuple)) and len(entry) == 2:
-            pair = cast("list[Any] | tuple[Any, ...]", entry)
-            spans.append((int(pair[0]), int(pair[1])))
+            pair = cast("list[object] | tuple[object, ...]", entry)
+            start, end = pair
+            if type(start) is int and type(end) is int:
+                spans.append((start, end))
     return tuple(spans)
 
 
-def deserialize_provenance(data: object) -> OpProvenance | None:
+def deserialize_provenance(data: SerializedProvenance | None) -> OpProvenance | None:
     """Reconstruct a typed :class:`OpProvenance` from a serialized transport dict.
 
     Inverse of :func:`serialize_provenance`. ``None`` / a malformed value yields
@@ -814,16 +864,15 @@ def deserialize_provenance(data: object) -> OpProvenance | None:
     """
     if not isinstance(data, Mapping):
         return None
-    mapping = cast(Mapping[str, Any], data)
-    kind = mapping.get("kind")
+    kind = data.get("kind")
     if kind == "parsed":
-        rule_id = mapping.get("grammar_rule_id")
+        rule_id = data.get("grammar_rule_id")
         if not isinstance(rule_id, str):
             return None
         return Parsed(grammar_rule_id=rule_id)
     if kind != "recovered":
         return None
-    raw_ids = mapping.get("recognizer_ids")
+    raw_ids = data.get("recognizer_ids")
     ids: set[RecognizerId] = set()
     if isinstance(raw_ids, (list, tuple)):
         for value in raw_ids:
@@ -832,8 +881,8 @@ def deserialize_provenance(data: object) -> OpProvenance | None:
             except ValueError:
                 continue
     recognizer_ids = frozenset(ids)
-    surface_value = mapping.get("surface")
-    tier_value = mapping.get("tier")
+    surface_value = data.get("surface")
+    tier_value = data.get("tier")
     try:
         surface = RecoverySurface(str(surface_value))
     except ValueError:
@@ -843,19 +892,21 @@ def deserialize_provenance(data: object) -> OpProvenance | None:
     except ValueError:
         tier = dominant_tier(recognizer_ids)
     coverage = RecognitionCoverage(
-        recognized_spans=_coerce_spans(mapping.get("recognized_spans")),
-        skipped_spans=_coerce_spans(mapping.get("skipped_spans")),
+        recognized_spans=_coerce_spans(data.get("recognized_spans")),
+        skipped_spans=_coerce_spans(data.get("skipped_spans")),
     )
     return Recovered(
         surface=surface,
         recognizer_ids=recognizer_ids,
         tier=tier,
         coverage=coverage,
-        from_fallback_provenance=bool(mapping.get("from_fallback_provenance")),
+        from_fallback_provenance=bool(data.get("from_fallback_provenance")),
     )
 
 
-def serialized_bag_tags(serialized: object, bag: ProvenanceBag) -> tuple[str, ...]:
+def serialized_bag_tags(
+    serialized: SerializedProvenance | None, bag: ProvenanceBag
+) -> tuple[str, ...]:
     """Reconstruct one serialized bag column's tag list from a row's provenance field.
 
     The derived-view codec for serialized consumers: a reader that today did
@@ -883,6 +934,8 @@ _SCOPE_TAG_DISPLAY_PRECEDENCE: tuple[RecognizerId, ...] = (
     RecognizerId.SCOPE_CARRY_FORWARD,
     RecognizerId.SCOPE_FROM_PREAMBLE,
     RecognizerId.SCOPE_FROM_SAME_AMENDMENT_STEM,
+    RecognizerId.SCOPE_FROM_LETTER_SUFFIX_STEM_HOST,
+    RecognizerId.SCOPE_FROM_OPERATION_PART_ONLY,
     RecognizerId.SCOPE_GROUPED_PART,
     RecognizerId.SCOPE_GROUPED_CHAPTER,
     RecognizerId.SCOPE_MIXED_GROUP_MERGE,
@@ -922,6 +975,7 @@ __all__ = [
     "RecognizerId",
     "Recovered",
     "RecoverySurface",
+    "SerializedProvenance",
     "admits",
     "bag_tags",
     "deserialize_provenance",

@@ -4,7 +4,9 @@ provision-state seam (corpus-backed, local — no network)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from pathlib import Path
+import shutil
 from typing import Any, cast
 
 import pytest
@@ -32,7 +34,12 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 
-from tests.api_support import make_synthetic_transition_db, make_transition_dir
+from tests.api_support import (
+    FixtureCatalog,
+    FixtureResolutionStatus,
+    make_synthetic_transition_db,
+    make_transition_dir,
+)
 
 
 def test_resolve_work_statute_id() -> None:
@@ -103,6 +110,24 @@ def test_transition_catalog_uses_metadata_not_filename(tmp_path: Path) -> None:
     assert summary.statute_id == "9/2023"
     assert summary.jurisdiction == "fi"
     assert service.export_file("tg-9-2023") == database.resolve()
+
+
+def test_api_fixture_catalog_binds_explicit_wire_fixture_to_api_seam(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    catalog = FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json",
+        root=root,
+    )
+    resolution = catalog.resolve("api.synthetic_release")
+    assert resolution.available is True
+    assert resolution.path is not None
+    fixture = json.loads(resolution.path.read_text(encoding="utf-8"))
+
+    service = LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
+    summary = service.work(fixture["work_id"], fixture["jurisdiction"])
+    assert summary is not None
+    assert summary.statute_id == fixture["work_id"]
+    assert summary.jurisdiction == fixture["jurisdiction"]
 
 
 def test_transition_query_cannot_resolve_database_outside_catalog(tmp_path: Path) -> None:
@@ -786,10 +811,24 @@ def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
 
 
 def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
-    real_dir = Path(__file__).resolve().parent.parent / "viewer" / "data"
-    if not (real_dir / "1087-2013.db").exists():
-        pytest.skip("real transition-graph exports for 1087/2013 are not available")
-    service = LocalService(LocalServiceConfig(transition_dir=real_dir))
+    root = Path(__file__).resolve().parents[1]
+    real_dir_link = root / "viewer" / "data"
+    if not real_dir_link.exists():
+        pytest.skip("FIXTURE_CONTENT_UNAVAILABLE: viewer data directory is not present")
+    real_dir = real_dir_link.resolve()
+    catalog = FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_real_viewer_fixture_catalog_v1.json",
+        root=real_dir,
+    )
+    resolution = catalog.resolve("api.real_transition_graph_1087_2013")
+    if resolution.status is FixtureResolutionStatus.UNAVAILABLE:
+        pytest.skip(resolution.reason)
+    assert resolution.status is FixtureResolutionStatus.AVAILABLE, resolution.reason
+    assert resolution.path is not None
+    isolated_dir = tmp_path / "viewer-data"
+    isolated_dir.mkdir()
+    shutil.copyfile(resolution.path, isolated_dir / "1087-2013.db")
+    service = LocalService(LocalServiceConfig(transition_dir=isolated_dir))
     section = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12")
     leaf = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12/subsection:1")
     assert section.available is True

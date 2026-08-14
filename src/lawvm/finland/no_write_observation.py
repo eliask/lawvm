@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import LegalOperation
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.substrate.canonical_json import nfc
@@ -20,6 +21,13 @@ from lawvm.substrate.canonical_json import nfc
 
 FI_NORMAL_NO_WRITE_OBSERVATION_RULE_ID = "fi.apply.normal_no_write.v1"
 FI_NORMAL_NO_WRITE_OBSERVATION_KIND = "FI.NORMAL_NO_WRITE_OBSERVATION"
+
+
+def _wire_mapping(values: Mapping[str, object], *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(values, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,20 +94,23 @@ class FiNormalNoWriteObservation:
     def repeat_proven(self) -> bool:
         return bool(self.prior_repeal_operation_ids)
 
-    def to_observation(self) -> dict[str, object]:
-        return {
-            "kind": FI_NORMAL_NO_WRITE_OBSERVATION_KIND,
-            "rule_id": self.rule_id,
-            "operation_id": self.operation_id,
-            "source_statute": self.source_statute,
-            "target_path": [list(step) for step in self.target_path],
-            "before_state_root": self.before_state_root,
-            "after_state_root": self.after_state_root,
-            "prior_repeal_operation_ids": list(self.prior_repeal_operation_ids),
-            "source_anchor_present": self.source_anchor_present,
-            "repeat_proven": self.repeat_proven,
-            "replay_authorized": False,
-        }
+    def to_observation(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "kind": FI_NORMAL_NO_WRITE_OBSERVATION_KIND,
+                "rule_id": self.rule_id,
+                "operation_id": self.operation_id,
+                "source_statute": self.source_statute,
+                "target_path": [list(step) for step in self.target_path],
+                "before_state_root": self.before_state_root,
+                "after_state_root": self.after_state_root,
+                "prior_repeal_operation_ids": list(self.prior_repeal_operation_ids),
+                "source_anchor_present": self.source_anchor_present,
+                "repeat_proven": self.repeat_proven,
+                "replay_authorized": False,
+            },
+            path="FiNormalNoWriteObservation.to_observation",
+        )
 
     @classmethod
     def from_observation(cls, value: Mapping[str, object]) -> "FiNormalNoWriteObservation":

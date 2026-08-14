@@ -30,7 +30,10 @@ from lawvm.finland.consolidated_artifacts import (
     ConsolidatedSelectionMode,
 )
 from lawvm.finland.consolidated_store import SelectionProvenance
-from lawvm.finland.consolidated_store import select_cached_consolidated_path_index
+from lawvm.finland.consolidated_store import (
+    ConsolidatedArchiveLike,
+    select_cached_consolidated_path_index,
+)
 from lawvm.finland.consolidated_store import select_cached_consolidated_artifact_with_info
 from lawvm.finland.helpers import _parse_iso_date
 from lawvm.finland.language import canonical_finlex_language_code
@@ -113,7 +116,9 @@ def get_corpus() -> CorpusStore:
 # ---------------------------------------------------------------------------
 
 
-class _ArchiveWithLocators(Protocol):
+class _LocatorSource(Protocol):
+    """Archive-shaped source accepted by the cached-locator adapters."""
+
     def locators(self, pattern: str) -> list[str]: ...
 
 
@@ -135,16 +140,29 @@ class _ExpressionSourceReader(Protocol):
     def read_source_expression(self, ref: "LegalExpressionRef") -> bytes | None: ...
 
 
-def _archive_from_source(source: object) -> object | None:
-    """Return the archive-like object behind a CorpusStore or transparent store."""
+def _archive_from_source(
+    source: object,
+    *,
+    allow_direct_source: bool = True,
+) -> object | None:
+    """Return the archive-like object behind a source adapter.
+
+    ``list_cached_*`` accepts either an archive itself or a store wrapping one,
+    so its historical direct-source fallback remains explicit.  Consolidated
+    oracle selection has a narrower contract: it must only take the wrapped
+    archive branch when the store actually owns one, otherwise it must retain
+    the existing ``CorpusStore.oracle_path_index`` path.  Keeping that choice
+    here gives the optional attribute probe one named acquisition owner rather
+    than repeating dynamic shape checks in public semantic functions.
+    """
     archive = getattr(source, "_archive", None)
     if archive is not None:
         return archive
-    return source
+    return source if allow_direct_source else None
 
 
 def list_cached_consolidated_locators(
-    source: object,
+    source: CorpusStore | _LocatorSource,
     sid: str | None = None,
     *,
     findings_out: Optional[List[Finding]] = None,
@@ -163,7 +181,7 @@ def list_cached_consolidated_locators(
     archive = _archive_from_source(source)
     if archive is None or not hasattr(archive, "locators"):
         return []
-    archive_with_locators = cast(_ArchiveWithLocators, archive)
+    archive_with_locators = cast(_LocatorSource, archive)
     pattern = build_consolidated_family_glob(sid=sid)
     # When the caller plumbs a findings_out sink, the typed Finding is appended
     # there (audit-trail path). When not, fall back to log_emitter so the
@@ -182,7 +200,10 @@ def list_cached_consolidated_locators(
     return sorted({locator for locator in locators if locator.endswith("/main.xml") or "/media/" in locator})
 
 
-def list_cached_consolidated_pit_locators(source: object, sid: str) -> list[str]:
+def list_cached_consolidated_pit_locators(
+    source: CorpusStore | _LocatorSource,
+    sid: str,
+) -> list[str]:
     """Return cached versioned consolidated main.xml locators for *sid*."""
     return [
         locator
@@ -192,7 +213,7 @@ def list_cached_consolidated_pit_locators(source: object, sid: str) -> list[str]
 
 
 def list_cached_corrigendum_locators(
-    source: object,
+    source: CorpusStore | _LocatorSource,
     sid: str | None = None,
     filename: str | None = None,
 ) -> list[str]:
@@ -418,10 +439,10 @@ def get_consolidated_oracle_context(
     # this one archive boundary; never let an ISO-639-1 tag become a storage
     # glob and silently turn a present Swedish oracle into an empty identity.
     selection_lang = canonical_finlex_language_code(lang)
-    archive = getattr(corpus, "_archive", None)
+    archive = _archive_from_source(corpus, allow_direct_source=False)
     if archive is not None and hasattr(archive, "locators"):
         selected_artifact, _provenance = select_cached_consolidated_artifact_with_info(
-            archive,
+            cast(ConsolidatedArchiveLike, archive),
             statute_id,
             selector=selector,
             lang=selection_lang,
@@ -1237,7 +1258,7 @@ def get_consolidated_oracle_suspect_cache_only(
         except OSError, RuntimeError:
             return "", ""
 
-    archive = getattr(corpus, "_archive", None)
+    archive = _archive_from_source(corpus, allow_direct_source=False)
     if archive is not None and hasattr(archive, "locators"):
         path = _selected_consolidated_locator_for_statute(
             statute_id,

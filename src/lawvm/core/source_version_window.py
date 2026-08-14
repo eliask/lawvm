@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol, Sequence, TypeVar
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -123,7 +124,7 @@ def source_version_date_window_diagnostic_detail(
     witness_detail: Callable[[T], Mapping[str, Any]],
     phase: str = "source_version_window",
     reason: str = "source_version_date_window_source_only",
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Project a source-version date window into a shared evidence shape.
 
     This is intentionally source-only evidence. It does not assert legal
@@ -135,7 +136,7 @@ def source_version_date_window_diagnostic_detail(
         expected_truth_claim=SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM,
         subject="source version date window diagnostic",
     )
-    return diagnostic_detail(
+    payload = diagnostic_detail(
         rule_id=window.rule_id,
         phase=phase,
         family=SOURCE_VERSION_WINDOW_FAMILY,
@@ -149,6 +150,7 @@ def source_version_date_window_diagnostic_detail(
         on_or_before=_source_version_witness_detail(window.on_or_before, witness_detail),
         on_or_after=_source_version_witness_detail(window.on_or_after, witness_detail),
     )
+    return _wire_mapping(payload, path="SourceVersionDateWindow.diagnostic_detail")
 
 
 def source_version_change_window_diagnostic_detail(
@@ -157,7 +159,7 @@ def source_version_change_window_diagnostic_detail(
     witness_detail: Callable[[T], Mapping[str, Any]],
     phase: str = "source_version_window",
     reason: str = "source_version_change_window_source_only",
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Project a strict-before/on-or-after source-change window as evidence."""
 
     _validate_source_version_window_contract(
@@ -165,7 +167,7 @@ def source_version_change_window_diagnostic_detail(
         expected_truth_claim=SOURCE_VERSION_CHANGE_WINDOW_TRUTH_CLAIM,
         subject="source version change window diagnostic",
     )
-    return diagnostic_detail(
+    payload = diagnostic_detail(
         rule_id=window.rule_id,
         phase=phase,
         family=SOURCE_VERSION_WINDOW_FAMILY,
@@ -179,13 +181,19 @@ def source_version_change_window_diagnostic_detail(
         before=_source_version_witness_detail(window.before, witness_detail),
         on_or_after=_source_version_witness_detail(window.on_or_after, witness_detail),
     )
+    return _wire_mapping(payload, path="SourceVersionChangeWindow.diagnostic_detail")
 
 
 def _source_version_witness_detail(
     witness: T | None,
     witness_detail: Callable[[T], Mapping[str, Any]],
-) -> dict[str, Any] | None:
-    return dict(witness_detail(witness)) if witness is not None else None
+) -> dict[str, WireValue] | None:
+    if witness is None:
+        return None
+    return _wire_mapping(
+        dict(witness_detail(witness)),
+        path="SourceVersionWindow.witness_detail",
+    )
 
 
 def iso_date_prefix(value: str) -> str:
@@ -230,3 +238,10 @@ def _validate_source_version_window_contract(
 
 
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

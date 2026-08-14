@@ -28,6 +28,14 @@ from typing import Iterable, Optional
 
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.sentinels import SKIP_CATS
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceClause,
+    SurfaceDescendantCoordination,
+    SurfaceNode,
+    SurfaceScopeBlock,
+    SurfaceTextAmend,
+)
+from lawvm.finland.johtolause.types import ParsedOp
 
 # Structural-noun token categories: the lexicon tags the unit word of an
 # addressable amendment target (``§`` / ``luku`` / ``momentti`` / ``kohta`` /
@@ -92,36 +100,39 @@ class UnconsumedSpan:
     trailing: bool
 
 
-def _iter_witness_spans(node: object) -> Iterable[tuple[int, int]]:
+def _iter_witness_spans(node: SurfaceNode) -> Iterable[tuple[int, int]]:
     """Yield (start, end) token spans for a node and any witness-bearing children."""
-    witness = getattr(node, "witness", None)
+    witness = node.witness
     if witness is not None:
-        span = getattr(witness, "source_span", None)
+        span = witness.source_span
         if span is not None:
             start, end = span
             if start is not None and end is not None and end > start:
                 yield (int(start), int(end))
 
-    # Recurse into container nodes that hold witness-bearing children.
-    for attr in ("nodes", "sub_refs", "children", "members", "targets"):
-        child_seq = getattr(node, attr, None)
-        if child_seq:
-            for child in child_seq:
-                yield from _iter_witness_spans(child)
+    # Recurse only through typed surface containers.  Sub-references are
+    # structural values without independent witnesses; target/base children
+    # and nested scope/text-amend nodes own their own spans.
+    if isinstance(node, SurfaceScopeBlock):
+        for child in node.targets:
+            yield from _iter_witness_spans(child)
+    elif isinstance(node, SurfaceDescendantCoordination):
+        yield from _iter_witness_spans(node.base)
+    elif isinstance(node, SurfaceTextAmend) and node.target is not None:
+        yield from _iter_witness_spans(node.target)
 
 
-def covered_token_indices(clause: object) -> set[int]:
+def covered_token_indices(clause: SurfaceClause) -> set[int]:
     """Compute the set of token indices covered by any produced node's witness."""
     covered: set[int] = set()
-    verb_groups = getattr(clause, "verb_groups", ()) or ()
-    for vg in verb_groups:
-        for node in getattr(vg, "nodes", ()) or ():
+    for vg in clause.verb_groups:
+        for node in vg.nodes:
             for start, end in _iter_witness_spans(node):
                 covered.update(range(start, end))
-    for meta in getattr(clause, "meta_clauses", ()) or ():
+    for meta in clause.meta_clauses:
         for start, end in _iter_witness_spans(meta):
             covered.update(range(start, end))
-    for ta in getattr(clause, "text_amend_clauses", ()) or ():
+    for ta in clause.text_amend_clauses:
         for start, end in _iter_witness_spans(ta):
             covered.update(range(start, end))
     return covered
@@ -137,7 +148,7 @@ def _char_span(tokens: list[Token], start: int, end: int) -> tuple[int, int]:
 
 def audit_token_coverage(
     tokens: list[Token],
-    clause: object,
+    clause: SurfaceClause,
     *,
     source_text: Optional[str] = None,
 ) -> list[UnconsumedSpan]:
@@ -149,7 +160,7 @@ def audit_token_coverage(
     and are not silent drops.
     """
     if source_text is None:
-        source_text = getattr(clause, "source_text", "") or ""
+        source_text = clause.source_text
 
     covered = covered_token_indices(clause)
     n = len(tokens)
@@ -242,7 +253,7 @@ class ClassifiedSpan:
 _KIND_TO_UNIT: dict[str, str] = {"P": "§", "L": "luku", "M": "momentti"}
 
 
-def op_label_keys(op: object) -> set[str]:
+def op_label_keys(op: ParsedOp) -> set[str]:
     """Unit-qualified + bare label keys for a produced op.
 
     ``op.number`` is the bare ordinal ("6") regardless of unit; the addressed
@@ -256,11 +267,11 @@ def op_label_keys(op: object) -> set[str]:
     """
     import re as _re
 
-    num = _re.sub(r"\s+", "", (getattr(op, "number", "") or "")).lower()
+    num = _re.sub(r"\s+", "", op.number).lower()
     if not num:
         return set()
     keys = {num}
-    unit = _KIND_TO_UNIT.get(getattr(op, "kind", "") or "")
+    unit = _KIND_TO_UNIT.get(op.kind)
     if unit:
         keys.add(num + unit)
     return keys
@@ -351,7 +362,7 @@ def classify_uncovered_spans(text: str) -> list[ClassifiedSpan]:
 def classify_spans_from_parsed(
     text: str,
     tokens: list[Token],
-    clause: object,
+    clause: SurfaceClause,
     op_labels: set[str],
 ) -> list[ClassifiedSpan]:
     """Core classifier over ALREADY-parsed inputs (no re-parse, hot-path safe).

@@ -95,13 +95,11 @@ Sound prefilter (``build_regex_prefilter`` / ``compile_classifier_regex``):
 """
 
 from __future__ import annotations
-from typing_extensions import override
-
 import importlib
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Iterable, cast
+from typing import Any, Iterable, cast, override
 
 def _load_private_re_module(primary: str, fallback: str) -> Any:
     try:
@@ -112,6 +110,32 @@ def _load_private_re_module(primary: str, fallback: str) -> Any:
 
 _sre = _load_private_re_module("re._parser", "sre_parse")
 _sre_constants = _load_private_re_module("re._constants", "sre_constants")
+
+
+def _optional_sre_opcode(name: str, default: object | None = None) -> object | None:
+    """Load one version-sensitive parser opcode behind a named seam.
+
+    ``re._parser`` grows opcode constants across CPython releases.  Keeping
+    this compatibility lookup in one private parser adapter prevents public
+    classifier functions from re-discovering the parser's dynamic shape.
+    """
+    return getattr(_sre, name, default)
+
+
+_MISSING_OPCODE = object()
+_POSSESSIVE_REPEAT = _optional_sre_opcode("POSSESSIVE_REPEAT")
+_ATOMIC_GROUP = _optional_sre_opcode("ATOMIC_GROUP")
+_GROUPREF_EXISTS = _optional_sre_opcode("GROUPREF_EXISTS", _MISSING_OPCODE)
+_ANY_ALL = _optional_sre_opcode("ANY_ALL")
+
+
+def _subpattern_data(value: Any) -> Iterable[tuple[Any, Any]]:
+    """Return parser tokens from a ``SubPattern`` or its list-shaped child.
+
+    The parser adapter is the sole owner of this private CPython representation
+    boundary; callers operate on the typed token iterable it exposes.
+    """
+    return cast(Iterable[tuple[Any, Any]], getattr(value, "data", value))
 
 # ---------------------------------------------------------------------------
 # Prefilter plan nodes — AND / OR / Lit predicate tree.
@@ -294,12 +318,9 @@ def build_regex_prefilter(
       TRUE — no safe literal can be extracted.
     """
     tree = _sre.parse(pattern, flags)
-    POSSESSIVE_REPEAT = getattr(_sre, "POSSESSIVE_REPEAT", None)
-    ATOMIC_GROUP = getattr(_sre, "ATOMIC_GROUP", None)
-    GROUPREF_EXISTS_OP = getattr(_sre, "GROUPREF_EXISTS", object())
     repeat_ops: set[object] = {_sre.MAX_REPEAT, _sre.MIN_REPEAT}
-    if POSSESSIVE_REPEAT is not None:
-        repeat_ops.add(POSSESSIVE_REPEAT)
+    if _POSSESSIVE_REPEAT is not None:
+        repeat_ops.add(_POSSESSIVE_REPEAT)
 
     def make_lit(chars: list[int], cur_flags: int) -> Any:
         if len(chars) < min_literal_len:
@@ -311,7 +332,7 @@ def build_regex_prefilter(
         lit_flags &= ~re.LOCALE  # LOCALE is bytes-only; strip for str patterns
         return Lit(text, int(lit_flags))
 
-    def build_seq(sub: Any, cur_flags: int) -> Any:
+    def _build_seq(sub: Any, cur_flags: int) -> Any:
         parts: list[Any] = []
         run: list[int] = []
         run_flags: int | None = None
@@ -322,7 +343,7 @@ def build_regex_prefilter(
                 parts.append(make_lit(run, run_flags or 0))
                 run, run_flags = [], None
 
-        for op, arg in getattr(sub, "data", sub):
+        for op, arg in _subpattern_data(sub):
             if op == _sre.LITERAL:
                 lf = cur_flags & _FLAG_MASK
                 if run and run_flags != lf:
@@ -331,39 +352,39 @@ def build_regex_prefilter(
                 run.append(arg)
                 continue
             flush()
-            parts.append(build_token(op, arg, cur_flags))
+            parts.append(_build_token(op, arg, cur_flags))
         flush()
         return _simplify(And(tuple(parts)), max_or=max_or)
 
-    def build_token(op: object, arg: Any, cur_flags: int) -> Any:
+    def _build_token(op: object, arg: Any, cur_flags: int) -> Any:
         if op == _sre.LITERAL:
             return make_lit([arg], cur_flags)
         if op == _sre.SUBPATTERN:
             _g, add_f, del_f, child = arg
-            return build_seq(child, (cur_flags | add_f) & ~del_f)
+            return _build_seq(child, (cur_flags | add_f) & ~del_f)
         if op == _sre.BRANCH:
             _n, branches = arg
             return _simplify(
-                Or(tuple(build_seq(b, cur_flags) for b in branches)),
+                Or(tuple(_build_seq(b, cur_flags) for b in branches)),
                 max_or=max_or,
             )
         if op in repeat_ops:
             lo, _hi, child = arg
             if lo == 0:
                 return TRUE
-            return build_seq(child, cur_flags)
-        if ATOMIC_GROUP is not None and op == ATOMIC_GROUP:
-            return build_seq(arg, cur_flags)
+            return _build_seq(child, cur_flags)
+        if _ATOMIC_GROUP is not None and op == _ATOMIC_GROUP:
+            return _build_seq(arg, cur_flags)
         if op in (_sre.ASSERT, _sre.ASSERT_NOT):
             return TRUE  # lookaround excluded — unsound to use as segment precondition
-        if op == GROUPREF_EXISTS_OP:
+        if op == _GROUPREF_EXISTS:
             _g, yes_b, no_b = arg
-            branches = [build_seq(yes_b, cur_flags)]
-            branches.append(TRUE if no_b is None else build_seq(no_b, cur_flags))
+            branches = [_build_seq(yes_b, cur_flags)]
+            branches.append(TRUE if no_b is None else _build_seq(no_b, cur_flags))
             return _simplify(Or(tuple(branches)), max_or=max_or)
         return TRUE  # character classes, categories, dot, anchors, group refs
 
-    plan = _simplify(build_seq(tree, tree.state.flags), max_or=max_or)
+    plan = _simplify(_build_seq(tree, tree.state.flags), max_or=max_or)
     if _is_true(plan):
         return None
     if _count_literals(plan) > max_literals:
@@ -695,6 +716,7 @@ def compile_classifier_regex(
     *,
     classifier_id: str,
     enable_prefilter: bool = True,
+    required_literals: tuple[str, ...] = (),
 ) -> "re.Pattern[str] | PrefilteredPattern":
     """Compile a classifier regex with safety lint and an optional prefilter.
 
@@ -703,9 +725,13 @@ def compile_classifier_regex(
     1. Run ``lawvm_regex_risks`` — raises ``ValueError`` if any backtracking
        risks are detected.  This gate is MANDATORY and cannot be bypassed.
     2. Compile the pattern via ``re.compile``.
-    3. If ``enable_prefilter`` is True and ``build_regex_prefilter`` produces a
-       plan, wrap the compiled pattern in ``PrefilteredPattern``.
-    4. Register the classifier in ``_PREFILTER_TELEMETRY`` if a plan was built.
+    3. If ``enable_prefilter`` is True, combine any caller-provided
+       ``required_literals`` with the statically derived plan. A caller may
+       provide a literal only when it is a proven necessary condition for the
+       whole pattern; the literal is a sound optimization witness, not a
+       semantic classifier.
+    4. If a plan exists, wrap the compiled pattern in ``PrefilteredPattern``.
+    5. Register the classifier in ``_PREFILTER_TELEMETRY`` if a plan was built.
 
     New hot-path classifiers should prefer ``compile_classifier_regex`` over
     hand-written substring guards (AGENTS.md §1.11).
@@ -717,6 +743,10 @@ def compile_classifier_regex(
         enable_prefilter: Whether to build and attach the prefilter plan.
             Defaults to True.  Set to False only when the caller has a specific
             reason (e.g., testing the raw regex).
+        required_literals: Explicit literal substrings that every successful
+            match must contain. This is useful when lookarounds or bounded
+            windows hide a necessary literal from the conservative AST
+            extractor. Each literal must be a non-empty exact string.
 
     Raises:
         ValueError: If ``lawvm_regex_risks()`` detects backtracking risks.
@@ -732,10 +762,28 @@ def compile_classifier_regex(
             f"unsafe classifier regex {classifier_id!r}: {pattern!r}\n"
             f"  - {joined}"
         )
+    if type(required_literals) is not tuple:
+        raise TypeError("required_literals must be an exact tuple of strings")
+    explicit_parts: list[Lit] = []
+    if required_literals:
+        literal_flags = int(flags & re.IGNORECASE)
+        for index, literal in enumerate(required_literals):
+            if type(literal) is not str or not literal:
+                raise TypeError(
+                    "required_literals must contain non-empty exact strings; "
+                    f"index={index}"
+                )
+            explicit_parts.append(Lit(literal, literal_flags))
     rx = re.compile(pattern, flags)
     if not enable_prefilter:
         return rx
     plan = build_regex_prefilter(pattern, flags)
+    if explicit_parts:
+        explicit_plan: Any = _simplify(And(tuple(explicit_parts)))
+        if plan is None:
+            plan = cast(And | Or | Lit, explicit_plan)
+        else:
+            plan = cast(And | Or | Lit, _simplify(And((plan, explicit_plan))))
     if plan is None:
         return rx
     stats = _PREFILTER_TELEMETRY.setdefault(classifier_id, RegexPrefilterStats())
@@ -934,92 +982,86 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     GROUPREF = _sre.GROUPREF
     GROUPREF_EXISTS = _sre.GROUPREF_EXISTS
 
-    POSSESSIVE_REPEAT = getattr(_sre, "POSSESSIVE_REPEAT", None)
-    ATOMIC_GROUP = getattr(_sre, "ATOMIC_GROUP", None)
-
     BACKTRACKING_REPEATS = {MAX_REPEAT, MIN_REPEAT}
     ALL_REPEATS = set(BACKTRACKING_REPEATS)
-    if POSSESSIVE_REPEAT is not None:
-        ALL_REPEATS.add(POSSESSIVE_REPEAT)
+    if _POSSESSIVE_REPEAT is not None:
+        ALL_REPEATS.add(_POSSESSIVE_REPEAT)
 
-    def seq(x: Any) -> Any:
-        return getattr(x, "data", x)
-
-    def walk(sub: Any) -> Iterable[tuple[Any, Any]]:
-        for op, arg in seq(sub):
+    def _walk(sub: Any) -> Iterable[tuple[Any, Any]]:
+        for op, arg in _subpattern_data(sub):
             yield op, arg
             if op == SUBPATTERN:
-                yield from walk(arg[-1])
+                yield from _walk(arg[-1])
             elif op == BRANCH:
                 for branch in arg[1]:
-                    yield from walk(branch)
+                    yield from _walk(branch)
             elif op in ALL_REPEATS:
-                yield from walk(arg[2])
-            elif op == ATOMIC_GROUP:
-                yield from walk(arg)
+                yield from _walk(arg[2])
+            elif op == _ATOMIC_GROUP:
+                yield from _walk(arg)
             elif op in (ASSERT, ASSERT_NOT):
-                yield from walk(arg[1])
+                yield from _walk(arg[1])
             elif op == GROUPREF_EXISTS:
-                yield from walk(arg[1])
+                yield from _walk(arg[1])
                 if arg[2] is not None:
-                    yield from walk(arg[2])
+                    yield from _walk(arg[2])
 
-    def nullable(sub: Any) -> bool:
-        for op, arg in seq(sub):
+    def _nullable(sub: Any) -> bool:
+        for op, arg in _subpattern_data(sub):
             if op == AT:
                 continue
             if op == SUBPATTERN:
-                if not nullable(arg[-1]):
+                if not _nullable(arg[-1]):
                     return False
             elif op == BRANCH:
-                if not any(nullable(branch) for branch in arg[1]):
+                if not any(_nullable(branch) for branch in arg[1]):
                     return False
             elif op in ALL_REPEATS:
                 min_, _max, body = arg
                 if min_ == 0:
                     continue
-                if not nullable(body):
+                if not _nullable(body):
                     return False
             elif op in (ASSERT, ASSERT_NOT):
                 continue
             elif op == GROUPREF_EXISTS:
-                yes = nullable(arg[1])
-                no = True if arg[2] is None else nullable(arg[2])
+                yes = _nullable(arg[1])
+                no = True if arg[2] is None else _nullable(arg[2])
                 if not (yes or no):
                     return False
             else:
                 return False
         return True
 
-    def has_backtracking_repeat(sub: Any) -> bool:
+    def _has_backtracking_repeat(sub: Any) -> bool:
         # Do NOT descend into ATOMIC_GROUP: an atomic group discards its inner
         # backtracking points, so (?>a+)+ is not a nested-backtracking risk.
-        def walk_no_atomic(s: Any) -> Iterable[tuple[Any, Any]]:
-            for op, arg in seq(s):
-                if op == ATOMIC_GROUP:
+        def _walk_no_atomic(s: Any) -> Iterable[tuple[Any, Any]]:
+            for op, arg in _subpattern_data(s):
+                if op == _ATOMIC_GROUP:
                     continue
                 yield op, arg
                 if op == SUBPATTERN:
-                    yield from walk_no_atomic(arg[-1])
+                    yield from _walk_no_atomic(arg[-1])
                 elif op == BRANCH:
                     for branch in arg[1]:
-                        yield from walk_no_atomic(branch)
+                        yield from _walk_no_atomic(branch)
                 elif op in ALL_REPEATS:
-                    yield from walk_no_atomic(arg[2])
+                    yield from _walk_no_atomic(arg[2])
                 elif op in (ASSERT, ASSERT_NOT):
-                    yield from walk_no_atomic(arg[1])
+                    yield from _walk_no_atomic(arg[1])
                 elif op == GROUPREF_EXISTS:
-                    yield from walk_no_atomic(arg[1])
+                    yield from _walk_no_atomic(arg[1])
                     if arg[2] is not None:
-                        yield from walk_no_atomic(arg[2])
+                        yield from _walk_no_atomic(arg[2])
 
-        return any(op in BACKTRACKING_REPEATS for op, _ in walk_no_atomic(sub))
+        return any(op in BACKTRACKING_REPEATS for op, _ in _walk_no_atomic(sub))
 
-    def first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
+    def _first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
         """Return (nullable, charset_or_None, testers) — see adjacent_repeat_risks."""
         out: set[int] = set()
         testers: set[Any] = set()
-        for op, arg in seq(sub):
+        for op, arg in _subpattern_data(sub):
             if op == AT or op in (ASSERT, ASSERT_NOT):
                 continue
             if op == LITERAL:
@@ -1058,14 +1100,14 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 return False, (chars if known else None), in_testers
             if op == SUBPATTERN:
                 _g, add_f, del_f, child = arg
-                n, s, t = first_chars(child, (cur_flags | add_f) & ~del_f)
+                n, s, t = _first_chars(child, (cur_flags | add_f) & ~del_f)
             elif op == BRANCH:
                 nullable_any = False
                 chars2: set[int] = set()
                 known2 = True
                 br_testers: set[Any] = set()
                 for branch in arg[1]:
-                    bn, bs, bt = first_chars(branch, cur_flags)
+                    bn, bs, bt = _first_chars(branch, cur_flags)
                     nullable_any = nullable_any or bn
                     if bs is None:
                         known2 = False
@@ -1075,7 +1117,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 return nullable_any, (chars2 if known2 else None), br_testers
             elif op in ALL_REPEATS:
                 min_, _max, body = arg
-                n, s, t = first_chars(body, cur_flags)
+                n, s, t = _first_chars(body, cur_flags)
                 return (min_ == 0) or n, s, t
             else:
                 return True, None, set()
@@ -1102,12 +1144,12 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
         return False
 
     def ambiguous_branch_inside_repeat(sub: Any, cur_flags: int) -> bool:
-        for op, arg in walk(sub):
+        for op, arg in _walk(sub):
             if op == BRANCH:
                 seen: set[int] = set()
                 seen_testers: set[Any] = set()
                 for branch in arg[1]:
-                    _n, s, t = first_chars(branch, cur_flags)
+                    _n, s, t = _first_chars(branch, cur_flags)
                     if _n or s is None or _branch_overlap(seen, seen_testers, s, t):
                         return True
                     seen |= s
@@ -1118,14 +1160,14 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     eff_flags = tree.state.flags
     risks: list[str] = []
 
-    for op, arg in walk(tree):
+    for op, arg in _walk(tree):
         if op in (GROUPREF, GROUPREF_EXISTS):
             risks.append("uses backreferences or conditional groups")
         if op in BACKTRACKING_REPEATS:
             _min, max_, body = arg
-            if nullable(body):
+            if _nullable(body):
                 risks.append("repeats a subpattern that can match empty")
-            if has_backtracking_repeat(body):
+            if _has_backtracking_repeat(body):
                 risks.append("has nested backtracking quantifiers")
             if max_ == MAXREPEAT and ambiguous_branch_inside_repeat(body, eff_flags):
                 risks.append("has ambiguous alternation inside an unbounded repeat")
@@ -1160,18 +1202,11 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     MAXREPEAT = _sre.MAXREPEAT
     BACKTRACKING_REPEAT = {_sre.MAX_REPEAT, _sre.MIN_REPEAT}
 
-    POSSESSIVE_REPEAT = getattr(_sre, "POSSESSIVE_REPEAT", None)
     ALL_REPEAT = set(BACKTRACKING_REPEAT)
-    if POSSESSIVE_REPEAT is not None:
-        ALL_REPEAT.add(POSSESSIVE_REPEAT)
+    if _POSSESSIVE_REPEAT is not None:
+        ALL_REPEAT.add(_POSSESSIVE_REPEAT)
 
-    ATOMIC_GROUP = getattr(_sre, "ATOMIC_GROUP", None)
-    ANY_ALL = getattr(_sre, "ANY_ALL", None)
-
-    def data(sub: Any) -> Any:
-        return getattr(sub, "data", sub)
-
-    def first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
+    def _first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
         """Return (nullable, charset_or_None, testers).
 
         ``testers`` is a set of Unicode membership testers for any categories in
@@ -1180,14 +1215,14 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         """
         out: set[int] = set()
         testers: set[Any] = set()
-        for op, arg in data(sub):
+        for op, arg in _subpattern_data(sub):
             if op in (_sre.AT, _sre.ASSERT, _sre.ASSERT_NOT):
                 continue
             if op == _sre.LITERAL:
                 out.update(_case_expand({arg}, cur_flags))
                 return False, out, testers
             if op in (_sre.NOT_LITERAL, _sre.ANY) or (
-                ANY_ALL is not None and op == ANY_ALL
+                _ANY_ALL is not None and op == _ANY_ALL
             ):
                 return False, None, set()
             if op == _sre.CATEGORY:
@@ -1223,13 +1258,13 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 return False, (chars if known else None), in_testers
             if op == _sre.SUBPATTERN:
                 _g, add_f, del_f, child = arg
-                nullable, chars2, t2 = first_chars(child, (cur_flags | add_f) & ~del_f)
+                nullable, chars2, t2 = _first_chars(child, (cur_flags | add_f) & ~del_f)
             elif op == _sre.BRANCH:
                 nullable_any = False
                 chars3: set[int] = set()
                 br_testers: set[Any] = set()
                 for branch in arg[1]:
-                    b_nullable, b_chars, b_testers = first_chars(branch, cur_flags)
+                    b_nullable, b_chars, b_testers = _first_chars(branch, cur_flags)
                     nullable_any = nullable_any or b_nullable
                     if b_chars is None:
                         return nullable_any, None, set()
@@ -1238,10 +1273,10 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 return nullable_any, chars3, br_testers
             elif op in ALL_REPEAT:
                 lo, _hi, body = arg
-                nullable, chars2, t2 = first_chars(body, cur_flags)
+                nullable, chars2, t2 = _first_chars(body, cur_flags)
                 return (lo == 0) or nullable, chars2, t2
-            elif ATOMIC_GROUP is not None and op == ATOMIC_GROUP:
-                nullable, chars2, t2 = first_chars(arg, cur_flags)
+            elif _ATOMIC_GROUP is not None and op == _ATOMIC_GROUP:
+                nullable, chars2, t2 = _first_chars(arg, cur_flags)
             else:
                 return False, None, set()
             if chars2 is None:
@@ -1252,25 +1287,25 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 return False, out, testers
         return True, out, testers
 
-    def flatten_concat(sub: Any, cur_flags: int) -> list[tuple[Any, Any, int]]:
+    def _flatten_concat(sub: Any, cur_flags: int) -> list[tuple[Any, Any, int]]:
         """Flatten bare subpatterns into a token list, carrying effective flags.
 
         Carrying per-token flags is what lets ``(?i:a+)A+`` resolve each repeat
         under the flags actually in force at that position.
         """
         flat = []
-        for op, arg in data(sub):
+        for op, arg in _subpattern_data(sub):
             if op == _sre.SUBPATTERN:
                 _g, add_f, del_f, child = arg
-                flat.extend(flatten_concat(child, (cur_flags | add_f) & ~del_f))
+                flat.extend(_flatten_concat(child, (cur_flags | add_f) & ~del_f))
             else:
                 flat.append((op, arg, cur_flags))
         return flat
 
-    def is_zero_width(tok: tuple[Any, Any, int]) -> bool:
+    def _is_zero_width(tok: tuple[Any, Any, int]) -> bool:
         return tok[0] in (_sre.AT, _sre.ASSERT, _sre.ASSERT_NOT)
 
-    def nullable_token(tok: tuple[Any, Any, int]) -> bool:
+    def _nullable_token(tok: tuple[Any, Any, int]) -> bool:
         """Conservatively, only ``lo == 0`` repeats can match empty.
 
         Returning False for anything else stops the look-ahead at the first
@@ -1279,17 +1314,17 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         op, arg, _flags = tok
         return op in ALL_REPEAT and arg[0] == 0
 
-    def repeat_sig(tok: tuple[Any, Any, int]) -> dict[str, Any] | None:
+    def _repeat_sig(tok: tuple[Any, Any, int]) -> dict[str, Any] | None:
         op, arg, tflags = tok
         if op not in BACKTRACKING_REPEAT:
             return None
         lo, hi, body = arg
         if lo == hi:
             return None
-        _nullable, chars, testers = first_chars(body, tflags)
+        _nullable, chars, testers = _first_chars(body, tflags)
         return {"lo": lo, "hi": hi, "first": chars, "testers": testers}
 
-    def overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def _overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
         ca, cb = a["first"], b["first"]
         if ca is None or cb is None:
             return True
@@ -1307,11 +1342,11 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     tree = _sre.parse(pattern, flags)
     risks: list[str] = []
 
-    def scan(sub: Any, cur_flags: int, where: str = "$") -> None:
-        flat = [tok for tok in flatten_concat(sub, cur_flags) if not is_zero_width(tok)]
+    def _scan(sub: Any, cur_flags: int, where: str = "$") -> None:
+        flat = [tok for tok in _flatten_concat(sub, cur_flags) if not _is_zero_width(tok)]
         n = len(flat)
         for i in range(n):
-            lsig = repeat_sig(flat[i])
+            lsig = _repeat_sig(flat[i])
             if not lsig:
                 continue
             # Look ahead across nullable tokens: an intervening repeat that can
@@ -1320,36 +1355,36 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
             k = i + 1
             while k < n:
                 rtok = flat[k]
-                rsig = repeat_sig(rtok)
+                rsig = _repeat_sig(rtok)
                 if (
                     rsig
                     and (lsig["hi"] == MAXREPEAT or rsig["hi"] == MAXREPEAT)
-                    and overlaps(lsig, rsig)
+                    and _overlaps(lsig, rsig)
                 ):
                     risks.append(
                         f"{where}: adjacent variable backtracking repeats "
                         f"at items {i},{k} have overlapping starts"
                     )
                     break
-                if not nullable_token(rtok):
+                if not _nullable_token(rtok):
                     break
                 k += 1
-        for idx, (op, arg) in enumerate(data(sub)):
+        for idx, (op, arg) in enumerate(_subpattern_data(sub)):
             child_where = f"{where}/{idx}:{op}"
             if op == _sre.SUBPATTERN:
                 _g, add_f, del_f, child = arg
-                scan(child, (cur_flags | add_f) & ~del_f, child_where)
+                _scan(child, (cur_flags | add_f) & ~del_f, child_where)
             elif op == _sre.BRANCH:
                 for bidx, branch in enumerate(arg[1]):
-                    scan(branch, cur_flags, f"{child_where}|{bidx}")
+                    _scan(branch, cur_flags, f"{child_where}|{bidx}")
             elif op in ALL_REPEAT:
-                scan(arg[2], cur_flags, child_where)
-            elif ATOMIC_GROUP is not None and op == ATOMIC_GROUP:
-                scan(arg, cur_flags, child_where)
+                _scan(arg[2], cur_flags, child_where)
+            elif _ATOMIC_GROUP is not None and op == _ATOMIC_GROUP:
+                _scan(arg, cur_flags, child_where)
             elif op in (_sre.ASSERT, _sre.ASSERT_NOT):
-                scan(arg[1], cur_flags, child_where)
+                _scan(arg[1], cur_flags, child_where)
 
-    scan(tree, tree.state.flags)
+    _scan(tree, tree.state.flags)
     return sorted(set(risks))
 
 

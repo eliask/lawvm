@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, cast
 
@@ -215,3 +216,41 @@ def test_candidate_set_rejects_non_string_detail_keys() -> None:
             }),
             jurisdiction="fi",
         )
+
+
+def test_candidate_set_to_dict_is_an_exact_wire_projection() -> None:
+    coverage = replace(
+        _coverage(candidate_count=1, candidate_ids=("candidate-1",)),
+        detail={"nested": {"ids": ("candidate-1",)}, "weight": 1.5},
+    )
+
+    payload = coverage.to_dict()
+
+    assert json.dumps(payload, sort_keys=True) == json.dumps(
+        {
+            "scope_id": "scope-1",
+            "candidate_set_kind": "interpretation",
+            "phase": "elaborate",
+            "rule_id": "candidate-set-test",
+            "reason": "synthetic ownership witness",
+            "completeness_status": "partial",
+            "candidate_count": 1,
+            "candidate_ids": ["candidate-1"],
+            "missing_candidate_count": 0,
+            "selected_candidate_ids": [],
+            "blocker_counts": {},
+            "blocker_families": [],
+            "next_promotion_allowed": False,
+            "next_promotion_requires": [],
+            "nested": {"ids": ["candidate-1"]},
+            "weight": 1.5,
+        },
+        sort_keys=True,
+    )
+
+
+def test_candidate_set_to_dict_rejects_unsupported_detail_values() -> None:
+    coverage = replace(_coverage(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match="CandidateSetCoverage.detail.unsupported"):
+        coverage.to_dict()

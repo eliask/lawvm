@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.source_acquisition import (
@@ -24,7 +25,7 @@ from lawvm.finland.pathology_failed_op_projector import (
 )
 from lawvm.finland.proof_surface_row_helpers import (
     count_by_field as _count_by_field,
-    field as _field,
+    _field,
     frontier_claim_template_kind_counts as _frontier_claim_template_kind_counts,
     frontier_claim_template_status_counts as _frontier_claim_template_status_counts,
     mapping_sequence as _mapping_sequence,
@@ -37,7 +38,7 @@ from lawvm.finland.source_witness_proof_projector import corrigendum_source_witn
 
 def finland_corrigendum_review_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland corrigendum review JSON in the shared evidence envelope."""
 
     amendments = _mapping_sequence(payload.get("amendments"))
@@ -47,6 +48,10 @@ def finland_corrigendum_review_evidence_surface(
         jurisdiction="fi",
         report_kind="finland_corrigendum_review_source_pathology",
     ).to_dict()
+    source_pathology_summary = cast(
+        Mapping[str, WireValue],
+        source_pathology_report.get("summary", {}),
+    )
     source_pathology_rows = _mapping_sequence(source_pathology_report.get("rows"))
     unblamed_sections = _mapping_sequence(payload.get("unblamed_sections"))
     witnesses = tuple(
@@ -66,13 +71,22 @@ def finland_corrigendum_review_evidence_surface(
         "amendment_count": len(amendments),
         "source_pathology_count": len(source_pathology_rows),
         "source_pathology_kind_counts": dict(
-            source_pathology_report.get("summary", {}).get("pathology_kind_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("pathology_kind_counts", {}),
+            )
         ),
         "source_pathology_affected_phase_counts": dict(
-            source_pathology_report.get("summary", {}).get("affected_phase_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("affected_phase_counts", {}),
+            )
         ),
         "source_pathology_suggested_lane_counts": dict(
-            source_pathology_report.get("summary", {}).get("suggested_lane_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("suggested_lane_counts", {}),
+            )
         ),
         "unblamed_section_count": len(unblamed_sections),
         "contingent_effective_source_count": len(_string_sequence(payload.get("contingent_effective_sources"))),
@@ -129,7 +143,7 @@ def finland_corrigendum_review_evidence_surface(
 
 def finland_corrigendum_provenance_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap amendment-scoped Finland corrigendum provenance in the shared envelope."""
 
     provenance_rows = _mapping_sequence(payload.get("rows"))
@@ -198,7 +212,7 @@ def finland_corrigendum_provenance_evidence_surface(
 
 def finland_corrigendum_overview_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap corpus-level Finland corrigendum overview in the shared envelope."""
 
     top_unresolved = _mapping_sequence(payload.get("top_unresolved_amendments"))
@@ -294,7 +308,7 @@ def finland_corrigendum_overview_evidence_surface(
 
 def finland_corrigendum_open_manual_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap the open manual-corrigendum candidate listing in the shared envelope."""
 
     candidates = _mapping_sequence(payload.get("rows"))
@@ -516,7 +530,7 @@ def finland_corrigendum_unsupported_patch_frontier_item(
 
 def finland_corrigendum_unsupported_patch_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap unsupported corrigendum patches in a passive evidence envelope."""
 
     patches = tuple(
@@ -682,7 +696,7 @@ def finland_corrigendum_manual_template_frontier_item(
 
 def finland_corrigendum_manual_template_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland corrigendum manual-template output in the shared envelope."""
 
     entries = _mapping_sequence(payload.get("entries"))
@@ -745,7 +759,7 @@ def finland_corrigendum_manual_template_evidence_surface(
 
 def finland_corrigendum_sources_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland corrigendum PDF source manifest output in the shared envelope."""
 
     records = _mapping_sequence(payload.get("records"))

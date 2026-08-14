@@ -101,7 +101,12 @@ from lawvm.finland.fallback_op_ids import (
     FI_INTRINSIC_OPERATION_ID_SCHEMA_V1,
     intrinsic_operation_id_v1,
 )
-from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+from lawvm.core.compile_result import AdmissibleBindingCoverage
+from lawvm.finland.payload_normalize import (
+    SparsePayloadSlotBinding,
+    SubsectionSlotAssignmentResult,
+    SubsectionSlotMap,
+)
 from lawvm.finland.scope import (
     SourceDescendantScopeDisposition,
     SourceDescendantScopeResult,
@@ -109,6 +114,7 @@ from lawvm.finland.scope import (
     normalize_section_host_address,
     source_descendant_scope_result_is_well_formed,
 )
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
 
@@ -134,10 +140,20 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # frontend read-set recipe.  v9 adds the FI-owned versioned composite
 # operation projection and its typed artifact/crosswalk; v8 is the last
 # generation whose operation identity was core-only.
+# v10 (was v9): complete deterministic sparse subsection-slot assignment is
+# projected into the closed elaboration bundle, including selected payload,
+# binding rows, and one-to-one admissibility certificates.
 # v9 (was v8): scope-confidence is validated and committed by the FI adapter
 # without teaching core how to serialize the frontend-private rider.  The
 # unscoped compatibility lane intentionally retains the detached core hash.
 # v7 (was v6): the adapter commits the neutral LegalOperation projection and
+# frontend read-set recipe.
+# v9 (was v8): core's typed ``insert_order`` lane is committed in the neutral
+# LegalOperation projection and therefore in this FI boundary read set.
+# v10 (was v9): core's typed ``range_migration`` lane is included in the
+# mutation-boundary read-set manifest; ordinary FI operations carry the exact
+# null value while Japan may populate the rider.
+# v8 (was v7): the adapter commits the neutral LegalOperation projection and
 # canonical FI materialization-wrapper recipe used by independent mutation-
 # boundary validation.  The read set grows because every core-owned
 # LegalOperation projection lane now participates in this binding.
@@ -157,8 +173,8 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v9"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v8"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v10"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v9"
 FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
 FI_OPERATION_PROJECTION_SCHEMA = "lawvm.fi.operation_projection.v1"
 FI_OPERATION_PROJECTION_DOMAIN = "lawvm.fi.operation_projection"
@@ -566,20 +582,34 @@ def fi_composite_operation_projection(
         raise _block(
             "FI composite operation projection requires an exact LegalOperation"
         )
-    scope = operation.scope_confidence if scope_confidence is _dc.MISSING else scope_confidence
+    semantic_payload = (
+        strip_native_source_positional_witnesses(operation.payload)
+        if operation.payload is not None
+        else None
+    )
+    semantic_operation = (
+        operation
+        if semantic_payload is operation.payload
+        else _dc.replace(operation, payload=semantic_payload)
+    )
+    scope = (
+        semantic_operation.scope_confidence
+        if scope_confidence is _dc.MISSING
+        else scope_confidence
+    )
     if scope is not None and type(scope) is not ScopeConfidence:
         raise _block(
             "FI composite operation projection scope_confidence is not exactly "
             f"ScopeConfidence: {type(scope).__name__}"
         )
-    if operation.scope_confidence is not scope:
+    if semantic_operation.scope_confidence is not scope:
         # Dataclass equality is intentionally not used here: a caller may not
         # substitute an equal-looking rider for the LegalOperation owner.
         raise _block("LegalOperation scope_confidence owner differs from requested FI rider")
-    target = operation.target if target_address is None else target_address
+    target = semantic_operation.target if target_address is None else target_address
     target_chapter = _require_scope_target_chapter(scope, target, label="FI composite projection")
     _scope_confidence_projection(scope, "LegalOperation.scope_confidence")
-    detached = _dc.replace(operation, scope_confidence=None)
+    detached = _dc.replace(semantic_operation, scope_confidence=None)
     try:
         core_projection = closed_legal_operation_projection(detached)
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
@@ -954,14 +984,251 @@ def _payload_materiality_kind(rop: ResolvedOp, selected_slot_ir: object) -> str:
     return "no_payload"
 
 
+def _project_slot_binding(
+    binding: SparsePayloadSlotBinding,
+    *,
+    admissibility: str,
+    certificate: AdmissibleBindingCoverage,
+) -> dict[str, JsonValue]:
+    """Project one typed sparse binding and its owner-side certificate."""
+
+    if type(binding) is not SparsePayloadSlotBinding:
+        raise _block(
+            "ResolvedOp.slot_assignment.sparse_slot_bindings contains a non-typed row"
+        )
+    for label, value in (
+        ("op_description", binding.op_description),
+        ("op_type", binding.op_type),
+        ("payload_slot_label", binding.payload_slot_label),
+        ("binding_rule_id", binding.binding_rule_id),
+        ("op_id", binding.op_id),
+    ):
+        if type(value) is not str:
+            raise _block(f"ResolvedOp.slot_assignment.{label} is not exactly str")
+    if not binding.op_id:
+        raise _block("ResolvedOp.slot_assignment binding has no stable operation id")
+    if type(binding.payload_slot_index) is not int or isinstance(
+        binding.payload_slot_index, bool
+    ) or binding.payload_slot_index < 0:
+        raise _block(
+            "ResolvedOp.slot_assignment.payload_slot_index is not a non-negative int"
+        )
+    for label, value in (
+        ("target_paragraph", binding.target_paragraph),
+        ("target_item", binding.target_item),
+        ("target_special", binding.target_special),
+    ):
+        if value is not None and type(value) not in (int, str):
+            raise _block(
+                f"ResolvedOp.slot_assignment.{label} has an invalid typed value"
+            )
+        if label == "target_paragraph" and isinstance(value, bool):
+            raise _block(
+                "ResolvedOp.slot_assignment.target_paragraph must not be bool"
+            )
+    if type(admissibility) is not str or admissibility != "single":
+        raise _block(
+            "ResolvedOp.slot_assignment binding is not a single admissible binding"
+        )
+    if type(certificate) is not AdmissibleBindingCoverage:
+        raise _block(
+            "ResolvedOp.slot_assignment binding certificate has the wrong exact type"
+        )
+    if (
+        type(certificate.slot_id) is not int
+        or isinstance(certificate.slot_id, bool)
+        or certificate.slot_id < 0
+        or type(certificate.amendment_id) is not str
+        or type(certificate.candidate_count) is not int
+        or isinstance(certificate.candidate_count, bool)
+        or certificate.candidate_count < 0
+        or type(certificate.admissibility) is not str
+    ):
+        raise _block(
+            "ResolvedOp.slot_assignment binding certificate has an invalid typed field"
+        )
+    if (
+        certificate.slot_id != binding.payload_slot_index
+        or certificate.candidate_count != 1
+        or certificate.admissibility != "single"
+    ):
+        raise _block(
+            "ResolvedOp.slot_assignment binding certificate does not denote its row"
+        )
+    return {
+        "op_description": binding.op_description,
+        "op_type": binding.op_type,
+        "target_paragraph": binding.target_paragraph,
+        "target_item": binding.target_item,
+        "target_special": binding.target_special,
+        "payload_slot_index": binding.payload_slot_index,
+        "payload_slot_label": binding.payload_slot_label,
+        "binding_rule_id": binding.binding_rule_id,
+        "op_id": binding.op_id,
+        "binding_admissibility": admissibility,
+        "binding_certificate": {
+            "slot_id": certificate.slot_id,
+            "amendment_id": certificate.amendment_id,
+            "candidate_count": certificate.candidate_count,
+            "admissibility": certificate.admissibility,
+        },
+    }
+
+
+def _project_slot_assignment(
+    rop: ResolvedOp,
+) -> tuple[JsonValue, list[JsonValue]]:
+    """Project the exact deterministic subset consumed by FI subsection apply.
+
+    Unassigned slots, fallback-order mismatches, and elaboration observations
+    are not silently discarded.  They remain outside this closed subject
+    grammar and therefore fail closed.
+    """
+
+    assignment = rop.slot_assignment
+    if assignment is None:
+        return None, []
+    if type(assignment) is not SubsectionSlotAssignmentResult:
+        raise _block("ResolvedOp.slot_assignment is not the exact typed carrier")
+    if SubsectionSlotAssignmentResult.is_exactly_empty(assignment):
+        return None, []
+    if type(assignment.subsec_map) is not SubsectionSlotMap:
+        raise _block("ResolvedOp.slot_assignment.subsec_map is not the exact typed map")
+    if type(assignment.unassigned_payload_slots) is not tuple or any(
+        type(slot) is not str for slot in assignment.unassigned_payload_slots
+    ):
+        raise _block(
+            "ResolvedOp.slot_assignment.unassigned_payload_slots is not an exact text tuple"
+        )
+    if type(assignment.fallback_order_mismatches) is not tuple:
+        raise _block(
+            "ResolvedOp.slot_assignment.fallback_order_mismatches is not an exact tuple"
+        )
+    if type(assignment.binding_observations) is not tuple:
+        raise _block(
+            "ResolvedOp.slot_assignment.binding_observations is not an exact tuple"
+        )
+    if type(assignment.used_subs) is not tuple or any(
+        type(value) is not int or isinstance(value, bool) or value < 0
+        for value in assignment.used_subs
+    ):
+        raise _block("ResolvedOp.slot_assignment.used_subs is not a non-negative int tuple")
+    if assignment.unassigned_payload_slots:
+        raise _block(
+            "ResolvedOp.slot_assignment has unassigned payload slots; exact subject "
+            "projection cannot claim a complete payload"
+        )
+    if assignment.fallback_order_mismatches:
+        raise _block(
+            "ResolvedOp.slot_assignment has fallback-order mismatches; exact subject "
+            "projection cannot claim deterministic payload ownership"
+        )
+    if assignment.binding_observations:
+        raise _block(
+            "ResolvedOp.slot_assignment carries unprojected elaboration observations"
+        )
+    stable_map = assignment.subsec_map._by_stable_op_id
+    object_map = assignment.subsec_map._by_op_id
+    identity_map = assignment.subsec_map._stable_id_by_identity_key
+    if type(stable_map) is not dict or type(object_map) is not dict or type(identity_map) is not dict:
+        raise _block("ResolvedOp.slot_assignment.subsec_map has an invalid internal shape")
+    if any(
+        type(key) is not str or type(value) is not IRNode
+        for key, value in stable_map.items()
+    ):
+        raise _block("ResolvedOp.slot_assignment.subsec_map has an invalid stable mapping")
+    if any(
+        type(key) is not int or type(value) is not IRNode
+        for key, value in object_map.items()
+    ):
+        raise _block("ResolvedOp.slot_assignment.subsec_map has an invalid identity mapping")
+    if any(
+        type(key) is not int or type(value) is not str
+        for key, value in identity_map.items()
+    ):
+        raise _block("ResolvedOp.slot_assignment.subsec_map has an invalid identity crosswalk")
+    if set(object_map) != set(identity_map) or {
+        identity_map[key] for key in object_map
+    } != set(stable_map):
+        raise _block(
+            "ResolvedOp.slot_assignment.subsec_map stable/object mappings are not total"
+        )
+    if type(assignment.sparse_slot_bindings) is not tuple:
+        raise _block("ResolvedOp.slot_assignment.sparse_slot_bindings is not a tuple")
+    if type(assignment.binding_certificates) is not tuple:
+        raise _block("ResolvedOp.slot_assignment.binding_certificates is not a tuple")
+    if len(assignment.sparse_slot_bindings) != len(assignment.binding_certificates):
+        raise _block(
+            "ResolvedOp.slot_assignment bindings and certificates are not one-to-one"
+        )
+    if type(assignment.binding_admissibility_by_op_id) is not tuple:
+        raise _block(
+            "ResolvedOp.slot_assignment.binding_admissibility_by_op_id is not a tuple"
+        )
+    admissibility_rows = assignment.binding_admissibility_by_op_id
+    if any(
+        type(row) is not tuple
+        or len(row) != 2
+        or type(row[0]) is not str
+        or type(row[1]) is not str
+        for row in admissibility_rows
+    ):
+        raise _block("ResolvedOp.slot_assignment admissibility rows are not typed pairs")
+    admissibility = dict(admissibility_rows)
+    if len(admissibility) != len(admissibility_rows):
+        raise _block("ResolvedOp.slot_assignment has duplicate admissibility operation ids")
+    rows: list[JsonValue] = []
+    operation_ids: set[str] = set()
+    for binding, certificate in zip(
+        assignment.sparse_slot_bindings,
+        assignment.binding_certificates,
+        strict=True,
+    ):
+        if type(binding) is not SparsePayloadSlotBinding:
+            raise _block("ResolvedOp.slot_assignment has a non-typed sparse binding")
+        if binding.op_id in operation_ids:
+            raise _block("ResolvedOp.slot_assignment has duplicate sparse operation ids")
+        operation_ids.add(binding.op_id)
+        if binding.op_id not in stable_map or binding.op_id not in admissibility:
+            raise _block(
+                "ResolvedOp.slot_assignment sparse row is not joined to its stable map"
+            )
+        if certificate.amendment_id != rop.resolved_source_statute:
+            raise _block(
+                "ResolvedOp.slot_assignment certificate source statute differs from operation"
+            )
+        rows.append(
+            _project_slot_binding(
+                binding,
+                admissibility=admissibility[binding.op_id],
+                certificate=certificate,
+            )
+        )
+    if operation_ids != set(stable_map) or set(admissibility) != operation_ids:
+        raise _block(
+            "ResolvedOp.slot_assignment stable mappings and sparse rows are not total"
+        )
+    selected = stable_map.get(rop.op_id)
+    if selected is None:
+        raise _block(
+            f"ResolvedOp.slot_assignment has no stable payload mapping for {rop.op_id!r}"
+        )
+    _require_ir_node(selected, "ResolvedOp.slot_assignment.selected_subsection")
+    if admissibility.get(rop.op_id) != "single":
+        raise _block(
+            "ResolvedOp.slot_assignment current operation is not single-admissible"
+        )
+    return closed_ir_projection(selected), rows
+
+
 def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
     """Project the payload lanes owned by FI elaboration, without claiming executability.
 
     This is the single payload projector used by both the full execution-subject
     adapter and pre-authorization candidate evidence.  A non-empty slot assignment
-    still fails closed: its admissibility semantics are not part of the v2 bundle.
-    An exact empty assignment is evidence-equivalent to no selected slot for this
-    payload projection, but does not make the enclosing operation executable.
+    is admitted only through the exact deterministic projection validated by
+    ``_project_slot_assignment``.  An exact empty assignment is evidence-equivalent
+    to no selected slot for this payload projection.
     """
 
     if type(rop) is not ResolvedOp:
@@ -971,24 +1238,25 @@ def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
     _require_ir_node(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
     _require_payload_completeness(rop.payload_completeness)
 
-    assignment = rop.slot_assignment
-    if assignment is not None:
-        if (
-            type(assignment) is not SubsectionSlotAssignmentResult
-            or not SubsectionSlotAssignmentResult.is_exactly_empty(assignment)
-        ):
-            raise _block(
-                "ResolvedOp.slot_assignment is not the exact semantics-empty canonical "
-                "carrier; payload-selection/audit state is unprojectable"
-            )
+    selected_slot_ir, sparse_slot_bindings = _project_slot_assignment(rop)
 
+    def semantic_ir(node: IRNode | None) -> IRNode | None:
+        return (
+            strip_native_source_positional_witnesses(node)
+            if node is not None
+            else None
+        )
+
+    primary_ir = semantic_ir(rop.muutos_ir)
+    cross_ir = semantic_ir(rop.cross_ir)
+    assigned_subsection_ir = semantic_ir(rop.amend_sub_ir)
     return {
-        "payload_materiality_kind": _payload_materiality_kind(rop, None),
-        "primary_ir": closed_ir_projection(rop.muutos_ir),
-        "cross_ir": closed_ir_projection(rop.cross_ir),
-        "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
-        "selected_slot_ir": None,
-        "sparse_slot_bindings": [],
+        "payload_materiality_kind": _payload_materiality_kind(rop, selected_slot_ir),
+        "primary_ir": closed_ir_projection(primary_ir),
+        "cross_ir": closed_ir_projection(cross_ir),
+        "assigned_subsection_ir": closed_ir_projection(assigned_subsection_ir),
+        "selected_slot_ir": selected_slot_ir,
+        "sparse_slot_bindings": sparse_slot_bindings,
         "payload_completeness": (
             rop.payload_completeness.to_dict()
             if rop.payload_completeness is not None
@@ -1045,7 +1313,7 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_source_issue_date_override": _PROJECTED,
     "_source_title_override": _PROJECTED,
     "target_version_statute_id": _BLOCKED,
-    "slot_assignment": _PROJECTED,  # exact-empty canonicalizes to the bundle's empty lanes
+    "slot_assignment": _PROJECTED,  # exact deterministic bindings are committed in the bundle
     "payload_completeness": _PROJECTED,
     "_source_descendant_scope_result": _PROJECTED,
     "intent": _PROJECTED,
@@ -1066,6 +1334,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target",
         "payload",
         "anchor",
+        "insert_order",
         "destination",
         "source",
         "applicability",
@@ -1081,6 +1350,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target_version_dependency",
         "text_split",
         "parameter_update",
+        "range_migration",
     }
 )
 
@@ -1801,8 +2071,12 @@ def _project_mutation_boundary_binding(
 ) -> dict[str, JsonValue]:
     try:
         composite = fi_composite_operation_projection(operation)
-        projection = composite.core_projection
-        operation_projection_hash = composite.selected_hash
+        # The boundary read set is a fixed carrier shape.  Optional core
+        # riders are therefore represented explicitly as ``None`` in this
+        # binding even when the detached core projection omits them.
+        projection = dict(composite.core_projection)
+        projection.setdefault("range_migration", None)
+        operation_projection_hash = canonical_json_hash(projection)
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
         raise _block(
             "LegalOperation cannot be projected into the closed mutation-boundary "
@@ -1851,16 +2125,25 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     # raising raw or projecting a foreign same-value enum (sol V2-rework-5 HIGH 1/2).
     _enforce_typed_carriers(rop, lo)
     # Fail closed on any populated runner read this adapter cannot faithfully
-    # project (raw-text lanes, unsupported tree/timeline riders, slot-binding
-    # semantics). An exact semantics-empty slot carrier canonicalizes to the
-    # bundle's empty lanes; every other present carrier is rejected.
+    # project (raw-text lanes and unsupported tree/timeline riders). Slot
+    # assignment semantics are validated and projected by the elaboration-bundle
+    # owner above; incomplete assignments remain rejected there.
     _enforce_v0_read_set(rop)
 
     resolved_destination = rop.resolved_destination_address
 
+    # The intrinsic operation id is a source-local semantic discriminator.  It
+    # must use the same source-witness projection as the closed payload and
+    # composite operation hash; otherwise parser-order evidence changes the
+    # member identity even though the executable operation is unchanged.
+    semantic_lo = lo
+    if lo.payload is not None:
+        semantic_payload = strip_native_source_positional_witnesses(lo.payload)
+        if semantic_payload is not lo.payload:
+            semantic_lo = _dc.replace(lo, payload=semantic_payload)
     try:
         intrinsic_operation_id = intrinsic_operation_id_v1(
-            lo,
+            semantic_lo,
             source_statute=rop.resolved_source_statute,
         )
     except (AttributeError, RecursionError, TypeError, ValueError) as error:

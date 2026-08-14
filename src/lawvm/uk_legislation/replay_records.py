@@ -34,6 +34,10 @@ UK_REPLAY_SCHEDULE_ENTRY_REPEAL_GRANULARITY_BLOCKED_RULE_ID = (
 UK_REPLAY_UNTYPED_WHOLE_CONTAINER_STRUCTURAL_BLOCKED_RULE_ID = (
     "uk_replay_untyped_whole_container_structural_blocked"
 )
+UK_REPLAY_ORDERING_CYCLE_BLOCKED_RULE_ID = "uk_replay_ordering_cycle_blocked"
+UK_REPLAY_TEXT_PATCH_PREIMAGE_CHAIN_BLOCKED_RULE_ID = (
+    "uk_replay_text_patch_preimage_chain_blocked"
+)
 
 
 def _target_identity_text(target: object) -> str:
@@ -54,6 +58,52 @@ class UKReplayPrepareResult:
     # duplicate ``op_id`` values occur or alias normalization rebuilds an op.
     accepted_input_indices: tuple[int, ...] = ()
     rejected_input_indices: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name, values in (
+            ("accepted_ops", self.accepted_ops),
+            ("rejected_ops", self.rejected_ops),
+            ("rejected_adjudications", self.rejected_adjudications),
+            ("accepted_input_indices", self.accepted_input_indices),
+            ("rejected_input_indices", self.rejected_input_indices),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"replay preparation {field_name} must be a tuple")
+        if any(type(op) is not LegalOperation for op in self.accepted_ops):
+            raise TypeError("replay preparation accepted_ops must contain LegalOperation values")
+        if any(type(op) is not LegalOperation for op in self.rejected_ops):
+            raise TypeError("replay preparation rejected_ops must contain LegalOperation values")
+        if any(
+            type(adjudication) is not CompileAdjudication
+            for adjudication in self.rejected_adjudications
+        ):
+            raise TypeError(
+                "replay preparation rejected_adjudications must contain CompileAdjudication values"
+            )
+        if len(self.rejected_ops) != len(self.rejected_adjudications):
+            raise ValueError(
+                "replay preparation rejected ops/adjudications must be aligned"
+            )
+        for field_name, indices in (
+            ("accepted_input_indices", self.accepted_input_indices),
+            ("rejected_input_indices", self.rejected_input_indices),
+        ):
+            if any(type(index) is not int or index < 0 for index in indices):
+                raise ValueError(
+                    f"replay preparation {field_name} must contain non-negative integers"
+                )
+            if len(set(indices)) != len(indices):
+                raise ValueError(f"replay preparation {field_name} must be unique")
+        if self.accepted_input_indices and len(self.accepted_input_indices) != len(self.accepted_ops):
+            raise ValueError(
+                "replay preparation accepted input indices must match accepted ops"
+            )
+        if self.rejected_input_indices and len(self.rejected_input_indices) != len(self.rejected_ops):
+            raise ValueError(
+                "replay preparation rejected input indices must match rejected ops"
+            )
+        if set(self.accepted_input_indices) & set(self.rejected_input_indices):
+            raise ValueError("replay preparation input indices must be disjoint")
 
     @property
     def filter_result(self) -> FilterResult[LegalOperation]:
@@ -235,7 +285,7 @@ def append_schedule_entry_repeal_granularity_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "schedule_entry_repeal_widened_to_schedule",
             "family": "source_schedule_list_entry_elaboration",
             "blocking": True,
@@ -263,9 +313,73 @@ def append_untyped_whole_container_structural_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "empty_children_whole_container_replace_would_clobber_children",
             "family": "source_container_replacement_payload_empty",
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": QuirksDisposition.RECORD,
+        },
+    )
+
+
+def append_ordering_cycle_blocked_adjudication(
+    adjudications_out: Optional[list[CompileAdjudication]],
+    *,
+    op: LegalOperation,
+    cycle_operation_ids: tuple[str, ...],
+) -> CompileAdjudication:
+    """Conserve an op when its typed before-edge program contains a cycle."""
+
+    return _append_uk_replay_adjudication(
+        adjudications_out,
+        kind=UK_REPLAY_ORDERING_CYCLE_BLOCKED_RULE_ID,
+        message=(
+            "UK replay preparation withheld an operation because its typed "
+            "dependency program contains a cycle; input order is not a legal "
+            "precedence rule."
+        ),
+        op=op,
+        detail={
+            "action": legacy_text_action_value(op),
+            "target": _target_identity_text(op.target),
+            "cycle_operation_ids": cycle_operation_ids,
+            "reason": "typed_before_edge_cycle",
+            "family": "amendment_program_ordering",
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": QuirksDisposition.RECORD,
+        },
+    )
+
+
+def append_text_patch_preimage_chain_blocked_adjudication(
+    adjudications_out: Optional[list[CompileAdjudication]],
+    *,
+    op: LegalOperation,
+    chain_operation_ids: tuple[str, ...],
+    chain_input_indices: tuple[int, ...],
+    reason_code: str,
+) -> CompileAdjudication:
+    """Conserve an ambiguous/cyclic exact text chain instead of input-order replay."""
+
+    return _append_uk_replay_adjudication(
+        adjudications_out,
+        kind=UK_REPLAY_TEXT_PATCH_PREIMAGE_CHAIN_BLOCKED_RULE_ID,
+        message=(
+            "UK replay preparation withheld a same-target text-patch group whose "
+            "exact preimage dependency graph is ambiguous or cyclic; input order "
+            "is not a legal precedence rule."
+        ),
+        op=op,
+        detail={
+            "action": legacy_text_action_value(op),
+            "target": _target_identity_text(op.target),
+            "chain_operation_ids": chain_operation_ids,
+            "chain_input_indices": chain_input_indices,
+            "reason": reason_code,
+            "reason_code": reason_code,
+            "family": "amendment_program_ordering",
             "blocking": True,
             "strict_disposition": "block",
             "quirks_disposition": QuirksDisposition.RECORD,
@@ -292,7 +406,7 @@ def append_same_source_text_patch_overlap_disjoint_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "match_text": match_text,
             "occurrence": occurrence,
             "ordered_before_op_ids": ordered_before_op_ids,
@@ -322,7 +436,7 @@ def append_same_source_text_patch_overlap_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "match_text": match_text,
             "occurrence": occurrence,
             "reason": "same_source_same_target_overlapping_text_patch",
@@ -354,7 +468,7 @@ def append_unsupported_whole_act_prepare_filter_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "whole_act_prepare_filter",
         },
     )

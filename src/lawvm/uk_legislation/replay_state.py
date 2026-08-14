@@ -249,10 +249,11 @@ class UKReplayStateMixin:
     mutation_events_out: Optional[list[MutationEvent]]
     _current_mutation_op: Optional[LegalOperation]
     _uk_snapshot_physical_paths: list[TreePath]
-    _repealed_target_prefixes: set[str]
+    _repealed_target_prefixes: set[LegalAddress]
     _structure_mutation_serial: int
     _eid_lookup_index: Optional[dict[str, NodeIndexEntry]]
     _eid_lookup_ambiguous: set[str]
+    _eid_node_root: Optional[dict[int, str]]
     _eid_suffix_lookup_index: Optional[dict[tuple[str, str], NodeIndexEntry]]
     _eid_suffix_lookup_ambiguous: set[tuple[str, str]]
     _eid_search_cache: dict[tuple[str, bool], VersionedNodeLookup]
@@ -310,6 +311,7 @@ class UKReplayStateMixin:
     def _clear_eid_lookup_index(self) -> None:
         self._eid_lookup_index = None
         self._eid_lookup_ambiguous = set()
+        self._eid_node_root = None
         self._eid_suffix_lookup_index = None
         self._eid_suffix_lookup_ambiguous = set()
         self._eid_search_cache.clear()
@@ -659,7 +661,11 @@ class UKReplayStateMixin:
         ambiguous: set[str],
         suffix_index: dict[tuple[str, str], NodeIndexEntry],
         suffix_ambiguous: set[tuple[str, str]],
+        *,
+        root: str | None = None,
     ) -> None:
+        if self._eid_node_root is not None and root is not None:
+            self._eid_node_root[id(node)] = root
         for eid in self._node_eid_values(node):
             if eid in ambiguous:
                 continue
@@ -697,17 +703,33 @@ class UKReplayStateMixin:
                 ambiguous,
                 suffix_index,
                 suffix_ambiguous,
+                root=root,
             )
+
+    def _index_eid_root_subtree(self, node: IRNode, root: str) -> None:
+        if self._eid_node_root is None:
+            self._eid_node_root = {}
+        self._eid_node_root[id(node)] = root
+        for child in node.children:
+            self._index_eid_root_subtree(child, root)
 
     def _ensure_eid_lookup_index(
         self,
     ) -> dict[str, NodeIndexEntry]:
+        if self._eid_lookup_index is not None and self._eid_node_root is not None:
+            return self._eid_lookup_index
         if self._eid_lookup_index is not None:
+            self._eid_node_root = {}
+            self._index_eid_root_subtree(self.statute.body, "body")
+            for supplement in self.statute.supplements:
+                self._index_eid_root_subtree(supplement, UK_SUPPLEMENTS_ROOT)
             return self._eid_lookup_index
         index: dict[str, NodeIndexEntry] = {}
         ambiguous: set[str] = set()
         suffix_index: dict[tuple[str, str], NodeIndexEntry] = {}
         suffix_ambiguous: set[tuple[str, str]] = set()
+        self._eid_node_root = {}
+        self._eid_node_root[id(self.statute.body)] = "body"
         for child_idx, child in enumerate(self.statute.body.children):
             self._index_eid_subtree(
                 child,
@@ -717,6 +739,7 @@ class UKReplayStateMixin:
                 ambiguous,
                 suffix_index,
                 suffix_ambiguous,
+                root="body",
             )
         for supplement_idx, supplement in enumerate(self.statute.supplements):
             self._index_eid_subtree(
@@ -727,12 +750,19 @@ class UKReplayStateMixin:
                 ambiguous,
                 suffix_index,
                 suffix_ambiguous,
+                root=UK_SUPPLEMENTS_ROOT,
             )
         self._eid_lookup_index = index
         self._eid_lookup_ambiguous = ambiguous
         self._eid_suffix_lookup_index = suffix_index
         self._eid_suffix_lookup_ambiguous = suffix_ambiguous
         return index
+
+    def _node_root_for_lookup(self, node: IRNode) -> str | None:
+        self._ensure_eid_lookup_index()
+        if self._eid_node_root is None:
+            return None
+        return self._eid_node_root.get(id(node))
 
     def _cached_exact_eid_lookup(
         self,
@@ -841,6 +871,8 @@ class UKReplayStateMixin:
                         suffix_entry = self._eid_suffix_lookup_index.get(suffix_key)
                         if suffix_entry is not None and suffix_entry.node is current:
                             self._eid_suffix_lookup_index.pop(suffix_key, None)
+            if self._eid_node_root is not None:
+                self._eid_node_root.pop(id(current), None)
             stack.extend(current.children)
 
     def _add_eid_lookup_subtree(
@@ -854,6 +886,18 @@ class UKReplayStateMixin:
             return
         if self._eid_suffix_lookup_index is None:
             self._eid_suffix_lookup_index = {}
+        if self._eid_node_root is None:
+            self._ensure_eid_lookup_index()
+        root = None
+        if self._eid_node_root is not None:
+            if parent is self.statute.body:
+                root = "body"
+            elif parent is None and any(supplement is node for supplement in self.statute.supplements):
+                root = UK_SUPPLEMENTS_ROOT
+            elif parent is not None:
+                root = self._eid_node_root.get(id(parent))
+            if root is None and any(supplement is node for supplement in self.statute.supplements):
+                root = UK_SUPPLEMENTS_ROOT
         self._index_eid_subtree(
             node,
             parent,
@@ -862,6 +906,7 @@ class UKReplayStateMixin:
             self._eid_lookup_ambiguous,
             self._eid_suffix_lookup_index,
             self._eid_suffix_lookup_ambiguous,
+            root=root,
         )
 
     def _record_child_inserted(self, parent: IRNode, node: IRNode) -> None:
@@ -1887,6 +1932,11 @@ class UKReplayStateMixin:
         if not chain:
             return
         remap: dict[int, IRNode] = {id(old): new for old, new in chain}
+        if self._eid_node_root is not None:
+            for old_node, new_node in chain:
+                root = self._eid_node_root.pop(id(old_node), None)
+                if root is not None:
+                    self._eid_node_root[id(new_node)] = root
         # An exact-index entry can be affected only when its node is in the
         # rebuilt chain or when its parent is in the chain.  The latter means
         # the entry belongs to a direct child of that parent.  Derive those
@@ -2258,16 +2308,14 @@ class UKReplayStateMixin:
         return True
 
     def _record_repealed_target(self, target: LegalAddress) -> None:
-        target_text = str(target or "").strip()
-        if target_text:
-            self._repealed_target_prefixes.add(target_text)
+        if isinstance(target, LegalAddress) and target.path:
+            self._repealed_target_prefixes.add(target)
 
     def _target_under_repealed_prefix(self, target: LegalAddress) -> bool:
-        target_text = str(target or "").strip()
-        if not target_text:
+        if not isinstance(target, LegalAddress) or not target.path:
             return False
         for prefix in self._repealed_target_prefixes:
-            if target_text == prefix or target_text.startswith(prefix + "/"):
+            if target.has_prefix(prefix):
                 return True
         return False
 

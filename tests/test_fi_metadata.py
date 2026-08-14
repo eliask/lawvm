@@ -19,7 +19,10 @@ from lawvm.finland.metadata import (
     get_johtolause_from_tree,
     separate_commencement_law_witness,
 )
-from lawvm.finland.source_formula import finlex_formula_has_operative_cue
+from lawvm.finland.source_formula import (
+    finlex_formula_has_operative_cue,
+    finlex_repeal_has_operative_cue,
+)
 from lawvm.finland.corpus import get_corpus
 
 # ---------------------------------------------------------------------------
@@ -179,8 +182,12 @@ def test_get_johtolause_keeps_swedish_operative_text_before_blocks() -> None:
 
 def test_finlex_formula_cue_is_a_surface_prefilter_not_generic_enactment() -> None:
     assert finlex_formula_has_operative_cue("muutetaan 3 §")
+    assert finlex_formula_has_operative_cue("Tämä laki kumoaa 3 §")
     assert finlex_formula_has_operative_cue("upphävs 3 §")
     assert not finlex_formula_has_operative_cue("På föredragning stadgas:")
+    assert finlex_repeal_has_operative_cue("Tämä laki kumoaa 3 §")
+    assert finlex_repeal_has_operative_cue("Tällä lailla kumotaan 3 §")
+    assert not finlex_repeal_has_operative_cue("På föredragning stadgas:")
 
 
 def test_get_johtolause_keeps_as_amended_qualifier_citations() -> None:

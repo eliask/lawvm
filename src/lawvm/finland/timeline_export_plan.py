@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, Sequence
 
+from lawvm.contracts import WireValue
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind
 
@@ -34,7 +35,7 @@ class TimelineExportPlan:
     reasons: tuple[str, ...] = ()
     exact_descendant_targets: tuple[str, ...] = ()
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "mode": self.mode.value,
             "reasons": list(self.reasons),

@@ -83,14 +83,65 @@ def _binding_detail(value: object) -> Mapping[str, str]:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolverCandidateSet:
+    """Immutable candidate-path census retained beside a resolver binding.
+
+    ``complete`` describes the discovery operation, not legal certainty: a
+    complete empty set is a proved no-candidate result, while an incomplete
+    set is only the paths visible to a bounded lookup.  Paths are canonicalized
+    and sorted so candidate-order permutations cannot change evidence roots.
+    The carrier is observational and never authorizes a write.
+    """
+
+    paths: tuple[TreePath, ...]
+    complete: bool
+
+    def __post_init__(self) -> None:
+        if type(self.paths) is not tuple:
+            raise TypeError("ResolverCandidateSet.paths must be exactly a tuple")
+        if type(self.complete) is not bool:
+            raise TypeError("ResolverCandidateSet.complete must be exactly bool")
+        normalized: list[TreePath] = []
+        for index, path in enumerate(self.paths):
+            if type(path) is not tuple:
+                raise TypeError(
+                    f"ResolverCandidateSet.paths[{index}] must be exactly a tree path"
+                )
+            for step_index, step in enumerate(path):
+                if type(step) is not tuple or len(step) != 2:
+                    raise TypeError(
+                        "ResolverCandidateSet path steps must be exact two-string tuples"
+                    )
+                kind, label = step
+                if type(kind) is not str or type(label) is not str:
+                    raise TypeError(
+                        "ResolverCandidateSet path steps must contain exact strings"
+                    )
+                if kind != kind.strip() or label != label.strip():
+                    raise ValueError(
+                        "ResolverCandidateSet path steps must contain canonical text"
+                    )
+            normalized.append(path)
+        canonical = tuple(sorted(set(normalized)))
+        object.__setattr__(self, "paths", canonical)
+
+    @property
+    def candidate_count(self) -> int:
+        return len(self.paths)
+
+
+@dataclass(frozen=True, slots=True)
 class ResolverBinding:
     """Provenance record for one apply-time target resolution.
 
-    Passive in the current rollout step: bindings are produced alongside
-    the legacy resolution helpers and compared against their outputs; they
-    do not yet drive the write. ``candidate_count`` is the number of
-    same-kind/label candidates visible to the widest index consulted
-    (None when no index was consulted on the taken branch).
+    Bindings are produced alongside jurisdiction-local resolution helpers and
+    are consumed by the action-family apply lane only after an exact envelope
+    check against the retained resolver evidence. They never authorize replay
+    by themselves. ``candidate_count`` is the number of same-kind/label
+    candidates visible to the widest index consulted (None when no index was
+    consulted on the taken branch).  ``candidate_set`` retains canonical
+    paths when an ambiguity or widened lookup needs an inspectable census; it
+    never grants mutation authority.
     """
 
     binding_id: str
@@ -106,6 +157,7 @@ class ResolverBinding:
     rejection_reasons: tuple[str, ...] = ()
     finding_refs: tuple[str, ...] = ()
     detail: Mapping[str, str] = field(default_factory=dict)
+    candidate_set: ResolverCandidateSet | None = None
 
     def __post_init__(self) -> None:
         if self.rung_id is not None and self.rung_id not in KNOWN_RUNG_IDS:
@@ -127,6 +179,37 @@ class ResolverBinding:
                 )
         if self.fallback_used and not self.fallback_rule_id:
             raise ValueError("fallback_used requires a named fallback_rule_id")
+        if self.candidate_set is not None:
+            if type(self.candidate_set) is not ResolverCandidateSet:
+                raise TypeError(
+                    "candidate_set must be exactly ResolverCandidateSet or None"
+                )
+            if (
+                self.candidate_count is not None
+                and self.candidate_count < self.candidate_set.candidate_count
+            ):
+                raise ValueError(
+                    "candidate_count must cover the retained resolver candidate set"
+                )
+            if self.candidate_set.complete:
+                if self.candidate_count != self.candidate_set.candidate_count:
+                    raise ValueError(
+                        "a complete resolver candidate set must equal candidate_count"
+                    )
+                if (
+                    self.target_path is not None
+                    and self.target_path not in self.candidate_set.paths
+                ):
+                    raise ValueError(
+                        "resolved target_path must be one of the complete candidates"
+                    )
+            if self.binding_status == "ambiguous" and (
+                not self.candidate_set.complete
+                or self.candidate_set.candidate_count < 2
+            ):
+                raise ValueError(
+                    "ambiguous binding requires a complete set of at least two candidates"
+                )
         object.__setattr__(self, "detail", freeze_mapping(_binding_detail(self.detail)))
 
 

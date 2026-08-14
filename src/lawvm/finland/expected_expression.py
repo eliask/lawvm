@@ -29,6 +29,7 @@ from lawvm.core.expression_policy import (
     AuthorityCitation,
     AuthorityKind,
     EffectiveWithinPredicate,
+    ExpressionRequirementResult,
     ExpressionRequirementRule,
     LegalReviewStatus,
     RequirementEffect,
@@ -205,7 +206,7 @@ def evaluate_finland_expression(
     language: LanguageTag,
     source_presence_status: str,
     strict: bool = False,
-) -> object:
+) -> ExpressionRequirementResult:
     """Evaluate one Finland work cell against the seed registry.
 
     Thin facade over the generic evaluator with the Finland registry. Returns an

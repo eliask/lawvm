@@ -16,9 +16,11 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import WireEncodingError
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import (
     CoverageCertificate,
@@ -87,7 +89,7 @@ def _coverage() -> CoverageCertificate:
 
 
 def test_residual_row_field_for_field() -> None:
-    row = residual_row(_residual())
+    row = cast(dict[str, Any], residual_row(_residual()))
     assert row["kind"] == "benign_uninterpreted"
     assert row["diagnostic_code"] == row["kind"]  # diagnostic_code(=kind)
     assert row["role"] == "residual"
@@ -99,7 +101,7 @@ def test_residual_row_field_for_field() -> None:
 
 
 def test_finding_row_field_for_field() -> None:
-    row = finding_row(_finding())
+    row = cast(dict[str, Any], finding_row(_finding()))
     assert row["diagnostic_code"] == "PARSE.DUPLICATE_TARGET_OP"  # diagnostic_code(=kind)
     assert row["role"] == "observation"
     assert row["blocking"] is False
@@ -131,6 +133,31 @@ def test_rows_are_json_safe() -> None:
     # canonical_json_bytes must accept the mapped rows verbatim (no custom types).
     for row in (residual_row(_residual()), finding_row(_finding()), coverage_row(_coverage())):
         json.loads(canonical_json_bytes(row).decode("ascii"))
+
+
+def test_finding_row_encodes_nested_phase_carriers_at_wire_boundary() -> None:
+    finding = Finding(
+        kind="PARSE.DUPLICATE_TARGET_OP",
+        role="observation",
+        stage="parse",
+        detail={"spans": (1, 2), "nested": {"labels": ("a", "b")}},
+    )
+
+    row = finding_row(finding)
+
+    assert row["detail"] == {"spans": [1, 2], "nested": {"labels": ["a", "b"]}}
+
+
+def test_stage_row_projection_rejects_unsupported_detail_values() -> None:
+    finding = Finding(
+        kind="PARSE.DUPLICATE_TARGET_OP",
+        role="observation",
+        stage="parse",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(WireEncodingError, match="stage_result_ledger.finding_row.detail.unsupported"):
+        finding_row(finding)
 
 
 # ---------------------------------------------------------------------------

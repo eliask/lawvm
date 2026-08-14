@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_container,
     _addr_field,
@@ -328,7 +329,7 @@ def _amendment_program_inserted_anchor_structural_insert(
         inserted_text=inserted_text,
     )
     return {
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "inserted_anchor_kind": str(match.group("anchor_kind") or "").lower().replace("-", ""),
         "inserted_anchor_label": anchor_label,
         "source_inserted_by": source_inserted_by,
@@ -529,7 +530,7 @@ def lower_amendment_program_inserted_anchor_structural_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(lowered_target),
+            "target": legal_address_identity_token(lowered_target),
             **detail,
             "compiled_payload_label": target_leaf_label,
             "source_inserted_by_scope_inferred_from_affecting_provision": inferred_scope,
@@ -645,7 +646,7 @@ def reject_amendment_program_inserted_parent_structural_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             **detail,
         },
     )

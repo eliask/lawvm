@@ -41,6 +41,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -226,37 +227,22 @@ def make_probe_observed_adjudication(
     )
 
 
-def detail_mapping_to_json_safe_dict(detail: Any) -> dict:
-    """Convert a frozen Mapping[str, Any] (e.g. ``Observation.detail``,
-    ``Finding.detail``, ``TimelineInvariantViolation.detail``) to a plain
-    JSON-safe dict for the adjudication detail payload.
+def detail_mapping_to_json_safe_dict(detail: Mapping[str, Any] | None) -> dict[str, WireValue]:
+    """Project evidence detail through the exact public wire codec.
 
-    Mirrors the per-probe ``_observation_detail_to_dict`` /
-    ``_finding_detail_to_dict`` / ``_violation_detail_to_dict`` helpers
-    already written three times in the 9-probe suite. Sub-mappings are
-    recursed; non-JSON-shaped values are stringified defensively so the
-    adjudication payload never fails serialisation. The empty-input case
-    returns an empty dict (mirrors the per-probe helpers' behaviour).
+    ``Observation.detail``, ``Finding.detail``, and
+    ``TimelineInvariantViolation.detail`` are evidence-only mappings. They may
+    cross this projection boundary only as exact ``WireValue`` data; an
+    arbitrary object must remain a typed failure instead of becoming a
+    misleading string. ``None`` and an empty mapping retain the established
+    empty projection for optional probe detail.
     """
-    out: dict = {}
-    if not detail:
-        return out
-    try:
-        for key, value in detail.items():
-            # Sub-mapping (a Mapping instance with .items) — recurse.
-            if hasattr(value, "items") and callable(getattr(value, "items", None)):
-                out[str(key)] = detail_mapping_to_json_safe_dict(value)
-            elif isinstance(value, (str, int, float, bool, type(None))):
-                out[str(key)] = value
-            else:
-                # Unknown non-JSON shape — stringify defensively so
-                # nothing is silently skipped (§1.10 fail-loud: triager
-                # should see the unexpected value, not assume None).
-                out[str(key)] = str(value)
-    # lawvm-failloud: failure surfaced as the typed "detail_render_failed" marker, never dropped
-    except Exception:  # noqa: BLE001 — best-effort stringification, never strict
-        return {"detail_render_failed": str(detail)[:200]}
-    return out
+    if detail is None or not detail:
+        return {}
+    encoded = to_wire_jsonable(detail, path="probe_detail")
+    if not isinstance(encoded, dict):
+        raise TypeError("probe_detail codec returned a non-object wire value")
+    return encoded
 
 
 __all__ = [

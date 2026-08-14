@@ -41,6 +41,7 @@ from lawvm.core.statute_family import (
     compare_segment_nodes,
     rank_cross_work_correspondence,
 )
+from lawvm.contracts import WireValue
 from lawvm.tools.export_statute_family import (
     BaselineArtifact,
     StatuteFamilyExportError,
@@ -97,7 +98,7 @@ def export_regime_history(
     segment_specs: Iterable[tuple[str, str | Path]],
     edge_path: str | Path,
     out_path: str | Path,
-) -> dict[str, object]:
+) -> dict[str, WireValue]:
     """Compose explicit segment artifacts into one regime descriptor."""
 
     if not isinstance(regime_id, str) or not regime_id.strip():
@@ -115,7 +116,7 @@ def export_regime_history(
     payload["source_schema"] = REGIME_GRAPH_SCHEMA_VERSION
     payload["comparisons"] = [
         transition["comparison"]
-        for transition in cast(list[dict[str, object]], payload.get("transitions", []))
+        for transition in cast(list[dict[str, WireValue]], payload.get("transitions", []))
         if transition.get("comparison") is not None
     ]
     payload["segment_artifacts"] = [

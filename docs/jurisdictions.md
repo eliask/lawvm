@@ -11,7 +11,8 @@ commencement data, and how much replay evidence has been implemented.
 | Finland | Reference frontend | National-scale amendment replay proof; 2026-04-16 snapshot measured 0.65% mean text distance against archived Finlex witness surfaces. | Finlex XML/HTML can diverge; some source XML and corrigenda need special handling. |
 | Estonia | Experimental consistency frontend | Replay can be used to check authoritative Riigi Teataja consolidated text for candidate inconsistencies. Riigi Teataja confirmed and corrected one LawVM-reported omission in `Audiitortegevuse seadus` § 95^2(1). | Authoritative consolidation changes the truth model: replay is consistency evidence, not the primary legal surface. |
 | United Kingdom | Experimental effects/version frontend | UK work is oriented around effect feeds, extent, commencement, and version graph reconstruction. | Commencement, extent, and prospective effects make naive text replay insufficient. |
-| New Zealand | Experimental dry-run frontend | API-acquired source corpus with dry-run replay proven against the official point-in-time XML oracle for five amendment operation forms: repeal, single text substitution, whole-provision structural replacement (`replaced`/`substituted`), whole-provision insertion, and nested insertion. Dry-run agreement where an operation is emitted is high (roughly 94–99%); end-to-end coverage (operations that dry-run *and* the after-tree confirms against the oracle) is around 11% of all NZ amendment operations. | Dry-run only: actual replay is deliberately blocked (`nz_replay_canonical_effects_not_implemented`). The coverage gap is extraction/emission precision and unsupported families (the frontier), not kernel correctness. |
+| New Zealand | Experimental dry-run plus narrow actual-replay frontend | API-acquired source corpus with dry-run proofs against the official point-in-time XML oracle, plus an opt-in, fail-closed actual-replay lane for four operation families: direct repeal, single text substitution, whole-provision structural replacement, and whole-provision/nested insertion. The actual lane materializes only transitions whose complete change window is dry-run-verified and re-confirms the materialized target slice against the oracle. | Actual replay is intentionally partial: unverified operations block their whole transition, and unsupported families remain typed dry-run frontiers. Dry-run and actual-replay coverage must be reported separately from similarity. |
+| Poland | Source-first DU frontend with conservative semantic v1 | Official ELI/Sejm identities and manifestations, immutable Farchive response observations, structural source IR, typed amendment AST/lowering, dry-run/shared-seam replay, commencement/correction/checkpoint evidence, and one-way comparison. | Corpus-wide unsupported families remain typed residuals; official publications own semantics and checkpoint/oracle surfaces never repair replay. See `notes/POLAND_FRONTEND_START_2026-08-11.md`. |
 | Norway | Experimental | Structured source work exists, with replay and verification experiments. | Broad source availability is weaker before roughly 2001, so historical replay coverage has a hard source ceiling. |
 | Sweden | Experimental | Source/current/official-act lanes exist for replay experiments. | Broad source availability is weaker before roughly 1999, limiting complete historical replay. |
 | EU | Exploratory | Acquisition and treaty/act modeling experiments exist. | Not part of the v0.1 proof claim. |
@@ -38,14 +39,14 @@ Different jurisdictions expose different truth surfaces:
 LawVM's job is to keep those surfaces separate and classify disagreement rather
 than force every jurisdiction into Finland's replay-first shape.
 
-New Zealand illustrates this. Unlike Finland, NZ does not (yet) run a
-replay-vs-oracle benchmark; its proof surface is *dry-run*. Candidate operations
-are applied to an immutable parsed before-version tree and the resulting
-after-tree is compared whole against the archived on-or-after point-in-time XML,
-without mutating canonical state. Because there is no actual-replay oracle,
-`lawvm bench -j nz` is not a replay benchmark and fails loudly, pointing to the
-`nz-corpus` surfaces instead (it previously fell through to silently scoring the
-Finland corpus). The relevant commands are:
+New Zealand illustrates this. Candidate operations are first applied to an
+immutable parsed before-version tree and compared against the archived
+on-or-after point-in-time XML as a *dry-run* proof. A separate, narrow
+actual-replay lane consumes only those verified operations, materializes one
+transition at a time, and fails closed when any declared operation lacks a proof.
+`lawvm bench -j nz` scores that actual-replay lane; it keeps replayed,
+fail-closed-blocked, refusal-only, and verification-failed transitions separate
+from similarity. The relevant commands are:
 
 - `lawvm nz-corpus build-corpus` — generate the curated bench corpora
   (`data/nz/bench_corpus.csv`, ~2383 works with at least one amendment
@@ -57,3 +58,7 @@ Finland corpus). The relevant commands are:
 - `lawvm nz-corpus dry-run-north-star` — report a coverage fraction whose
   denominator is pinned to ground-truth history-note operation witnesses, so the
   number is comparable across cycles instead of growing as extraction improves.
+- `lawvm nz-corpus replay-actual --work-id ID` — materialize only the four
+  fail-closed actual-replay families for one work;
+- `lawvm bench -j nz` — score the actual-replay lane over the curated NZ bench
+  corpus, with replay coverage and residual classes kept separate from scores.

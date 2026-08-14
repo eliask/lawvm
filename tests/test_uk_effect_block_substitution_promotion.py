@@ -418,8 +418,14 @@ def test_two_tails_emit_two_observations() -> None:
 def test_promotion_observation_family() -> None:
     """Observation has family=targeted_after_anchor_insert."""
     observations: list[dict[str, Any]] = []
+    target = LegalAddress(
+        path=(("section", "25"), ("subsection", "4a")),
+        root="body",
+        ordinals=((0, 2), (1, 3)),
+    )
     _call_normalization(
         curr_action="replace",
+        target=target,
         lowering_rejections_out=observations,
     )
     obs = next(
@@ -430,6 +436,7 @@ def test_promotion_observation_family() -> None:
     assert obs.get("family") == "targeted_after_anchor_insert", (
         f"Expected family=targeted_after_anchor_insert, got {obs.get('family')!r}"
     )
+    assert obs["target"] == "@body section:25/subsection:4a[ordinals:0=2,1=3]"
 
 
 def test_promotion_observation_dispositions() -> None:

@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from typing_extensions import override
 from typing import Any, cast
@@ -35,6 +36,7 @@ from lawvm.core.execution_authorization import (
     execution_authorization_from_kernel_result,
     validate_execution_authorization,
 )
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frontend_contract import (
@@ -164,6 +166,15 @@ from lawvm.core.verification_contracts import (
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
+JsonObject = dict[str, Any]
+
+
+def _json_object(value: object) -> JsonObject:
+    """Narrow a production wire mapping for typed nested test assertions."""
+    assert isinstance(value, dict)
+    return cast(JsonObject, value)
+
+
 def test_execution_authorization_allows_explicit_effect_execution_authorization_rows() -> None:
     authorization = ExecutionAuthorization(
         executable=True,
@@ -176,7 +187,7 @@ def test_execution_authorization_allows_explicit_effect_execution_authorization_
         safe_default="execute_lowered_operations",
     )
 
-    data = authorization.to_dict()
+    data = _json_object(authorization.to_dict())
 
     assert data["effect_execution_authorization"] is True
     assert data["required_proofs"] == []
@@ -296,7 +307,7 @@ def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
         claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
         frontier_ref="frontier-1",
     )
-    authorization = gate.to_execution_authorization().to_dict()
+    authorization = _json_object(gate.to_execution_authorization().to_dict())
 
     assert evaluation.effect_execution_authorization is True
     assert evaluation.reason_code == "phase_replay_gate_authorized"
@@ -335,7 +346,7 @@ def test_phase_local_replay_gate_blocks_mismatch_and_missing_proofs() -> None:
         claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
         frontier_ref="frontier-1",
     )
-    authorization = gate.to_execution_authorization().to_dict()
+    authorization = _json_object(gate.to_execution_authorization().to_dict())
 
     assert mismatch.effect_execution_authorization is False
     assert mismatch.reason_code == "rejected_phase_replay_gate_frontier_mismatch"
@@ -382,12 +393,16 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
         },
     )
 
-    data = certificate.to_dict()
-    report = ownership_closure_evidence_report(certificate, jurisdiction="fi").to_dict()
+    data = _json_object(certificate.to_dict())
+    report = _json_object(
+        ownership_closure_evidence_report(certificate, jurisdiction="fi").to_dict()
+    )
 
     assert data["schema"] == "lawvm.ownership_closure_coverage.v1"
     assert data["closure_status"] == "closed"
-    assert data["phase_report_ids"]["execution_authorization"] == "report-auth"
+    phase_report_ids = data["phase_report_ids"]
+    assert isinstance(phase_report_ids, dict)
+    assert phase_report_ids["execution_authorization"] == "report-auth"
     assert report["replay_claims"] is False
     assert report["candidate_effect_claims"] is False
     assert report["summary"]["closed_count"] == 1
@@ -476,6 +491,26 @@ def test_ownership_closure_coverage_rejects_untyped_metadata_instead_of_stringif
         )
 
 
+def test_ownership_closure_coverage_rejects_unsupported_wire_detail() -> None:
+    certificate = OwnershipClosureCoverage(
+        certificate_id="closure-fi-wire",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"source": "report-source"},
+        closed=False,
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"wire value rejected at OwnershipClosureCoverage\.detail\.unsupported",
+    ):
+        certificate.to_dict()
+
+
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
     certificate = OwnershipClosureCoverage(
         certificate_id="closure-fi-open",
@@ -491,7 +526,9 @@ def test_ownership_closure_report_summarizes_open_slices_without_replay_claims()
         owned_counts={"failed_ops_visible": 1},
     )
 
-    report = ownership_closure_evidence_report(certificate, jurisdiction="fi").to_dict()
+    report = _json_object(
+        ownership_closure_evidence_report(certificate, jurisdiction="fi").to_dict()
+    )
 
     assert report["truth_claim"] == "bounded ownership accounting closure"
     assert report["replay_claims"] is False
@@ -503,7 +540,7 @@ def test_ownership_closure_report_summarizes_open_slices_without_replay_claims()
     assert report["rows"][0]["row_status"] == "open"
     assert "open_ownership_closure_as_compile_failure" in report["forbidden_shortcuts"]
 
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert proof_surface["rows"][0]["row_id"] == "closure-fi-open"
     assert proof_surface["rows"][0]["subject_id"] == "fi-demo-slice"
@@ -562,8 +599,8 @@ def test_source_pathology_projection_is_passive_proof_surface_row() -> None:
         jurisdiction="fi",
         report_kind="finland_source_pathology",
     )
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert isinstance(projection, SourcePathologyProjection)
     assert projection.pathology_kind == "DESTRUCTIVE_SHAPE_LOSS_RISK"
@@ -592,7 +629,7 @@ def test_source_completeness_status_is_passive_authorization_row() -> None:
         dates_available=4,
     )
 
-    data = status.to_dict()
+    data = _json_object(status.to_dict())
 
     assert data["row_status"] == "incomplete"
     assert data["row_id"] == "fi:2001/1234:source-completeness"
@@ -627,8 +664,8 @@ def test_source_completeness_report_projects_proof_surface_rows() -> None:
     assert status is not None
 
     report = source_completeness_evidence_report(status, jurisdiction="fi")
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert report_data["report_kind"] == "source_completeness_status"
     assert report_data["replay_claims"] is False
@@ -708,7 +745,7 @@ def test_current_text_verification_matrix_marks_email_safe_candidate() -> None:
         target_phrase_in_operative_text_not_commentary="yes",
     )
 
-    data = matrix.to_dict()
+    data = _json_object(matrix.to_dict())
 
     assert matrix.is_email_safe is True
     assert data["blocking_gate_names"] == []
@@ -813,7 +850,7 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
         executable=True,
         owner_phase="semantic_compilation",
     )
-    data = authorization.to_dict()
+    data = _json_object(authorization.to_dict())
 
     assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "evidence_policy_satisfied_replay_gate_required"
@@ -822,11 +859,13 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
         "treat_evidence_policy_satisfaction_as_replay_authority"
         in data["forbidden_shortcuts"]
     )
-    assert data["detail"]["evidence_kernel"]["evidence_bundle_hash"] == "a" * 64
+    detail = cast(dict[str, JsonValue], data["detail"])
+    evidence_kernel = cast(dict[str, JsonValue], detail["evidence_kernel"])
+    assert cast(str, evidence_kernel["evidence_bundle_hash"]) == "a" * 64
 
     report = execution_authorization_evidence_report(authorization, jurisdiction="fi")
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert report_data["report_kind"] == "execution_authorization"
     assert report_data["replay_claims"] is False
@@ -876,7 +915,7 @@ def test_kernel_authorization_projection_blocks_unsatisfied_policy_clauses() -> 
         executable=True,
         owner_phase="semantic_compilation",
     )
-    data = authorization.to_dict()
+    data = _json_object(authorization.to_dict())
 
     assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "evidence_policy_unsatisfied"
@@ -909,7 +948,7 @@ def test_kernel_authorization_projection_requires_explicit_replay_gate() -> None
         owner_phase="semantic_compilation",
         effect_execution_authorization_when_policy_satisfied=True,
     )
-    data = authorization.to_dict()
+    data = _json_object(authorization.to_dict())
 
     assert data["effect_execution_authorization"] is True
     assert data["authorization_status"] == "effect_execution_authorization"
@@ -917,7 +956,7 @@ def test_kernel_authorization_projection_requires_explicit_replay_gate() -> None
     assert data["strict_disposition"] == "record"
 
     report = execution_authorization_evidence_report(authorization, jurisdiction="fi")
-    report_data = report.to_dict()
+    report_data = _json_object(report.to_dict())
 
     assert report_data["replay_claims"] is True
     assert report_data["summary"]["authorization_count"] == 1
@@ -1022,8 +1061,8 @@ def test_execution_authorization_report_preserves_distinct_same_rule_rows() -> N
         ),
         jurisdiction="fi",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
     row_ids = [row["row_id"] for row in data["rows"]]
 
     assert [row["subject_id"] for row in data["rows"]] == [
@@ -1070,7 +1109,7 @@ def test_source_bundle_policy_admission_does_not_authorize_replay() -> None:
     )
 
     admission = policy.evaluate(assertion, attestations=(attestation,))
-    authorization = admission.to_execution_authorization().to_dict()
+    authorization = _json_object(admission.to_execution_authorization().to_dict())
 
     assert admission.admitted is True
     assert admission.admission_status == "source_bundle_admitted"
@@ -1124,6 +1163,50 @@ def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
         )
 
 
+def test_source_acquisition_wire_projection_rejects_unsupported_detail_values() -> None:
+    assertion = SourceAcquisitionAssertion(
+        assertion_id="assertion-wire",
+        jurisdiction="fi",
+        artifact_id="2024/1",
+        source_lane="official_xml",
+        assertion_kind="source_artifact_available",
+        acquisition_status="observed",
+        detail={"unsupported": object()},
+    )
+    attestation = SourceAcquisitionAttestation(
+        attestation_id="attestation-wire",
+        assertion_id="assertion-wire",
+        attestation_kind="artifact_digest_verified",
+        producer_id="lawvm-test",
+        attestation_status="verified",
+        detail={"unsupported": object()},
+    )
+    admission = SourceBundleAdmission(
+        assertion_id="assertion-wire",
+        admitted=False,
+        admission_status="source_lane_blocked",
+        policy_id="fi.source_bundle.v1",
+        source_lane="official_xml",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceAcquisitionAssertion\.detail\.unsupported",
+    ):
+        assertion.to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SourceAcquisitionAttestation\.detail\.unsupported",
+    ):
+        attestation.to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SourceBundleAdmission\.detail\.unsupported",
+    ):
+        admission.to_dict()
+
+
 def test_source_acquisition_contracts_reject_untyped_or_blank_identifiers() -> None:
     with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_RULE_ID):
         SourceAcquisitionAssertion(
@@ -1170,7 +1253,7 @@ def test_source_bundle_policy_blocks_missing_attestations() -> None:
     )
 
     admission = policy.evaluate(assertion)
-    authorization = admission.to_execution_authorization().to_dict()
+    authorization = _json_object(admission.to_execution_authorization().to_dict())
 
     assert admission.admitted is False
     assert admission.admission_status == "source_attestation_missing"
@@ -1212,12 +1295,12 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
     )
     admission = policy.evaluate(assertion, attestations=(attestation,))
 
-    report = source_bundle_evidence_report(
+    report = _json_object(source_bundle_evidence_report(
         (admission,),
         jurisdiction="fi",
         assertions=(assertion,),
         attestations=(attestation,),
-    ).to_dict()
+    ).to_dict())
 
     assert report["report_kind"] == "source_bundle_admission"
     assert report["replay_claims"] is False
@@ -1251,7 +1334,7 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
         in admission_row["execution_authorization"]["forbidden_shortcuts"]
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
     rows_by_id = {row["row_id"]: row for row in surface["rows"]}
     assert rows_by_id["assertion-3"]["source_refs"] == ["2024/2"]
     assert rows_by_id["attestation-3"]["assertion_refs"] == ["assertion-3"]
@@ -1330,7 +1413,7 @@ def test_frontend_phase_surface_marks_compatibility_output_without_replay_claims
         diagnostics=(diagnostic,),
     )
 
-    data = surface.to_dict()
+    data = _json_object(surface.to_dict())
 
     assert data["compatibility_outputs"] == ["ParsedOp"]
     assert data["replay_claims"] is False
@@ -1383,8 +1466,8 @@ def test_frontend_phase_surface_projects_to_evidence_report_without_authority() 
     )
 
     report = frontend_phase_surface_evidence_report(surface)
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert data["report_kind"] == "frontend_phase_surface"
     assert data["replay_claims"] is False
@@ -1422,7 +1505,7 @@ def test_frontend_capability_declares_supported_waists_without_replay_authority(
         caveats=("capability_declaration_does_not_authorize_replay",),
     )
 
-    data = capability.to_dict()
+    data = _json_object(capability.to_dict())
 
     assert data["frontend_id"] == "fi.demo"
     assert data["has_token_tape"] is True
@@ -1433,8 +1516,8 @@ def test_frontend_capability_declares_supported_waists_without_replay_authority(
     assert data["caveats"] == ["capability_declaration_does_not_authorize_replay"]
 
     report = frontend_capability_evidence_report(capability)
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert report_data["replay_claims"] is False
     assert report_data["canonical_effect_claims"] is False
@@ -1482,6 +1565,17 @@ def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
         match=r"frontend_contract\.surface_parse_detail_mapping",
     ):
         replace(result, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(
+        TypeError,
+        match=r"FrontendCapability\.detail\.unsupported",
+    ):
+        replace(capability, detail=cast(Any, {"unsupported": object()})).to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceParseResult\.detail\.unsupported",
+    ):
+        replace(result, detail=cast(Any, {"unsupported": object()})).to_dict()
 
 
 def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
@@ -1540,8 +1634,8 @@ def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
         (finland, diagnostic),
         jurisdiction="fi",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert data["report_kind"] == "frontend_capability_matrix"
     assert data["replay_claims"] is False
@@ -1590,7 +1684,7 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
         output_artifacts=("parsed_ops",),
     )
 
-    data = artifact.to_dict()
+    data = _json_object(artifact.to_dict())
 
     assert data["semantic_authority"] is False
     assert data["effect_execution_authorization"] is False
@@ -1603,6 +1697,11 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
         match=r"frontend_contract\.derived_compatibility_detail_mapping",
     ):
         replace(artifact, detail=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(
+        TypeError,
+        match=r"DerivedCompatibilityArtifact\.detail\.unsupported",
+    ):
+        replace(artifact, detail=cast(Any, {"unsupported": object()})).to_dict()
 
 
 def test_frontend_diagnostics_project_to_governed_findings() -> None:
@@ -1674,7 +1773,7 @@ def test_surface_parse_result_records_original_enriched_resolved_waist() -> None
         diagnostic_ids=("demo-diagnostic",),
     )
 
-    data = result.to_dict()
+    data = _json_object(result.to_dict())
 
     assert data["parse_status"] == "enriched_resolved"
     assert data["original_surface_kind"] == "SurfaceClause"
@@ -1707,8 +1806,8 @@ def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
     )
     view = AnnotatedTokenView(tape=tape, annotations=(annotation,), visible_indices=(0, 1))
 
-    tape_data = tape.to_dict()
-    view_data = view.to_dict()
+    tape_data = _json_object(tape.to_dict())
+    view_data = _json_object(view.to_dict())
 
     assert tape_data["tape_schema"] == "lawvm.token_tape.v1"
     assert tape_data["lexeme_count"] == 3
@@ -1722,6 +1821,18 @@ def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
     structural, view_to_raw = view.structural_view_with_map()
     assert [lexeme.text for lexeme in structural] == ["muutetaan", "5"]
     assert view_to_raw == ((0, 1), (1, 2))
+
+
+def test_token_tape_wire_projection_rejects_unsupported_detail_values() -> None:
+    lexeme = TokenLexeme(
+        "5",
+        "5",
+        "NUM",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+
+    with pytest.raises(TypeError, match=r"TokenLexeme\.detail\.unsupported"):
+        lexeme.to_dict()
 
 
 def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> None:
@@ -1823,7 +1934,7 @@ def test_payload_elaboration_result_is_projection_only_not_replay_authority() ->
         slot_binding_report=slot_report,
     )
 
-    data = result.to_dict()
+    data = _json_object(result.to_dict())
 
     assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "projection_only_not_replay_authority"
@@ -1867,8 +1978,8 @@ def test_payload_elaboration_projection_has_shared_report_read_model() -> None:
     )
 
     report = payload_elaboration_evidence_report(result, report_kind="finland_payload_elaboration")
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert data["report_kind"] == "finland_payload_elaboration"
     assert data["replay_claims"] is False
@@ -2032,6 +2143,16 @@ def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
     with pytest.raises(ValueError, match="elaborated_op_count.*non-negative"):
         replace(result, elaborated_op_count=cast(Any, True))
 
+    cases = (
+        (completeness, r"PayloadCompletenessWitness\.detail\.unsupported"),
+        (binding, r"SlotBinding\.detail\.unsupported"),
+        (report, r"SlotBindingReport\.detail\.unsupported"),
+        (result, r"PayloadElaborationResult\.detail\.unsupported"),
+    )
+    for carrier, pattern in cases:
+        with pytest.raises(TypeError, match=pattern):
+            replace(carrier, detail=cast(Any, {"unsupported": object()})).to_dict()
+
 
 def test_execution_authorization_rejects_hidden_promotion() -> None:
     issues = validate_execution_authorization(
@@ -2093,7 +2214,7 @@ def test_frontier_work_item_requires_non_executable_work() -> None:
         authorization_status="manual_claim_required",
     )
 
-    data = item.to_dict()
+    data = _json_object(item.to_dict())
 
     assert data["executable"] is False
     assert data["effect_execution_authorization"] is False
@@ -2155,7 +2276,7 @@ def test_frontier_work_item_evidence_report_is_passive_shared_surface() -> None:
         authorization_status="blocked_manual_claim_required",
     )
 
-    report = frontier_work_item_evidence_report(item).to_dict()
+    report = _json_object(frontier_work_item_evidence_report(item).to_dict())
 
     assert report["jurisdiction"] == "fi"
     assert report["schema"] == "lawvm.frontier_work_item_report.v1"
@@ -2277,7 +2398,7 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
     assert item["suggested_claim_template"]["executable"] is False
     assert item["suggested_claim_template"]["effect_execution_authorization"] is False
 
-    report = frontier_work_item_evidence_report(item).to_dict()
+    report = _json_object(frontier_work_item_evidence_report(item).to_dict())
 
     assert report["summary"]["suggested_claim_template_status_counts"] == {
         "available": 1
@@ -2331,8 +2452,8 @@ def test_frontier_work_item_claim_closure_report_keeps_phase_gate_closed() -> No
         assertion=assertion,
         authorization_result=result,
     )
-    data = report.to_dict()
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert data["schema"] == "lawvm.frontier_work_item_claim_closure_report.v1"
     assert data["replay_claims"] is False
@@ -2421,7 +2542,7 @@ def test_frontier_work_item_claim_closure_report_consumes_matching_phase_gate() 
         authorization_result=result,
         phase_replay_gate=gate,
     )
-    data = report.to_dict()
+    data = _json_object(report.to_dict())
 
     assert data["replay_claims"] is True
     assert data["summary"]["closure_status_counts"] == {
@@ -2488,12 +2609,12 @@ def test_frontier_work_item_claim_closure_report_blocks_incomplete_phase_gate() 
         satisfied_proofs=("payload_identity_proof",),
     )
 
-    report = frontier_work_item_claim_closure_report(
+    report = _json_object(frontier_work_item_claim_closure_report(
         item,
         assertion=assertion,
         authorization_result=result,
         phase_replay_gate=gate,
-    ).to_dict()
+    ).to_dict())
 
     assert report["replay_claims"] is False
     assert report["summary"]["closure_status_counts"] == {
@@ -2546,11 +2667,11 @@ def test_frontier_work_item_claim_closure_report_exposes_mismatched_claim() -> N
         evidence_bundle_hash="sha256:" + "b" * 64,
     )
 
-    report = frontier_work_item_claim_closure_report(
+    report = _json_object(frontier_work_item_claim_closure_report(
         item,
         assertion=assertion,
         authorization_result=result,
-    ).to_dict()
+    ).to_dict())
 
     assert report["summary"]["closure_status_counts"] == {"claim_kind_mismatch": 1}
     assert report["summary"]["policy_authorized_count"] == 1
@@ -2611,7 +2732,7 @@ def test_frontier_work_item_report_rejects_malformed_row_collections() -> None:
 
 
 def test_frontier_work_item_report_enforces_canonical_report_edge_fields() -> None:
-    report = frontier_work_item_evidence_report(
+    report = _json_object(frontier_work_item_evidence_report(
         {
             "surface": "caller_supplied_surface",
             "row_id": "caller-row",
@@ -2633,7 +2754,7 @@ def test_frontier_work_item_report_enforces_canonical_report_edge_fields() -> No
             "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         }
-    ).to_dict()
+    ).to_dict())
 
     row = report["rows"][0]
     assert row["surface"] == "frontier_work_item"
@@ -2672,7 +2793,7 @@ def test_frontier_work_item_report_projects_to_proof_surface_frontier_ref() -> N
         ),
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert surface["surface_kind"] == "frontier_work_item"
     assert surface["claim_flags"]["replay_claims"] is False
@@ -2700,13 +2821,44 @@ def test_proof_obligation_coverage_records_blocked_promotion() -> None:
         detail={"proof_obligation_not_replay_authorization": True},
     )
 
-    data = certificate.to_dict()
+    data = _json_object(certificate.to_dict())
 
     assert data["proof_status"] == "blocked"
     assert data["proved_proofs"] == ["target_candidate_set_completeness"]
     assert data["missing_proofs"] == ["mutation_boundary_proof"]
     assert data["next_promotion_allowed"] is False
     assert data["proof_obligation_not_replay_authorization"] is True
+
+
+def test_proof_obligation_coverage_projects_exact_wire_detail() -> None:
+    certificate = ProofObligationCoverage(
+        scope_id="uk-frontier:eff-1:proofs",
+        phase="typed_elaboration",
+        rule_id="test_proof_boundary",
+        reason="typed proof boundary",
+        proof_status=PROOF_OBLIGATION_BLOCKED,
+        detail={"witnesses": ("target",), "ratio": 0.5},
+    )
+
+    data = certificate.to_dict()
+
+    assert data["witnesses"] == ["target"]
+    assert data["ratio"] == 0.5
+    assert json.dumps(data, sort_keys=True)
+
+
+def test_proof_obligation_coverage_rejects_unsupported_wire_detail() -> None:
+    certificate = ProofObligationCoverage(
+        scope_id="uk-frontier:eff-1:proofs",
+        phase="typed_elaboration",
+        rule_id="test_proof_boundary",
+        reason="typed proof boundary",
+        proof_status=PROOF_OBLIGATION_BLOCKED,
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(TypeError, match="ProofObligationCoverage.detail.unsupported"):
+        certificate.to_dict()
 
 
 def test_proof_obligation_coverage_complete_rejects_missing_proofs() -> None:
@@ -2762,12 +2914,14 @@ def test_agreement_residual_classifies_without_replay_promotion() -> None:
         detail={"triage_bucket": "zero_oracle_retention"},
     )
 
-    data = residual.to_dict()
+    data = _json_object(residual.to_dict())
 
     assert data["family"] == "non_commensurable_surface"
     assert data["agreement_residual_status"] == "frontier"
     assert data["missing_proofs"] == ["commensurable_oracle_surface"]
-    assert "oracle_score_as_source_truth" in data["forbidden_shortcuts"]
+    shortcuts = data["forbidden_shortcuts"]
+    assert isinstance(shortcuts, list)
+    assert "oracle_score_as_source_truth" in shortcuts
 
 
 def test_agreement_surface_report_projects_residuals_without_replay_claims() -> None:
@@ -2800,8 +2954,8 @@ def test_agreement_surface_report_projects_residuals_without_replay_claims() -> 
         surface,
         report_kind="finland_agreement_surface",
     )
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert isinstance(surface, AgreementSurface)
     assert report_data["agreement_claims"] is True
@@ -2875,7 +3029,7 @@ def test_mutation_boundary_proof_projects_passive_accounting() -> None:
         forbidden_shortcuts=("ignore_unexplained_changed_paths",),
     )
 
-    data = proof.to_dict()
+    data = _json_object(proof.to_dict())
 
     assert data["boundary_proof_status"] == "violated"
     assert data["rule_id"] == "mutation_boundary_path_set_violated"
@@ -2921,10 +3075,10 @@ def test_mutation_boundary_evidence_report_is_passive_shared_surface() -> None:
         forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
     )
 
-    report = mutation_boundary_evidence_report(
+    report = _json_object(mutation_boundary_evidence_report(
         (violated, proved),
         report_kind="finland_mutation_boundaries",
-    ).to_dict()
+    ).to_dict())
 
     assert report["jurisdiction"] == "fi"
     assert report["schema"] == "lawvm.mutation_boundary_report.v1"
@@ -2978,10 +3132,10 @@ def test_mutation_boundary_mapping_roundtrip_preserves_optional_witness_fields()
     )
 
     payload = proof.to_dict()
-    row = mutation_boundary_evidence_report(
+    row = _json_object(mutation_boundary_evidence_report(
         cast(Any, payload),
         jurisdiction="fi",
-    ).to_dict()["rows"][0]
+    ).to_dict())["rows"][0]
 
     assert row["source_artifact_id"] == "2020/1"
     assert row["action"] == "replace"
@@ -3195,7 +3349,7 @@ def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
         jurisdiction="fi",
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert surface["surface_kind"] == "mutation_boundary_proof"
     assert surface["claim_flags"]["replay_claims"] is False
@@ -3292,7 +3446,7 @@ def test_source_witness_normalizes_digest_and_preserves_wire_fields() -> None:
         default_role="affecting_source",
     )
 
-    data = witness.to_dict()
+    data = _json_object(witness.to_dict())
 
     assert data["source_role"] == "affecting_source"
     assert data["artifact_id"] == "ukpga/2025/1"
@@ -3313,7 +3467,7 @@ def test_source_locator_digest_defaults_to_sha256_and_feeds_source_ref() -> None
         artifact_digest=digest,
     )
 
-    data = locator.to_dict()
+    data = _json_object(locator.to_dict())
     source_ref = source_ref_from_locator(locator)
 
     assert data["artifact_digest"] == digest
@@ -3370,7 +3524,7 @@ def test_source_witness_computes_preview_digest() -> None:
         default_source_unit_id="eff-1",
     )
 
-    data = witness.to_dict()
+    data = _json_object(witness.to_dict())
 
     assert data["artifact_id"] == "ukpga/2025/1"
     assert data["bounded_preview"] == "source fragment"
@@ -3379,22 +3533,22 @@ def test_source_witness_computes_preview_digest() -> None:
 
 
 def test_source_witness_reporting_keys_classify_role_and_digest_coverage() -> None:
-    artifact = source_witness_from_mapping(
+    artifact = _json_object(source_witness_from_mapping(
         {"source_role": "affecting_source", "source_sha256": "abc123"},
         default_role="source_preview",
-    ).to_dict()
-    preview = source_witness_from_mapping(
+    ).to_dict())
+    preview = _json_object(source_witness_from_mapping(
         {"source_role": "effect_feed_row", "text_preview": "row text"},
         default_role="source_preview",
-    ).to_dict()
-    both = source_witness_from_mapping(
+    ).to_dict())
+    both = _json_object(source_witness_from_mapping(
         {
             "source_role": "affecting_source_fragment",
             "source_sha256": "abc123",
             "text_preview": "row text",
         },
         default_role="source_preview",
-    ).to_dict()
+    ).to_dict())
 
     assert source_witness_role_key(artifact) == "affecting_source"
     assert source_witness_role_key({}) == "__missing__"
@@ -3479,7 +3633,7 @@ def test_source_witness_evidence_report_is_passive_shared_surface() -> None:
         jurisdiction="uk",
     )
 
-    data = report.to_dict()
+    data = _json_object(report.to_dict())
 
     assert data["schema"] == "lawvm.source_witness_report.v1"
     assert data["replay_claims"] is False
@@ -3518,7 +3672,7 @@ def test_source_witness_evidence_report_projects_to_proof_surface() -> None:
         jurisdiction="fi",
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert surface["claim_flags"] == {
         "agreement_claims": False,
@@ -3554,8 +3708,8 @@ def test_source_witness_row_ids_distinguish_preview_only_same_unit_witnesses() -
         ),
         jurisdiction="uk",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = _json_object(report.to_dict())
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
     row_ids = [row["row_id"] for row in data["rows"]]
 
     assert len(set(row_ids)) == 2
@@ -3581,7 +3735,9 @@ def test_source_witness_row_ids_distinguish_locator_only_same_unit_witnesses() -
         ),
         jurisdiction="fi",
     )
-    row_ids = [row["row_id"] for row in report.to_dict()["rows"]]
+    row_ids = [
+        row["row_id"] for row in _json_object(report.to_dict())["rows"]
+    ]
 
     assert len(set(row_ids)) == 2
 
@@ -3614,7 +3770,7 @@ def test_evidence_surface_report_declares_non_replay_claims() -> None:
         detail={"statute_id": "ukpga/2000/1"},
     )
 
-    data = report.to_dict()
+    data = _json_object(report.to_dict())
 
     assert data["jurisdiction"] == "uk"
     assert data["replay_claims"] is False
@@ -3672,7 +3828,7 @@ def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:
         summary={"row_count": 1},
         rows=(row,),
     )
-    data = surface.to_dict()
+    data = _json_object(surface.to_dict())
 
     assert data["surface_id"] == "fi:strict:demo"
     assert data["rows"][0]["row_kind"] == "temporal_resolution_evidence"
@@ -3754,7 +3910,7 @@ def test_proof_surface_from_evidence_report_preserves_report_rows_as_read_model(
     )
 
     surface = proof_surface_from_evidence_report(report)
-    data = surface.to_dict()
+    data = _json_object(surface.to_dict())
 
     assert data["surface_kind"] == "finland_strict_report"
     assert data["profile_id"] == "FINLAND_INGESTION_V1"
@@ -3788,7 +3944,7 @@ def test_proof_surface_mapping_boundary_keeps_typed_report_envelope() -> None:
         }
     )
 
-    data = surface.to_dict()
+    data = _json_object(surface.to_dict())
     assert data["jurisdiction"] == "fi"
     assert data["surface_kind"] == "mapping_demo"
     assert data["profile_id"] == "strict"
@@ -3846,7 +4002,7 @@ def test_proof_surface_extracts_refs_from_flat_source_witness_rows() -> None:
         ),
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert surface["rows"][0]["row_kind"] == "source_lineage_source_witness"
     assert surface["rows"][0]["source_refs"] == [
@@ -3886,7 +4042,7 @@ def test_proof_surface_extracts_refs_from_role_keyed_source_witnesses() -> None:
         ),
     )
 
-    surface = proof_surface_from_evidence_report(report).to_dict()
+    surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert surface["rows"][0]["source_refs"] == [
         "ukpga/2000/1",
@@ -3928,7 +4084,7 @@ def test_candidate_set_coverage_records_bounded_completeness() -> None:
         detail={"summary_only_projection": False},
     )
 
-    data = certificate.to_dict()
+    data = _json_object(certificate.to_dict())
 
     assert data["completeness_status"] == "truncated"
     assert data["candidate_count"] == 3
@@ -3968,11 +4124,11 @@ def test_candidate_set_evidence_report_is_passive_shared_surface() -> None:
         next_promotion_requires=("operation_cue_classification_report",),
     )
 
-    report = candidate_set_evidence_report(
+    report = _json_object(candidate_set_evidence_report(
         (complete, truncated),
         jurisdiction="fi",
         report_kind="finland_candidate_sets",
-    ).to_dict()
+    ).to_dict())
 
     assert report["schema"] == "lawvm.candidate_set_report.v1"
     assert report["replay_claims"] is False
@@ -4030,11 +4186,11 @@ def test_potential_operation_evidence_report_is_passive_shared_surface() -> None
         safe_default="do_not_treat_failed_operation_as_replay_authority",
     )
 
-    report = potential_operation_evidence_report(
+    report = _json_object(potential_operation_evidence_report(
         (compiled, failed),
         jurisdiction="fi",
         report_kind="finland_strict_report_potential_operations",
-    ).to_dict()
+    ).to_dict())
 
     assert report["schema"] == "lawvm.potential_operation_coverage.v1"
     assert report["replay_claims"] is False
@@ -4112,11 +4268,11 @@ def test_source_unit_coverage_evidence_report_is_passive_shared_surface() -> Non
         safe_default="treat_frontier_source_unit_coverage_as_witnessed_only_not_full_enumeration",
     )
 
-    report = source_unit_coverage_evidence_report(
+    report = _json_object(source_unit_coverage_evidence_report(
         (lineage_row, frontier_row),
         jurisdiction="fi",
         report_kind="finland_strict_report_source_unit_coverage",
-    ).to_dict()
+    ).to_dict())
 
     assert report["schema"] == "lawvm.source_unit_coverage.v1"
     assert report["replay_claims"] is False
@@ -4163,10 +4319,10 @@ def test_regex_recognition_coverage_reports_unclassified_skipped_spans() -> None
         required_proofs=("regex_skipped_span_classification",),
     )
 
-    report = regex_recognition_coverage_evidence_report(
+    report = _json_object(regex_recognition_coverage_evidence_report(
         row,
         jurisdiction="fi",
-    ).to_dict()
+    ).to_dict())
 
     assert report["schema"] == "lawvm.regex_recognition_coverage.v1"
     assert report["replay_claims"] is False
@@ -4306,7 +4462,7 @@ def test_regex_recognition_coverage_rejects_inconsistent_gap_status() -> None:
 def test_regex_recognition_coverage_normalizes_mapping_rows() -> None:
     text = "lisätään 5 §:ään uusi 2 momentti"
 
-    report = regex_recognition_coverage_evidence_report(
+    report = _json_object(regex_recognition_coverage_evidence_report(
         {
             "coverage_id": "fi:regex:mapping",
             "jurisdiction": "fi",
@@ -4320,7 +4476,7 @@ def test_regex_recognition_coverage_normalizes_mapping_rows() -> None:
             "forbidden_shortcuts": ("local_shortcut_guard",),
         },
         jurisdiction="fi",
-    ).to_dict()
+    ).to_dict())
 
     row = report["rows"][0]
     assert row["matched_span"] == [0, len(text)]
@@ -4362,7 +4518,7 @@ def test_candidate_set_report_projects_to_proof_surface_rows() -> None:
         jurisdiction="fi",
     )
 
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
 
     assert proof_surface["surface_kind"] == "candidate_set_coverage"
     assert proof_surface["claim_flags"]["candidate_effect_claims"] is False
@@ -4400,7 +4556,7 @@ def test_proof_surface_synthesizes_scope_sensitive_candidate_set_row_ids() -> No
         ),
     )
 
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
     row_ids = [row["row_id"] for row in proof_surface["rows"]]
 
     assert len(row_ids) == 2
@@ -4448,6 +4604,9 @@ def test_processing_status_validates_degraded_blockers() -> None:
     with pytest.raises(ValueError, match="must not carry blockers"):
         ProcessingStatus(kind="complete", blockers=("unexpected",))
 
+    with pytest.raises(TypeError, match="only exact strings"):
+        ProcessingStatus(kind="partial", blockers=cast(Any, [object()]))
+
 
 def test_artifact_envelope_validates_identity_fields() -> None:
     with pytest.raises(ValueError, match="schema"):
@@ -4469,7 +4628,7 @@ def test_replay_summary_to_dict_is_json_friendly() -> None:
         text_view=ReplayTextView(content="hello"),
     )
 
-    data = summary.to_dict()
+    data = _json_object(summary.to_dict())
 
     assert data["jurisdiction"] == "no"
     assert data["steps"][0]["source_id"] == "2006-01-01-1"
@@ -4631,6 +4790,24 @@ def test_replay_contracts_reject_untyped_detail_keys() -> None:
         )
 
 
+def test_replay_contracts_reject_unsupported_wire_detail_values() -> None:
+    step = ReplayAmendmentStep(
+        source_id="source",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+    summary = ReplaySummary(
+        jurisdiction="no",
+        base_id="base",
+        as_of="2026-01-01",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+
+    with pytest.raises(TypeError, match=r"ReplayAmendmentStep\.detail\.unsupported"):
+        step.to_dict()
+    with pytest.raises(TypeError, match=r"ReplaySummary\.detail\.unsupported"):
+        summary.to_dict()
+
+
 def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
     root = IRNode(kind=IRNodeKind.BODY)
     checkpoint = ReplayCheckpoint(
@@ -4732,7 +4909,7 @@ def test_verify_summary_to_dict_embeds_nested_records() -> None:
         ),
     )
 
-    data = summary.to_dict()
+    data = _json_object(summary.to_dict())
 
     assert data["issues"][0]["code"] == "parse.bad"
     assert data["divergences"][0]["address"] == "section:1"
@@ -4813,6 +4990,33 @@ def test_verify_contracts_freeze_detail_and_normalize_lanes() -> None:
     assert summary.detail["summary"]["ids"] == ("base",)
 
 
+def test_verify_contracts_reject_unsupported_wire_detail_values() -> None:
+    matrix = CurrentTextVerificationMatrix(
+        current_body_text_contains_target_phrase="yes",
+        current_status_page_check="yes",
+        source_explicitly_omits_or_repeals_same_text="yes",
+        commencement_in_force="yes",
+        same_territorial_extent="yes",
+        no_later_reinsertion_revival_or_replacement_found="yes",
+        target_phrase_in_operative_text_not_commentary="yes",
+    )
+    issue = VerifyIssue(code="parse.bad", message="bad parse")
+    divergence = DivergenceRecord(address="section:1", kind="MISMATCH")
+    coverage = CoverageAttribution()
+    summary = VerifySummary(jurisdiction="ee", base_id="base")
+
+    cases = (
+        (matrix, r"CurrentTextVerificationMatrix\.detail\.unsupported"),
+        (issue, r"VerifyIssue\.detail\.unsupported"),
+        (divergence, r"DivergenceRecord\.detail\.unsupported"),
+        (coverage, r"CoverageAttribution\.detail\.unsupported"),
+        (summary, r"VerifySummary\.detail\.unsupported"),
+    )
+    for carrier, pattern in cases:
+        with pytest.raises(TypeError, match=pattern):
+            replace(carrier, detail=cast(Any, {"unsupported": object()})).to_dict()
+
+
 def test_divergence_partition_preserves_filtered_rule_evidence() -> None:
     divergence = DivergenceRecord(address="section:1", kind="MISMATCH")
     primary = [divergence]
@@ -4839,7 +5043,7 @@ def test_divergence_partition_preserves_filtered_rule_evidence() -> None:
         DivergencePartition(primary=(), filtered=cast(Any, ("not-a-filtered-record",)))
 
 
-def test_evidence_summary_to_dict_preserves_tuple_fields() -> None:
+def test_evidence_summary_to_dict_projects_tuple_fields_as_wire_arrays() -> None:
     summary = EvidenceSummary(
         jurisdiction="fi",
         base_id="1991/1707",
@@ -4854,8 +5058,8 @@ def test_evidence_summary_to_dict_preserves_tuple_fields() -> None:
     data = summary.to_dict()
 
     assert data["primary_tier"] == "oracle_ready"
-    assert data["tiers"] == ("oracle_ready", "strict_fail")
-    assert data["claim_kinds"] == ("oracle_stale", "html_xml_drift")
+    assert data["tiers"] == ["oracle_ready", "strict_fail"]
+    assert data["claim_kinds"] == ["oracle_stale", "html_xml_drift"]
 
 
 def test_corpus_operation_evidence_row_to_dict_preserves_unsupported_status() -> None:
@@ -4874,7 +5078,7 @@ def test_corpus_operation_evidence_row_to_dict_preserves_unsupported_status() ->
     data = row.to_dict()
 
     assert data["evidence_status"] == "unsupported"
-    assert data["finding_ids"] == ("open_law_expire_lifecycle_not_replayed",)
+    assert data["finding_ids"] == ["open_law_expire_lifecycle_not_replayed"]
     assert validate_corpus_operation_evidence_row(data) == ()
 
 
@@ -4895,8 +5099,59 @@ def test_corpus_finding_evidence_row_to_dict_is_json_friendly() -> None:
     data = row.to_dict()
 
     assert data["rule_id"] == "open_law_expire_lifecycle_not_replayed"
-    assert data["evidence"] == {"path": ("a", "b")}
+    assert data["evidence"] == {"path": ["a", "b"]}
     assert validate_corpus_finding_evidence_row(data) == ()
+
+
+def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -> None:
+    summary = EvidenceSummary(
+        jurisdiction="fi",
+        base_id="1991/1707",
+        detail={"unsupported": object()},
+    )
+    operation = CorpusOperationEvidenceRow(
+        row_id="row-1",
+        frontend_id="starter",
+        source_artifact_id="act.xml",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail={"supported": "until replaced"},
+    )
+    finding = CorpusFindingEvidenceRow(
+        finding_id="row-1:finding",
+        frontend_id="starter",
+        family="unsupported",
+        rule_id="starter.rule",
+        phase="parse",
+        message="recorded",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        evidence={"supported": "until replaced"},
+    )
+
+    with pytest.raises(TypeError, match=r"EvidenceSummary\.detail\.unsupported"):
+        summary.to_dict()
+    with pytest.raises(TypeError, match=r"CorpusOperationEvidenceRow\.detail\.unsupported"):
+        CorpusOperationEvidenceRow(
+            row_id=operation.row_id,
+            frontend_id=operation.frontend_id,
+            source_artifact_id=operation.source_artifact_id,
+            strict_disposition=operation.strict_disposition,
+            quirks_disposition=operation.quirks_disposition,
+            detail={"unsupported": object()},
+        )
+    with pytest.raises(TypeError, match=r"CorpusFindingEvidenceRow\.evidence\.unsupported"):
+        CorpusFindingEvidenceRow(
+            finding_id=finding.finding_id,
+            frontend_id=finding.frontend_id,
+            family=finding.family,
+            rule_id=finding.rule_id,
+            phase=finding.phase,
+            message=finding.message,
+            strict_disposition=finding.strict_disposition,
+            quirks_disposition=finding.quirks_disposition,
+            evidence={"unsupported": object()},
+        )
 
 
 def test_evidence_contracts_freeze_detail_lanes() -> None:
@@ -5226,21 +5481,17 @@ def test_evidence_row_kind_classifies_shared_evidence_rows() -> None:
     assert evidence_row_kind({"rule_id": "starter.unsupported.v1"}) == "finding"
 
 
-def test_to_wire_jsonable_normalizes_nested_runtime_shapes() -> None:
+def test_to_wire_jsonable_rejects_implicit_runtime_shape_coercions() -> None:
     class Weird:
         @override
         def __repr__(self) -> str:
             return "<weird>"
 
-    got = to_wire_jsonable({
-        "tuple": (1, 2),
-        "set": {"a", "b"},
-        "nested": {"value": Weird()},
-    })
-
-    assert got["tuple"] == [1, 2]
-    assert sorted(got["set"]) == ["a", "b"]
-    assert got["nested"]["value"] == "<weird>"
+    assert to_wire_jsonable({"tuple": (1, 2)}) == {"tuple": [1, 2]}
+    with pytest.raises(TypeError, match="no exact codec"):
+        to_wire_jsonable({"set": {"a", "b"}})
+    with pytest.raises(TypeError, match="no exact codec"):
+        to_wire_jsonable({"nested": {"value": Weird()}})
 
 
 def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
@@ -5250,16 +5501,18 @@ def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> No
         version="1",
         payload={
             "body": {"kind": "content", "text": "hello"},
-            "tags": {"a", "b"},
+            "tags": ("a", "b"),
         },
         processing_status=ProcessingStatus(kind="partial", blockers=("missing.source",)),
     )
 
-    got = to_wire_jsonable(envelope)
+    got = cast(dict[str, object], to_wire_jsonable(envelope))
+    payload = cast(dict[str, object], got["payload"])
+    body = cast(dict[str, object], payload["body"])
 
     assert got["schema"] == "lawvm.test"
     assert got["producer"] == "tests"
     assert got["version"] == "1"
-    assert got["payload"]["body"]["text"] == "hello"
-    assert sorted(got["payload"]["tags"]) == ["a", "b"]
+    assert body["text"] == "hello"
+    assert payload["tags"] == ["a", "b"]
     assert got["processing_status"] == {"kind": "partial", "blockers": ["missing.source"]}

@@ -1,0 +1,34 @@
+{
+  "schema": "lawvm.fi.timeline_adjudication.v1",
+  "generated_for": "2026-08-12",
+  "rows": [
+    {
+      "statute_id": "1990/1247",
+      "oracle_locator": "finlex://sd-cons/1990/1247/fin@20221386/main.xml",
+      "oracle_version": "20221386",
+      "oracle_cutoff": "2022-12-29",
+      "oracle_manifestation_sha256": "2cf3cb994fe7ebb59cb92e2e3fea8b7012422eedc6a3391707233a120ba542fe",
+      "amendment_id": "2022/1386",
+      "amendment_effective": "2023-01-01",
+      "classification": "oracle_suspect",
+      "subclassification": "future_effective_oracle_surface",
+      "witness_test": "test_generic_preamble_sec1_repeal_uses_oracle_cutoff_without_detached_horizon",
+      "replay_witness": "chapter 2a remains after typed repeal operation",
+      "oracle_witness": "chapter 2a carries originalVersion @20221386"
+    },
+    {
+      "statute_id": "2002/1126",
+      "oracle_locator": "finlex://sd-cons/2002/1126/fin@20050886/main.xml",
+      "oracle_version": "20050886",
+      "oracle_cutoff": "2005-11-11",
+      "oracle_manifestation_sha256": "6c3a36e2bcf948f314f5086d7fd404ef5e9b58891927237fbb81d3642a572478",
+      "amendment_id": "2005/886",
+      "amendment_effective": "2006-01-01",
+      "classification": "oracle_suspect",
+      "subclassification": "future_effective_editorial_repeal_shell",
+      "witness_test": "test_single_future_section_repeal_does_not_expire_unrelated_fee_versions",
+      "replay_witness": "typed repeal removes section 19 at its effective boundary",
+      "oracle_witness": "section 19 shell contains the explicit 2005/886 repeal notice"
+    }
+  ]
+}

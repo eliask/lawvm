@@ -454,7 +454,7 @@ def test_lineage_branch_is_withheld_as_typed_materialization_residual() -> None:
         ),
     )
     issues = []
-    active, active_versions, ambiguous = project_materialization_selection_states(
+    projection = project_materialization_selection_states(
         (
             MaterializationSelectionState(
                 address=address,
@@ -466,6 +466,9 @@ def test_lineage_branch_is_withheld_as_typed_materialization_residual() -> None:
         as_of="2022-01-01",
         timeline_issue_sink=issues,
     )
+    active = projection.active
+    active_versions = projection.active_versions
+    ambiguous = projection.ambiguous_addresses
 
     assert active[address] is None
     assert address not in active_versions

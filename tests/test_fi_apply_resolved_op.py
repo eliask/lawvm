@@ -17,6 +17,11 @@ from lawvm.core.canonical_intent import (
     Replace,
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.resolver_binding import (
+    RUNG_SCOPED_FIND,
+    ResolverBinding,
+    binding_id_for,
+)
 from lawvm.finland.apply_resolved_op import (
     APPLY_RESOLVED_OP_AUDIT_KIND,
     FI_APPLY_RESOLVED_OP_RULE_ID,
@@ -24,15 +29,26 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     _part_container_scope_rebind_prefix,
+    _prepare_ordinary_apply_crosswalk_at_boundary,
     apply_resolved_op_with_audit,
+)
+from lawvm.finland.apply_policy import FiSectionResolverAttempt
+from lawvm.finland.apply_typed_dispatch import (
+    FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE,
+    _apply_intent_section_level,
+)
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalkCode,
 )
 from lawvm.finland.ops import (
     OpType,
     AmendmentOp,
     ResolvedOp,
+    SectionPathResolution,
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
+    get_replay_profile,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.payload_normalize import (
@@ -103,6 +119,33 @@ def _empty_slot_assignment() -> SubsectionSlotAssignmentResult:
         used_subs=(),
         unassigned_payload_slots=(),
     )
+
+
+def test_mixed_dossier_and_caller_crosswalk_is_typed_and_not_silent() -> None:
+    """An unsupported extra crosswalk cannot disappear beside the dossier."""
+
+    state = _state()
+    request = dc_replace(
+        _request(state, _rop()),
+        ordinary_candidate_dossier=cast(Any, object()),
+        ordinary_apply_subject_crosswalk=cast(Any, object()),
+    )
+    rejections: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    prepared, attempt = _prepare_ordinary_apply_crosswalk_at_boundary(
+        request, sinks
+    )
+
+    assert attempt is None
+    assert prepared.ordinary_candidate_dossier is None
+    assert prepared.ordinary_apply_subject_crosswalk is None
+    assert prepared.promotion_preapply_occupancy_input is None
+    assert len(rejections) == 1
+    assert rejections[0].code is FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID
+    assert "cannot accompany" in rejections[0].detail
 
 
 def test_part_container_scope_rebind_requires_typed_heading_scope_and_exact_prefix() -> None:
@@ -610,6 +653,74 @@ def test_apply_resolved_op_audit_records_successful_apply(
     assert result.state.ir is new_ir
     assert result.disposition == "APPLIED"
     assert result.audit.disposition == "APPLIED"
+
+
+def test_section_apply_rejects_binding_path_mismatch_before_mutation() -> None:
+    """A stale resolver envelope cannot steer a section write to its binding path."""
+
+    target_path = (("section", "1"),)
+    forged_binding_path = (("section", "2"),)
+    state = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old-1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old-2"),
+            ),
+        )
+    )
+    rop = _rop(
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1", text="new-1")
+    )
+    ctx_label = "[12/2015] replace_1"
+    binding = ResolverBinding(
+        binding_id=binding_id_for(
+            op_label=ctx_label,
+            target_text="1",
+            rung_id=RUNG_SCOPED_FIND,
+            target_path=forged_binding_path,
+        ),
+        op_label=ctx_label,
+        target_text="1",
+        target_path=forged_binding_path,
+        binding_status="resolved",
+        policy_id="fi.section_ladder.v0",
+        rung_id=RUNG_SCOPED_FIND,
+        candidate_count=2,
+    )
+    attempt = FiSectionResolverAttempt(
+        resolution=SectionPathResolution(
+            path=target_path,
+            rung_id=RUNG_SCOPED_FIND,
+            global_candidate_count=2,
+        ),
+        binding=binding,
+    )
+    failures: list[Any] = []
+    mutation_events: list[Any] = []
+
+    result = _apply_intent_section_level(
+        state,
+        rop,
+        rop.description(),
+        _ctx(state),
+        get_replay_profile("official_consolidation"),
+        ctx_label,
+        rop.muutos_ir,
+        section_attempt=attempt,
+        failed_ops_out=failures,
+        mutation_events_out=mutation_events,
+        source_pathologies_out=[],
+        findings_out=[],
+    )
+
+    assert result is state
+    assert failures and failures[-1].reason_code == (
+        FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE
+    )
+    assert mutation_events and mutation_events[-1].reason_code == (
+        FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE
+    )
 
 
 def test_apply_resolved_op_audit_records_failed_apply_from_failed_sink(
@@ -2352,6 +2463,87 @@ def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> 
         (finding.kind, finding.blocking, finding.role)
         for finding in findings
     ]
+
+
+def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
+    """A duplicate chapterless section under one part cannot be first-match applied."""
+
+    from lawvm.finland.apply_replay_authorization import (
+        assess_apply_outcome_consistency,
+    )
+
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _part_chapter_body(
+                    "2",
+                    "1",
+                    IRNode(kind=IRNodeKind.SECTION, label="8", text="first"),
+                ).children[0],
+                _part_chapter_body(
+                    "2",
+                    "2",
+                    IRNode(kind=IRNodeKind.SECTION, label="8", text="second"),
+                ).children[0],
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_id="replace_part_ii_section_8",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="8",
+        target_part="II",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="8", text="replacement"),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("part", "2"), ("section", "8"))
+        ),
+    )
+    failed_ops: list[Any] = []
+    mutation_events: list[Any] = []
+    findings: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=failed_ops,
+        mutation_events_out=mutation_events,
+        findings_out=findings,
+    )
+
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=before,
+            ctx=_ctx(before),
+            rop=rop,
+            amendment_id="2099/1",
+            replay_mode="official_consolidation",
+            force_apply_pass=True,
+        ),
+        sinks,
+    )
+
+    assert result.state.ir == before.ir
+    assert result.disposition == "APPLY_FAILED"
+    assert sinks.write_receipts_out == []
+    assert sinks.write_audits_out == []
+    assert [failure.reason_code for failure in failed_ops] == [
+        "section_not_found"
+    ]
+    assert [
+        (event.outcome, event.reason_code)
+        for event in mutation_events
+        if event.op_id == rop.op_id
+    ] == [("failed", "section_not_found")]
+    assert not assess_apply_outcome_consistency(
+        write_receipts=sinks.write_receipts_out,
+        findings=findings,
+    ).consistent
 
 
 @pytest.mark.parametrize(

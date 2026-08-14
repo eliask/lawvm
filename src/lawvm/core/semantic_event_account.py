@@ -12,9 +12,11 @@ does not decide a cause, target, operation, or oracle disposition.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from rapidfuzz.distance import Indel
 
+from lawvm.contracts import WireValue
 from lawvm.core.ctsf import ctsf_normalize_event_text
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
 
@@ -156,13 +158,13 @@ class SemanticEventAccount:
         if self.replay_authorized is not False:
             raise ValueError("semantic event evidence can never authorize replay")
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         """Return a projection-safe account row."""
 
         return {
             "rule_id": self.rule_id,
             "event_kind": self.event_kind,
-            "semantic_path": self.semantic_path.to_tokens(),
+            "semantic_path": cast(list[WireValue], self.semantic_path.to_tokens()),
             "match_basis": self.match_basis,
             "unit_kind": self.unit_kind,
             "unit_label": self.unit_label,

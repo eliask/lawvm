@@ -560,22 +560,10 @@ def test_similarity_memo_reuses_integer_pair_keys_without_changing_score(
     assert first == second
     assert calls == 1
     assert len(memo.ratios) == 1
-    assert all(isinstance(key, tuple) and all(isinstance(part, int) for part in key) for key in memo.ratios)
-
-
-def test_combined_text_indexes_preserve_exact_and_stable_views() -> None:
-    nodes = (
-        _node(("prov:1", "item#1"), text="first"),
-        _node(("prov:1", "item#2"), text="second"),
-        _node(("prov:1", "item@xml-3"), text="third"),
-        _node(("prov:1", "item:4"), text="fourth"),
+    assert all(
+        isinstance(key, tuple) and all(isinstance(part, int) for part in key)
+        for key in memo.ratios
     )
-    document = _doc(nodes, version_id="combined-index")
-
-    exact, stable = chain_replay_module._node_and_stable_text_indexes(document)
-
-    assert exact == chain_replay_module._node_text_index(document)
-    assert stable == chain_replay_module._stable_text_index(document)
 
 
 def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
@@ -670,6 +658,21 @@ def test_similarity_point_reuses_oracle_path_index(
     # Each call still indexes the evolving/replayed document; the immutable
     # exact + stable oracle indexes are built only once for its version id.
     assert calls == 3
+
+
+def test_combined_text_indexes_preserve_exact_and_stable_views() -> None:
+    nodes = (
+        _node(("prov:1", "item#1"), text="first"),
+        _node(("prov:1", "item#2"), text="second"),
+        _node(("prov:1", "item@xml-3"), text="third"),
+        _node(("prov:1", "item:4"), text="fourth"),
+    )
+    document = _doc(nodes, version_id="combined-index")
+
+    exact, stable = chain_replay_module._node_and_stable_text_indexes(document)
+
+    assert exact == chain_replay_module._node_text_index(document)
+    assert stable == chain_replay_module._stable_text_index(document)
 
 
 def test_op_local_divergence_reuses_materialized_path_index(

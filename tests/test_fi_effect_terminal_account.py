@@ -5,10 +5,11 @@ import pytest
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
+    FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
     FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
     FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
     PayloadBindingJoinMode,
@@ -64,6 +65,7 @@ def _payload_binding_finding(
     relation: str = "IDENTICAL_ADDRESS",
     payload_source_path: tuple[tuple[str, str], ...] | None = None,
     binding_ref: str = "binding-1",
+    recovery_rule_id: str = "",
 ) -> Finding:
     source_path = payload_source_path or target_path
     return Finding(
@@ -78,6 +80,7 @@ def _payload_binding_finding(
             "relation": relation,
             "payload_source_address_path": source_path,
             "binding_ref": binding_ref,
+            "recovery_rule_id": recovery_rule_id,
         },
     )
 
@@ -458,6 +461,9 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
         UncoveredRopDraft,
         build_uncovered_rop,
     )
+    from lawvm.finland.uncovered_recovery_state import (
+        FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+    )
 
     payload = IRNode(kind=IRNodeKind.SECTION, label="7")
     rop = build_uncovered_rop(
@@ -496,11 +502,74 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
                 source_statute="2020/3",
                 target_path=(("chapter", "3"), ("section", "7")),
                 binding_ref="binding-chapter-3-section-7",
+                recovery_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
             ),
         ),
     )
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+
+
+def test_fi_sv_effect_terminal_account_joins_recovery_binding_by_typed_rule() -> None:
+    """Coverage-owned recovery evidence beats the ordinary same-address binding."""
+
+    from lawvm.finland.uncovered_recovery_state import (
+        FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+    )
+    from lawvm.finland.uncovered_recovery_support import (
+        UncoveredRopDraft,
+        build_uncovered_rop,
+    )
+
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="160",
+            target_chapter=None,
+            target_part=None,
+            muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="160"),
+            op_id="uncovered_replace_160",
+        ),
+        amendment_id="2023/389",
+        op_source=OperationSource(statute_id="2023/389"),
+    )
+    target = (("section", "160"),)
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(rop,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2023/389",
+                "detail": {
+                    "op_id": "uncovered_replace_160",
+                    "action_type": "replace",
+                    "target_norm": "160",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute="2023/389",
+                target_path=target,
+                binding_ref="ordinary-section-160",
+            ),
+            _payload_binding_finding(
+                source_statute="2023/389",
+                target_path=target,
+                binding_ref="coverage-section_160",
+                recovery_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "coverage-section_160"
+    assert (
+        rows[0].payload_binding_join_rule_id
+        == FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID
+    )
 
 
 def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present() -> None:
@@ -660,6 +729,183 @@ def test_fi_sv_effect_terminal_account_prefers_nearest_ancestor_binding() -> Non
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
     assert rows[0].payload_binding_ref == "section-26"
+
+
+def test_fi_sv_effect_terminal_account_joins_heading_to_its_container_binding() -> None:
+    """A heading facet consumes its proved chapter container, not descendants."""
+
+    source_statute = "2023/216"
+    operation = LegalOperation(
+        op_id="replace-chapter-5-heading",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("chapter", "5"),),
+            special=FacetKind.HEADING,
+        ),
+        payload=IRNode(kind=IRNodeKind.CHAPTER, label="5"),
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-chapter-5-heading",
+                    "action_type": "replace",
+                    "target_unit_kind": "chapter",
+                    "target_norm": "5",
+                    "target_special": "otsikko",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "5"),),
+                payload_source_path=(("chapter", "5"),),
+                binding_ref="chapter-5",
+            ),
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "5"), ("section", "70")),
+                payload_source_path=(("chapter", "5"), ("section", "70")),
+                binding_ref="chapter-5-section-70",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "chapter-5"
+    assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.EXACT_TARGET
+
+
+def test_fi_sv_effect_terminal_account_joins_intro_facet_to_its_host() -> None:
+    """The legacy FI ``johd`` audit token maps to the core intro facet."""
+
+    source_statute = "2022/121"
+    operation = LegalOperation(
+        op_id="repeal-section-17-intro",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("chapter", "3"), ("section", "17")),
+            special=FacetKind.INTRO,
+        ),
+        payload=None,
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "repeal-section-17-intro",
+                    "action_type": "repeal",
+                    "target_unit_kind": "section",
+                    "target_norm": "17",
+                    "target_chapter": "3",
+                    "target_special": "johd",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE
+    assert rows[0].target_address == operation.target
+
+
+def test_fi_sv_effect_terminal_account_enriches_late_waist_facet_identity() -> None:
+    """A resolved host plus ``johd`` retains the facet in the join key."""
+
+    source_statute = "2022/121"
+    host = LegalAddress(path=(("chapter", "3"), ("section", "17")))
+    resolved = ResolvedOp(
+        op=AmendmentOp(
+            op_id="repeal-section-17-intro-late",
+            op_type=OpType.REPEAL,
+            target_section="17",
+            target_unit_kind="section",
+            target_chapter="3",
+            source_statute=source_statute,
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="17",
+        target_unit_kind="section",
+        op_id="repeal-section-17-intro-late",
+        _op_type_seed=OpType.REPEAL,
+        _target_address_override=host,
+        _target_special_override="johd",
+        _source_statute_override=source_statute,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "repeal-section-17-intro-late",
+                    "action_type": "repeal",
+                    "target_unit_kind": "section",
+                    "target_norm": "17",
+                    "target_chapter": "3",
+                    "target_special": "johd",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE
+    assert rows[0].target_address == LegalAddress(
+        path=host.path,
+        special=FacetKind.INTRO,
+    )
+
+
+def test_fi_sv_effect_terminal_account_keeps_unknown_audit_facet_unmatched() -> None:
+    """An unknown legacy facet cannot silently collapse onto its host node."""
+
+    operation = _operation(
+        "replace-1-heading",
+        StructuralAction.REPLACE,
+        payload=False,
+        source_statute="2020/9",
+        target_label="1",
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/9",
+                "detail": {
+                    "op_id": "replace-1-heading",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "1",
+                    "target_special": "unknown-facet",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
+    assert rows[0].disposition == "MISSING_AUDIT"
 
 
 def test_fi_sv_effect_terminal_account_reconciles_unique_unscoped_source_container() -> None:

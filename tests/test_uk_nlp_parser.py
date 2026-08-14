@@ -1201,6 +1201,38 @@ def test_parse_fragment_substitution_handles_each_place_including_heading() -> N
     ]
 
 
+def test_parse_fragment_substitution_handles_each_place_it_appears_including_heading() -> None:
+    """The 2023/28 archived form owns body and heading with one patch."""
+
+    subs = parse_fragment_substitution(
+        "4 In section 17 (retained EU law dashboard and report), for "
+        "\u201c retained EU \u201d (in each place it appears, including the heading) "
+        "substitute \u201cassimilated\u201d ."
+    )
+
+    assert subs == [
+        {
+            "original": "retained EU",
+            "replacement": "assimilated",
+            "rule_id": "uk_effect_mixed_body_heading_all_occurrences_substitution_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_does_not_promote_heading_exception_to_mixed_scope() -> None:
+    """An explicit heading exception is not the mixed body/heading family."""
+
+    subs = parse_fragment_substitution(
+        "4 In section 17, for \u201cretained EU\u201d "
+        "(in each place it appears, except in the heading) substitute \u201cassimilated\u201d ."
+    )
+
+    assert not any(
+        sub["rule_id"] == "uk_effect_mixed_body_heading_all_occurrences_substitution_text_patch"
+        for sub in subs
+    )
+
+
 def test_parse_fragment_substitution_handles_mixed_heading_and_subsection_insert() -> None:
     subs = parse_fragment_substitution(
         "17 In section 260 (place and conditions of detention), in the heading and "
@@ -1856,6 +1888,35 @@ def test_parse_fragment_substitution_handles_after_anchor_block_insert() -> None
     ]
 
 
+def test_parse_fragment_substitution_handles_nested_quoted_after_insert_payload() -> None:
+    subs = parse_fragment_substitution(
+        'd after “Income Tax Acts;” insert— '
+        '“ Member (in the expression “member State”); ” , and'
+    )
+
+    assert subs == [
+        {
+            "original": "Income Tax Acts;",
+            "replacement": 'Income Tax Acts; Member (in the expression “member State”);',
+            "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_handles_punctuated_after_insert_payload() -> None:
+    subs = parse_fragment_substitution(
+        'e after “The Tax Acts” insert ; The Treaties or the EU Treaties .'
+    )
+
+    assert subs == [
+        {
+            "original": "The Tax Acts",
+            "replacement": "The Tax Acts; The Treaties or the EU Treaties",
+            "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
 def test_parse_fragment_substitution_handles_after_anchor_definition_entry_block_insert() -> None:
     subs = parse_fragment_substitution(
         "7 In section 47 (interpretation), after \u201cPart\u2014\u201d insert\u2014 "
@@ -2050,6 +2111,48 @@ def test_parse_fragment_substitution_splits_compound_lettered_text_patches() -> 
             "original": "this Part",
             "replacement": "this Part or Part I of the Broadcasting Act 1996",
             "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+    ]
+
+
+def test_parse_fragment_substitution_drops_nested_payload_overlap_in_compound_insert() -> None:
+    subs = parse_fragment_substitution(
+        "In section 86(4)– a after “to the Minister” there is inserted "
+        "“or, in Scotland, the Scottish Ministers”; and b after “by the Minister” "
+        "there is inserted “or by the Scottish Ministers”."
+    )
+
+    assert subs == [
+        {
+            "original": "to the Minister",
+            "replacement": "to the Minister or, in Scotland, the Scottish Ministers",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+        {
+            "original": "by the Minister",
+            "replacement": "by the Minister or by the Scottish Ministers",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+    ]
+
+
+def test_parse_fragment_substitution_drops_nested_payload_overlap_before_at_end_sibling() -> None:
+    subs = parse_fragment_substitution(
+        "In section 91(2)– a after “annulment” there is inserted "
+        "“in the case of an order made by the Minister,”; and b at the end there is "
+        "inserted “and in the case of an order made by the Scottish Ministers.”."
+    )
+
+    assert subs == [
+        {
+            "original": "annulment",
+            "replacement": "annulment in the case of an order made by the Minister,",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+        {
+            "original": "TEXT_FROM__TO_END",
+            "replacement": "and in the case of an order made by the Scottish Ministers.",
+            "rule_id": "uk_effect_at_end_text_insertion_patch",
         },
     ]
 
@@ -2475,6 +2578,27 @@ def test_parse_fragment_substitution_handles_section_reference_omission() -> Non
             "rule_id": "uk_effect_section_reference_repeal_text_patch",
         }
     ]
+
+
+def test_parse_fragment_substitution_handles_plural_section_reference_omission() -> None:
+    subs = parse_fragment_substitution(
+        "In section 196, omit— the reference to sections 181 and 182 "
+        "of the Criminal Justice Act 2003."
+    )
+
+    assert subs == [
+        {
+            "original": "sections 181 and 182",
+            "replacement": "",
+            "rule_id": "uk_effect_section_reference_repeal_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_rejects_section_reference_without_to() -> None:
+    assert parse_fragment_substitution(
+        "In section 196, omit the reference sections 181 and 182."
+    ) == []
 
 
 def test_parse_fragment_substitution_handles_missing_space_before_there_is_substituted() -> None:
@@ -3830,6 +3954,18 @@ def test_parse_fragment_substitution_handles_definition_child_repeal_without_com
             "rule_id": "uk_effect_definition_child_repeal_text_patch",
         }
     ]
+
+
+def test_parse_fragment_substitution_handles_standalone_child_paragraph_omission() -> None:
+    """A CLML child row may carry only the omission verb and label."""
+    assert parse_fragment_substitution("b omit paragraph (ea);") == [
+        {
+            "original": "TEXT_OMIT_PARAGRAPH_ea",
+            "replacement": "",
+            "rule_id": "uk_effect_omit_paragraph_fragment_patch",
+        }
+    ]
+    assert parse_fragment_substitution("b paragraph (ea);") == []
 
 
 def test_parse_fragment_substitution_types_definition_child_repeal_preceding_connector() -> None:

@@ -1,7 +1,7 @@
 """Conformance fixtures for the reference RESOLUTION projection.
 
 This is the resolution-layer counterpart to the EXTRACTION-layer conformance
-corpus in ``lawvm.finland.conformance_corpus.refs`` (which drives minimal AKN
+corpus in ``tests.fi_conformance_corpus.refs`` (which drives minimal AKN
 XML through ReferenceMention extraction). The extraction corpus is a DIFFERENT
 framework — XML bytes in, column-level mention assertions out — and is
 deliberately left untouched here.

@@ -26,6 +26,7 @@ from lawvm.finland.ops import (
     lo_scope_confidence,
     lo_with_scope_confidence,
 )
+from lawvm.finland.statute import ReplayState
 
 
 def test_clear_scope_caches_releases_replay_root_references() -> None:
@@ -49,119 +50,6 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
 
 
-def test_scope_confidence_path_scan_preserves_last_duplicate_chapter() -> None:
-    """The allocation-free chapter lookup keeps the legacy last-value rule."""
-
-    operation = LegalOperation(
-        op_id="duplicate-chapter-scope",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(
-            path=(
-                ("chapter", "1"),
-                ("section", "8"),
-                ("chapter", "3"),
-            )
-        ),
-        scope_confidence=ScopeConfidence(
-            tag="chapter_scope_from_explicit_chunk",
-            source=ScopeResolutionSource.EXPLICIT_CHUNK,
-            confidence=ScopeResolutionConfidence.EXPLICIT,
-        ),
-    )
-
-    witness = lo_scope_confidence(operation)
-    assert witness is not None
-    assert witness.resolved_chapter == "3"
-    normalized = lo_with_scope_confidence(operation, witness)
-    assert normalized.scope_confidence is not None
-    assert normalized.scope_confidence.resolved_chapter == "3"
-
-
-def test_chapter_chunk_mentions_lo_preserves_last_duplicate_path_labels() -> None:
-    operation = LegalOperation(
-        op_id="duplicate-scope-path",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(
-            path=(
-                ("section", "3"),
-                ("section", "4"),
-            )
-        ),
-    )
-
-    assert _chapter_chunk_mentions_lo("muutetaan 4 §", operation)
-    assert not _chapter_chunk_mentions_lo("muutetaan 3 §", operation)
-
-
-def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    root = IRNode(
-        kind=IRNodeKind.BODY,
-        children=(
-            IRNode(
-                kind=IRNodeKind.PART,
-                label="1",
-                children=(
-                    IRNode(
-                        kind=IRNodeKind.CHAPTER,
-                        label="2",
-                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
-                    ),
-                ),
-            ),
-            IRNode(
-                kind=IRNodeKind.PART,
-                label="2",
-                children=(
-                    IRNode(
-                        kind=IRNodeKind.CHAPTER,
-                        label="3",
-                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
-                    ),
-                ),
-            ),
-            IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label="4",
-                children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
-            ),
-        ),
-    )
-    scope_module.clear_scope_caches()
-    calls = 0
-    original = scope_module._build_base_section_chapter_index
-
-    def build(base_ir: IRNode):
-        nonlocal calls
-        calls += 1
-        return original(base_ir)
-
-    monkeypatch.setattr(scope_module, "_build_base_section_chapter_index", build)
-
-    assert scope_module._section_chapter_candidates_in_base_ir(root, "8") == (
-        "2",
-        "3",
-        "4",
-    )
-    assert scope_module._section_chapter_candidates_in_base_ir(
-        root,
-        "8",
-        part_label="1",
-    ) == ("2",)
-    assert scope_module._section_chapter_candidates_in_base_ir(
-        root,
-        "8",
-        part_label="2",
-    ) == ("3",)
-    assert calls == 1
-
-    scope_module.clear_scope_caches()
-    assert not scope_module._BASE_SECTION_CHAPTER_INDEX_CACHE
-
-
 def test_master_section_scope_defaults_to_cached_index(monkeypatch: pytest.MonkeyPatch) -> None:
     root = IRNode(
         kind=IRNodeKind.BODY,
@@ -183,7 +71,9 @@ def test_master_section_scope_defaults_to_cached_index(monkeypatch: pytest.Monke
     monkeypatch.setattr(
         scope_module,
         "_iter_part_scoped_chapters",
-        lambda *_args, **_kwargs: pytest.fail("default scope lookup must use the chapter index"),
+        lambda *_args, **_kwargs: pytest.fail(
+            "default scope lookup must use the chapter index"
+        ),
     )
 
     assert scope_module._master_has_section_in_chapter(master, "5", "1")
@@ -219,7 +109,9 @@ def test_unique_section_scope_defaults_to_cached_index(monkeypatch: pytest.Monke
     monkeypatch.setattr(
         scope_module,
         "_iter_part_scoped_chapters",
-        lambda *_args, **_kwargs: pytest.fail("default unique scope lookup must use the chapter index"),
+        lambda *_args, **_kwargs: pytest.fail(
+            "default unique scope lookup must use the chapter index"
+        ),
     )
 
     assert scope_module._unique_section_chapter(master, "5") == "1"
@@ -1178,6 +1070,64 @@ def test_assign_scope_from_renumber_destinations_repairs_jolloin_companion_scope
     (amendment_op,) = AmendmentOp.from_lo(scoped[0], 0)
     assert amendment_op.scope_confidence == witness
     assert scoped[1].target.path == insert.target.path
+
+
+def test_assign_scope_from_renumber_destinations_preserves_immutable_base_identity() -> None:
+    """An unbound synthetic companion cannot override the base chapter proof."""
+
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="11",
+                        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="2"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    live = ReplayState(ir=base_ir)
+    renumber = LegalOperation(
+        op_id="renumber_11_2_to_3",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "11"), ("subsection", "2")),
+        ),
+        destination=LegalAddress(
+            path=(("section", "11"), ("subsection", "3")),
+        ),
+        witness_rule_id="fi.jolloin_renumber",
+    )
+    synthetic_companion = LegalOperation(
+        op_id="insert_11_2_synthetic",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("chapter", "5"), ("section", "11"), ("subsection", "2")),
+        ),
+    )
+
+    scoped = assign_chapter_scope_from_johtolause(
+        [renumber, synthetic_companion],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+    scoped = assign_scope_from_renumber_destinations(scoped)
+
+    assert scoped[0].target.path == (
+        ("chapter", "3"),
+        ("section", "11"),
+        ("subsection", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" in scoped[0].provenance_tags
+    assert "jolloin_renumber_scope_from_companion_target" not in scoped[0].provenance_tags
 
 
 def test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair() -> None:

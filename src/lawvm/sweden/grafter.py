@@ -55,6 +55,7 @@ import tempfile
 from typing import Any, List, Optional, cast
 from urllib.parse import quote, urljoin
 
+from lawvm.contracts import WireValue
 from lawvm.core import tree_ops
 import datetime as _dt
 from lawvm.core.effect_intent import Expiry
@@ -4032,7 +4033,7 @@ def _check_se_invariants(node: IRNode) -> list[str]:
     return [violation.message for violation in _check_se_invariant_records(node)]
 
 
-def _se_invariant_record_dicts(violations: list[tree_ops.TreeInvariantViolation]) -> list[dict[str, object]]:
+def _se_invariant_record_dicts(violations: list[tree_ops.TreeInvariantViolation]) -> list[dict[str, WireValue]]:
     return [violation.to_dict() for violation in violations]
 
 

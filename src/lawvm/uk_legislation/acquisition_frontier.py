@@ -128,6 +128,16 @@ class UKEffectFeedPageState:
     entry_count: int = 0
     parse_error: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.state) is not UKEffectFeedState:
+            raise TypeError("effect-feed page state must be UKEffectFeedState")
+        if type(self.size) is not int or type(self.entry_count) is not int:
+            raise TypeError("effect-feed page size/count must be integers")
+        if self.size < 0 or self.entry_count < 0:
+            raise ValueError("effect-feed page size/count must be non-negative")
+        if type(self.parse_error) is not str:
+            raise TypeError("effect-feed page parse_error must be text")
+
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
             "state": self.state.value,
@@ -156,6 +166,46 @@ class UKAcquisitionFrontierState:
     total_entry_count: int
     base_source_status: str = ""
     page_states: tuple[UKEffectFeedPageState, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("acquisition frontier requires statute_id")
+        if type(self.state) is not UKEffectFeedState:
+            raise TypeError("acquisition frontier state must be UKEffectFeedState")
+        if type(self.base_source_status) is not str:
+            raise TypeError("acquisition frontier base_source_status must be text")
+        for field_name, value in (
+            ("feed_page_count", self.feed_page_count),
+            ("total_entry_count", self.total_entry_count),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"acquisition frontier {field_name} must be an integer")
+            if value < 0:
+                raise ValueError(
+                    f"acquisition frontier {field_name} must be non-negative"
+                )
+        if type(self.reasons) is not tuple:
+            raise TypeError("acquisition frontier reasons must be a tuple")
+        if not self.reasons:
+            raise ValueError("acquisition frontier requires at least one reason")
+        if any(type(reason) is not UKEffectFeedState for reason in self.reasons):
+            raise TypeError("acquisition frontier reasons must be feed states")
+        if len(set(self.reasons)) != len(self.reasons):
+            raise ValueError("acquisition frontier reasons must be unique")
+        if type(self.page_states) is not tuple:
+            raise TypeError("acquisition frontier page_states must be a tuple")
+        if any(type(page) is not UKEffectFeedPageState for page in self.page_states):
+            raise TypeError(
+                "acquisition frontier page_states must contain page-state values"
+            )
+        if self.feed_page_count != len(self.page_states):
+            raise ValueError(
+                "acquisition frontier feed_page_count must match page_states"
+            )
+        if self.total_entry_count != sum(page.entry_count for page in self.page_states):
+            raise ValueError(
+                "acquisition frontier total_entry_count must match page_states"
+            )
 
     @property
     def is_acquisition_frontier(self) -> bool:

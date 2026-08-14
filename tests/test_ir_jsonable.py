@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 import pickle
 from operator import setitem
 from typing import Any, cast
@@ -10,7 +11,7 @@ from lxml import etree
 from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
 from lawvm.core.ir import FrozenDict, IRNode, IRStatute
 from lawvm.core.ir_helpers import ir_statute_from_dict
-from lawvm.contracts import to_wire_jsonable
+from lawvm.contracts import WireEncodingError, to_wire_jsonable
 from lawvm.xml_ingest import xml_body_to_ir
 from lawvm.core.semantic_types import IRNodeKind
 
@@ -27,7 +28,7 @@ def test_irnode_to_jsonable_dict_accepts_nested_jsonable_values() -> None:
         children=(IRNode(kind=IRNodeKind.CONTENT, text="hello"),),
     )
 
-    got = node.to_jsonable_dict()
+    got = cast(dict[str, Any], node.to_jsonable_dict())
 
     assert got["attrs"]["meta"]["count"] == 2
     assert got["children"][0]["text"] == "hello"
@@ -120,6 +121,21 @@ def test_irnode_to_jsonable_dict_rejects_non_jsonable_values() -> None:
         node.to_jsonable_dict()
 
 
+def test_irnode_json_projection_rejects_scalar_subclass_without_repr() -> None:
+    class ReprBomb(str):
+        def __repr__(self) -> str:
+            raise AssertionError("projection must not call repr")
+
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"tags": frozenset({ReprBomb("x")})},
+    )
+
+    with pytest.raises(TypeError, match="not JSON-serializable"):
+        node.to_jsonable_dict()
+
+
 def test_ir_statute_to_jsonable_dict_rejects_non_string_metadata_keys() -> None:
     statute = IRStatute(
         statute_id="1/2000",
@@ -167,11 +183,11 @@ def test_ir_statute_supplements_are_authoritative_and_serialized() -> None:
 
     assert statute.supplements == (schedule,)
 
-    payload = statute.to_jsonable_dict()
+    payload = cast(dict[str, Any], statute.to_jsonable_dict())
     assert payload["supplements"][0]["label"] == "1"
 
 
-def test_to_wire_jsonable_prefers_to_jsonable_dict_for_dict_like_values() -> None:
+def test_to_wire_jsonable_rejects_unregistered_dict_subclasses() -> None:
     class DualProjectionDict(dict[str, Any]):
         def to_dict(self) -> dict[str, Any]:
             return {"kind": "alternate", "value": self["value"]}
@@ -181,9 +197,22 @@ def test_to_wire_jsonable_prefers_to_jsonable_dict_for_dict_like_values() -> Non
 
     value = DualProjectionDict(value={"nested": IRNode(kind=IRNodeKind.CONTENT, text="hello")})
 
-    got = to_wire_jsonable(value)
+    with pytest.raises(WireEncodingError, match="no exact codec"):
+        to_wire_jsonable(value)
 
-    assert got == {"kind": "preferred", "value": {"nested": {"kind": "content", "label": None, "text": "hello", "attrs": {}, "children": []}}}
+
+def test_to_wire_jsonable_rejects_non_string_keys_and_non_finite_floats() -> None:
+    with pytest.raises(WireEncodingError, match="mapping key must be an exact str"):
+        to_wire_jsonable(cast(Any, {1: "not-a-wire-key"}))
+    with pytest.raises(WireEncodingError, match="non-finite float"):
+        to_wire_jsonable({"nan": float("nan")})
+
+
+def test_to_wire_jsonable_projects_declared_string_enum_values() -> None:
+    class DetailCode(StrEnum):
+        RECOVERED = "recovered"
+
+    assert to_wire_jsonable({"code": DetailCode.RECOVERED}) == {"code": "recovered"}
 
 
 def test_ir_statute_from_dict_rejects_schedules_payload() -> None:

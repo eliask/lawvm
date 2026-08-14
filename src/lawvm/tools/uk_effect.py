@@ -336,6 +336,7 @@ def uk_effect_report_jsonable(
         source_payload["context"] = source_context
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=_tag(extracted) if extracted is not None else "",
         extracted_text=_text_snippet(extracted, limit=100000 if show_text else 300),
@@ -381,7 +382,7 @@ def uk_effect_report_jsonable(
         manual_compile_rule_id=manual_frontier["rule_id"],
         owner_phase=manual_frontier_owner_phase,
     ).to_dict()
-    frontier_work_item: dict[str, Any] = {}
+    frontier_work_item: Mapping[str, Any] = {}
     if execution_authorization["effect_execution_authorization"] is False:
         frontier_work_item = uk_frontier_work_item_from_manual_frontier_row(
             {
@@ -1496,6 +1497,7 @@ def main(args: "argparse.Namespace") -> None:
         )
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=_tag(extracted) if extracted is not None else "",
         extracted_text=_text_snippet(extracted, limit=100000 if show_text else 300),

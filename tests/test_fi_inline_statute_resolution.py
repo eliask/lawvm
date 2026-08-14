@@ -38,6 +38,15 @@ def test_inline_statute_resolution_is_registered():
     assert "resolved_statute_id" in spec.value_fields
     assert "citation_form" in spec.value_fields
 
+    class _RegisteredClaim:
+        cited_source_span = (0, 1)
+        cited_source_hash = "a" * 64
+        value = ()
+
+    adapted = spec.span_validator(_RegisteredClaim(), "not source bytes")
+    assert not adapted.passed
+    assert adapted.reason == "source_bytes must be bytes"
+
 
 # ---------------------------------------------------------------------------
 # Test: span validator — happy path + tamper path

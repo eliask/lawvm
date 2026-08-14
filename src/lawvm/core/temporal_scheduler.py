@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping, Protocol, TypeIs
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -46,7 +47,7 @@ class TemporalWriteInterval:
     origin_rule_id: str
     provenance_findings: tuple[str, ...] = ()
 
-    def to_wire(self) -> dict[str, Any]:
+    def to_wire(self) -> dict[str, WireValue]:
         return {
             "write_id": self.write_id,
             "op_id": self.op_id,
@@ -78,7 +79,7 @@ class TemporalScheduleDelta:
     occupant_source_work_id: str
     occupant_effective: str
 
-    def to_wire(self) -> dict[str, Any]:
+    def to_wire(self) -> dict[str, WireValue]:
         return {
             "schedule_status": self.schedule_status,
             "scheduled_version_id": self.scheduled_version_id,

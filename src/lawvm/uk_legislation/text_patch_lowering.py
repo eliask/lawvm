@@ -61,12 +61,17 @@ def build_uk_text_patch_items(
     separate_ordinal_sentence_repeals = _separate_ordinal_sentence_repeal_fragments(
         fragment_subs
     )
-    if curr_action == "text_repeal" and separate_definition_repeals:
+    if curr_action in {"text_repeal", "text_replace"} and separate_definition_repeals:
         for fragment in separate_definition_repeals:
+            patch_kind = (
+                TextPatchKindEnum.DELETE
+                if curr_action == "text_repeal" or not fragment.get("replacement")
+                else TextPatchKindEnum.REPLACE
+            )
             text_patch_items.append(
                 UKTextPatchItem(
                     TextPatchSpec(
-                        kind=TextPatchKindEnum.DELETE,
+                        kind=patch_kind,
                         selector=TextSelector(
                             match_text=fragment["original"],
                             occurrence=0,

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
@@ -32,6 +33,9 @@ from lawvm.us_federal.dry_run import (
     USDryRunMigrationObservation,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
+    USDryRunRefusal,
+    USDryRunSourceOccurrence,
+    USDryRunSourceOccurrenceStatus,
     USDryRunStructuralProjection,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
@@ -103,7 +107,12 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert summary["rule_id_counts"][US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID] == 1
 
     rows = pack.evidence_rows()
-    by_id = {row.to_dict().get("row_id") or row.to_dict().get("finding_id"): row.to_dict() for row in rows}
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        row_data = cast(dict[str, Any], row.to_dict())
+        row_id = row_data.get("row_id") or row_data.get("finding_id")
+        assert isinstance(row_id, str)
+        by_id[row_id] = row_data
 
     # Agreement operation row: pinned address + offending/diff surface present.
     agree = next(r for r in by_id.values() if r.get("evidence_status") == "matched")
@@ -137,7 +146,7 @@ def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
     # Strike "15-year" but insert WRONG replacement; oracle says 19-year.
     report = _build_report({"PL 99-3": _plaw_strike(99, "10", "15-year")})
     pack = build_single_window_evidence_pack(report)
-    rows = [row.to_dict() for row in pack.evidence_rows()]
+    rows = [cast(dict[str, Any], row.to_dict()) for row in pack.evidence_rows()]
 
     diverged = next(r for r in rows if r.get("evidence_status") == "diverged")
     assert diverged["detail"]["disposition"] == DISPOSITION_LAWVM_WRONG
@@ -147,6 +156,52 @@ def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
     assert "15-year" not in diverged["detail"]["materialized_text"]
     assert "19-year" in diverged["detail"]["oracle_text"]
     assert diverged["detail"]["match_text"] == "15-year"
+
+
+def test_pack_projects_typed_source_occurrence_without_raw_rescan() -> None:
+    report = _build_report()
+    row = report.rows[0]
+    occurrence = USDryRunSourceOccurrence(
+        operation_id=row.op_id,
+        source_artifact_id="PLAW-99-2.xml",
+        construction_family="us_strike_insert",
+        normalized_surface="Section 10 is amended by striking and inserting",
+        byte_span=(12, 47),
+        quote_hash="sha256:" + "a" * 64,
+        status=USDryRunSourceOccurrenceStatus.PROVED,
+    )
+    report = replace(report, source_occurrences=(occurrence,))
+
+    operation = cast(dict[str, Any], next(
+        row.to_dict()
+        for row in build_single_window_evidence_pack(report).evidence_rows()
+        if row.to_dict().get("evidence_status") == "matched"
+    ))
+    detail = cast(dict[str, Any], operation["detail"])
+    assert detail["source_artifact_id"] == "PLAW-99-2.xml"
+    assert detail["source_span"] == "PLAW-99-2.xml#byte:12:47"
+    assert detail["source_span_status"] == "proved"
+    # The evidence-row wire projection is JSON-shaped (tuples become lists),
+    # while the typed occurrence carrier remains tuple-valued in memory.
+    assert tuple(detail["source_occurrences"][0]["byte_span"]) == (12, 47)
+    assert tuple(detail["source_occurrences"][0]["operation_ids"]) == (row.op_id,)
+    assert detail["normalized_surface"] == (
+        "Section 10 is amended by striking and inserting"
+    )
+
+
+def test_production_dry_run_carries_operation_source_occurrence_census() -> None:
+    report = _build_report()
+    assert report.source_occurrences
+    assert report.summary()["source_occurrence_count"] == len(
+        report.source_occurrences
+    )
+    assert report.summary()["source_occurrence_proved_count"] + report.summary()[
+        "source_occurrence_incomplete_count"
+    ] == len(report.source_occurrences)
+    serialized = report.to_jsonable()["source_occurrences"]
+    assert len(serialized) == len(report.source_occurrences)
+    assert all("operation_id" in occurrence for occurrence in serialized)
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +247,8 @@ def test_row_kind_and_rule_id_filters() -> None:
 
     by_rule = pack.filtered_evidence_rows(rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID)
     assert len(by_rule) == 1
-    assert by_rule[0].to_dict()["finding_id"].endswith("missing_source")
+    by_rule_data = cast(dict[str, Any], by_rule[0].to_dict())
+    assert by_rule_data["finding_id"].endswith("missing_source")
 
 
 def test_to_jsonable_truncates_and_reports_filters() -> None:
@@ -224,6 +280,59 @@ def test_typed_refusal_is_a_finding_row_not_counted_as_agreement() -> None:
     assert any(r.to_dict().get("family") == "refusal" for r in refusals)
 
 
+def test_fanout_refusal_and_scope_less_lowering_ids_keep_typed_identity() -> None:
+    # A source operation can fan out to several targets while retaining its
+    # source op_id.  The evidence projection must keep those refused members
+    # distinct without introducing a row ordinal; scope-less lowering findings
+    # likewise need their source statute in the identity fallback.
+    report = replace(
+        _build_report(),
+        refusals=(
+            USDryRunRefusal(
+                op_id="fanout-op",
+                rule_id="us_refused_target",
+                message="target outside proof title",
+                target_address="title:7/section:1",
+            ),
+            USDryRunRefusal(
+                op_id="fanout-op",
+                rule_id="us_refused_target",
+                message="target outside proof title",
+                target_address="title:7/section:2",
+            ),
+        ),
+        lowering_findings=(
+            USAmendatoryFinding(
+                rule_id="us_metadata_scope_conflict",
+                message="title metadata conflicts with explicit source title",
+                statute_id="PL 99-1",
+            ),
+            USAmendatoryFinding(
+                rule_id="us_metadata_scope_conflict",
+                message="title metadata conflicts with explicit source title",
+                statute_id="PL 99-2",
+            ),
+        ),
+    )
+    rows = build_single_window_evidence_pack(report).evidence_rows()
+    refusal_ids = {
+        str(row.to_dict()["finding_id"])
+        for row in rows
+        if row.to_dict().get("family") == "refusal"
+        and row.to_dict().get("source_artifact_id") == "fanout-op"
+    }
+    assert len(refusal_ids) == 2
+    assert any("title:7/section:1" in row_id for row_id in refusal_ids)
+    assert any("title:7/section:2" in row_id for row_id in refusal_ids)
+    lowering_ids = {
+        str(row.to_dict()["finding_id"])
+        for row in rows
+        if row.to_dict().get("family") == "lowering"
+        and row.to_dict().get("rule_id") == "us_metadata_scope_conflict"
+    }
+    assert len(lowering_ids) == 2
+
+
 def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     """Lowering residuals remain queryable even without a section materialization row."""
     finding = USAmendatoryFinding(
@@ -237,7 +346,10 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     report = replace(_build_report(), lowering_findings=(finding,))
     pack = build_single_window_evidence_pack(report)
 
-    rows = [row.to_dict() for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)]
+    rows = [
+        cast(dict[str, Any], row.to_dict())
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
     assert len(rows) == 1
     row = rows[0]
     assert row["family"] == "lowering"
@@ -247,6 +359,30 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["raw_text"] == finding.raw_text
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_lowering_finding_identity_distinguishes_reused_instruction_paths() -> None:
+    """Distinct typed source witnesses cannot collapse on a reused USLM path."""
+    findings = tuple(
+        USAmendatoryFinding(
+            rule_id="us_amendatory_target_unresolved",
+            message="target remains unresolved",
+            statute_id="PL 116-260",
+            instruction_id="/us/pl/116/260/dEE/tII/s212/b/1",
+            raw_text=text,
+        )
+        for text in ("(1) first source unit", "(1) second source unit")
+    )
+    rows = build_single_window_evidence_pack(
+        replace(_build_report(), lowering_findings=findings)
+    ).evidence_rows()
+    lowering_ids = {
+        str(row.to_dict()["finding_id"])
+        for row in rows
+        if row.to_dict().get("family") == "lowering"
+    }
+    assert len(lowering_ids) == 2
+    assert all(":witness-" in finding_id for finding_id in lowering_ids)
 
 
 def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
@@ -261,7 +397,7 @@ def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
     ]
     assert len(rows) == 1
@@ -291,7 +427,7 @@ def test_heading_projection_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=projection.source_rule_id)
     ]
     assert len(rows) == 1
@@ -318,7 +454,7 @@ def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=witness.rule_id)
     ]
     assert len(rows) == 1
@@ -394,11 +530,11 @@ def test_typed_dry_run_observations_are_evidence_rows() -> None:
         tail.family: tail,
         structural.family: structural,
     }
-    rows = [
-        row.to_dict()
-        for row in pack.filtered_evidence_rows(row_kind="finding")
-        if row.to_dict().get("family") in expected
-    ]
+    rows: list[dict[str, Any]] = []
+    for evidence_row in pack.filtered_evidence_rows(row_kind="finding"):
+        row_data = cast(dict[str, Any], evidence_row.to_dict())
+        if row_data.get("family") in expected:
+            rows.append(row_data)
     assert {row["family"] for row in rows} == set(expected)
     assert len(rows) == len(expected)
     for row in rows:
@@ -440,7 +576,7 @@ def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.kind)
     ]
     assert len(rows) == 1
@@ -470,7 +606,7 @@ def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
     ]
     assert len(rows) == 1

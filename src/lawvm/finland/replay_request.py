@@ -39,12 +39,18 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2GroupApplyAccount,
+        FiS2MemberSlotScopeAccount,
+    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
     from lawvm.finland.ordinary_operation_account import (
         FiOrdinaryOperationBatchResult,
+    )
+    from lawvm.substrate.timeline_selection_account import (
+        TimelineSelectionAccount,
     )
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
@@ -142,6 +148,11 @@ class ReplayXmlSinks:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
+    # Evidence-only FI R4b relative-selection account.  It is built from the
+    # completed ReplayResult and never feeds the replay fold or selector.
+    fi_r4b_selection_accounts_out: Optional[
+        list["TimelineSelectionAccount"]
+    ] = None
     # Evidence-only A3b dossier sink. It is never consumed as replay input or
     # interpreted as a resolver/apply authorization.
     ordinary_candidate_dossiers_out: Optional[
@@ -149,6 +160,9 @@ class ReplayXmlSinks:
     ] = None
     # Evidence-only fixed S2 member/slot/scope account sink.
     fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]] = None
+    # Evidence-only group-local S2 apply account. It composes the existing
+    # member account with apply-owned occurrences and never authorizes replay.
+    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]] = None
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
@@ -227,10 +241,14 @@ class ResolvedReplayXmlCall:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ]
+    fi_r4b_selection_accounts_out: Optional[
+        list["TimelineSelectionAccount"]
+    ]
     ordinary_candidate_dossiers_out: Optional[
         list["FiOrdinaryCandidateDossierResult"]
     ]
     fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
+    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
@@ -314,8 +332,10 @@ def _call_replay_xml_unsuppressed(
         or sinks.pilot_timeline_pit_inclusions_out is not None
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
+        or sinks.fi_r4b_selection_accounts_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
         or sinks.fi_s2_member_accounts_out is not None
+        or sinks.fi_s2_group_apply_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
@@ -451,8 +471,10 @@ def resolve_replay_xml_request(
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
+        fi_r4b_selection_accounts_out=sinks.fi_r4b_selection_accounts_out,
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
+        fi_s2_group_apply_accounts_out=sinks.fi_s2_group_apply_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(

@@ -35,7 +35,7 @@ def sparse_slot_candidate_set_coverage_rows(
             str(payload.get("scope_id") or ""),
             str(payload.get("rule_id") or ""),
             str(payload.get("reason") or ""),
-            tuple(str(candidate) for candidate in payload.get("candidate_ids", []) or []),
+            string_sequence(payload.get("candidate_ids")),
         )
         if key in seen:
             continue

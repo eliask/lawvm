@@ -17,6 +17,7 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
 )
+from lawvm.contracts import WireValue, to_wire_jsonable
 
 
 SOURCE_LOCATOR_DETAIL_RULE_ID = "source_locator.typed_detail_mapping"
@@ -75,8 +76,9 @@ class SourceLocator:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        detail_wire = _wire_mapping(self.detail, path="SourceLocator.detail")
+        payload: dict[str, WireValue] = {
             "jurisdiction": self.jurisdiction,
             "artifact_kind": self.artifact_kind,
             "source_id": self.source_id,
@@ -92,7 +94,7 @@ class SourceLocator:
             "statute_id": self.statute_id,
             "proposal_id": self.proposal_id,
             "version_id": self.version_id,
-            "detail": _plain_jsonable(self.detail),
+            "detail": detail_wire,
         }
         return {key: value for key, value in payload.items() if value not in ("", None, {}, [])}
 
@@ -258,14 +260,11 @@ def _validate_sha256_digest(field_name: str, value: str) -> None:
         raise ValueError(f"SourceLocator.{field_name} must be a lowercase sha256 digest")
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 __all__ = [

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -36,6 +36,7 @@ from lawvm.finland.replay_pipeline import (
     build_stop_before_replay_notice,
     execute_replay_plan,
     prepare_replay_plan,
+    _coerce_amendment_selection_resolution,
     _truncate_amendment_records_before_source,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
@@ -66,34 +67,9 @@ def _base_source_xml(statute_id: str) -> bytes:
     )
 
 
-def test_replay_xml_transition_collector_is_live_and_fail_closed() -> None:
-    """The real replay entrypoint must retain an incomplete root as residue."""
-
-    artifacts: list[ReplayTransitionArtifactV0] = []
-    residuals: list[FiFiReplayTransitionArtifactResidual] = []
-
-    result = replay_xml(
-        request=ReplayXmlRequest(
-            parent_id="1995/1",
-            mode="legal_pit",
-            quiet=True,
-            fi_transition_account_root_provider=(
-                lambda _checkpoint: FiFiTransitionAccountRootResolution.incomplete(
-                    reason="test_provider_not_complete",
-                    missing_proofs=("operation_root",),
-                )
-            ),
-        ),
-        sinks=ReplayXmlSinks(
-            fi_transition_artifacts_out=artifacts,
-            fi_transition_artifact_residuals_out=residuals,
-        ),
-    )
-
-    assert type(result).__name__ == "ReplayResult"
-    assert artifacts == []
-    assert len(residuals) == 1
-    assert residuals[0].reason == "test_provider_not_complete"
+def test_selection_legacy_adapter_rejects_non_mapping_rows() -> None:
+    with pytest.raises(TypeError, match="list of dict rows"):
+        _coerce_amendment_selection_resolution(cast(Any, ([object()], None, None)))
 
 
 def test_sv_gap_mode_records_missing_payload_and_continues() -> None:

@@ -17,8 +17,9 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from typing import Iterable, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.statute_family import FamilyTransitionEffect
 
 
@@ -690,7 +691,7 @@ def _reject_cycles(transitions: Iterable[RegimeTransition]) -> None:
         visit(work_id)
 
 
-def regime_graph_to_dict(graph: RegimeTransitionGraph) -> dict[str, object]:
+def regime_graph_to_dict(graph: RegimeTransitionGraph) -> dict[str, WireValue]:
     """Serialize a graph for a projection artifact; dates use ISO strings."""
 
     return {
@@ -718,7 +719,7 @@ def regime_graph_to_dict(graph: RegimeTransitionGraph) -> dict[str, object]:
     }
 
 
-def cross_work_comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, object]:
+def cross_work_comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, WireValue]:
     """Serialize one typed comparison projection for standalone artifacts."""
 
     if not isinstance(comparison, CrossWorkComparison):
@@ -726,7 +727,7 @@ def cross_work_comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, 
     return _comparison_to_dict(comparison)
 
 
-def regime_at_date_to_dict(result: RegimeAtDate) -> dict[str, object]:
+def regime_at_date_to_dict(result: RegimeAtDate) -> dict[str, WireValue]:
     """Serialize a dated projection without conflating it with legal state."""
 
     return {
@@ -745,39 +746,42 @@ def regime_at_date_to_dict(result: RegimeAtDate) -> dict[str, object]:
     }
 
 
-def _transition_to_dict(transition: RegimeTransition) -> dict[str, object]:
-    return {
-        "transition_id": transition.transition_id,
-        "predecessor_work_ids": list(transition.predecessor_work_ids),
-        "successor_work_ids": list(transition.successor_work_ids),
-        "effective_from": transition.effective_from.isoformat(),
-        "disposition": transition.disposition.value,
-        "witness_ids": list(transition.witness_ids),
-        "witness_text": transition.witness_text,
-        "rule_id": transition.rule_id,
-        "effects": [
-            {
-                "effect_id": effect.effect_id,
-                "transition_id": effect.transition_id,
-                "effect": effect.effect.value,
-                "source_subjects": [_subject_to_dict(subject) for subject in effect.source_subjects],
-                "target_subjects": [_subject_to_dict(subject) for subject in effect.target_subjects],
-                "valid_from": effect.valid_from.isoformat(),
-                "effective_until": _date_text(effect.effective_until),
-                "disposition": effect.disposition.value,
-                "rule_id": effect.rule_id,
-                "witness_ids": list(effect.witness_ids),
-                "claim": {
-                    "maximum_axis": effect.claim.maximum_axis.value,
-                    "excluded_axes": [axis.value for axis in effect.claim.excluded_axes],
-                },
-                "scope": effect.scope,
-            }
-            for effect in transition.effects
-        ],
-        "comparison": _comparison_to_dict(transition.comparison)
-        if transition.comparison is not None else None,
-    }
+def _transition_to_dict(transition: RegimeTransition) -> dict[str, WireValue]:
+    return cast(
+        dict[str, WireValue],
+        {
+            "transition_id": transition.transition_id,
+            "predecessor_work_ids": list(transition.predecessor_work_ids),
+            "successor_work_ids": list(transition.successor_work_ids),
+            "effective_from": transition.effective_from.isoformat(),
+            "disposition": transition.disposition.value,
+            "witness_ids": list(transition.witness_ids),
+            "witness_text": transition.witness_text,
+            "rule_id": transition.rule_id,
+            "effects": [
+                {
+                    "effect_id": effect.effect_id,
+                    "transition_id": effect.transition_id,
+                    "effect": effect.effect.value,
+                    "source_subjects": [_subject_to_dict(subject) for subject in effect.source_subjects],
+                    "target_subjects": [_subject_to_dict(subject) for subject in effect.target_subjects],
+                    "valid_from": effect.valid_from.isoformat(),
+                    "effective_until": _date_text(effect.effective_until),
+                    "disposition": effect.disposition.value,
+                    "rule_id": effect.rule_id,
+                    "witness_ids": list(effect.witness_ids),
+                    "claim": {
+                        "maximum_axis": effect.claim.maximum_axis.value,
+                        "excluded_axes": [axis.value for axis in effect.claim.excluded_axes],
+                    },
+                    "scope": effect.scope,
+                }
+                for effect in transition.effects
+            ],
+            "comparison": _comparison_to_dict(transition.comparison)
+            if transition.comparison is not None else None,
+        },
+    )
 
 
 def _subject_to_dict(subject: TransitionSubject) -> dict[str, str | None]:
@@ -796,49 +800,52 @@ def _component_to_dict(component: ComponentSnapshotRef) -> dict[str, str | None]
     }
 
 
-def _comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, object]:
-    return {
-        "transition_id": comparison.transition_id,
-        "comparison_profile": comparison.comparison_profile,
-        "predecessor_snapshot_date": _date_text(comparison.predecessor_snapshot_date),
-        "successor_snapshot_date": _date_text(comparison.successor_snapshot_date),
-        "predecessor_account": _account_to_dict(comparison.predecessor_account),
-        "successor_account": _account_to_dict(comparison.successor_account),
-        "assertions": [
-            {
-                "assertion_id": assertion.assertion_id,
-                "predecessor_components": [
-                    _component_to_dict(component)
-                    for component in assertion.predecessor_components
-                ],
-                "successor_components": [
-                    _component_to_dict(component)
-                    for component in assertion.successor_components
-                ],
-                "claim_axis": assertion.claim_axis.value,
-                "relation_kind": assertion.relation_kind,
-                "disposition": assertion.disposition.value,
-                "basis_records": [
-                    {
-                        "kind": basis.kind,
-                        "value": basis.value,
-                        "score": basis.score,
-                    }
-                    for basis in assertion.basis_records
-                ],
-                "evidence_refs": list(assertion.evidence_refs),
-                "ranking_score": assertion.ranking_score,
-                "claim": (
-                    {
-                        "maximum_axis": assertion.claim.maximum_axis.value,
-                        "excluded_axes": [axis.value for axis in assertion.claim.excluded_axes],
-                    }
-                    if assertion.claim is not None else None
-                ),
-            }
-            for assertion in comparison.assertions
-        ],
-    }
+def _comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, WireValue]:
+    return cast(
+        dict[str, WireValue],
+        {
+            "transition_id": comparison.transition_id,
+            "comparison_profile": comparison.comparison_profile,
+            "predecessor_snapshot_date": _date_text(comparison.predecessor_snapshot_date),
+            "successor_snapshot_date": _date_text(comparison.successor_snapshot_date),
+            "predecessor_account": _account_to_dict(comparison.predecessor_account),
+            "successor_account": _account_to_dict(comparison.successor_account),
+            "assertions": [
+                {
+                    "assertion_id": assertion.assertion_id,
+                    "predecessor_components": [
+                        _component_to_dict(component)
+                        for component in assertion.predecessor_components
+                    ],
+                    "successor_components": [
+                        _component_to_dict(component)
+                        for component in assertion.successor_components
+                    ],
+                    "claim_axis": assertion.claim_axis.value,
+                    "relation_kind": assertion.relation_kind,
+                    "disposition": assertion.disposition.value,
+                    "basis_records": [
+                        {
+                            "kind": basis.kind,
+                            "value": basis.value,
+                            "score": basis.score,
+                        }
+                        for basis in assertion.basis_records
+                    ],
+                    "evidence_refs": list(assertion.evidence_refs),
+                    "ranking_score": assertion.ranking_score,
+                    "claim": (
+                        {
+                            "maximum_axis": assertion.claim.maximum_axis.value,
+                            "excluded_axes": [axis.value for axis in assertion.claim.excluded_axes],
+                        }
+                        if assertion.claim is not None else None
+                    ),
+                }
+                for assertion in comparison.assertions
+            ],
+        },
+    )
 
 
 def _account_to_dict(account: ComparisonAccount) -> dict[str, int]:

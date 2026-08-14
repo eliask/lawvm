@@ -20,8 +20,6 @@ one generic failure.
 from __future__ import annotations
 
 import hashlib
-import json
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias, cast
@@ -39,12 +37,14 @@ from lawvm.core.ir import (
     TextSelector,
     TextSplitSpec,
 )
+from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
     JsonValue,
     canonical_json_bytes,
     semantic_hash,
 )
+from lawvm.core.state_head import StateHeadCache
 
 
 OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
@@ -56,6 +56,47 @@ OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
 _MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
 
 OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
+StateHeadCacheLike: TypeAlias = StateHeadCache | dict[int, tuple[OperationStateCarrier, str]]
+
+
+@dataclass(slots=True)
+class StateHeadMemo:
+    """Call-local cache for canonical IR state-head projections.
+
+    The cache is identity-checked and owns no global/process lifetime:
+    :func:`lawvm.core.apply_seam.apply_op` creates one per attempt and passes
+    it to the outcome and independent-observation lanes.  Keeping the object
+    beside its ``id`` key prevents an ``id`` reuse from returning a digest for
+    a different state, while call-local lifetime prevents retaining a replay
+    root beyond the attempt.
+    """
+
+    _entries: dict[int, tuple[IRNode | IRStatute, str]] = field(default_factory=dict)
+
+    def lookup(self, state: IRNode | IRStatute) -> str | None:
+        entry = self._entries.get(id(state))
+        if entry is None or entry[0] is not state:
+            return None
+        return entry[1]
+
+    def remember(self, state: IRNode | IRStatute, head: str) -> None:
+        self._entries[id(state)] = (state, head)
+
+    def head(self, state: IRNode | IRStatute) -> str:
+        """Return a cached canonical head, computing it once per state.
+
+        ``operation_observation`` accepts the same small provider shape as the
+        bounded ``StateHeadCache``.  Keeping this adapter on the call-local
+        memo lets the apply seam share one identity-checked cache across both
+        observation lanes without retaining replay history.
+        """
+
+        cached = self.lookup(state)
+        if cached is not None:
+            return cached
+        head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+        self.remember(state, head)
+        return head
 
 
 @dataclass(slots=True)
@@ -391,6 +432,14 @@ def _text_split_projection(split: TextSplitSpec) -> dict[str, JsonValue]:
     }
 
 
+def _range_migration_projection(
+    migration: RangeMigrationSpec,
+) -> dict[str, JsonValue]:
+    if type(migration) is not RangeMigrationSpec:
+        raise TypeError("range_migration must be exactly RangeMigrationSpec")
+    return cast(dict[str, JsonValue], migration.as_dict())
+
+
 def _applicability_projection(
     predicates: tuple[ScopePredicate, ...],
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -472,6 +521,7 @@ class EffectIdentityBody:
     target: LegalAddress
     payload_digest: str
     anchor: LegalAddress | None
+    insert_order: str
     destination: LegalAddress | None
     move_destination: LegalAddress | None
     applicability: tuple[tuple[str, tuple[str, ...]], ...]
@@ -486,12 +536,13 @@ class EffectIdentityBody:
     scenario_id: str
     text_patch_digest: str
     text_split_digest: str
+    range_migration_digest: str
     parameter_update_digest: str
 
     replay_authorized: ClassVar[bool] = False
 
     def to_projection(self) -> dict[str, JsonValue]:
-        return {
+        projection: dict[str, JsonValue] = {
             "action": self.action,
             "target": _address_projection(self.target),
             "payload_digest": self.payload_digest,
@@ -523,6 +574,17 @@ class EffectIdentityBody:
             "text_split_digest": self.text_split_digest,
             "parameter_update_digest": self.parameter_update_digest,
         }
+        # Preserve the v1 identity projection for operations that cannot carry
+        # insertion placement; populated before/after values must nevertheless
+        # distinguish otherwise-identical anchored INSERT effects.
+        if self.insert_order:
+            projection["insert_order"] = self.insert_order
+        # Preserve the v1 identity projection for ordinary operations; a
+        # populated range rider is committed explicitly so two otherwise equal
+        # effects cannot collide.
+        if self.range_migration_digest:
+            projection["range_migration_digest"] = self.range_migration_digest
+        return projection
 
 
 @dataclass(frozen=True, slots=True)
@@ -751,6 +813,15 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
         )
         residuals.extend(split_residuals)
 
+    range_migration_digest = ""
+    if operation.range_migration is not None:
+        range_migration_digest, migration_residuals = _typed_digest(
+            "range_migration",
+            _range_migration_projection(operation.range_migration),
+            field="range_migration",
+        )
+        residuals.extend(migration_residuals)
+
     parameter_update_digest = ""
     if operation.parameter_update is not None:
         parameter_update_digest, parameter_residuals = _typed_digest(
@@ -771,6 +842,9 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
         target=operation.target,
         payload_digest=payload_digest,
         anchor=operation.anchor,
+        insert_order=(
+            operation.insert_order.value if operation.insert_order is not None else ""
+        ),
         destination=operation.destination,
         move_destination=operation.move_destination,
         applicability=applicability,
@@ -785,6 +859,7 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
         scenario_id=source.scenario_id if source is not None else "",
         text_patch_digest=text_patch_digest,
         text_split_digest=text_split_digest,
+        range_migration_digest=range_migration_digest,
         parameter_update_digest=parameter_update_digest,
     )
     effect_id = ""
@@ -885,6 +960,7 @@ def _state_head(
     value: OperationStateCarrier,
     *,
     role: Literal["before", "after"],
+    cache: StateHeadCacheLike | None = None,
     state_head_memo: StateHeadMemo | None = None,
 ) -> tuple[str, OperationOutcomeResidual | None]:
     is_tree_state = type(value) is IRNode or type(value) is IRStatute
@@ -892,41 +968,54 @@ def _state_head(
         cached = state_head_memo.lookup(value)
         if cached is not None:
             return cached, None
-    try:
-        if state_head_memo is not None and is_tree_state:
-            # The node-byte cache is a bounded evidence-projection aid.  The
-            # ordinary ``to_jsonable_dict`` path remains the fallback for any
-            # malformed shape, preserving the incumbent diagnostic surface.
-            try:
-                head = state_head_memo.canonical_head(value)
-            except TypeError:
-                head = semantic_hash(cast(JsonValue, value.to_jsonable_dict()))
-        elif type(value) is IRNode or type(value) is IRStatute:
-            try:
-                body = cast(JsonValue, value.to_jsonable_dict())
-            except TypeError as exc:
-                return "", OperationOutcomeResidual(
-                    code="state_head_unavailable",
-                    detail=(
-                        f"{role} {type(value).__name__} state cannot be projected: {exc}"
-                    ),
-                    source="state",
-                )
-            head = semantic_hash(body)
-        elif type(value) is CharSpanState:
-            body = {
-                "section_text": value.section_text,
-                "located_node_text": value.located_node_text,
-            }
-            head = semantic_hash(body)
-        else:
+    body: JsonValue
+    if type(value) is IRNode:
+        try:
+            if cache is not None:
+                if isinstance(cache, StateHeadCache):
+                    return cache.head(value), None
+                cached = cache.get(id(value))
+                if cached is not None and cached[0] is value:
+                    return cached[1], None
+            body = cast(JsonValue, value.to_jsonable_dict())
+        except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
-                detail=f"{role} state type {type(value).__name__} has no canonical head projection",
+                detail=f"{role} IRNode state cannot be projected: {exc}",
                 source="state",
             )
+    elif type(value) is IRStatute:
+        try:
+            if cache is not None:
+                if isinstance(cache, StateHeadCache):
+                    return cache.head(value), None
+                cached = cache.get(id(value))
+                if cached is not None and cached[0] is value:
+                    return cached[1], None
+            body = cast(JsonValue, value.to_jsonable_dict())
+        except (CanonicalJsonError, TypeError) as exc:
+            return "", OperationOutcomeResidual(
+                code="state_head_unavailable",
+                detail=f"{role} IRStatute state cannot be projected: {exc}",
+                source="state",
+            )
+    elif type(value) is CharSpanState:
+        body = {
+            "section_text": value.section_text,
+            "located_node_text": value.located_node_text,
+        }
+    else:
+        return "", OperationOutcomeResidual(
+            code="state_head_unavailable",
+            detail=f"{role} state type {type(value).__name__} has no canonical head projection",
+            source="state",
+        )
+    try:
+        head = semantic_hash(body)
         if state_head_memo is not None and is_tree_state:
             state_head_memo.remember(value, head)
+        elif type(cache) is dict and is_tree_state:
+            cache[id(value)] = (value, head)
         return head, None
     except (CanonicalJsonError, TypeError) as exc:
         return "", OperationOutcomeResidual(
@@ -1089,6 +1178,7 @@ def derive_operation_outcome(
     no_op: NoOpRecord | None,
     receipt_present: bool,
     additional_residuals: tuple[OperationOutcomeResidual, ...] = (),
+    state_head_cache: StateHeadCacheLike | None = None,
     state_head_memo: StateHeadMemo | None = None,
 ) -> OperationOutcome:
     """Map existing seam accounting to a total typed outcome.
@@ -1128,11 +1218,13 @@ def derive_operation_outcome(
     before_head, before_residual = _state_head(
         before_state,
         role="before",
+        cache=state_head_cache,
         state_head_memo=state_head_memo,
     )
     after_head, after_residual = _state_head(
         after_state,
         role="after",
+        cache=state_head_cache,
         state_head_memo=state_head_memo,
     )
     if before_residual is not None:
@@ -1246,6 +1338,7 @@ __all__ = [
     "OperationOutcomeResidual",
     "OperationOutcomeSubtype",
     "OperationStateCarrier",
+    "StateHeadCache",
     "derive_operation_outcome",
     "project_operation_identity",
 ]

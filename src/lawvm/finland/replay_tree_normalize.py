@@ -11,14 +11,14 @@ from lawvm.finland.helpers import may_attach_post_list_loppukappale
 
 def hoist_trailing_wrapup_ir(node: IRNode) -> IRNode:
     """Promote trailing prose after numbered items to ``wrapUp`` nodes."""
-    node_kind = getattr(node.kind, "value", str(node.kind))
+    node_kind = node.kind.value
     if not node.children:
         return node
 
     new_children = [hoist_trailing_wrapup_ir(child) for child in node.children]
 
     def _child_kind(child: IRNode) -> str:
-        return getattr(child.kind, "value", str(child.kind))
+        return child.kind.value
 
     def _paragraph_has_num_ir(child: IRNode) -> bool:
         return any(_child_kind(grandchild) == "num" for grandchild in child.children)

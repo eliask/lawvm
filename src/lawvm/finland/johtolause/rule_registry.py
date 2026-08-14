@@ -27,7 +27,7 @@ Rule categories:
 
 from __future__ import annotations
 from typing import Literal
-from typing_extensions import override
+from typing import override
 
 from dataclasses import dataclass, field, replace
 

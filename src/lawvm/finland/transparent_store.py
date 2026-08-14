@@ -37,7 +37,7 @@ Or via factory:
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import hashlib
 import re
@@ -46,11 +46,16 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import Any, Iterator, Protocol, Unpack, cast, runtime_checkable
 
 from lxml import etree
 
-from lawvm.corpus_store import CorpusStore, oracle_url, statute_url
+from lawvm.corpus_store import (
+    CorpusStore,
+    OraclePathIndexKwargs,
+    oracle_url,
+    statute_url,
+)
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
@@ -523,6 +528,14 @@ class FreshnessReport:
 # ---------------------------------------------------------------------------
 # TransparentCorpusStore
 # ---------------------------------------------------------------------------
+
+
+@runtime_checkable
+class _ClosableArchive(Protocol):
+    """The optional lifecycle seam accepted by test/archive adapters."""
+
+    def close(self) -> None: ...
+
 
 class TransparentCorpusStore(CorpusStore):
     """Farchive-backed oracle CorpusStore for Finnish statutes.
@@ -1306,7 +1319,9 @@ class TransparentCorpusStore(CorpusStore):
         return sids
 
     @override
-    def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
+    def oracle_path_index(
+        self, **kwargs: Unpack[OraclePathIndexKwargs]
+    ) -> dict[str, str]:
         """Return {sid -> best oracle identifier}.
 
         Embedded XML identity wins over the path suffix when both exist.
@@ -1329,9 +1344,9 @@ class TransparentCorpusStore(CorpusStore):
 
     @override
     def close(self) -> None:
-        close = getattr(self._archive, "close", None)
-        if callable(close):
-            close()
+        archive = self._archive
+        if isinstance(archive, _ClosableArchive):
+            archive.close()
 
     # ------------------------------------------------------------------
     # Refresh one statute

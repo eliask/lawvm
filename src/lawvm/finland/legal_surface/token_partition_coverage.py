@@ -45,6 +45,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.legal_surface_graph import LegalSurfaceGraph
 from lawvm.finland.legal_surface.source_syntax_graph import SourceSyntaxGraph
 
@@ -234,7 +235,7 @@ def build_token_partition_coverage(
         typed_residual=cov.typed_residual_tokens,
         unowned_violation=cov.unowned_violation_tokens,
         violations=tuple(violations),
-        parse_status=str(getattr(forest.parse_status, "value", forest.parse_status)),
+        parse_status=str(forest.parse_status),
         family_token_counts=dict(cov.family_token_counts),
     )
 
@@ -412,28 +413,31 @@ def certify_graph_coverage(
 # ---------------------------------------------------------------------------
 
 
-def certificate_to_dict(cert: TokenPartitionCoverage) -> dict[str, object]:
+def certificate_to_dict(cert: TokenPartitionCoverage) -> dict[str, WireValue]:
     """Machine-readable projection of a :class:`TokenPartitionCoverage`."""
-    return {
-        "graph_id": cert.graph_id,
-        "statute_id": cert.statute_id,
-        "total_tokens": cert.total_tokens,
-        "classes": cert.class_counts(),
-        "is_partition": cert.is_partition(),
-        "is_clean": cert.is_clean,
-        "parse_status": cert.parse_status,
-        "violations": [
-            {
-                "char_start": v.char_start,
-                "char_end": v.char_end,
-                "shape": v.shape,
-                "text": v.text,
-                "context": v.context,
-            }
-            for v in cert.violations
-        ],
-        "family_token_counts": dict(cert.family_token_counts),
-    }
+    return _wire_mapping(
+        {
+            "graph_id": cert.graph_id,
+            "statute_id": cert.statute_id,
+            "total_tokens": cert.total_tokens,
+            "classes": cert.class_counts(),
+            "is_partition": cert.is_partition(),
+            "is_clean": cert.is_clean,
+            "parse_status": cert.parse_status,
+            "violations": [
+                {
+                    "char_start": v.char_start,
+                    "char_end": v.char_end,
+                    "shape": v.shape,
+                    "text": v.text,
+                    "context": v.context,
+                }
+                for v in cert.violations
+            ],
+            "family_token_counts": dict(cert.family_token_counts),
+        },
+        path="TokenPartitionCoverage.certificate_to_dict",
+    )
 
 
 def render_certificate(cert: TokenPartitionCoverage) -> str:
@@ -473,25 +477,35 @@ def render_certificate(cert: TokenPartitionCoverage) -> str:
     return "\n".join(lines)
 
 
-def coverage_certificate_to_dict(cert: GraphCoverageCrossCheck) -> dict[str, object]:
+def coverage_certificate_to_dict(cert: GraphCoverageCrossCheck) -> dict[str, WireValue]:
     """Machine-readable projection of a :class:`GraphCoverageCrossCheck`."""
-    return {
-        "nodes_checked": cert.nodes_checked,
-        "nodes_skipped": cert.nodes_skipped,
-        "passes": cert.passes,
-        "violations": [
-            {
-                "node_id": v.node_id,
-                "node_kind": v.node_kind,
-                "lens_id": v.lens_id,
-                "source_unit_id": v.source_unit_id,
-                "char_start": v.char_start,
-                "char_end": v.char_end,
-                "reason": v.reason,
-            }
-            for v in cert.violations
-        ],
-    }
+    return _wire_mapping(
+        {
+            "nodes_checked": cert.nodes_checked,
+            "nodes_skipped": cert.nodes_skipped,
+            "passes": cert.passes,
+            "violations": [
+                {
+                    "node_id": v.node_id,
+                    "node_kind": v.node_kind,
+                    "lens_id": v.lens_id,
+                    "source_unit_id": v.source_unit_id,
+                    "char_start": v.char_start,
+                    "char_end": v.char_end,
+                    "reason": v.reason,
+                }
+                for v in cert.violations
+            ],
+        },
+        path="GraphCoverageCrossCheck.coverage_certificate_to_dict",
+    )
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def render_coverage_certificate(cert: GraphCoverageCrossCheck) -> str:

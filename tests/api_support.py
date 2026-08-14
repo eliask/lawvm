@@ -7,8 +7,309 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+import hashlib
 from pathlib import Path
 from typing import Any, Iterator
+
+
+FIXTURE_CATALOG_SCHEMA = "lawvm.test_fixture_catalog.v1"
+
+
+class FixtureCatalogError(ValueError):
+    """The declared test fixture catalog is malformed or inconsistent."""
+
+
+class FixtureResolutionStatus(StrEnum):
+    """A declared fixture's content-accounting outcome."""
+
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    MISMATCH = "mismatch"
+
+
+def _fixture_text(name: str, value: object) -> str:
+    if type(value) is not str or not value.strip():
+        raise FixtureCatalogError(f"{name} must be non-empty text")
+    return value
+
+
+def _fixture_sha256(name: str, value: object) -> str:
+    digest = _fixture_text(name, value)
+    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        raise FixtureCatalogError(f"{name} must be a lowercase SHA-256 digest")
+    return digest
+
+
+def _reject_duplicate_fixture_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise FixtureCatalogError(f"duplicate fixture-catalog key: {key!r}")
+        result[key] = value
+    return result
+
+
+def _fixture_manifest_root(entries: tuple["FixtureSpec", ...]) -> str:
+    payload = json.dumps(
+        [entry.to_wire() for entry in entries],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureSpec:
+    """One explicit, repository-relative test fixture declaration."""
+
+    fixture_id: str
+    purpose: str
+    relative_path: str
+    sha256: str
+    byte_length: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", _fixture_text("fixture_id", self.fixture_id))
+        object.__setattr__(self, "purpose", _fixture_text("purpose", self.purpose))
+        relative_path = _fixture_text("relative_path", self.relative_path)
+        if "\\" in relative_path:
+            raise FixtureCatalogError("relative_path must use forward slashes")
+        path = Path(relative_path)
+        if path.is_absolute() or ".." in path.parts or not path.parts:
+            raise FixtureCatalogError(f"relative_path must stay below the catalog root: {relative_path!r}")
+        object.__setattr__(self, "relative_path", relative_path)
+        object.__setattr__(self, "sha256", _fixture_sha256("sha256", self.sha256))
+        if type(self.byte_length) is not int or self.byte_length < 0:
+            raise FixtureCatalogError("byte_length must be a non-negative integer")
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "fixture_id": self.fixture_id,
+            "purpose": self.purpose,
+            "relative_path": self.relative_path,
+            "sha256": self.sha256,
+            "byte_length": self.byte_length,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureResolution:
+    """The non-authoritative result of checking one declared fixture."""
+
+    fixture_id: str
+    status: FixtureResolutionStatus
+    path: Path | None
+    expected_sha256: str | None
+    actual_sha256: str | None
+    expected_length: int | None
+    actual_length: int | None
+    reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", _fixture_text("fixture_id", self.fixture_id))
+        if type(self.status) is not FixtureResolutionStatus:
+            raise TypeError("status must be FixtureResolutionStatus")
+        if self.path is not None and not isinstance(self.path, Path):
+            raise TypeError("path must be Path or None")
+        if type(self.reason) is not str or not self.reason.strip():
+            raise FixtureCatalogError("reason must be non-empty text")
+        for name in ("expected_sha256", "actual_sha256"):
+            value = getattr(self, name)
+            if value is not None:
+                _fixture_sha256(name, value)
+        for name in ("expected_length", "actual_length"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise FixtureCatalogError(f"{name} must be a non-negative integer or None")
+
+    @property
+    def available(self) -> bool:
+        return self.status is FixtureResolutionStatus.AVAILABLE
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureCatalog:
+    """An explicit test-only catalog; it never scans ambient directories."""
+
+    root: Path
+    catalog_id: str
+    entries: tuple[FixtureSpec, ...]
+    entry_manifest_root: str
+    schema: str = FIXTURE_CATALOG_SCHEMA
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.root, Path):
+            raise TypeError("root must be Path")
+        object.__setattr__(self, "catalog_id", _fixture_text("catalog_id", self.catalog_id))
+        if self.schema != FIXTURE_CATALOG_SCHEMA:
+            raise FixtureCatalogError(f"unsupported fixture catalog schema: {self.schema!r}")
+        if type(self.entries) is not tuple or not all(type(entry) is FixtureSpec for entry in self.entries):
+            raise TypeError("entries must be a tuple of FixtureSpec values")
+        ids = [entry.fixture_id for entry in self.entries]
+        paths = [entry.relative_path for entry in self.entries]
+        if len(ids) != len(set(ids)):
+            raise FixtureCatalogError("fixture catalog contains duplicate fixture_id values")
+        if len(paths) != len(set(paths)):
+            raise FixtureCatalogError("fixture catalog contains duplicate relative_path values")
+        expected_root = _fixture_manifest_root(tuple(sorted(self.entries, key=lambda entry: entry.fixture_id)))
+        if self.entry_manifest_root != expected_root:
+            raise FixtureCatalogError("fixture catalog entry_manifest_root does not match entries")
+
+    @classmethod
+    def from_entries(
+        cls,
+        root: Path,
+        *,
+        catalog_id: str,
+        entries: tuple[FixtureSpec, ...],
+    ) -> "FixtureCatalog":
+        """Build an explicit catalog for a temporary, test-owned root."""
+
+        if not isinstance(root, Path):
+            raise TypeError("root must be Path")
+        normalized = tuple(sorted(entries, key=lambda entry: entry.fixture_id))
+        return cls(
+            root=root.resolve(strict=True),
+            catalog_id=catalog_id,
+            entries=normalized,
+            entry_manifest_root=_fixture_manifest_root(normalized),
+        )
+
+    @classmethod
+    def from_file(cls, manifest_path: Path, *, root: Path) -> "FixtureCatalog":
+        if not isinstance(manifest_path, Path) or not isinstance(root, Path):
+            raise TypeError("manifest_path and root must be Path")
+        try:
+            root_resolved = root.resolve(strict=True)
+            raw = manifest_path.read_bytes()
+        except OSError as exc:
+            raise FixtureCatalogError(f"fixture catalog is unavailable: {manifest_path}") from exc
+        try:
+            decoded = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_fixture_keys)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise FixtureCatalogError("fixture catalog is not valid UTF-8 JSON") from exc
+        if type(decoded) is not dict:
+            raise FixtureCatalogError("fixture catalog must be a JSON object")
+        expected_keys = {"schema", "catalog_id", "entry_manifest_root", "entries"}
+        if set(decoded) != expected_keys:
+            raise FixtureCatalogError("fixture catalog fields do not match schema")
+        entries_raw = decoded["entries"]
+        if type(entries_raw) is not list:
+            raise FixtureCatalogError("fixture catalog entries must be a list")
+        entries: list[FixtureSpec] = []
+        for row in entries_raw:
+            if type(row) is not dict or set(row) != {
+                "fixture_id", "purpose", "relative_path", "sha256", "byte_length"
+            }:
+                raise FixtureCatalogError("fixture catalog entry has the wrong shape")
+            entries.append(
+                FixtureSpec(
+                    fixture_id=row["fixture_id"],
+                    purpose=row["purpose"],
+                    relative_path=row["relative_path"],
+                    sha256=row["sha256"],
+                    byte_length=row["byte_length"],
+                )
+            )
+        try:
+            catalog = cls(
+                root=root_resolved,
+                catalog_id=_fixture_text("catalog_id", decoded["catalog_id"]),
+                entries=tuple(sorted(entries, key=lambda entry: entry.fixture_id)),
+                entry_manifest_root=_fixture_sha256("entry_manifest_root", decoded["entry_manifest_root"]),
+                schema=_fixture_text("schema", decoded["schema"]),
+            )
+        except (TypeError, ValueError) as exc:
+            if isinstance(exc, FixtureCatalogError):
+                raise
+            raise FixtureCatalogError("fixture catalog contains invalid fields") from exc
+        return catalog
+
+    def resolve(self, fixture_id: str) -> FixtureResolution:
+        fixture_id = _fixture_text("fixture_id", fixture_id)
+        spec = next((entry for entry in self.entries if entry.fixture_id == fixture_id), None)
+        if spec is None:
+            return FixtureResolution(
+                fixture_id=fixture_id,
+                status=FixtureResolutionStatus.UNAVAILABLE,
+                path=None,
+                expected_sha256=None,
+                actual_sha256=None,
+                expected_length=None,
+                actual_length=None,
+                reason="FIXTURE_ID_NOT_DECLARED",
+            )
+        candidate = self.root / spec.relative_path
+        try:
+            resolved = candidate.resolve(strict=False)
+            resolved.relative_to(self.root)
+        except (OSError, ValueError):
+            return FixtureResolution(
+                fixture_id=fixture_id,
+                status=FixtureResolutionStatus.MISMATCH,
+                path=None,
+                expected_sha256=spec.sha256,
+                actual_sha256=None,
+                expected_length=spec.byte_length,
+                actual_length=None,
+                reason="FIXTURE_PATH_ESCAPES_ROOT",
+            )
+        if not resolved.exists():
+            return FixtureResolution(
+                fixture_id=fixture_id,
+                status=FixtureResolutionStatus.UNAVAILABLE,
+                path=resolved,
+                expected_sha256=spec.sha256,
+                actual_sha256=None,
+                expected_length=spec.byte_length,
+                actual_length=None,
+                reason="FIXTURE_CONTENT_UNAVAILABLE",
+            )
+        if not resolved.is_file():
+            return FixtureResolution(
+                fixture_id=fixture_id,
+                status=FixtureResolutionStatus.MISMATCH,
+                path=resolved,
+                expected_sha256=spec.sha256,
+                actual_sha256=None,
+                expected_length=spec.byte_length,
+                actual_length=None,
+                reason="FIXTURE_PATH_NOT_REGULAR_FILE",
+            )
+        try:
+            payload = resolved.read_bytes()
+        except OSError:
+            return FixtureResolution(
+                fixture_id=fixture_id,
+                status=FixtureResolutionStatus.UNAVAILABLE,
+                path=resolved,
+                expected_sha256=spec.sha256,
+                actual_sha256=None,
+                expected_length=spec.byte_length,
+                actual_length=None,
+                reason="FIXTURE_CONTENT_UNAVAILABLE",
+            )
+        actual_sha256 = hashlib.sha256(payload).hexdigest()
+        actual_length = len(payload)
+        status = (
+            FixtureResolutionStatus.AVAILABLE
+            if actual_sha256 == spec.sha256 and actual_length == spec.byte_length
+            else FixtureResolutionStatus.MISMATCH
+        )
+        return FixtureResolution(
+            fixture_id=fixture_id,
+            status=status,
+            path=resolved,
+            expected_sha256=spec.sha256,
+            actual_sha256=actual_sha256,
+            expected_length=spec.byte_length,
+            actual_length=actual_length,
+            reason="FIXTURE_CONTENT_MATCH" if status is FixtureResolutionStatus.AVAILABLE else "FIXTURE_CONTENT_MISMATCH",
+        )
 
 
 @contextmanager

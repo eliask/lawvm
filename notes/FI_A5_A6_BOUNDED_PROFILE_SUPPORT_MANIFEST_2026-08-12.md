@@ -73,7 +73,7 @@ terminals and prove text/IR/timeline/receipt/finding noninterference.
 ## Availability and limits
 
 `data/finlex.farchive` is a readable symlink in this worktree to the canonical
-archive at `LOCAL_PATH`. The
+archive at `data/finlex.farchive` under the configured canonical data root. The
 archive-backed direct source-anchor recheck therefore ran successfully; the
 manifest records the symlink-resolved canonical path so a future clean-head
 recheck does not confuse a worktree-relative path with archive absence.

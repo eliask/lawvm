@@ -153,9 +153,7 @@ def prepare_uncovered_body_recovery(
     # Context extraction is a raw-text/evidence preparation step for the
     # sequential candidate runner.  If coverage produced no actionable
     # candidates, the runner cannot consult any of its fields; keep the typed
-    # empty carrier and avoid lexing/parsing the preamble on this dead lane.
-    # Candidate-bearing preparations retain the incumbent context owner and
-    # all of its findings/guards unchanged.
+    # empty carrier and avoid lexing the preamble on that dead lane.
     if cov_report.supplemental_candidates:
         context = source_model.build_uncovered_recovery_context(
             ops=ops,

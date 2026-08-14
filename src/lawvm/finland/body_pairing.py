@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any, List, Literal, Optional, Union
+from typing import List, Literal, Optional, Union
 
 import lxml.etree as etree
 
@@ -52,6 +52,7 @@ from lawvm.core.clause_ast import (
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
@@ -275,21 +276,17 @@ def build_observed_body_inventory_with_wrapper_facts(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
-    include_section_source_text: bool = True,
     _body_view: etree._Element | None = None,
-) -> ObservedBodyInventoryWithWrapperFacts:
+) -> List[ObservedBodyUnit]:
     """Extract all operative body units from amendment XML.
 
     Enumerates all sections and chapters in the amendment body,
     producing a typed inventory.  Similar to extract_body_coverage
     but producing ObservedBodyUnit objects with explicit chapter
-    context.  Section text is always retained because the source-model
-    section-text witness owns fixed-term payload checks.  Callers that only
-    need structural labels may set ``include_section_source_text=False``;
-    this produces a structure-only projection with no source prose.  The
-    older ``include_non_section_source_text`` switch still controls part and
-    chapter text when section text is enabled, and the defaults keep the
-    public inventory payload unchanged.
+    context. Section text remains available for source-text witnesses; callers
+    that only need structural labels may disable non-section text materialization.
+    The private ``_body_view`` accepts an already-cloned orphan projection
+    owned by ``AmendmentSourceModel`` and avoids cloning it again.
     """
     body = (
         _body_view
@@ -299,15 +296,7 @@ def build_observed_body_inventory_with_wrapper_facts(
         else muutos_tree.find(".//{*}body")
     )
     if body is None:
-        return ObservedBodyInventoryWithWrapperFacts(
-            inventory=(),
-            wrapper_facts=ObservedBodyWrapperFacts(
-                section_scopes_by_label={},
-                section_parts_by_label={},
-                section_chapters_by_label={},
-                section_chapters_by_label_part={},
-            ),
-        )
+        return []
     if _body_view is None:
         body = _body_with_orphan_subsections_attached(body)
 
@@ -347,8 +336,7 @@ def build_observed_body_inventory_with_wrapper_facts(
                 source_tag=_localname(xml_element),
                 source_text=(
                     _direct_text(xml_element)
-                    if include_section_source_text
-                    and (include_non_section_source_text or kind == "section")
+                    if include_non_section_source_text or kind == "section"
                     else ""
                 ),
             )
@@ -1464,7 +1452,7 @@ class AmendmentPairingResult:
     def has_anomalies(self) -> bool:
         return bool(self.findings) or self.repeal_blocked > 0
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "statute_id": self.statute_id,
             "amendment_id": self.amendment_id,

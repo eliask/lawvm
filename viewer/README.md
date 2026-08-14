@@ -6,8 +6,8 @@ Two zero-build, vanilla-JS browser viewers ship here:
   that reads a LawVM **substrate pack** (the latest plain-JSONL format) directly
   and renders the proof-graded relation graph + cross-work transclusion. See
   [Pack-native relation-graph viewer](#pack-native-relation-graph-viewer) below.
-* **`statute-timeline.html`** — the certified-transition-graph timeline viewer
-  (SQLite export), documented in the rest of this file.
+* **`statute-timeline.html`** — the engine-verified transition-graph timeline
+  viewer (SQLite export), documented in the rest of this file.
 
 ---
 
@@ -137,8 +137,9 @@ script first. Not wired into `ci.sh` (needs Playwright).
 
 # LawVM statute-timeline viewer
 
-Zero-build, vanilla-JS browser viewer for a LawVM **certified transition graph**
-export (SQLite, schema `transition-graph.v1`), any jurisdiction. Reconstructs
+Zero-build, vanilla-JS browser viewer for a LawVM **engine-verified transition
+graph** export (SQLite, schema `transition-graph.v1`), at the export's declared
+checker level and for any jurisdiction. Reconstructs
 the point-in-time text of a statute at any change-date, shows what each
 amending act did and why each provision reads the way it does, and self-verifies
 the reconstruction against the engine's own checkpoint hashes.
@@ -442,7 +443,7 @@ on that date in the viewer.
 
 Exports use separate worker processes because source/replay caches can retain
 large trees. `--workers` defaults to two and is admitted against both
-`--memory-budget-mib` (8 GiB) and `--worker-memory-mib` (4 GiB); the scheduler
+`--memory-budget-mib` (4 GiB) and `--worker-memory-mib` (768 MiB); the scheduler
 keeps at most two batches per worker resident. Workers are recycled after one
 export by default (`--max-tasks-per-worker`) so a long corpus run cannot grow a
 single process's cache without bound. Lower the per-worker reservation or use
@@ -573,16 +574,16 @@ rendered as a **unified tracked-changes view**. Below a similarity threshold
 is room) instead of word-level confetti. Oversized diffs degrade loudly, never
 silently.
 
-## Certification vs derived localization
+## Checker level vs derived localization
 
-Transitions are certified at the export's covering-frontier granularity
+Transitions are checked at the export's covering-frontier granularity
 (`meta.certification_granularity`; the bundled 301/2004 export is
 chapter-grained — finer tilings lose chapter/section heading scaffolding from
-the covering blobs, so chapter certification + derived localization is the
+the covering blobs, so chapter-level checking plus derived localization is the
 current sweet spot). Everything finer-grained the viewer shows — per-§/momentti
 version trails, change badges, lifecycle strips, ghost tombstones, localized
-diffs — is **derived in the browser by comparing the certified folds**, and the
-history panel says so in plain language. The engine remains the only authority;
+diffs — is **derived in the browser by comparing the engine-verified folds**, and
+the history panel says so in plain language. The engine remains the only authority;
 the browser never resolves legal targets or interprets amendment language.
 `expires_date` rows are unsupported and trigger a loud visible error rather
 than a silent (and legally wrong) deletion — reversion must arrive as explicit

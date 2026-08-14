@@ -44,8 +44,6 @@ def test_parse_public_act_citation_memo_preserves_positive_and_negative_shapes()
             "54",
         )
         assert parse_public_act_citation("Unusual instrument without public Act number") is None
-        # A matched title/year pair is required; a near miss remains an
-        # explicit negative result and must not be normalized into a work id.
         assert parse_public_act_citation("Example Act 2025 (2024 No 54)") is None
         info = parse_public_act_citation.cache_info()
         assert info.maxsize == 131072

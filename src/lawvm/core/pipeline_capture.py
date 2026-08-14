@@ -36,7 +36,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional, cast
+from typing import Any, Optional, TypedDict, cast
 
 
 @dataclass
@@ -75,6 +75,19 @@ class AmendmentCapture:
     # Metadata
     effective_date: str = ""
     source_title: str = ""
+
+
+class CaptureStats(TypedDict):
+    """Fixed observation counters returned by :meth:`CaptureStore.stats`.
+
+    The capture store is a debugging/projection surface, but its two counters
+    are a stable shape.  Keeping that shape explicit prevents a generic
+    ``dict[str, Any]`` from crossing the store boundary without changing the
+    established mapping API used by tooling.
+    """
+
+    total_amendments: int
+    statutes: int
 
 
 PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID = "pipeline_capture.json.shape"
@@ -314,7 +327,7 @@ class CaptureStore:
             "SELECT DISTINCT statute_id FROM pipeline_captures ORDER BY statute_id"
         ).fetchall()]
 
-    def stats(self) -> dict[str, Any]:
+    def stats(self) -> CaptureStats:
         total = self._conn.execute("SELECT COUNT(*) FROM pipeline_captures").fetchone()[0]
         statutes = self._conn.execute("SELECT COUNT(DISTINCT statute_id) FROM pipeline_captures").fetchone()[0]
         return {"total_amendments": total, "statutes": statutes}

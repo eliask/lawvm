@@ -25,6 +25,8 @@ from datetime import date
 from enum import Enum
 from typing import Optional, Tuple
 
+from lawvm.contracts import WireValue
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -232,7 +234,7 @@ class LifecycleActorObservation:
 # ---------------------------------------------------------------------------
 
 
-def actor_mention_to_row(mention: ActorMention) -> dict[str, object]:
+def actor_mention_to_row(mention: ActorMention) -> dict[str, WireValue]:
     """Serialize an ActorMention to a flat dict for Parquet/JSONL output.
 
     Column names are stable per the brief's schema spec

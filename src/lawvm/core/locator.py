@@ -23,11 +23,9 @@ Each jurisdiction registers a SectionResolver implementation. Callers
 look it up by jurisdiction code.
 """
 from __future__ import annotations
-from typing_extensions import override
-
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, override
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,10 @@
+{
+  "api_version": "v1",
+  "fixture_id": "api.synthetic_release",
+  "jurisdiction": "fi",
+  "language": "fi",
+  "release_id": "dev",
+  "schema": "lawvm.api.fixture.v1",
+  "transition_schema": "transition-graph.v1",
+  "work_id": "9/2023"
+}

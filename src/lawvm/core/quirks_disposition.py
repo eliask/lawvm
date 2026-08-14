@@ -82,7 +82,18 @@ class UnregisteredQuirksDisposition(ValueError):
         )
 
 
-def coerce_quirks_disposition(value: object) -> QuirksDisposition:
+class InvalidQuirksDispositionType(TypeError):
+    """A stored quirks value is not a string or registered enum member."""
+
+    def __init__(self, value: object) -> None:
+        self.value_type = type(value).__name__
+        super().__init__(
+            "quirks_disposition must be a string or QuirksDisposition; "
+            f"got {self.value_type}"
+        )
+
+
+def coerce_quirks_disposition(value: str | QuirksDisposition) -> QuirksDisposition:
     """Coerce a stored/loaded string to a ``QuirksDisposition``, failing loud.
 
     Used at consumer boundaries where the value re-enters from an untyped
@@ -91,14 +102,17 @@ def coerce_quirks_disposition(value: object) -> QuirksDisposition:
     """
     if isinstance(value, QuirksDisposition):
         return value
+    if not isinstance(value, str):
+        raise InvalidQuirksDispositionType(value)
     try:
-        return QuirksDisposition(str(value))
+        return QuirksDisposition(value)
     except ValueError as exc:
-        raise UnregisteredQuirksDisposition(str(value)) from exc
+        raise UnregisteredQuirksDisposition(value) from exc
 
 
 __all__ = [
     "QuirksDisposition",
     "UnregisteredQuirksDisposition",
+    "InvalidQuirksDispositionType",
     "coerce_quirks_disposition",
 ]

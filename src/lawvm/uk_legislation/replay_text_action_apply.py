@@ -6,10 +6,19 @@ import re
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any, Optional
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec
+from lawvm.core.ir import (
+    IRNode,
+    IRNodeKind,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    StructuralAction,
+    TextPatchSpec,
+)
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
@@ -17,6 +26,8 @@ from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _CROSSHEADING_BEFORE_ANCHOR_TEXT_PATCH_RULE,
     UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
+    UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID,
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
     _heading_facet_carrier_for_target,
 )
 from lawvm.uk_legislation.provenance_notes import (
@@ -65,19 +76,47 @@ from lawvm.uk_legislation.text_matching import (
     _rotated_trailing_comma_omission_match,
     _text_patch_pattern,
     _text_match_has_word_punctuation_elision_candidate,
+    _unique_quote_shape_normalized_match,
     _unique_whitespace_elision_match,
 )
 from lawvm.uk_legislation.text_rewrite_fragments import (
     _fragment_substitution,
+    _text_rewrite_rule_ids_for_op,
 )
 from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.replay_state import ParentIndexEntry
+
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID = (
+    "uk_replay_definition_entry_flat_target_recovered"
+)
+UK_REPLAY_TEXT_MATCH_QUOTE_SHAPE_NORMALIZED_RULE_ID = (
+    "uk_replay_text_match_quote_shape_normalized"
+)
+_UK_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID = (
+    "uk_effect_schedule_terminology_table_word_substitution"
+)
+
+
+def _text_patch_target_key(target: LegalAddress) -> str:
+    """Return the identity-bearing key for per-target text-patch accounting.
+
+    ``LegalAddress.__str__`` is a display form: it intentionally omits sparse
+    duplicate-occurrence ordinals.  Using it as the side-channel map key lets
+    a patch against the first ``section:1`` occurrence make a later patch
+    against the second occurrence look like a same-target preimage chain.  The
+    identity token preserves the address root and every ordinal without
+    changing the public diagnostic display.
+    """
+
+    return legal_address_identity_token(target)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +169,11 @@ class UKReplayTextActionApplyMixin:
             node: IRNode,
         ) -> TreePath | None: ...
 
+        def _find_parent_tuple_for_node(
+            self,
+            target_node: IRNode,
+        ) -> ParentIndexEntry: ...
+
         def _declare_uk_recovery_path(
             self,
             path: TreePath,
@@ -168,6 +212,7 @@ class UKReplayTextActionApplyMixin:
             *,
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
+            allow_flat_definition_entry_parent: bool = False,
             recovery_rule_ids_out: Optional[list[str]] = None,
         ) -> tuple[IRNode, bool]: ...
 
@@ -621,10 +666,83 @@ class UKReplayTextActionApplyMixin:
             op,
             tuple(replaced_snapshot_nodes),
         )
-        target_key = str(target)
+        target_key = _text_patch_target_key(target)
         if target_key:
             self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
         self._record_invariant_violations(op)
+
+    def _crossheading_sibling_carrier_for_target(
+        self,
+        target: LegalAddress,
+        node: IRNode,
+        parent: IRNode | None,
+    ) -> IRNode | None:
+        """Recover the source-owned structural cross-heading sibling.
+
+        Structural cross-heading insertion is deliberately a sibling of the
+        named section, either directly or immediately before a transparent
+        ``p1group``/``pgroup`` wrapper. A later ``cross-heading before section``
+        text patch therefore cannot use the ordinary parent-heading carrier:
+        that carrier is the section itself (or its local heading child). This
+        helper follows the already resolved node identity and admits only the
+        immediately preceding sibling carrying the structural insertion rule
+        and the same typed target kind/label. It never searches by text or
+        broadens to another cross-heading.
+        """
+        if target.special is not FacetKind.HEADING or parent is None:
+            return None
+        if not target.path:
+            return None
+        target_kind = str(_addr_leaf_kind(target) or "").casefold()
+        target_label = str(target.path[-1][1]).strip().strip("()").casefold()
+
+        def _matching_candidate(candidate: IRNode | None) -> IRNode | None:
+            if candidate is None:
+                return None
+            candidate_kind = str(
+                candidate.kind.value
+                if isinstance(candidate.kind, IRNodeKind)
+                else candidate.kind
+            ).casefold()
+            if candidate_kind != "crossheading" or not candidate.text:
+                return None
+            attrs = candidate.attrs
+            if str(attrs.get("source_rule_id") or "") != UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID:
+                return None
+            candidate_target_kind = str(attrs.get("target_kind") or "").casefold()
+            candidate_target_label = str(attrs.get("target_label") or "").strip().strip("()").casefold()
+            if (
+                candidate_target_kind != target_kind
+                or candidate_target_label != target_label
+            ):
+                return None
+            return candidate
+
+        # First admit the ordinary direct sibling slot (the named target and
+        # the structural cross-heading are siblings under the same parent).
+        try:
+            node_index = parent.children.index(node)
+        except ValueError:
+            node_index = -1
+        if node_index > 0:
+            direct_candidate = _matching_candidate(parent.children[node_index - 1])
+            if direct_candidate is not None:
+                return direct_candidate
+
+        # CLML may instead place the named target below a transparent
+        # p1group/pgroup while the cross-heading is immediately before that
+        # wrapper.  Follow the exact wrapper identity for this second lane.
+        parent_kind = str(
+            parent.kind.value if isinstance(parent.kind, IRNodeKind) else parent.kind
+        ).casefold()
+        if parent_kind not in {"p1group", "pgroup"}:
+            return None
+        parent_entry = self._find_parent_tuple_for_node(parent)
+        wrapper_parent = parent_entry.parent
+        wrapper_index = parent_entry.index
+        if wrapper_parent is None or wrapper_index is None or wrapper_index <= 0:
+            return None
+        return _matching_candidate(wrapper_parent.children[wrapper_index - 1])
 
     def _apply_text_action_op(
         self,
@@ -671,12 +789,47 @@ class UKReplayTextActionApplyMixin:
                 }
                 for note in (op.provenance_tags or ())
             )
-            heading_carrier = _heading_facet_carrier_for_target(
+            sibling_carrier = (
+                self._crossheading_sibling_carrier_for_target(target, node, parent)
+                if allow_crossheading_parent
+                else None
+            )
+            heading_carrier = sibling_carrier or _heading_facet_carrier_for_target(
                 target,
                 node,
                 parent,
                 allow_crossheading_parent=allow_crossheading_parent,
             )
+            if sibling_carrier is not None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID,
+                    message=(
+                        "UK replay recovered the source-owned structural "
+                        "cross-heading sibling for a before-anchor heading "
+                        "text patch."
+                    ),
+                    op=op,
+                    detail=_text_patch_detail(
+                        op,
+                        target,
+                        text_patch,
+                        replacement,
+                        blocking=False,
+                        strict_disposition="record",
+                        quirks_disposition=QuirksDisposition.APPLY,
+                        family="target_resolution_recovery",
+                        recovery_rule_id=(
+                            UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID
+                        ),
+                        source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                        carrier_path=self._cached_node_tree_path(sibling_carrier),
+                        target_parent_path=self._cached_node_tree_path(parent)
+                        if parent is not None
+                        else None,
+                        placement_mode="immediately_preceding_structural_crossheading_sibling",
+                    ),
+                )
             heading_carrier_path = (
                 self._cached_node_tree_path(heading_carrier)
                 if heading_carrier is not None
@@ -719,7 +872,7 @@ class UKReplayTextActionApplyMixin:
                     replacement,
                 )
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -886,7 +1039,7 @@ class UKReplayTextActionApplyMixin:
                             family="source_table_elaboration",
                         ),
                     )
-                    target_key = str(target)
+                    target_key = _text_patch_target_key(target)
                     if target_key:
                         self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                     self._record_invariant_violations(op)
@@ -1112,7 +1265,7 @@ class UKReplayTextActionApplyMixin:
                                 op,
                                 target,
                                 family="target_resolution_recovery",
-                                recovery_target=str(target),
+                                recovery_target=_text_patch_target_key(target),
                                 source_shape="explicit_table_selector_storage_table",
                                 physical_target_path="/".join(
                                     f"{kind}:{label}"
@@ -1205,12 +1358,71 @@ class UKReplayTextActionApplyMixin:
                     recovery_rule_ids_out=recovery_rule_ids,
                 )
             else:
+                source_marked_flat_definition_parent = (
+                    text_patch.selector.match_text.startswith(
+                        "TEXT_DEFINITION_ENTRY_"
+                    )
+                    and bool(node.children)
+                    and str(
+                        node.attrs.get("source_definition_list_class") or ""
+                    ).casefold()
+                    == "definition"
+                    and bool(target.path)
+                    and str(target.path[-1][0]).casefold()
+                    in {"section", "subsection"}
+                )
+                allow_flat_definition_entry_parent = (
+                    (
+                        text_patch.selector.match_text.startswith(
+                            "TEXT_BEFORE_DEFINITION_"
+                        )
+                        and len(target.path) >= 2
+                        and str(target.path[-1][0]).casefold() == "schedule_entry"
+                        and str(
+                            node.kind.value
+                            if isinstance(node.kind, IRNodeKind)
+                            else node.kind
+                        ).casefold()
+                        == "schedule"
+                        and str(target.root or "").casefold()
+                        == UK_SUPPLEMENTS_ROOT.casefold()
+                    )
+                    or source_marked_flat_definition_parent
+                )
+                if source_marked_flat_definition_parent:
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID,
+                        message=(
+                            "UK replay recovered a source-named definition entry "
+                            "against its explicit source-marked flat definition "
+                            "parent; the typed selector still proves one live "
+                            "definition preimage."
+                        ),
+                        op=op,
+                        detail={
+                            **uk_replay_recovery_action_target_detail(
+                                op,
+                                target,
+                                family="target_resolution_recovery",
+                                recovery_target=legal_address_identity_token(target),
+                                source_shape="flat_definition_list_parent",
+                            ),
+                            "source_definition_term": text_patch.selector.match_text[
+                                len("TEXT_DEFINITION_ENTRY_") :
+                            ].strip(),
+                            "selector": text_patch.selector.match_text,
+                            "strict_disposition": "record",
+                            "quirks_disposition": QuirksDisposition.APPLY,
+                        },
+                    )
                 node, applied = self._apply_text_replace_on_subtree(
                     node,
                     text_patch.selector.match_text,
                     replacement,
                     text_patch.selector.occurrence,
                     text_patch.selector.end_occurrence,
+                    allow_flat_definition_entry_parent=allow_flat_definition_entry_parent,
                     recovery_rule_ids_out=recovery_rule_ids,
                 )
             applied_match = text_patch.selector.match_text
@@ -1384,6 +1596,64 @@ class UKReplayTextActionApplyMixin:
                         )
             if (
                 not applied
+                and _UK_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID
+                in _text_rewrite_rule_ids_for_op(op)
+                and text_patch.kind in {TextPatchKindEnum.REPLACE, TextPatchKindEnum.DELETE}
+            ):
+                quote_root = heading_carrier if heading_carrier is not None else node
+                quote_candidate = _unique_quote_shape_normalized_match(
+                    quote_root,
+                    text_patch.selector.match_text,
+                    text_patch.selector.occurrence,
+                    text_patch.selector.end_occurrence,
+                )
+                if quote_candidate is not None:
+                    candidate_node = quote_candidate.node
+                    candidate_text = candidate_node.text or ""
+                    rebuilt_candidate = dc_replace(
+                        candidate_node,
+                        text=(
+                            f"{candidate_text[:quote_candidate.match.start()]}"
+                            f"{replacement}"
+                            f"{candidate_text[quote_candidate.match.end():]}"
+                        ),
+                    )
+                    rebuilt_root = self._replace_descendant_at_path(
+                        quote_root,
+                        quote_candidate.path,
+                        rebuilt_candidate,
+                    )
+                    if self._replace_node_in_statute(quote_root, rebuilt_root):
+                        if heading_carrier is not None:
+                            heading_carrier = rebuilt_root
+                        else:
+                            node = rebuilt_root
+                        applied = True
+                        applied_match = quote_candidate.actual_text
+                        applied_rule_id = UK_REPLAY_TEXT_MATCH_QUOTE_SHAPE_NORMALIZED_RULE_ID
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind=applied_rule_id,
+                            message=(
+                                "UK replay applied a terminology-table text patch "
+                                "after proving a unique source selector whose only "
+                                "surface drift was straight versus curly quotes."
+                            ),
+                            op=op,
+                            detail=_text_patch_detail(
+                                op,
+                                target,
+                                text_patch,
+                                replacement,
+                                blocking=False,
+                                applied_match=applied_match,
+                                family="text_match_recovery",
+                                source_shape="terminology_table_quote_shape_preimage",
+                                strict_disposition="record",
+                            ),
+                        )
+            if (
+                not applied
                 and text_patch.kind is TextPatchKindEnum.REPLACE
                 and bool(replacement)
             ):
@@ -1428,10 +1698,14 @@ class UKReplayTextActionApplyMixin:
                             family="text_match_recovery",
                             source_shape="numeric_list_trailing_comma_before_conjunction",
                             prior_same_target_text_patch_op_ids=tuple(
-                                self._applied_text_patch_targets.get(str(target), ())
+                                self._applied_text_patch_targets.get(
+                                    _text_patch_target_key(target), ()
+                                )
                             ),
                             prior_same_target_text_patch_count=len(
-                                self._applied_text_patch_targets.get(str(target), ())
+                                self._applied_text_patch_targets.get(
+                                    _text_patch_target_key(target), ()
+                                )
                             ),
                         ),
                     )
@@ -1567,7 +1841,7 @@ class UKReplayTextActionApplyMixin:
                             op,
                             target,
                             family="target_resolution_recovery",
-                            recovery_target=str(target),
+                            recovery_target=_text_patch_target_key(target),
                             source_shape="explicit_target_schedule_p1group_wrapper",
                             physical_target_path="/".join(
                                 f"{kind}:{label}" for kind, label in target_carrier_path
@@ -1600,7 +1874,7 @@ class UKReplayTextActionApplyMixin:
                             op,
                             target,
                             family="target_resolution_recovery",
-                            recovery_target=str(target),
+                            recovery_target=_text_patch_target_key(target),
                             source_shape=(
                                 "explicit_target_schedule_label_normalized_text_path"
                             ),
@@ -1712,7 +1986,7 @@ class UKReplayTextActionApplyMixin:
                                         op,
                                         target,
                                         family="target_resolution_recovery",
-                                        recovery_target=str(target),
+                                        recovery_target=_text_patch_target_key(target),
                                         source_shape=source_shape,
                                         physical_target_path="/".join(
                                             f"{kind}:{label}"
@@ -1729,7 +2003,7 @@ class UKReplayTextActionApplyMixin:
                 )
                 if applied_rule_id:
                     self._log(f"  EXECUTOR: text_replace recovery rule: {applied_rule_id}")
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1743,7 +2017,9 @@ class UKReplayTextActionApplyMixin:
                     text_patch=text_patch,
                     replacement=replacement,
                     prior_same_target_text_patch_count=len(
-                        self._applied_text_patch_targets.get(str(target), ())
+                        self._applied_text_patch_targets.get(
+                            _text_patch_target_key(target), ()
+                        )
                     ),
                 )
                 self._log(
@@ -1761,10 +2037,14 @@ class UKReplayTextActionApplyMixin:
                         replacement,
                         blocking=text_miss.blocking,
                         prior_same_target_text_patch_op_ids=tuple(
-                            self._applied_text_patch_targets.get(str(target), ())
+                            self._applied_text_patch_targets.get(
+                                _text_patch_target_key(target), ()
+                            )
                         ),
                         prior_same_target_text_patch_count=len(
-                            self._applied_text_patch_targets.get(str(target), ())
+                            self._applied_text_patch_targets.get(
+                                _text_patch_target_key(target), ()
+                            )
                         ),
                         target_container=_addr_container(target),
                         target_granularity=_addr_leaf_kind(target) or "",
@@ -1776,7 +2056,7 @@ class UKReplayTextActionApplyMixin:
         else:
             self._log(f"  EXECUTOR: WARN text_replace target not found: {op.target}")
             if self._recover_text_patch_on_empty_descendant_parent(op, target, text_patch, replacement):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1787,7 +2067,7 @@ class UKReplayTextActionApplyMixin:
                 text_patch,
                 replacement,
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1894,7 +2174,7 @@ class UKReplayTextActionApplyMixin:
                 text_patch,
                 replacement,
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)

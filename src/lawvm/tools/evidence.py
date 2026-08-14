@@ -3581,11 +3581,10 @@ def build_evidence_bundle(
             if _contingent_rules:
                 import datetime as _dt
 
-                _activation_rule_objects: list[object] = list(_contingent_rules)
                 _cert_result = _produce_certs(
                     statute_id=statute_id,
                     amendment_id="|".join(sorted(_seen_amendment_ids)),
-                    activation_rules=_activation_rule_objects,
+                    activation_rules=_contingent_rules,
                     amendment_children=_statute_amendment_children,
                     as_of=_dt.date.today(),
                 )

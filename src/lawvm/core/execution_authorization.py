@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-from typing import Any, Mapping, cast
+from typing import Any, Mapping, TypedDict, cast, final
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -32,6 +32,28 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID = "execution_authorization.string_sequence"
 EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID = "execution_authorization.boolean_flag"
+
+
+class ExecutionAuthorizationWire(TypedDict):
+    """Exact wire shape emitted by :class:`ExecutionAuthorization`.
+
+    The carrier remains a report/evidence projection, not a permission token.
+    Naming the row lets readers narrow the stable scalar/sequence fields while
+    retaining the intentionally open, canonical-JSON ``detail`` witness.
+    """
+
+    executable: bool
+    effect_execution_authorization: bool
+    authorization_status: str
+    authorization_rule_id: str
+    owner_phase: str
+    strict_disposition: str
+    quirks_disposition: str
+    validator_status: str
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +143,7 @@ class ExecutionAuthorization:
         if issues:
             raise ValueError("; ".join(issues))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> ExecutionAuthorizationWire:
         return {
             "executable": self.executable,
             "effect_execution_authorization": self.effect_execution_authorization,
@@ -682,6 +704,55 @@ class ObservationPromotedToAuthority:
     owner_phase: str = "apply"
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ObservationPromotedFindingDetail:
+    """Typed detail carrier for an evidence→authority firewall violation."""
+
+    promoted_kind: str
+    op_id: str
+    owner_phase: str
+    rule_id: str
+    roles_excluded: tuple[str, ...]
+    reason: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "promoted_kind",
+            "op_id",
+            "owner_phase",
+            "rule_id",
+            "reason",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(
+                    f"ObservationPromotedFindingDetail.{field_name} must be a string"
+                )
+            if not value:
+                raise ValueError(
+                    f"ObservationPromotedFindingDetail.{field_name} must be non-empty"
+                )
+        if type(self.roles_excluded) is not tuple or any(
+            type(role) is not str or not role for role in self.roles_excluded
+        ):
+            raise TypeError(
+                "ObservationPromotedFindingDetail.roles_excluded must be a tuple "
+                "of non-empty strings"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project onto the established violation-finding detail shape."""
+        return {
+            "promoted_kind": self.promoted_kind,
+            "op_id": self.op_id,
+            "owner_phase": self.owner_phase,
+            "rule_id": self.rule_id,
+            "roles_excluded": self.roles_excluded,
+            "reason": self.reason,
+        }
+
+
 def authority_source_set_observation_audit(
     authority_source_kinds: Iterable[str],
     *,
@@ -748,24 +819,24 @@ def observation_promoted_findings(
         # any non-registered finding kind on construction).
         if spec is None:  # pragma: no cover - defensive: registry-row present
             continue
-        detail: dict[str, Any] = {
-            "promoted_kind": promotion.promoted_kind,
-            "op_id": promotion.op_id,
-            "owner_phase": promotion.owner_phase,
-            "rule_id": EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
-            "roles_excluded": ("observation",),
-            "reason": (
+        detail = ObservationPromotedFindingDetail(
+            promoted_kind=promotion.promoted_kind,
+            op_id=promotion.op_id,
+            owner_phase=promotion.owner_phase,
+            rule_id=EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
+            roles_excluded=("observation",),
+            reason=(
                 "apply-path authority source set contained a finding whose "
                 "registry role is 'observation', breaching the §2.10 "
                 "evidence->authority firewall"
             ),
-        }
+        )
         findings.append(
             Finding(
                 kind=EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE,
                 role=VIOLATION_ROLE,
                 stage=_EVID_AUTHORITY_AUDIT_STAGE,
-                detail=detail,
+                detail=detail.to_jsonable(),
                 source_statute=promotion.op_id,
                 blocking=True,
             )
@@ -776,6 +847,7 @@ def observation_promoted_findings(
 __all__ = [
     "EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID",
     "EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE",
+    "ObservationPromotedFindingDetail",
     "ObservationPromotedToAuthority",
     "authority_source_set_observation_audit",
     "observation_promoted_findings",

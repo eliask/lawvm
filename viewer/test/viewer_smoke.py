@@ -177,6 +177,16 @@ with sync_playwright() as p:
     check("SHA-256 verification works without Web Crypto",
           fallback_digest == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
           str(fallback_digest))
+    address_marker_probe = page.evaluate(
+        """() => ({
+          compact: addrComponent({kind: 'chapter', label: '7kap', children: []}, 1),
+          spaced: addrComponent({kind: 'chapter', label: '7 kap.', children: []}, 1),
+          canonical: addrComponent({kind: 'chapter', label: '7', children: []}, 1)
+        })"""
+    )
+    check("fallback addresses strip source chapter markers",
+          address_marker_probe == {"compact": "7", "spaced": "7", "canonical": "7"},
+          str(address_marker_probe))
     source_toggle = page.locator("#expression-control")
     check("source-expression selector is separate from interface language",
           source_toggle.is_visible()

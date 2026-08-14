@@ -87,6 +87,18 @@ class PdfAlternative:
     size_bytes: int | None = None
     date: str | None = None
 
+    def __post_init__(self) -> None:
+        if type(self.url) is not str or not self.url.strip():
+            raise ValueError("PDF alternative url must be non-empty text")
+        if self.size_bytes is not None and (
+            type(self.size_bytes) is not int or self.size_bytes < 0
+        ):
+            raise ValueError("PDF alternative size_bytes must be non-negative int or None")
+        if self.date is not None and (
+            type(self.date) is not str or not self.date.strip()
+        ):
+            raise ValueError("PDF alternative date must be non-empty text or None")
+
 
 def extract_pdf_url_from_stub(stub_xml: bytes) -> PdfAlternative | None:
     """Return the PDF ``ukm:Alternative`` embedded in a UK metadata stub, or None.
@@ -224,6 +236,25 @@ class PdfAcquireReport:
     already_cached: bool = False
     error: str | None = None
 
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("PDF acquire report statute_id must be non-empty text")
+        for field_name in ("pdf_url", "lane_locator", "error"):
+            value = getattr(self, field_name)
+            if value is not None and (type(value) is not str or not value.strip()):
+                raise ValueError(
+                    f"PDF acquire report {field_name} must be non-empty text or None"
+                )
+        for field_name in ("declared_size", "fetched_bytes"):
+            value = getattr(self, field_name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(
+                    f"PDF acquire report {field_name} must be non-negative int or None"
+                )
+        for field_name in ("stored", "already_cached"):
+            if type(getattr(self, field_name)) is not bool:
+                raise TypeError(f"PDF acquire report {field_name} must be bool")
+
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
             "statute_id": self.statute_id,
@@ -244,6 +275,12 @@ class PdfSampleReport:
     """Aggregate of a sample acquisition run."""
 
     reports: list[PdfAcquireReport] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if type(self.reports) is not list:
+            raise TypeError("PDF sample report reports must be a list")
+        if any(type(report) is not PdfAcquireReport for report in self.reports):
+            raise TypeError("PDF sample report reports must contain PdfAcquireReport values")
 
     @property
     def ok(self) -> list[PdfAcquireReport]:
@@ -495,6 +532,14 @@ class PdfWorklistItem:
     alternative: PdfAlternative
     pdf_only: bool
 
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("PDF worklist statute_id must be non-empty text")
+        if type(self.alternative) is not PdfAlternative:
+            raise TypeError("PDF worklist alternative must be PdfAlternative")
+        if type(self.pdf_only) is not bool:
+            raise TypeError("PDF worklist pdf_only must be bool")
+
 
 def iter_pdf_worklist(
     archive: Any,
@@ -559,6 +604,26 @@ class PdfCrawlReport:
     total_bytes: int = 0
     remaining: int = 0
     error_reports: list[PdfAcquireReport] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "worklist_total",
+            "attempted",
+            "acquired",
+            "already_cached",
+            "errors",
+            "total_bytes",
+            "remaining",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"PDF crawl report {field_name} must be non-negative int")
+        if type(self.error_reports) is not list:
+            raise TypeError("PDF crawl report error_reports must be a list")
+        if any(type(report) is not PdfAcquireReport for report in self.error_reports):
+            raise TypeError(
+                "PDF crawl report error_reports must contain PdfAcquireReport values"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {

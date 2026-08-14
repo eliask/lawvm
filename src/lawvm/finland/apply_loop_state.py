@@ -43,6 +43,7 @@ from lawvm.finland.ops import (
     ResolvedOp,
 )
 from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
+from lawvm.finland.source_normalize import project_source_semantic_resolved_op
 from lawvm.finland.effect_lifecycle_signals import (
     EffectLifecycleOverride,
     EffectRelationSignal,
@@ -920,6 +921,11 @@ class ApplyGroupState:
         ) = None,
     ) -> None:
         """Append a processed op to the current group and record its audit."""
+        # Native XML parser-order labels are source evidence, not legal-state
+        # identity.  The source-normalization owner projects them out before a
+        # group enters timeline emission, while apply occurrences retain their
+        # original resolved-op witness separately.
+        rop = project_source_semantic_resolved_op(rop)
         self.group_rops.append(rop)
         self.member_evidence.append(
             AppliedGroupMemberEvidence(

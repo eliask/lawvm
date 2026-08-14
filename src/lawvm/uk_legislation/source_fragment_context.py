@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
@@ -107,9 +108,14 @@ def _source_parent_each_provision_substitution_candidate(text: str) -> bool:
 
 
 # BRANCH (|the words? ) replaces (?:(?:the\s+)?words?\s+)?;
-# literal spaces replace \s+ inside sub-groups.
+# literal spaces replace \s+ inside sub-groups.  The first branch is the
+# established ``In the following provisions/enactments`` production; the
+# second is the equivalent CLML drafting production ``In each of the
+# following places/provisions``.  Both are one parent-owned target-list
+# grammar and therefore share the same typed lowering rule.
 _SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RE = re.compile(
-    r"\bIn\s+the\s+following\s+(?:provisions|enactments)\b.+?\bfor "
+    r"\bIn\s+(?:the\s+following\s+(?:provisions|enactments)|"
+    r"each\s+of\s+the\s+following\s+(?:places|provisions))\b.+?\bfor "
     r"(|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] "
     r"(?:there (?:is|are|shall be) substituted|substitute) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’]",
@@ -328,7 +334,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_sibling_label": str(sibling_context_fragment.get("source_sibling_label") or ""),
                 "source_sibling_rule_id": str(sibling_context_fragment.get("source_sibling_rule_id") or ""),
                 "text_match": op_text_match,
@@ -357,7 +363,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(grouped_context_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
@@ -388,7 +394,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(grouped_after_insert_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
@@ -417,7 +423,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(parent_substitution_fragment.get("source_parent_id") or ""),
                 "text_match": str(parent_substitution_fragment.get("original") or ""),
                 "replacement": op_text_replacement,
@@ -445,7 +451,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(parent_prefix_substitution_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
@@ -473,7 +479,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(
                     parent_each_provision_after_anchor_fragment.get("source_parent_id") or ""
                 ),
@@ -510,7 +516,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(following_provisions_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
@@ -538,7 +544,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(tail_substitution_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
@@ -566,7 +572,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(
                     heading_source_parent_fragment.get("source_parent_id") or ""
                 ),
@@ -597,7 +603,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(
                     source_parent_word_range_fragment.get("source_parent_id") or ""
                 ),
@@ -632,7 +638,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(
                     source_parent_after_anchor_fragment.get("source_parent_id") or ""
                 ),
@@ -681,7 +687,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_sibling_label": str(each_other_fragment.get("source_sibling_label") or ""),
                 "source_sibling_rule_id": str(each_other_fragment.get("source_sibling_rule_id") or ""),
                 "text_match": op_text_match,
@@ -728,7 +734,7 @@ def append_source_fragment_context_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(source_parent_at_end_fragment.get("source_parent_id") or ""),
                 "source_parent_instruction": str(
                     source_parent_at_end_fragment.get("source_parent_instruction") or ""

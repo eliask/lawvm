@@ -54,6 +54,16 @@ def test_proof_surface_row_rejects_untyped_direct_metadata() -> None:
         replace(row, detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_proof_surface_wire_projection_rejects_unsupported_detail_values() -> None:
+    row = replace(_row(), detail={"unsupported": object()})
+    surface = replace(_surface(), summary={"unsupported": object()})
+
+    with pytest.raises(TypeError, match=r"ProofSurfaceRow\.detail\.unsupported"):
+        row.to_dict()
+    with pytest.raises(TypeError, match=r"ProofSurface\.summary\.unsupported"):
+        surface.to_dict()
+
+
 def test_proof_surface_row_rejects_blank_reference_entries() -> None:
     row = _row()
 

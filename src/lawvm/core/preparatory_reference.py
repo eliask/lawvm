@@ -35,6 +35,8 @@ from datetime import date
 from enum import Enum
 from typing import Optional, Tuple
 
+from lawvm.contracts import WireValue
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -288,7 +290,7 @@ class CommitteeLifecycleObservation:
 # ---------------------------------------------------------------------------
 
 
-def preparatory_reference_to_row(ref: PreparatoryReference) -> dict[str, object]:
+def preparatory_reference_to_row(ref: PreparatoryReference) -> dict[str, WireValue]:
     """Serialize a PreparatoryReference to a flat dict for Parquet/JSONL output.
 
     Column names are stable per the feature brief's schema spec

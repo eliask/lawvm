@@ -213,7 +213,7 @@ class PhaseLocalReplayGate:
             },
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.phase_local_replay_gate.v1",
             "gate_id": self.gate_id,
@@ -223,21 +223,21 @@ class PhaseLocalReplayGate:
             "frontier_ref": self.frontier_ref,
             "owner_phase": self.owner_phase,
             "authorization_rule_id": self.authorization_rule_id,
-            "required_proofs": list(self.required_proofs),
-            "satisfied_proofs": list(self.satisfied_proofs),
-            "missing_proofs": list(self.missing_proofs),
-            "blocked_proofs": list(self.blocked_proofs),
-            "forbidden_present": list(self.forbidden_present),
+            "required_proofs": cast(JsonValue, list(self.required_proofs)),
+            "satisfied_proofs": cast(JsonValue, list(self.satisfied_proofs)),
+            "missing_proofs": cast(JsonValue, list(self.missing_proofs)),
+            "blocked_proofs": cast(JsonValue, list(self.blocked_proofs)),
+            "forbidden_present": cast(JsonValue, list(self.forbidden_present)),
             "candidate_operation_family": self.candidate_operation_family,
-            "candidate_targets": list(self.candidate_targets),
+            "candidate_targets": cast(JsonValue, list(self.candidate_targets)),
             "executable": self.executable,
             "effect_execution_authorization": self.effect_execution_authorization,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
             "validator_status": self.validator_status,
             "safe_default": self.safe_default,
-            "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "forbidden_shortcuts": cast(JsonValue, list(self.forbidden_shortcuts)),
+            "detail": cast(JsonValue, _plain_jsonable(self.detail)),
         }
 
 

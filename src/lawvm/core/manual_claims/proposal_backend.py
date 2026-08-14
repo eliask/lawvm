@@ -17,7 +17,50 @@ Prompt-injection defense (adversary #1 / §14):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, Tuple
+from typing import Optional, Protocol, Tuple, final
+
+from lawvm.core.manual_claims.primitive import ExtractionFrontierRow, GapDiscoveryRow
+
+
+type ClaimProposalFrontierRow = ExtractionFrontierRow | GapDiscoveryRow
+CLAIM_PROPOSAL_FRONTIER_ROW_RULE_ID = "manual_claims.proposal_frontier_row_shape"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ClaimProposalRowFields:
+    """Typed prompt fields extracted from an admissible frontier row."""
+
+    statute_id: str
+    provision_ref: str | None
+    slot: str
+
+
+def claim_proposal_row_fields(
+    frontier_row: ClaimProposalFrontierRow,
+) -> ClaimProposalRowFields:
+    """Read the bounded row fields used by proposal prompt construction.
+
+    Extraction rows own a provision and missing-slot value. Gap-discovery rows
+    deliberately do not; the empty optional fields preserve their existing
+    prompt compatibility without inventing a target or slot.
+    """
+    if isinstance(frontier_row, ExtractionFrontierRow):
+        return ClaimProposalRowFields(
+            statute_id=frontier_row.statute_id,
+            provision_ref=frontier_row.provision_ref,
+            slot=frontier_row.slot,
+        )
+    if isinstance(frontier_row, GapDiscoveryRow):
+        return ClaimProposalRowFields(
+            statute_id=frontier_row.statute_id,
+            provision_ref=None,
+            slot="",
+        )
+    raise TypeError(
+        f"{CLAIM_PROPOSAL_FRONTIER_ROW_RULE_ID}: expected ExtractionFrontierRow "
+        f"or GapDiscoveryRow, got {type(frontier_row).__name__}"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +115,7 @@ class ClaimProposalBackend(Protocol):
 
     def propose(
         self,
-        frontier_row: object,
+        frontier_row: ClaimProposalFrontierRow,
         schema: ClaimSchema,
         quoted_source: QuotedSource,
     ) -> ProposedClaim: ...
@@ -101,7 +144,7 @@ class MockProposalBackend:
 
     def propose(
         self,
-        frontier_row: object,
+        frontier_row: ClaimProposalFrontierRow,
         schema: ClaimSchema,
         quoted_source: QuotedSource,
     ) -> ProposedClaim:
@@ -121,7 +164,9 @@ class MockProposalBackend:
         if self.canned_claim is not None:
             return self.canned_claim
 
-        statute_id = getattr(frontier_row, "statute_id", "unknown/0000")
+        row_fields = claim_proposal_row_fields(frontier_row)
+        statute_id = row_fields.statute_id
+        provision_ref = row_fields.provision_ref
         span_bytes = quoted_source.cited_span_bytes
         span_end = len(span_bytes)
 
@@ -137,7 +182,7 @@ class MockProposalBackend:
 
         target = (
             ("statute_id", statute_id),
-            ("section_locator", getattr(frontier_row, "provision_ref", "") or ""),
+            ("section_locator", provision_ref or ""),
             ("mention_span", (0, span_end)),
         )
         value = (

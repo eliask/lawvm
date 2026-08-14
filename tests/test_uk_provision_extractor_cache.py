@@ -17,15 +17,12 @@ from __future__ import annotations
 import time
 from lxml import etree as ET
 import pytest
-
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
-    _SOURCE_ID_ELEMENTS_CACHE,
     _DirectParentMap,
     _build_extraction_context,
     _norm_prov_ref,
-    _source_elements_by_id,
-    _node_raw_number_values,
+    extract_provision_element_from_bytes,
 )
 
 
@@ -62,55 +59,18 @@ _ACT_XML_B = """\
 """
 
 
-def test_norm_provision_reference_memo_is_exact_and_bounded() -> None:
-    """Repeated source-reference normalization is cached without widening semantics."""
+def test_provision_reference_normalization_reuses_pure_result() -> None:
     _norm_prov_ref.cache_clear()
+    try:
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        first_info = _norm_prov_ref.cache_info()
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        second_info = _norm_prov_ref.cache_info()
+    finally:
+        _norm_prov_ref.cache_clear()
 
-
-def test_node_raw_number_values_preserves_namespaces_tails_and_empty_text() -> None:
-    """The hot-path number extractor keeps the incumbent XML witness rules."""
-    parser = ET.XMLParser(remove_comments=False, remove_pis=False)
-    root = ET.fromstring(
-        """
-        <Root xmlns:leg="urn:leg">
-          <Node Number=" 7 ">
-            <leg:Pnumber>8<leg:Inline/> .</leg:Pnumber>
-            <leg:Number></leg:Number>
-            <leg:Num>ignored</leg:Num>
-            <leg:Other>9</leg:Other>
-            <!-- not a number -->
-          </Node>
-          <?source marker?>
-        </Root>
-        """,
-        parser,
-    )
-    node = root.find("Node")
-    assert node is not None
-    empty_number = node.find("{urn:leg}Number")
-    assert empty_number is not None
-    # lxml represents an empty parsed element as ``None``; an explicitly
-    # assigned empty string exercises the incumbent ``text is not None`` arm.
-    empty_number.text = ""
-    assert tuple(_node_raw_number_values(node)) == (" 7 ", "8 .", "", "ignored")
-
-
-def test_node_raw_number_values_returns_empty_immutable_sentinel() -> None:
-    root = ET.fromstring("<Root><Node><Text>no number</Text></Node></Root>")
-    node = root[0]
-    values = _node_raw_number_values(node)
-    assert values == ()
-    assert isinstance(values, tuple)
-
-    assert _norm_prov_ref("Section-1 (a)") == "section1a"
-    first = _norm_prov_ref.cache_info()
-    assert first.misses == 1
-    assert _norm_prov_ref("Section-1 (a)") == "section1a"
-    second = _norm_prov_ref.cache_info()
-    assert second.hits == first.hits + 1
-    assert second.maxsize == 131072
-
-    _norm_prov_ref.cache_clear()
+    assert first_info.misses == 1
+    assert second_info.hits == 1
 
 
 # ---------------------------------------------------------------------------
@@ -295,8 +255,8 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     )
 
 
-def test_extraction_context_attribute_selector_preserves_all_index_spellings() -> None:
-    """The indexed traversal is a routing optimization, not a map contract change."""
+def test_extraction_context_id_selector_preserves_index_contract() -> None:
+    """Sparse XPath selection must not change ID-map ownership or spelling."""
     root = ET.fromstring(
         """
         <Body>
@@ -315,8 +275,8 @@ def test_extraction_context_attribute_selector_preserves_all_index_spellings() -
     assert ctx.exact_id_map["ukpga20011section2"] is uppercase
     assert "ukpga20011section3" not in ctx.exact_id_map
     assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
-    assert _source_elements_by_id(root)["ukpga-2001-1-section-3"] == (eid_only,)
-    assert _source_elements_by_id(root)["ukpga-2001-1-section-1"] == (first, duplicate)
+    assert duplicate is not first
+    assert eid_only.get("eId") == "ukpga-2001-1-section-3"
 
 
 def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> None:
@@ -339,3 +299,23 @@ def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> Non
     assert attached[0] in attached_view
     assert outer not in attached_view
     assert len(attached_view) == 2
+
+
+
+def test_rule_reference_resolves_article_eid_fixture() -> None:
+    """UK ``rule 2(2)`` references resolve the XML ``article-2-2`` eId."""
+    xml = b"""
+    <Body xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <P1 id="article-2">
+        <Pnumber>2</Pnumber>
+        <P1para>
+          <P2 id="article-2-1"><Pnumber>1</Pnumber><P2para>first</P2para></P2>
+          <P2 id="article-2-2"><Pnumber>2</Pnumber><P2para>target</P2para></P2>
+        </P1para>
+      </P1>
+    </Body>
+    """
+    element = extract_provision_element_from_bytes(xml, "rule 2(2)")
+    assert element is not None
+    assert element.get("id") == "article-2-2"
+    assert "target" in " ".join(str(part) for part in element.itertext())

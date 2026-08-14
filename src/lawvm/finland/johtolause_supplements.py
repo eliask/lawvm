@@ -1703,15 +1703,7 @@ _ANY_CHAPTER: object = object()
 
 @dataclass(slots=True)
 class _MixedExplicitOpIndex:
-    """Call-local presence index for the mixed-explicit supplement lane.
-
-    The supplement parser only asks whether a typed section operation is
-    already present.  Keeping exact and chapter-wildcard keys makes that
-    admission check independent of the growing operation list while retaining
-    the incumbent comparison semantics.  This index is an acceleration fact;
-    the typed ``AmendmentOp`` list remains the owner and every admitted op is
-    still emitted through the same constructor and witness fields.
-    """
+    """Call-local presence index for the mixed-explicit supplement lane."""
 
     exact_scoped: set[tuple[str, str, str | None, int, str | None]] = field(
         default_factory=set

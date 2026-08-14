@@ -772,3 +772,299 @@ The frozen baseline and its source comments now carry those exact counts, and
 The predict-then-compare run was captured at ``/tmp/uk_ctsf_live_v292.json``;
 the scorer is deterministic for the frozen archive and no source operation,
 target resolver, or mutation seam was changed.
+
+### v439 UK mixed body/heading all-occurrence substitutions are source-complete (2026-08-13)
+
+The canonical UK substitution recognizer now admits the archived form
+``for “retained EU” (in each place it appears, including the heading)
+substitute “assimilated”`` through the existing typed mixed body/heading rule.
+The equivalent ``except in the heading`` wording remains an exclusion and is
+not promoted into that family.  This closes the deterministic
+``ukpga/2023/28`` Sch. 2 para. 11(4) parser residual without adding a rule
+family or replay authority.
+
+Evidence and gates:
+
+- UK NLP parser plus archive-backed source-first witness and the adjacent UK
+  operation-account packet: 307 passed;
+- targeted Ruff and Ty are clean; and
+- the source/effect account remains observation-only, with no currentness,
+  oracle, or publication claim added.
+
+### v440 UK applied-status refreshes remain source-accounted (2026-08-13)
+
+Duplicate effect ids that retain identical source/action/target identity but
+move from an unapplied row to a later, non-regressing applied row are now
+admitted only through the typed
+``uk_effect_feed_duplicate_effect_id_applied_refresh_recorded`` normalization
+receipt.  Genuine semantic conflicts, status regressions, and ambiguous
+multi-variant groups remain withheld with the existing blocking conflict
+finding.  The surviving row and superseded row indexes are retained in the
+source-pathology account; no feed order or timestamp alone selects legal
+state.
+
+Evidence and gates:
+
+- synthetic refresh, semantic-conflict, and in-force-regression witnesses;
+- archive-backed ``ukpga/2022/32`` refresh identities when the local archive is
+  available;
+- focused refresh/catalog packet: 7 passed, 1 skipped; Ruff and Ty clean.
+
+This is a source normalization/accounting closure only.  It does not qualify
+the UK crosswalk, currentness, oracle agreement, or replay authority.
+
+### v445 UK standalone definition-child omission production (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed a deterministic child
+omission in effect ``key-9b47675258355d79ad17aff1bfa5b30c`` (UKPGA/2020/17
+Sch. 25 para. 78(3)(b)).  The selected CLML child contains only ``b omit
+paragraph (ea);`` while its immediate definition parent supplies the typed
+lead-in ``In the definition of “custodial sentence”—``.  The canonical
+fragment parser handled this generic omission only inside a larger leading
+substitution parse, so the standalone child remained a blocking
+``overlap_substitution_parse_failed`` residual.
+
+The canonical omission recognizer now owns a bounded ``omit paragraph(s)``
+label-list production for standalone child fragments.  It accepts only
+alphanumeric labels in parentheses, comma/``and``/``&`` lists, and terminal
+punctuation; definition and schedule-entry contexts remain on their
+specialized typed lanes.  Definition-context normalization therefore lowers
+the child to the existing typed
+``TEXT_DEFINITION_CHILD_PARAGRAPH_custodial sentence<US>ea`` selector, with
+no parent/sibling payload widening and no raw-text replay fallback.
+
+Evidence and gates:
+
+- synthetic parser witnesses cover the standalone positive and nearby
+  non-omission negative shape; the existing definition-connector and
+  schedule-entry omission tests remain green;
+- archive-backed witness ``key-9b47675258355d79ad17aff1bfa5b30c`` now lowers
+  to one ``TEXT_PATCH`` deleting paragraph ``(ea)`` under section 374, with
+  the typed ``uk_effect_definition_child_repeal_text_patch`` provenance and
+  no blocking lowering record;
+- the bounded archive-backed witness is source-owned and does not widen the
+  target beyond section 374; the broader ``ukpga/2006/52`` source-first census
+  remains a separate account for the still-open table, instruction-payload,
+  appropriate-place, savings, schedule-note, and cross-heading frontiers;
+- focused parser and archive schedule tests are green; targeted Ruff/Ty and
+  the UK source-cache/lifecycle gates are the closure checks for this
+  checkpoint.
+
+This closes one source-complete definition-child omission family.  It does
+not authorize generic omission text to mutate an arbitrary section: the
+definition term and target binding must still be owned by the typed source
+context and normalizer.
+
+### v446 UK cross-heading following-places substitution carrier (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed three modern cross-heading
+rows in Armed Forces Commissioner Act 2025 Sch. 2 paras. 10(d), 10(k), and
+19(b).  Each CLML child carries only ``the italic heading before section N``;
+the immediate parent owns the complete list instruction ``In each of the
+following places, for … substitute …``.  The cross-heading prelude rejected
+these rows before generic fragment lowering because none had an explicit
+heading-before-anchor payload, leaving
+``uk_effect_crossheading_replace_rejected`` residuals.
+
+The canonical cross-heading source-context recognizer now admits exactly the
+following-places/provisions parent list and the bounded heading-before-section
+child shape.  Curly double quotes delimit the quoted terms so an internal
+curly apostrophe is preserved.  The result is a typed heading-facet text
+patch with a source-parent witness; it never scans live body text, widens to a
+body target, or imports a broader ancestor without an owned parent instruction.
+
+Evidence and gates:
+
+- the synthetic production-path witness proves the parent list, heading
+  facet, exact section target, and curly-apostrophe preimage/replacement; the
+  existing unowned cross-heading negative remains rejected;
+- archive witnesses ``key-388a33a445da00ef955829b960f79a56`` (s. 340H),
+  ``key-8e0cf1d29e4c3f79b843941a89a03607`` (s. 340O), and
+  ``key-416dbb8add5c833699aeb7542d3c0c4b`` (s. 340N) each lower to one
+  heading ``TEXT_PATCH`` with no blocking lowering record;
+- focused synthetic/archive tests and targeted Ruff/Ty gates pass.  The
+  broader ``ukpga/2006/52`` source-first census remains the separate account
+  for the still-open cross-heading insertion and other table,
+  instruction-payload, placement, savings, schedule-note, and missing-payload
+  frontiers.
+
+This closes one parent-owned cross-heading substitution family.  A child that
+names a heading without a matching typed parent list remains a strict
+residual; the carrier does not authorize arbitrary heading text replacement.
+
+### v447 UK each-following-places source fragments and plural omission references (2026-08-14)
+
+Two adjacent source-owned UK residuals are now lowered through their existing
+typed seams.  The source-fragment parent recognizer admits the exact CLML
+equivalent ``In each of the following places/provisions, for … substitute …``
+wording alongside the established ``In the following provisions/enactments``
+family.  A selected child row still has to be owned by that immediate parent;
+the recognizer does not widen to a sibling or arbitrary ancestor.
+
+The omission parser also owns the bounded plural reference production, so
+``omit— the reference to sections 181 and 182 of …`` produces one typed
+section-reference text patch.  Child-row augmentation is limited to the
+immediate parent lead-in and its terminal dash/colon; a later sibling cannot
+inherit the first child's instruction.
+
+Evidence and gates:
+
+- synthetic source-parent and omission-child witnesses pass, including the
+  negative sibling/no-context case;
+- archive witness ``key-e73a83dad721e08915360140e89aedaa`` from
+  ``ukpga/2006/52`` lowers the ``340K(2)`` child to one ``Ombudsman`` →
+  ``Commissioner`` text patch with a source-parent observation;
+- archive witness ``key-abab624f663669f1a954e1d91a5bb1d8`` lowers the plural
+  section-reference omission to one typed deletion patch with no blocking
+  lowering record;
+- the full UK parser suite passes (287), the source-root/cache lifecycle
+  slice passes (42), regex safety passes (65 with one expected xfail), and the
+  bounded schedule selector passes (5); Ruff and Ty are green for touched
+  files.  The wider UK schedule shard retains the previously documented
+  unrelated baseline failures and is not reclassified by this packet.
+
+This closes only the two source-context/parser families above.  The broader
+UK source-first census, crosswalk/currentness, placement, savings,
+schedule-note, publication, and replay-authority frontiers remain separate
+typed residuals.
+
+### v448 UK standalone FragmentTitle cross-heading insertion (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed a standalone cross-heading
+payload in Armed Forces Commissioner Act 2025 Sch. 2 para. 16, effect
+``key-443bc119eda9ff8b2225c6abd1b92e2f``.  Its amendment wrapper has one
+``FragmentTitle Context="Pblock"`` but no structural ``Pblock`` element.  The
+previous typed carrier therefore classified the exact section-340J insertion
+as a missing cross-heading payload.
+
+The source payload extractor now admits exactly one such standalone title when
+the amendment wrapper has no P1--P6 structural descendants.  It also accepts
+the equivalent ``FragmentTitle`` nested under a structured Pblock, while
+requiring exactly one title.  Body-containing wrappers, missing context,
+multiple titles, and ambiguous wrappers remain residuals; the existing
+cross-heading target/placement/identity carrier is unchanged.
+
+Evidence and gates:
+
+- the synthetic production-path witness lowers the standalone wrapper to one
+  typed ``CROSSHEADING`` insertion before section 340J and preserves the
+  source rule/placement witness;
+- the archive-backed witness ``key-443bc119eda9ff8b2225c6abd1b92e2f`` lowers
+  to the same typed payload with no blocking lowering record;
+- the UK heading-facet suite passes (20), the focused schedule positive and
+  existing no-Pblock negative pass (2), and Ruff/Ty are green for the touched
+  source/test files.
+
+This closes one standalone cross-heading payload shape only.  It does not
+authorize arbitrary titles or body payloads, and it leaves the broader UK
+source-first census, crosswalk/currentness, publication, and replay-authority
+frontiers unchanged.
+
+### v449 UK omission-context lane keeps table payloads typed (2026-08-14)
+
+The new immediate-parent omission augmentation is now explicitly limited to
+the owned section-reference grammar ``the reference to section(s) …``.  This
+prevents a generic parent lead-in from converting table-entry or other
+omission payloads into a text patch; those payloads remain on their existing
+typed table/source lanes.  The positive plural section-reference witness and
+the sibling/no-context negative remain unchanged.
+
+The instruction-context suite passes (5), the table omission/source-entry
+regression slice passes (25), the focused child/prefix omission slice passes
+(11), and Ruff is green.  This is a fail-closed ownership tightening, not a
+new semantic omission family.
+
+### v450 UK comma-preserving deictic heading substitutions (2026-08-14)
+
+The heading-facet recognizer now accepts the punctuation-preserving CLML form
+``For the heading to that section, substitute …``.  The optional comma is
+bounded to the existing named heading-container production; it does not alter
+the target, action, or replacement grammar.
+
+Evidence and gates:
+
+- the synthetic ``that section, substitute`` fragment witness lowers to one
+  ``TEXT_ALL`` heading-facet patch;
+- archive witness ``key-7bea8f382e147b299a208912598794f8`` for UKPGA 2006/52
+  section 332 lowers to the expected heading patch with no blocking record;
+- the heading-facet suite passes (22), and Ruff/Ty are green.
+
+This closes punctuation around one existing heading-facet family only.  It
+does not widen heading scope or grant replay authority to surface text.
+
+### v451 UK nested schedule paragraph-range repeal members (2026-08-14)
+
+The schedule-table source matcher now owns the bounded nested-child form
+``In Schedule 16, paragraphs 65(4) to (8) and 66.`` for a target such as
+Schedule 16 paragraph 65 subparagraph 4--8.  The helper is tied to the nearest
+preceding schedule mention, requires the same parent paragraph at both range
+ends when an end parent is written, and admits numeric interior members (or
+explicit endpoints for alphanumeric labels).  It does not expand the sibling
+paragraph 66 or a different schedule/parent, and an out-of-range child remains
+a typed unresolved repeal-table residual.
+
+Evidence and gates:
+
+- the synthetic production-path witness admits children 5, 6, and 7 and
+  rejects child 9, preserving one typed repeal op per owned child;
+- archive witness ``key-cee39980f80e68902f1ccfcc483873ee`` from
+  ``ukpga/2006/52`` lowers exactly five REPEAL operations for Schedule 16
+  paragraph 65 subparagraphs 4--8, with the named
+  ``source_schedule_nested_paragraph_range`` observation and no blocking
+  lowering record;
+- the bounded schedule structural-repeal selector passes (28), the related
+  broad/container/source-entry table regressions pass (20), and Ruff/Ty are
+  green for the touched source/test files.
+
+This closes one nested schedule-range source grammar only.  It does not widen
+repeal scope, authorize sibling paragraph 66, alter replay ordering, or
+promote any crosswalk, currentness, publication, replay, authority, or
+six-algebra gate.
+
+### v452 UK ambiguous text-preimage chains are conserved (2026-08-14)
+
+The replay preparation seam now treats a same-target exact text-replacement
+preimage graph as a typed dependency rather than a caller-order preference.
+Branching and cyclic chains are rejected as one aligned blocking adjudication
+per physical input operation; unique chains are ordered through the existing
+canonical lowering helper before the remaining replay dependency graph is
+topologically ordered.  Duplicate operation IDs remain position-accounted and
+are never collapsed into one rejection.
+
+Evidence and gates:
+
+- the production-shaped branch witness supplies three operations and reaches
+  the real ``replay_uk_ops`` seam: all three are conserved as blocking
+  ``uk_replay_text_patch_preimage_chain_blocked`` adjudications, with no writes
+  or mutation events;
+- the unique-chain witness still orders the earlier preimage before its
+  dependent replacement;
+- the full UK replay-adjudication suite passes (417), source-adjudication
+  classification passes (366), the replay action/recursive/root slices pass
+  (24), the UK rule-catalog gate passes (5), and Ruff/Ty are green.
+
+This closes an ordering-authority gap only.  It does not infer a winner for a
+branching chain; those source programs remain explicitly blocked until a typed
+source ordering or claim exists, and no six-algebra authority gate is promoted.
+
+### v453 UK definition-entry preimage frontier classification (2026-08-14)
+
+The replay text-miss classifier now distinguishes two source-shape witnesses
+for failed synthetic definition selectors: ``definition_entry_preimage_absent``
+when the named definition term is absent from the enacted target subtree, and
+``definition_entry_selector_unresolved`` when the term is present but its
+prose shape is not owned by the canonical rewrite recognizer.  Both retain the
+existing blocking ``uk_replay_text_match_synthetic_selector_gap`` kind; the
+classification is evidence only and cannot widen scope or authorize a
+fallback mutation.
+
+Evidence and gates:
+
+- absent-term and live-term production-shaped replay witnesses pass, both
+  leaving the statute byte-unchanged and emitting one blocking adjudication;
+- the full UK replay-adjudication suite passes (419), with Ruff/Ty green for
+  the touched source/test files.
+
+This closes only a source-shape diagnostic distinction.  It does not alter
+definition parsing, replay authority, target resolution, or any six-algebra
+gate.

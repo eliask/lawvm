@@ -13,6 +13,7 @@ from lawvm.core.diagnostic_records import (
     diagnostic_detail,
 )
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 from lawvm.core.typed_carrier_protocols import (
     CompileAdjudicationProtocol,
@@ -324,6 +325,21 @@ def _canonical_identity_value(value: Any, *, path: str) -> object:
     )
 
 
+def _canonical_wire_detail(value: Any, *, path: str) -> object:
+    """Project diagnostic detail into the exact evidence-row wire shape.
+
+    Adjudication identity deliberately admits immutable unordered detail
+    values (``set``/``frozenset``) so an op-less finding cannot acquire a
+    positional identity.  The shared wire encoder intentionally rejects sets,
+    so the evidence adapter must make that semantic projection explicit before
+    constructing a ``CorpusFindingEvidenceRow``.  Reuse the same canonical
+    recipe as identity; this is a projection only and does not authorize
+    replay.
+    """
+
+    return _canonical_identity_value(value, path=path)
+
+
 def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
     """Return the stable semantic discriminator for an op-less finding."""
 
@@ -344,7 +360,9 @@ def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
     return hashlib.sha256(encoded).hexdigest()[:20]
 
 
-def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str, Any]:
+def adjudication_record_diagnostic_detail(
+    record: Mapping[str, Any],
+) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a replay adjudication record.
 
     This is a projection adapter only. It does not replace frontend-local
@@ -360,22 +378,28 @@ def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str
     detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
-    return _build_diagnostic_detail(
-        kind=kind, blocking=blocking, phase=phase, detail=detail
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
+            kind=kind, blocking=blocking, phase=phase, detail=detail
+        ),
     )
 
 
 def adjudication_diagnostic_detail(
     adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a CompileAdjudication-like object."""
 
     record = _adjudication_input(adjudication, default_kind="compile_adjudication")
-    return _build_diagnostic_detail(
-        kind=record.kind,
-        blocking=record.blocking,
-        phase=record.phase,
-        detail=record.detail,
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
+            kind=record.kind,
+            blocking=record.blocking,
+            phase=record.phase,
+            detail=record.detail,
+        ),
     )
 
 
@@ -386,7 +410,18 @@ def _adjudication_finding_id(
     as_of: str,
     record: AdjudicationEvidenceInput,
 ) -> str:
-    suffix = record.op_id or f"adjudication-{_adjudication_identity_digest(record)}"
+    identity_digest = _adjudication_identity_digest(record)
+    # An operation may emit multiple distinct findings (for example, one
+    # recovery observation per physical carrier) while retaining its stable
+    # descriptive ``op_id``.  The op id is therefore a subject component, not
+    # a complete finding identity.  Keep the semantic digest beside it so
+    # those findings remain separately addressable; genuinely repeated,
+    # byte-for-byte-equivalent records still collide and fail loudly below.
+    suffix = (
+        f"{record.op_id}:{identity_digest}"
+        if record.op_id
+        else f"adjudication-{identity_digest}"
+    )
     return f"{frontend_id}:{base_id}:{as_of}:{record.kind}:{suffix}"
 
 
@@ -422,6 +457,16 @@ def adjudication_finding_evidence_rows(
                 f"{finding_id}; rule_id={ADJUDICATION_FINDING_ID_RULE_ID}"
             )
         finding_ids.add(finding_id)
+        wire_detail = _canonical_wire_detail(record.detail, path="detail")
+        wire_diagnostic_detail = _canonical_wire_detail(
+            detail, path="diagnostic_detail"
+        )
+        if not isinstance(wire_detail, dict) or not isinstance(
+            wire_diagnostic_detail, dict
+        ):
+            raise TypeError(
+                f"{ADJUDICATION_FINDING_ID_RULE_ID}: detail projections must be mappings"
+            )
         rows.append(
             CorpusFindingEvidenceRow(
                 finding_id=finding_id,
@@ -441,8 +486,8 @@ def adjudication_finding_evidence_rows(
                     "as_of": as_of,
                     "kind": record.kind,
                     "op_id": record.op_id,
-                    "detail": dict(record.detail),
-                    "diagnostic_detail": detail,
+                    "detail": wire_detail,
+                    "diagnostic_detail": wire_diagnostic_detail,
                 },
             )
         )

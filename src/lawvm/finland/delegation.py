@@ -46,6 +46,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import List, Optional
 
+from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult, RejectedItem
 
 # Shared authority-basis surface helpers relocated to the neutral
@@ -129,7 +130,7 @@ class DelegationDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "family": self.family,

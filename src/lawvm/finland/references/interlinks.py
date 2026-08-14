@@ -17,7 +17,19 @@ from lawvm.core.interlinks import (
     LegalWorkRef,
     RenderedTextSpan,
 )
+from lawvm.core.inline_citation import InlineCitation, InlineCitationKind
 from lawvm.core.locator import HierarchicalLocator, LocatorSegment
+from lawvm.core.preparatory_reference import (
+    PreparatoryReference,
+    PreparatoryReferenceConfidence,
+)
+from lawvm.core.reference_mention import (
+    CiteConfidence,
+    CiteKind,
+    ProvisionRef,
+    ReferenceMention,
+    SourceSpan,
+)
 
 _AKN_LOCATOR_PARTS = {
     "part": "part",
@@ -110,11 +122,11 @@ def fi_work_ref_from_canonical_id(canonical_id: str) -> Optional[LegalWorkRef]:
     return fi_work_ref(value)
 
 
-def _locator_from_reference_provision(provision_ref: object) -> Optional[LegalLocatorRef]:
-    section_label = str(getattr(provision_ref, "section_label", "") or "")
-    subsection_num = getattr(provision_ref, "subsection_num", None)
-    item_label = getattr(provision_ref, "item_label", None)
-    provision_path = str(getattr(provision_ref, "provision_path", "") or "")
+def _locator_from_reference_provision(provision_ref: ProvisionRef) -> Optional[LegalLocatorRef]:
+    section_label = provision_ref.section_label
+    subsection_num = provision_ref.subsection_num
+    item_label = provision_ref.item_label
+    provision_path = provision_ref.provision_path
     akn_locator = _locator_from_akn_provision_path(provision_path)
     if akn_locator is not None:
         return LegalLocatorRef(
@@ -170,16 +182,16 @@ def _reference_mention_detail_json(
     return json.dumps(detail, ensure_ascii=False, sort_keys=True) if detail else "{}"
 
 
-def _source_span_from_reference_span(span: object | None) -> Optional[InterlinkSourceSpan]:
+def _source_span_from_reference_span(span: SourceSpan | None) -> Optional[InterlinkSourceSpan]:
     if span is None:
         return None
-    source_artifact_id = str(getattr(span, "source_file", "") or "")
+    source_artifact_id = span.source_file
     if not source_artifact_id:
         return None
     return InterlinkSourceSpan(
         source_artifact_id=source_artifact_id,
-        byte_offset=getattr(span, "byte_offset", None),
-        byte_len=getattr(span, "byte_len", None),
+        byte_offset=span.byte_offset,
+        byte_len=span.byte_len,
     )
 
 
@@ -198,7 +210,7 @@ def _source_span_from_flat_fields(
 
 
 def fi_interlink_from_reference_mention(
-    mention: object,
+    mention: ReferenceMention,
     *,
     interlink_id: str,
     surface_text: str | None = None,
@@ -218,18 +230,16 @@ def fi_interlink_from_reference_mention(
     EU-nickname registry recovery (byte-unchanged for every existing caller that
     passes no candidates).
     """
-    from lawvm.core.reference_mention import CiteConfidence, CiteKind
+    src = mention.source_provision_ref
+    tgt = mention.target_provision_ref
+    phrase_lemma = mention.phrase_lemma
+    edge_subtype = mention.edge_subtype or ""
+    cite_kind = mention.cite_kind
+    cite_confidence = mention.cite_confidence
 
-    src = getattr(mention, "source_provision_ref", None)
-    tgt = getattr(mention, "target_provision_ref", None)
-    phrase_lemma = str(getattr(mention, "phrase_lemma", "") or "")
-    edge_subtype = str(getattr(mention, "edge_subtype", "") or "")
-    cite_kind = getattr(mention, "cite_kind", None)
-    cite_confidence = getattr(mention, "cite_confidence", None)
-
-    source_statute_id = str(getattr(src, "statute_id", "") or "")
+    source_statute_id = src.statute_id
     source_work = fi_work_ref(source_statute_id)
-    target_statute_id = str(getattr(tgt, "statute_id", "") or "") if tgt is not None else ""
+    target_statute_id = tgt.statute_id if tgt is not None else ""
     target_work = fi_work_ref_from_canonical_id(target_statute_id) if tgt is not None else None
     if cite_kind == CiteKind.INTERNAL and target_work is None:
         target_work = source_work
@@ -295,7 +305,7 @@ def fi_interlink_from_reference_mention(
             status = InterlinkResolutionStatus.AMBIGUOUS
             confidence = InterlinkConfidence.HEURISTIC
 
-    owned_surface_text = str(getattr(mention, "surface_text", "") or "")
+    owned_surface_text = mention.surface_text
     source_locator = _locator_from_reference_provision(src)
     target_locator = _locator_from_reference_provision(tgt) if tgt is not None else None
 
@@ -303,7 +313,7 @@ def fi_interlink_from_reference_mention(
         interlink_id=interlink_id,
         source_work=source_work,
         source_locator=source_locator,
-        source_span=_source_span_from_reference_span(getattr(mention, "source_span", None)),
+        source_span=_source_span_from_reference_span(mention.source_span),
         rendered_span=rendered_span,
         surface_text=surface_text or owned_surface_text or phrase_lemma or edge_subtype or "reference",
         surface_kind=surface_kind,
@@ -316,7 +326,7 @@ def fi_interlink_from_reference_mention(
         resolution_status=status,
         confidence=confidence,
         resolver_id="fi.reference_mention",
-        valid_at_interval=getattr(mention, "valid_at_interval", (None, None)),
+        valid_at_interval=mention.valid_at_interval,
         detail_json=_reference_mention_detail_json(
             source_locator=source_locator,
             target_locator=target_locator,
@@ -325,18 +335,16 @@ def fi_interlink_from_reference_mention(
 
 
 def fi_interlink_from_inline_citation(
-    citation: object,
+    citation: InlineCitation,
     *,
     interlink_id: str,
     rendered_span: RenderedTextSpan | None = None,
 ) -> LegalInterlink:
     """Adapt a Finnish InlineCitation-like object into the neutral contract."""
-    from lawvm.core.inline_citation import InlineCitationKind
-
-    source_doc_id = str(getattr(citation, "source_doc_id", "") or "")
-    source_doc_kind = str(getattr(citation, "source_doc_kind", "") or "")
-    kind = getattr(citation, "kind", None)
-    canonical_id = str(getattr(citation, "canonical_id", "") or "")
+    source_doc_id = citation.source_doc_id
+    source_doc_kind = citation.source_doc_kind
+    kind = citation.kind
+    canonical_id = citation.canonical_id or ""
 
     source_work_kind = "government_proposal" if source_doc_kind == "he" else "normative_act"
     target_work = fi_work_ref_from_canonical_id(canonical_id) if canonical_id else None
@@ -349,18 +357,18 @@ def fi_interlink_from_inline_citation(
     ):
         status = InterlinkResolutionStatus.EXTERNAL_ONLY if target_work is not None else status
 
-    source_locator_text = str(getattr(citation, "source_provision_ref", "") or "")
+    source_locator_text = citation.source_provision_ref
     return LegalInterlink(
         interlink_id=interlink_id,
         source_work=fi_work_ref(source_doc_id, source_work_kind),
         source_locator=LegalLocatorRef(raw_locator=source_locator_text, resolver_namespace="fi.inline_citation") if source_locator_text else None,
         source_span=_source_span_from_flat_fields(
-            getattr(citation, "source_span_file", None),
-            getattr(citation, "source_span_byte_offset", None),
-            getattr(citation, "source_span_byte_len", None),
+            citation.source_span_file,
+            citation.source_span_byte_offset,
+            citation.source_span_byte_len,
         ),
         rendered_span=rendered_span,
-        surface_text=str(getattr(citation, "raw_text", "") or ""),
+        surface_text=citation.raw_text,
         surface_kind=InterlinkSurfaceKind.PROSE_REF,
         target=InterlinkTarget(work=target_work),
         role=InterlinkRole.CITES,
@@ -371,18 +379,16 @@ def fi_interlink_from_inline_citation(
 
 
 def fi_interlink_from_preparatory_reference(
-    ref: object,
+    ref: PreparatoryReference,
     *,
     interlink_id: str,
     rendered_span: RenderedTextSpan | None = None,
 ) -> LegalInterlink:
     """Adapt a Finnish PreparatoryReference-like object into the neutral contract."""
-    from lawvm.core.preparatory_reference import PreparatoryReferenceConfidence
-
-    source_statute_id = str(getattr(ref, "source_statute_id", "") or "")
-    canonical_id = str(getattr(ref, "canonical_id", "") or "")
+    source_statute_id = ref.source_statute_id
+    canonical_id = ref.canonical_id or ""
     target_work = fi_work_ref_from_canonical_id(canonical_id) if canonical_id else None
-    confidence_value = getattr(ref, "confidence", None)
+    confidence_value = ref.confidence
     status = InterlinkResolutionStatus.RESOLVED if target_work is not None else InterlinkResolutionStatus.UNRESOLVED
     confidence = InterlinkConfidence.EXACT if confidence_value == PreparatoryReferenceConfidence.EXACT else InterlinkConfidence.HEURISTIC
     if confidence_value == PreparatoryReferenceConfidence.UNRESOLVED:
@@ -393,17 +399,17 @@ def fi_interlink_from_preparatory_reference(
         source_work=fi_work_ref(source_statute_id),
         source_locator=None,
         source_span=_source_span_from_flat_fields(
-            getattr(ref, "source_span_file", None),
-            getattr(ref, "source_span_byte_offset", None),
-            getattr(ref, "source_span_byte_len", None),
+            ref.source_span_file,
+            ref.source_span_byte_offset,
+            ref.source_span_byte_len,
         ),
         rendered_span=rendered_span,
-        surface_text=str(getattr(ref, "raw_text", "") or ""),
+        surface_text=ref.raw_text,
         surface_kind=InterlinkSurfaceKind.PREPARATORY_REF,
         target=InterlinkTarget(work=target_work),
         role=InterlinkRole.PREPARATORY_HISTORY,
         resolution_status=status,
         confidence=confidence,
         resolver_id="fi.preparatory_reference",
-        valid_at_interval=getattr(ref, "valid_at_interval", (None, None)),
+        valid_at_interval=ref.valid_at_interval,
     )

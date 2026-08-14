@@ -171,3 +171,47 @@ def test_explicit_replay_roots_bind_duplicate_paths_to_their_compartment() -> No
 
     assert result.body.children[0].text == "body new"
     assert result.supplements[0].children[0].text == "schedule new"
+
+
+def test_unknown_explicit_root_is_rejected_before_any_forest_lookup() -> None:
+    """An unknown root cannot fall through to the body or supplements index."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2026/8",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="body old"),),
+        ),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="schedule old"),),
+            ),
+        ),
+    )
+    adjudications = []
+    result = replay_uk_ops(
+        statute,
+        (
+            LegalOperation(
+                op_id="uk_test_unknown_root",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(
+                    path=(("section", "1"),),
+                    root="annex",
+                ),
+                payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="must not land"),
+                source=OperationSource(statute_id="ukpga/2026/9"),
+            ),
+        ),
+        adjudications_out=adjudications,
+    )
+
+    assert result.body.children[0].text == "body old"
+    assert result.supplements[0].children[0].text == "schedule old"
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_malformed_target_address"
+    ]

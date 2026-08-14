@@ -84,6 +84,20 @@ def resolve_group_surface_scope(
         return surface_target_chapter, surface_target_part
 
     body_scope = source_model.body_section_scope(target_norm)
+    if (
+        (target_chapter or target_part)
+        and body_scope == (None, None)
+        and source_model.has_proved_unscoped_payload_scope_reconciliation(
+            target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+    ):
+        # The payload leaf is root-level by source shape, but the paired
+        # expression binding has already proved the explicit FI scope.  Keep
+        # that typed target scope at the payload lookup seam; do not broaden
+        # to a same-labelled source sibling.
+        return target_chapter, target_part
     if carry_forward_scoped and body_scope == (None, None):
         return None, None
     if target_chapter and body_scope is not None:
