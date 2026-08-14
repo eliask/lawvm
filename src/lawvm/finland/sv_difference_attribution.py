@@ -36,6 +36,12 @@ SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
 SV_SPARSE_EVENT_MAPPING_RULE_ID = "fi.sv.sparse_event_mapping_projection.v1"
 SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID = "fi.sv.oracle_suspect_candidate.v1"
+# A base-expression unit can remain byte-faithful through replay while the
+# selected consolidated manifestation changes the same wording.  This is an
+# evidence-only source/oracle candidate: it does not prove that the keeper is
+# wrong (a later correction may exist outside the replay account), and it never
+# authorizes a replay mutation.
+SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID = "fi.sv.base_source_oracle_candidate.v1"
 # A paired FI→SV checkpoint can be identity-exact while the exact FI effect
 # joined to one event enters into force after that checkpoint.  This is a
 # comparison-only temporal witness: it explains why the Swedish manifestation
@@ -76,6 +82,82 @@ class SvDifferenceCause(StrEnum):
     SV_CTSF_UNSUPPORTED = "SV_CTSF_UNSUPPORTED"
     SV_ORACLE_SUSPECT = "SV_ORACLE_SUSPECT"
     UNCLASSIFIED = "UNCLASSIFIED"
+
+
+@dataclass(frozen=True, slots=True)
+class SvBaseSourceOracleCandidate:
+    """Candidate for a base-source/oracle wording contradiction.
+
+    The candidate is admitted only when the comparison seam proves that one
+    semantic unit is unchanged from the immutable Swedish base source, that
+    no typed amendment effect covers that unit, and that the exact checkpoint
+    is commensurate.  Source and replay text are carried as digests rather than
+    as a late raw-text semantic escape hatch.  An independent correction or
+    keeper witness is still required before any adjudication.
+    """
+
+    source_artifact_id: str
+    source_artifact_digest: str
+    source_unit_path: str
+    source_text_digest: str
+    replay_text_digest: str
+    oracle_manifestation_id: str
+    oracle_cutoff_date: str
+    oracle_checkpoint_proof_id: str
+    effect_scope_digest: str
+    rule_id: str = SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_artifact_id",
+            "source_artifact_digest",
+            "source_unit_path",
+            "source_text_digest",
+            "replay_text_digest",
+            "oracle_manifestation_id",
+            "oracle_cutoff_date",
+            "oracle_checkpoint_proof_id",
+            "effect_scope_digest",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if self.rule_id != SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID:
+            raise ValueError("unsupported Swedish base-source candidate rule id")
+        if type(self.replay_authorized) is not bool:
+            raise TypeError("replay_authorized must be bool")
+        if self.replay_authorized:
+            raise ValueError("base-source oracle candidates are never replay-authorized")
+        try:
+            date.fromisoformat(self.oracle_cutoff_date)
+        except ValueError as exc:
+            raise ValueError("oracle cutoff date must use ISO-8601 YYYY-MM-DD text") from exc
+        for field_name in (
+            "source_artifact_digest",
+            "source_text_digest",
+            "replay_text_digest",
+            "effect_scope_digest",
+        ):
+            digest = getattr(self, field_name)
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
+
+    def to_dict(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_artifact_digest": self.source_artifact_digest,
+            "source_unit_path": self.source_unit_path,
+            "source_text_digest": self.source_text_digest,
+            "replay_text_digest": self.replay_text_digest,
+            "oracle_manifestation_id": self.oracle_manifestation_id,
+            "oracle_cutoff_date": self.oracle_cutoff_date,
+            "oracle_checkpoint_proof_id": self.oracle_checkpoint_proof_id,
+            "effect_scope_digest": self.effect_scope_digest,
+            "replay_authorized": self.replay_authorized,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +259,7 @@ class SvDifferenceEvidence:
     source_effect_witnesses: tuple[EffectRef, ...] = ()
     oracle_cutoff_date: str = ""
     oracle_checkpoint_proof_id: str = ""
+    base_source_oracle_candidate: SvBaseSourceOracleCandidate | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -229,6 +312,12 @@ class SvDifferenceEvidence:
             type(effect) is not EffectRef for effect in self.source_effect_witnesses
         ):
             raise TypeError("source_effect_witnesses must be a tuple of EffectRef")
+        if self.base_source_oracle_candidate is not None and type(
+            self.base_source_oracle_candidate
+        ) is not SvBaseSourceOracleCandidate:
+            raise TypeError(
+                "base_source_oracle_candidate must be SvBaseSourceOracleCandidate or None"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,6 +344,7 @@ class SvDifferenceAttribution:
     oracle_commensurability: OracleCommensurabilityStatus | None = None
     candidate_rule_ids: tuple[str, ...] = ()
     oracle_suspect_candidates: tuple[SvOracleSuspectCandidate, ...] = ()
+    base_source_oracle_candidate: SvBaseSourceOracleCandidate | None = None
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -298,6 +388,12 @@ class SvDifferenceAttribution:
             raise TypeError(
                 "oracle_suspect_candidates must be a tuple of "
                 "SvOracleSuspectCandidate"
+            )
+        if self.base_source_oracle_candidate is not None and type(
+            self.base_source_oracle_candidate
+        ) is not SvBaseSourceOracleCandidate:
+            raise TypeError(
+                "base_source_oracle_candidate must be SvBaseSourceOracleCandidate or None"
             )
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
@@ -345,6 +441,11 @@ class SvDifferenceAttribution:
             "oracle_suspect_candidates": [
                 candidate.to_dict() for candidate in self.oracle_suspect_candidates
             ],
+            "base_source_oracle_candidate": (
+                self.base_source_oracle_candidate.to_dict()
+                if self.base_source_oracle_candidate is not None
+                else None
+            ),
             "source_pathology_codes": list(self.source_pathology_codes),
             "ctsf_equal": self.ctsf_equal,
             "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
@@ -710,6 +811,11 @@ def _classify_event(
         diagnosis = event.oracle_diagnosis.casefold()
         if "replay_gap" in diagnosis:
             return SvDifferenceCause.FI_SHARED_CORE_GAP
+        if evidence.base_source_oracle_candidate is not None:
+            # The source-state witness is exact but remains a candidate: it
+            # explains why the selected manifestation is suspect without
+            # turning a source/oracle mismatch into replay authority.
+            return SvDifferenceCause.SV_ORACLE_SUSPECT
     return SvDifferenceCause.UNCLASSIFIED
 
 
@@ -850,6 +956,12 @@ def attribute_sv_difference_events(
             account=account,
             cause=cause,
         )
+        base_source_candidates = (
+            (evidence.base_source_oracle_candidate,)
+            if evidence.base_source_oracle_candidate is not None
+            and cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+            else ()
+        )
         candidate_rule_ids = tuple(
             sorted(
                 {
@@ -859,6 +971,7 @@ def attribute_sv_difference_events(
                         account=account,
                     ),
                     *(candidate.rule_id for candidate in oracle_suspect_candidates),
+                    *(candidate.rule_id for candidate in base_source_candidates),
                 }
             )
         )
@@ -883,6 +996,9 @@ def attribute_sv_difference_events(
                 oracle_commensurability=evidence.oracle_commensurability,
                 candidate_rule_ids=candidate_rule_ids,
                 oracle_suspect_candidates=oracle_suspect_candidates,
+                base_source_oracle_candidate=(
+                    base_source_candidates[0] if base_source_candidates else None
+                ),
             )
         )
     return tuple(rows)
@@ -892,11 +1008,13 @@ __all__ = [
     "SV_DIFFERENCE_ATTRIBUTION_RULE_ID",
     "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
+    "SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID",
     "SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID",
     "SV_SPARSE_EVENT_MAPPING_RULE_ID",
     "SvDifferenceCause",
     "SvDifferenceEvidence",
     "SvDifferenceAttribution",
     "SvOracleSuspectCandidate",
+    "SvBaseSourceOracleCandidate",
     "attribute_sv_difference_events",
 ]

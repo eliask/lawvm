@@ -6,14 +6,57 @@ from lawvm.core.ctsf import CTSFResidual
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.sv_difference_attribution import (
+    SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID,
     SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
     SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
+    SvBaseSourceOracleCandidate,
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
     attribute_sv_difference_events,
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+
+def _base_source_oracle_candidate() -> SvBaseSourceOracleCandidate:
+    return SvBaseSourceOracleCandidate(
+        source_artifact_id="base-expression:1993/1289:sv",
+        source_artifact_digest="a" * 64,
+        source_unit_path="section:6/heading",
+        source_text_digest="b" * 64,
+        replay_text_digest="b" * 64,
+        oracle_manifestation_id="finlex://sd-cons/1993/1289/swe@19940591/main.xml",
+        oracle_cutoff_date="1994-06-28",
+        oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:1993/1289:test",
+        effect_scope_digest="c" * 64,
+    )
+
+
+def test_base_source_oracle_candidate_is_evidence_only() -> None:
+    candidate = _base_source_oracle_candidate()
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1993/1289",
+            address="section:6",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            base_source_oracle_candidate=candidate,
+        ),
+        events=(
+            {
+                "kind": "heading_text_changed",
+                "semantic_path": ["section:6", "heading"],
+                "left_text": "Base source wording",
+                "right_text": "Consolidated wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+    assert rows[0].candidate_rule_ids == (SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID,)
+    assert rows[0].base_source_oracle_candidate == candidate
+    serialized = cast(dict[str, object], rows[0].to_dict())
+    serialized_candidate = cast(dict[str, object], serialized["base_source_oracle_candidate"])
+    assert serialized_candidate["replay_authorized"] is False
 
 
 def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> None:

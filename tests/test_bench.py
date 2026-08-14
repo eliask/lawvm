@@ -6,6 +6,7 @@ import json
 import os
 import warnings
 from collections import Counter
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -183,6 +184,43 @@ def test_sv_source_effect_join_bridges_typed_paragraph_aliases() -> None:
         terminal_rows=(terminal,),
         work_id="2002/1000",
     ) == (effect,)
+
+
+def test_sv_base_source_candidate_scope_alignment_is_conservative() -> None:
+    instrument = SourceInstrumentRef(instrument_id="1993/1289", effective="1994-06-28")
+    section_effect = EffectRef(
+        effect_id="effect-section-6",
+        source_instrument=instrument,
+        target_address=LegalAddress(
+            path=(("chapter", "7"), ("section", "6")),
+        ),
+    )
+    child_effect = EffectRef(
+        effect_id="effect-subsection-2",
+        source_instrument=instrument,
+        target_address=LegalAddress(
+            path=(("chapter", "7"), ("section", "6"), ("subsection", "2")),
+        ),
+    )
+    abbreviated_section = ("section:6", "subsection:2")
+    assert bench._source_effect_touches_event_path(section_effect, abbreviated_section)
+    assert not bench._source_effect_touches_event_path(
+        child_effect,
+        ("section:6", "heading"),
+    )
+    # A sibling descendant must not be treated as the same unit merely because
+    # its section wrapper is abbreviated in the event path.
+    sibling_effect = EffectRef(
+        effect_id="effect-subsection-3",
+        source_instrument=instrument,
+        target_address=LegalAddress(
+            path=(("chapter", "7"), ("section", "6"), ("subsection", "3")),
+        ),
+    )
+    assert not bench._source_effect_touches_event_path(
+        sibling_effect,
+        abbreviated_section,
+    )
 
 
 def test_sv_source_effect_join_keeps_payload_free_repeal_witness_without_terminal_row() -> None:
@@ -2284,6 +2322,55 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     assert all(len(row.event_id) == 64 for row in score.event_rows)
     assert all("__" not in token for row in score.event_rows for token in row.semantic_path)
     assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_base_source_wording_is_a_candidate_not_replay_authority() -> None:
+    """1993/1289 keeps untouched SV base wording through the FI replay.
+
+    The selected 1994-06-28 consolidation changes four tiny base-expression
+    units.  The comparison account may classify them as an oracle-suspect
+    candidate, but the replay text and legal state remain source-owned.
+    """
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1993/1289",
+        mode="legal_pit",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1993/1289",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    candidates = [
+        row
+        for row in score.event_rows
+        if row.candidate_rule_ids
+        and "fi.sv.base_source_oracle_candidate.v1" in row.candidate_rule_ids
+    ]
+    assert {
+        (row.section_key, row.semantic_path[-1])
+        for row in candidates
+    } >= {
+        ("section:6", "heading"),
+        ("section:6", "subsection:2"),
+        ("section:8", "subsection:1"),
+        ("section:12", "subsection:1"),
+    }
+    assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in candidates)
 
 
 @pytest.mark.skipif(
