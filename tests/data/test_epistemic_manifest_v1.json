@@ -16417,6 +16417,106 @@
       "proposition": "an unproven plane default remains visible instead of being treated as safe by accident",
       "independence": "the expected residual follows the bounded AST contract and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractRatchet::test_no_new_bare_value_waist",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XP-02 AST ratchet scans every enumerated pipeline waist for a newly bare-value return",
+      "source_or_reviewer": "Python-audit L2 waist-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "a canonical stage seam cannot regress from its named account carrier to an untyped bare value",
+      "independence": "the return-annotation result is compared with the waist contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a converted bare-value waist must be removed from the XP-02 backlog through an explicit baseline update",
+      "source_or_reviewer": "Python-audit L2 waist-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "waist-carrier gains remain accounted for and cannot silently disappear from the ratchet",
+      "independence": "the one-way backlog contract is stated from source annotations and the committed baseline, not an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractRatchet::test_backlog_is_empty",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the StageResult endgame’s declared empty backlog is checked against both the live scan and baseline",
+      "source_or_reviewer": "Python-audit L2 waist-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "all currently enumerated waists satisfy their documented carrier contract without claiming legal-state authority",
+      "independence": "the completeness assertion follows the pipeline contract and does not compare rendered or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractRatchet::test_all_ten_waists_enumerated",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XP-02 registry is checked against the ten named pipeline waists",
+      "source_or_reviewer": "Python-audit L2 waist-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the static guard’s claimed waist population is explicit and cannot shrink by omission",
+      "independence": "the population is read from the pipeline contract and registry declaration, not inferred from replay behavior",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractRatchet::test_waist_registry_is_live",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XP-02 registry resolves every named production function and observes nine StageResult-family returns",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the waist ratchet remains connected to real source functions instead of passing through a stale registry",
+      "independence": "the liveness witness reads source annotations and does not use a second compiler or oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractTripProof::test_bare_value_return_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare str return is routed through the XP-02 carrier classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scanner recognizes an unapproved bare-value return as outside the waist carrier set",
+      "independence": "the expected classification follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractTripProof::test_stageresult_return_is_accepted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic StageResult return is routed through the XP-02 carrier classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the canonical StageResult family is accepted as the typed waist carrier",
+      "independence": "the expected classification follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractTripProof::test_optional_stageresult_forward_ref_is_accepted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic quoted optional StageResult annotation exercises the XP-02 forward-reference and union path",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a documented StageResult forward reference remains a typed carrier when wrapped in an optional annotation",
+      "independence": "the expected carrier name follows the parser contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractTripProof::test_partitionresult_subclass_carrier_is_accepted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic FiProjectionResult return exercises the sanctioned PartitionResult-family carrier path",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the documented projection subclass is accepted without treating its value as replay authority",
+      "independence": "the expected classification follows the waist carrier contract and does not use an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_contract_ratchet.py::TestWaistContractTripProof::test_missing_annotation_is_not_a_carrier",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic unannotated return exercises the XP-02 missing-carrier residual path",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent return annotation is not guessed into a StageResult carrier",
+      "independence": "the residual classification follows the AST rule and does not infer legal meaning from runtime output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
