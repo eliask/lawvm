@@ -15437,6 +15437,136 @@
       "proposition": "the production builder emits a registered blocking violation with the correct role instead of downgrading or dropping the invariant",
       "independence": "the result is checked through PhaseBuilder.finish and does not use replay output or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_defaults_strict_and_quirks_dispositions",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the shared diagnostic-detail constructor is exercised with its blocking defaults and disposition projections",
+      "source_or_reviewer": "Python-audit L3 diagnostic-detail review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic rows carry explicit strict and quirks dispositions instead of relying on absent-key or truthiness defaults",
+      "independence": "the expected envelope follows the named diagnostic contract and does not derive authority from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_uses_named_exact_wire_codec",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a diagnostic detail containing a nested witness crosses the exact wire projection",
+      "source_or_reviewer": "Python-audit L0/L3 diagnostic wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic detail serialization uses the named exact wire codec and preserves the witness without repr fallback",
+      "independence": "the encoded envelope follows the shared codec contract and does not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_preserves_phase_local_extra_fields",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "phase-local family, reason, target, and action fields are supplied alongside the shared diagnostic envelope",
+      "source_or_reviewer": "Python-audit L3 diagnostic-detail review inspected by complexity-reduction/test-evidence",
+      "proposition": "owned phase-local fields remain visible while the common envelope stays canonical and typed",
+      "independence": "the expected mapping follows the constructor contract and does not grant legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_freezes_nested_values_and_rejects_unknown_objects",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "nested diagnostic values are frozen and an arbitrary unsupported object is rejected",
+      "source_or_reviewer": "Python-audit L3 frozen-diagnostic review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic evidence is recursively detached at construction and cannot cross the waist as an arbitrary object",
+      "independence": "the immutable nested shape and typed rejection follow the diagnostic-value contract, not replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_requires_rule_id_and_phase",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "blank rule and phase identity fields are rejected at diagnostic construction",
+      "source_or_reviewer": "Python-audit L3 diagnostic identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "load-bearing diagnostic identity cannot be silently omitted or replaced by a generic fallback",
+      "independence": "the named required-string rule determines the rejection without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_rejects_whitespace_or_untyped_required_fields",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "whitespace and non-string required fields are rejected both by construction and validation",
+      "source_or_reviewer": "Python-audit L3 diagnostic identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic identity fields fail loudly with a named rule instead of being coerced or dropped",
+      "independence": "the constructor and validator diagnostics follow the shared contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_rejects_local_detail_envelope_overrides",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a local detail payload attempts to override canonical rule and phase envelope keys",
+      "source_or_reviewer": "Python-audit L3 diagnostic-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "payload-local keys cannot smuggle or replace the shared diagnostic envelope",
+      "independence": "the explicit override rejection follows the constructor boundary and does not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_validate_diagnostic_detail_accepts_shared_envelope",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a canonical diagnostic row is validated after construction with phase-local fields",
+      "source_or_reviewer": "Python-audit L3 diagnostic validation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the validator accepts the one shared envelope shape and returns no unowned residual",
+      "independence": "the result follows the named validator contract and does not derive authority from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_validate_diagnostic_detail_rejects_bad_envelope_shapes",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "malformed identity, disposition, family, reason, message, and blocking combinations are validated",
+      "source_or_reviewer": "Python-audit L3 diagnostic validation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the validator emits distinct shape diagnostics rather than normalizing malformed evidence into a legal-state row",
+      "independence": "the asserted issues follow the validator contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_validate_diagnostic_detail_requires_boolean_blocking",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a string blocking value is passed through diagnostic validation",
+      "source_or_reviewer": "Python-audit L3 diagnostic authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "blocking authority is an exact boolean and cannot be smuggled through truthy string data",
+      "independence": "the validator result follows the typed diagnostic contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_blocking_strict_dispositions_are_shared_contract_surface",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "the declared blocking strict-disposition vocabulary is checked as a shared contract",
+      "source_or_reviewer": "Python-audit L3 diagnostic registry review inspected by complexity-reduction/test-evidence",
+      "proposition": "blocking disposition vocabulary remains explicitly declared and cannot drift into an implicit string set",
+      "independence": "the constant-set witness follows the contract owner and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_diagnostic_detail_envelope_keys_are_shared_contract_surface",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "the declared diagnostic envelope keys are checked as a shared contract",
+      "source_or_reviewer": "Python-audit L3 diagnostic registry review inspected by complexity-reduction/test-evidence",
+      "proposition": "the common envelope key set remains explicit and owned instead of emerging from arbitrary mapping contents",
+      "independence": "the constant-set witness follows the contract owner and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_diagnostic_records.py::test_validate_blocking_disposition_is_shared_contract_surface",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a blocking diagnostic with a recording disposition is checked by the shared disposition validator",
+      "source_or_reviewer": "Python-audit L3 diagnostic authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "blocking rows cannot carry a non-blocking strict disposition without a named validation residual",
+      "independence": "the validator result follows the shared diagnostic contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
