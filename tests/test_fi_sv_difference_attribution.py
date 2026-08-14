@@ -650,6 +650,41 @@ def test_timeline_authority_witness_beats_pair_shape_for_structure() -> None:
     assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
 
 
+def test_typed_payload_free_repeal_witness_owns_tombstone_presentation() -> None:
+    instrument = SourceInstrumentRef(instrument_id="2011/535", effective="2012-01-01")
+    repeal = EffectRef(
+        effect_id="effect-repeal-16",
+        source_instrument=instrument,
+        target_statute="2002/197",
+        target_address=LegalAddress(
+            path=(("chapter", "3"), ("section", "16")),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="repeal-16",
+            rule_id="fi.legal_operation.repeal_effect_declaration",
+        ),
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2002/197",
+            address="chapter:3/section:16",
+            source_pathology_codes=("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",),
+            source_effect_witnesses=(repeal,),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:16"],
+                "left_text": "",
+                "right_text": "16 §",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
+
+
 def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

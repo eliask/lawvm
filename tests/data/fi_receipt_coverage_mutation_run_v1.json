@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_resolved_op.py",
-  "kernel_source_sha256": "ba5569eee733489e91c29ecbbe52979b346e77e62b9cb8681e3a708aa89d2ac1",
+  "kernel_source_sha256": "129efbc7e7b6a94886f7821480f1d7e1b5ab17e7946a5330fa38d3bd2357dc08",
   "manual_frontier_rows": [],
   "mutant_count": 2,
   "mutants": [
@@ -27,7 +27,7 @@
       ],
       "meaning": "omit the conservation receipt for a landed FI apply write",
       "mutant_id": "fi_he_missing_receipt",
-      "source_sha256": "f2498f301df6beff2c9b3aded8bcf4df092cf7c9e9dd41c40b7c2d2e9f3906ad",
+      "source_sha256": "2fc24266e85614581f93925fb3718be4aa80737ed3aa0dbf70e95a685c2d410c",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -35,7 +35,7 @@
           "selector": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n/tmp/lawvm-fi-receipt-coverage-fi_he_missing_receipt-11gejbjf/src/lawvm/finland/apply_resolved_op.py:5352: lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_rec...\n1 failed in 1.41s\n"
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n/tmp/lawvm-fi-receipt-coverage-fi_he_missing_receipt-e000qxhl/src/lawvm/finland/apply_resolved_op.py:6456: lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_rec...\n1 failed in 1.34s\n"
         },
         {
           "exit_code": 0,
@@ -68,7 +68,7 @@
       ],
       "meaning": "omit the staged declared-footprint coverage partition",
       "mutant_id": "fi_he_missing_coverage",
-      "source_sha256": "530011c33bd1d1e3c447d3aad300e675c5d3ff893d855d6c8d261a590ed05c0d",
+      "source_sha256": "bd92ca5dbd4bc8b2363703f8f60f31c94ae949fd2705780f731ee8287c679908",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -76,7 +76,7 @@
           "selector": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert 0 == 1\n     +  where 0 = CoverageCertificate(unit='paths', total=0, owned=0, benign=0, residual=0, violation=0, totality_claimed=True).total\n     +    where CoverageCertificate(unit='paths', total=0, owned=0, benign=0, residual=0, violation=0, totality_claimed=True) = StageResult(value=ReplayState(ir=IRNode(kind=<IRNodeKind.BODY: 'body'>, label=None, text='', attrs={}, children=(IRNod...residual=0, violation=0, totality_claimed=True), authority=AuthoritySurface(authorization=None, source_admission=None)).coverage\n<repo>/tests/test_fi_receipt_coverage_mutation_witness.py:91: AssertionError: assert 0 == 1\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - AssertionError: assert 0 == 1\n1 failed in 1.08s\n"
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert 0 == 1\n     +  where 0 = CoverageCertificate(unit='paths', total=0, owned=0, benign=0, residual=0, violation=0, totality_claimed=True).total\n     +    where CoverageCertificate(unit='paths', total=0, owned=0, benign=0, residual=0, violation=0, totality_claimed=True) = StageResult(value=ReplayState(ir=IRNode(kind=<IRNodeKind.BODY: 'body'>, label=None, text='', attrs={}, children=(IRNod...residual=0, violation=0, totality_claimed=True), authority=AuthoritySurface(authorization=None, source_admission=None)).coverage\n<repo>/tests/test_fi_receipt_coverage_mutation_witness.py:91: AssertionError: assert 0 == 1\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - AssertionError: assert 0 == 1\n1 failed in 1.41s\n"
         },
         {
           "exit_code": 0,

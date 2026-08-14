@@ -1511,6 +1511,37 @@ def _terminal_rows_for_event(
     )
 
 
+def _effect_target_matches_event(
+    effect: EffectRef,
+    *,
+    event_path: tuple[tuple[str, str], ...],
+    section_key: str,
+) -> bool:
+    """Match one typed source effect to an event's exact structural owner.
+
+    ``EffectRef.target_address`` is already canonical.  The comparison event
+    carries the section-relative typed path, so an effect may own the event
+    only when its section key is the same structural section (possibly with a
+    part/chapter prefix) and its target path is an ancestor of the event.  A
+    chapter-only effect has no section suffix and is deliberately not admitted
+    by this join.
+    """
+
+    target_address = effect.target_address
+    target_path = _terminal_target_path(target_address)
+    if target_address is None or not target_path or not event_path:
+        return False
+    effect_section = _terminal_section_key(target_address)
+    if section_key:
+        if not (
+            effect_section == section_key
+            or effect_section.endswith("/" + section_key)
+            or section_key.endswith("/" + effect_section)
+        ):
+            return False
+    return len(target_path) <= len(event_path) and event_path[: len(target_path)] == target_path
+
+
 def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str]:
     """Build comparison evidence only when the event join has one status."""
     if not rows:
@@ -1573,13 +1604,16 @@ def _source_effect_witnesses_for_event(
     source_effects: tuple[EffectRef, ...],
     terminal_rows: tuple[object, ...],
     work_id: str,
+    event: Mapping[str, object] | None = None,
+    section_key: str = "",
 ) -> tuple[EffectRef, ...]:
-    """Join source effects to an event's exact terminal target witness.
+    """Join source effects to an event's exact typed target witness.
 
-    This is intentionally narrower than a section-wide source-instrument join:
-    the effect must target this work, name the same source instrument as a
-    terminal row, and carry the exact typed target address.  The resulting
-    effects are evidence for comparison adjudication only.
+    A payload-bearing effect normally joins through the terminal account.  A
+    payload-free operation (notably a FI repeal) can have no SV payload row,
+    so the fallback is an exact target/effect-path join supplied by the typed
+    semantic event and section key.  It never joins by a bare section label or
+    rendered prose, and the resulting effects remain comparison evidence only.
     """
 
     if type(source_effects) is not tuple or any(
@@ -1600,16 +1634,24 @@ def _source_effect_witnesses_for_event(
         if str(getattr(row, "source_statute", "")).strip()
         and type(getattr(row, "target_address", None)) is LegalAddress
     )
+    event_path = _comparison_event_full_path(event) if event is not None else ()
     witnesses = tuple(
         effect
         for effect in source_effects
         if effect.target_statute == work_id
         and effect.target_address is not None
         and (
-            effect.source_instrument.instrument_id,
-            _terminal_target_path(effect.target_address),
+            (
+                effect.source_instrument.instrument_id,
+                _terminal_target_path(effect.target_address),
+            )
+            in terminal_targets
+            or _effect_target_matches_event(
+                effect,
+                event_path=event_path,
+                section_key=section_key,
+            )
         )
-        in terminal_targets
     )
     return tuple(sorted(witnesses, key=lambda effect: effect.effect_id))
 
@@ -1919,6 +1961,7 @@ def _source_pathology_codes_for_event(
     *,
     section_key: str = "",
     work_id: str = "",
+    source_effects: tuple[EffectRef, ...] = (),
 ) -> tuple[str, ...]:
     """Join source pathology findings to one event by exact typed scope."""
 
@@ -1931,6 +1974,15 @@ def _source_pathology_codes_for_event(
         for row in terminal_rows
         if str(getattr(row, "source_statute", "") or "").strip()
     }
+    source_ids.update(
+        effect.source_instrument.instrument_id
+        for effect in source_effects
+        if _effect_target_matches_event(
+            effect,
+            event_path=event_path,
+            section_key=section_key,
+        )
+    )
     row_keys = {
         (str(getattr(row, "op_id", "") or "").strip(), source_statute)
         for row in terminal_rows
@@ -2330,6 +2382,8 @@ def _semantic_section_score(
                     source_effects=source_effects,
                     terminal_rows=event_terminal_rows,
                     work_id=sid,
+                    event=event,
+                    section_key=key,
                 )
                 source_pathology_codes = _source_pathology_codes_for_event(
                     event,
@@ -2337,6 +2391,7 @@ def _semantic_section_score(
                     event_terminal_rows,
                     section_key=key,
                     work_id=sid,
+                    source_effects=source_effects,
                 )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(

@@ -167,6 +167,50 @@ def test_sv_source_effect_join_bridges_typed_paragraph_aliases() -> None:
     ) == (effect,)
 
 
+def test_sv_source_effect_join_keeps_payload_free_repeal_witness_without_terminal_row() -> None:
+    """A typed repeal effect still owns comparison evidence without SV payload."""
+
+    instrument = SourceInstrumentRef(instrument_id="2011/535", effective="2012-01-01")
+    effect = EffectRef(
+        effect_id="effect-repeal-section-16",
+        source_instrument=instrument,
+        target_statute="2002/197",
+        target_address=LegalAddress(
+            path=(("chapter", "3"), ("section", "16")),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="repeal-16",
+            rule_id="fi.legal_operation.repeal_effect_declaration",
+        ),
+    )
+
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(),
+        work_id="2002/197",
+        event={"semantic_path": ["section:16"]},
+        section_key="chapter:3/section:16",
+    ) == (effect,)
+
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2011/535",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (("chapter", "3"), ("section", "16")),
+        },
+    )
+    assert bench._source_pathology_codes_for_event(
+        {"semantic_path": ["section:16"]},
+        (finding,),
+        (),
+        section_key="chapter:3/section:16",
+        work_id="2002/197",
+        source_effects=(effect,),
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+
 def test_sv_terminal_section_key_rejects_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
