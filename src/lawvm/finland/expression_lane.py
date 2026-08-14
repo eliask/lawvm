@@ -501,6 +501,52 @@ def _payload_subsection_with_operation_identity(
     return projected
 
 
+def _unique_subsection_segment_partition(
+    operation_segment_counts: tuple[int, ...],
+    payload_segment_counts: tuple[int, ...],
+) -> tuple[tuple[int, int], ...] | None:
+    """Return the one contiguous FI→payload segment partition, if unique.
+
+    The paired-expression seam may publish fewer Swedish subsection nodes than
+    the Finnish operation expression while retaining the same sentence
+    carriers (for example, one Swedish subsection can contain the prose of two
+    consecutive FI subsections).  Counts are a structural witness only: this
+    helper never interprets the prose or selects a legal target.  A partition
+    is admitted only when all source sentence segments are accounted for and
+    exactly one contiguous grouping exists; ambiguity remains on the ordinary
+    source-divergence path.
+    """
+
+    if not operation_segment_counts or not payload_segment_counts:
+        return None
+    if any(count <= 0 for count in operation_segment_counts + payload_segment_counts):
+        return None
+    if len(operation_segment_counts) <= len(payload_segment_counts):
+        return None
+    if sum(operation_segment_counts) != sum(payload_segment_counts):
+        return None
+
+    # Counts are strictly positive, so each target sum has at most one
+    # contiguous endpoint.  A linear walk is therefore both the uniqueness
+    # proof and the bounded implementation; no backtracking over prose is
+    # needed.
+    groups: list[tuple[int, int]] = []
+    operation_start = 0
+    for payload_count in payload_segment_counts:
+        running = 0
+        operation_end = operation_start
+        while operation_end < len(operation_segment_counts) and running < payload_count:
+            running += operation_segment_counts[operation_end]
+            operation_end += 1
+        if running != payload_count:
+            return None
+        groups.append((operation_start, operation_end))
+        operation_start = operation_end
+    if operation_start != len(operation_segment_counts):
+        return None
+    return tuple(groups)
+
+
 def _project_payload_subsection_boundaries(
     operation_tree: etree._Element,
     payload_tree: etree._Element,
@@ -559,6 +605,90 @@ def _project_payload_subsection_boundaries(
         )
         if len(operation_subsections) <= len(payload_subsections):
             continue
+
+        # First try the stronger, general form of the source-shape proof.  A
+        # translated source can merge a contiguous FI subsection run while
+        # preserving its sentence carriers.  Align only a unique partition of
+        # those carriers; otherwise retain the conservative shell/divergence
+        # behaviour below.  The FI source supplies the structural identities,
+        # while every emitted text fragment remains Swedish payload text.
+        operation_texts = tuple(
+            _plain_subsection_payload_text(subsection)
+            for subsection in operation_subsections
+        )
+        payload_texts = tuple(
+            _plain_subsection_payload_text(subsection)
+            for subsection in payload_subsections
+        )
+        if all(item is not None for item in operation_texts) and all(
+            item is not None for item in payload_texts
+        ):
+            operation_segments = tuple(
+                _source_sentence_segments(item[1])
+                for item in operation_texts
+                if item is not None
+            )
+            payload_segments = tuple(
+                _source_sentence_segments(item[1])
+                for item in payload_texts
+                if item is not None
+            )
+            operation_segment_counts = tuple(len(item) for item in operation_segments)
+            payload_segment_counts = tuple(len(item) for item in payload_segments)
+            partition = _unique_subsection_segment_partition(
+                operation_segment_counts,
+                payload_segment_counts,
+            )
+            operation_eids = tuple(
+                subsection.get("eId", "") for subsection in operation_subsections
+            )
+            payload_eids = tuple(
+                subsection.get("eId", "") for subsection in payload_subsections
+            )
+            eids_are_witnessed = (
+                (not any(operation_eids) and not any(payload_eids))
+                or (
+                    all(operation_eids)
+                    and len(set(operation_eids)) == len(operation_eids)
+                    and all(payload_eids)
+                    and len(set(payload_eids)) == len(payload_eids)
+                    and payload_eids == operation_eids[: len(payload_eids)]
+                )
+            )
+            if partition is not None and eids_are_witnessed:
+                projected_subsections: list[etree._Element] = []
+                for payload_index, (operation_start, operation_end) in enumerate(
+                    partition
+                ):
+                    payload_subsection = payload_subsections[payload_index]
+                    segments = payload_segments[payload_index]
+                    cursor = 0
+                    for operation_index in range(operation_start, operation_end):
+                        count = operation_segment_counts[operation_index]
+                        projected_subsections.append(
+                            _payload_subsection_with_operation_identity(
+                                payload_subsection,
+                                operation_subsections[operation_index],
+                                " ".join(segments[cursor : cursor + count]),
+                            )
+                        )
+                        cursor += count
+                if len(projected_subsections) == len(operation_subsections):
+                    payload_ids = {id(child) for child in payload_subsections}
+                    children: list[etree._Element] = []
+                    inserted = False
+                    for child in list(payload_section):
+                        if id(child) in payload_ids:
+                            if not inserted:
+                                children.extend(projected_subsections)
+                                inserted = True
+                            continue
+                        children.append(child)
+                    if inserted:
+                        payload_section[:] = children
+                        projected_labels.append(label)
+                        continue
+
         if len(payload_subsections) == 1:
             payload_text = _plain_subsection_payload_text(payload_subsections[0])
             if payload_text is not None:

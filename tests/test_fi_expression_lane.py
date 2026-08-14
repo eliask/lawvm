@@ -2937,6 +2937,66 @@ def test_operation_structure_projection_keeps_finlex_abbreviation_inside_sentenc
     assert witness.subsection_structure_projection_labels == ("7",)
 
 
+def test_operation_structure_projection_realigns_witnessed_sv_merged_subsections() -> None:
+    """A uniquely partitioned SV subsection run follows FI identities."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>21 §</num>
+          <subsection eId="sec_21__subsec_1"><content><p>FI one.</p></content></subsection>
+          <subsection eId="sec_21__subsec_2"><content><p>FI two.</p></content></subsection>
+          <subsection eId="sec_21__subsec_3"><content><p>FI three. FI four.</p></content></subsection>
+          <subsection eId="sec_21__subsec_4"><content><p>FI five.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>21 §</num>
+          <subsection eId="sec_21__subsec_1"><content><p>Svenska ett. Svenska två.</p></content></subsection>
+          <subsection eId="sec_21__subsec_2"><content><p>Svenska tre. Svenska fyra.</p></content></subsection>
+          <subsection eId="sec_21__subsec_3"><content><p>Svenska fem.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    section = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+    )
+    subsections = [
+        child for child in section if etree.QName(child).localname == "subsection"
+    ]
+    assert [subsection.get("eId") for subsection in subsections] == [
+        "sec_21__subsec_1",
+        "sec_21__subsec_2",
+        "sec_21__subsec_3",
+        "sec_21__subsec_4",
+    ]
+    assert [
+        " ".join(
+            "".join(str(fragment) for fragment in subsection.itertext()).split()
+        )
+        for subsection in subsections
+    ] == [
+        "Svenska ett.",
+        "Svenska två.",
+        "Svenska tre. Svenska fyra.",
+        "Svenska fem.",
+    ]
+    assert witness.subsection_structure_projection_labels == ("21",)
+    assert witness.missing_payload_subsection_shell_eids == ()
+
+
 def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -> None:
     """A proved FI eId prefix may admit empty shells for a missing SV tail."""
 
@@ -3080,6 +3140,54 @@ def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> No
         ]
         assert "".join(str(fragment) for fragment in subsections[-1].itertext()).strip() == ""
         assert witness.missing_payload_subsection_shell_labels == ("1",)
+    finally:
+        store.close()
+
+
+def test_real_2006_576_realigns_sv_merged_subsections_onto_fi_structure() -> None:
+    """The real paired source keeps all four FI-owned subsection identities."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "2006/576")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2006/576 expression pair")
+        payload = lane.normalized_payload_tree(pair.payload_bytes)
+        projected, witness = lane.project_operation_structure_onto_payload(
+            operation_bytes=pair.operation_bytes,
+            payload_tree=payload,
+        )
+        section = next(
+            element
+            for element in projected.iter()
+            if etree.QName(element).localname == "section"
+            and " ".join(
+                "".join(str(fragment) for fragment in element.itertext()).split()
+            ).startswith("21 §")
+        )
+        subsections = [
+            child for child in section if etree.QName(child).localname == "subsection"
+        ]
+        assert [subsection.get("eId") for subsection in subsections] == [
+            "chp_2__sec_21__subsec_1",
+            "chp_2__sec_21__subsec_2",
+            "chp_2__sec_21__subsec_3",
+            "chp_2__sec_21__subsec_4",
+        ]
+        assert "Föredraganden granskar" in " ".join(
+            "".join(str(fragment) for fragment in subsections[0].itertext()).split()
+        )
+        assert "Expeditionen undertecknas" in " ".join(
+            "".join(str(fragment) for fragment in subsections[-1].itertext()).split()
+        )
+        assert witness.subsection_structure_projection_labels == ("21",)
+        assert witness.missing_payload_subsection_shell_eids == ()
     finally:
         store.close()
 
