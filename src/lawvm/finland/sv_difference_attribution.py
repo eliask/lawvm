@@ -334,6 +334,7 @@ class SvDifferenceEvidence:
     sv_target_binding_status: str = ""
     sv_payload_binding_status: str = ""
     operation_terminal_status: str = ""
+    operation_action_type: str = ""
     temporal_pairing_status: str = ""
     observed_sv_comparison_state: str = ""
     oracle_commensurability: OracleCommensurabilityStatus | None = None
@@ -363,6 +364,7 @@ class SvDifferenceEvidence:
             "sv_target_binding_status",
             "sv_payload_binding_status",
             "operation_terminal_status",
+            "operation_action_type",
             "temporal_pairing_status",
             "observed_sv_comparison_state",
             "source_correction_kind",
@@ -684,10 +686,18 @@ def _has_payload_free_repeal_effect(evidence: SvDifferenceEvidence) -> bool:
     rendered text or promotes the comparison witness into replay authority.
     """
 
+    if evidence.operation_action_type.strip().lower() == "repeal":
+        return True
     return any(
         effect.source_provision is not None
-        and effect.source_provision.rule_id
-        == "fi.legal_operation.repeal_effect_declaration"
+        and (
+            effect.source_provision.rule_id
+            == "fi.legal_operation.repeal_effect_declaration"
+            or any(
+                path_part.startswith("pure_subsec_repeal_")
+                for path_part in effect.source_provision.path
+            )
+        )
         for effect in evidence.source_effect_witnesses
     )
 
