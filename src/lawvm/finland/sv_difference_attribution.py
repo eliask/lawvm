@@ -975,22 +975,6 @@ def _classify_event(
         for code in evidence.source_pathology_codes
     ):
         return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
-    if (
-        evidence.segmentation_displacement_witness is not None
-        and event.kind.strip().lower()
-        in {"unit_missing_left", "unit_missing_right"}
-    ):
-        # The comparison seam has already joined this exact event to its
-        # opposite-side counterpart by producer identity and exact normalized
-        # wording.  This explains the event's structural residual without
-        # forgiving any unmatched event or changing replay state.
-        return SvDifferenceCause.SV_SEGMENTATION_ONLY
-    if evidence.ctsf_residuals:
-        return SvDifferenceCause.SV_CTSF_UNSUPPORTED
-    if evidence.ctsf_equal is True:
-        return SvDifferenceCause.SV_SEGMENTATION_ONLY
-    if evidence.exact_text_relayout:
-        return SvDifferenceCause.SV_SEGMENTATION_ONLY
     if _has_effect_after_oracle_cutoff(evidence):
         return SvDifferenceCause.SV_ORACLE_NEWER
     correction = evidence.source_correction_kind.strip().lower()
@@ -1020,6 +1004,23 @@ def _classify_event(
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
+    if (
+        evidence.segmentation_displacement_witness is not None
+        and event.kind.strip().lower()
+        in {"unit_missing_left", "unit_missing_right"}
+    ):
+        # The comparison seam has already joined this exact event to its
+        # opposite-side counterpart by producer identity and exact normalized
+        # wording.  This explains the event's structural residual without
+        # forgiving any unmatched event or changing replay state.  Typed
+        # terminal failures above remain the owning cause.
+        return SvDifferenceCause.SV_SEGMENTATION_ONLY
+    if evidence.ctsf_residuals:
+        return SvDifferenceCause.SV_CTSF_UNSUPPORTED
+    if evidence.ctsf_equal is True:
+        return SvDifferenceCause.SV_SEGMENTATION_ONLY
+    if evidence.exact_text_relayout:
+        return SvDifferenceCause.SV_SEGMENTATION_ONLY
     kind = event.kind.strip().lower()
     pathology_cause = _cause_from_source_pathology(
         evidence.source_pathology_codes,

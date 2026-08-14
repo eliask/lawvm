@@ -256,6 +256,33 @@ def test_exact_displacement_witness_classifies_one_event_without_authority() -> 
     assert serialized_witness["rule_id"] == "fi.sv.segmentation_displacement.v1"
 
 
+def test_displacement_witness_does_not_mask_typed_terminal_failure() -> None:
+    witness = SvSegmentationDisplacementWitness(
+        event_id="event-left",
+        counterpart_event_id="event-right",
+        normalized_text="same displaced wording",
+        event_kind="unit_missing_right",
+        counterpart_kind="unit_missing_left",
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="section:12",
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+            segmentation_displacement_witness=witness,
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:12", "item:1"],
+                "left_text": "same displaced wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
+
+
 def test_attribution_commensurability_precedes_local_replay_guess() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
