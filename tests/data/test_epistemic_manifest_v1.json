@@ -17227,6 +17227,236 @@
       "proposition": "the bounded heuristic does not overclaim sound dict-order provenance and retains its named residual",
       "independence": "the negative expectation follows the documented AST limitation and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueSensorsRatchet::test_no_new_frozen_residue_site",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FW-08 AST sensor ratchets four frozen parser-smell categories against their reviewed per-file frontier",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "new dynamic regex, repeated-scan, span/dedup, or clause-boundary shapes cannot grow silently",
+      "independence": "the structural counts are compared with the committed baseline and do not authorize replay or oracle meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueSensorsRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a reduced FW-08 sensor count must lower the committed frozen-residue baseline",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "structural smell reductions remain accounted for and cannot disappear through stale evidence",
+      "independence": "the one-way count contract is derived from source scans and baseline rows, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueSensorsRatchet::test_totals_consistent_with_per_file",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "FW-08 category totals are checked to equal their per-file accounting and grand total",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "the frozen-residue ledger conserves every counted structural shape",
+      "independence": "the arithmetic follows the static baseline contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueSensorsRatchet::test_live_tree_at_or_below_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live FW-08 tree is checked against the reviewed non-zero frontier baseline",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "the structural sensor remains honest about its open frontier rather than claiming clean-at-zero",
+      "independence": "the result comes from source scans and the explicit frontier baseline, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueSensorsRatchet::test_scan_is_not_blind",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "FW-08 guard liveness requires a non-zero observed structural-debt population",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the frozen-residue sensor cannot pass vacuously after its scanned shapes disappear",
+      "independence": "the witness exercises the real source inventory and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_fstring_pattern_in_re_compile_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic f-string pattern in re.compile is routed through the FW-08 per-operation regex sensor",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "per-operation f-string regex construction remains visible as frozen structural debt",
+      "independence": "the expected hit follows the AST sensor contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_fstring_pattern_in_re_search_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic f-string pattern in re.search is routed through the FW-08 per-operation regex sensor",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "dynamic search-pattern construction remains visible as frozen structural debt",
+      "independence": "the expected hit follows the AST sensor contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_constant_pattern_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic constant regex pattern exercises the FW-08 dynamic-pattern negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "module-stable constant regex patterns are not misclassified as per-operation f-string debt",
+      "independence": "the negative expectation follows the AST sensor scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_fstring_mention_in_comment_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comment mentioning a dynamic regex exercises the FW-08 prose false-positive boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not executable frozen-residue sites",
+      "independence": "the negative expectation follows the AST sensor scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_two_finditer_same_name_flags_second",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic function with two finditer passes over one source name exercises the FW-08 multi-pass sensor",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "repeated scans over one source remain visible as span-ownership structural debt",
+      "independence": "the expected hit follows the AST sensor contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_finditer_distinct_names_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic finditer calls over distinct source names exercise the FW-08 multi-pass negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "independent searched strings are not misclassified as repeated scanning of one source",
+      "independence": "the negative expectation follows the AST sensor scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_finditer_across_functions_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic finditer calls in sibling functions exercise the FW-08 function-scope boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "multi-pass evidence does not leak across function scopes to invent a local sensor hit",
+      "independence": "the negative expectation follows the scoped AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_nested_function_scans_are_counted_in_their_own_scope",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic nested function with repeated finditer calls exercises FW-08 nested-scope accounting",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "nested scanner debt is counted in the owning function scope rather than dropped",
+      "independence": "the expected count follows the AST scope contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_scan_production_path_wires_nested_scope_sensor",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a temporary source tree drives the full FW-08 inventory path for nested multi-finditer scope",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the repository-level sensor is wired to observe nested-scope residue, not merely its helper",
+      "independence": "the production-shaped scan result follows the sensor contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_span_plus_seen_set_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic span comparison plus seen-set function exercises the FW-08 overlap/dedup sensor",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "span-overlap handling combined with ad-hoc dedup remains visible as structural residue",
+      "independence": "the expected hit follows the AST co-occurrence heuristic and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_span_without_dedup_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic span read without a dedup set exercises the FW-08 overlap/dedup negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "span inspection alone is not misclassified as ad-hoc overlap deduplication",
+      "independence": "the negative expectation follows the AST co-occurrence scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_span_read_with_exact_dedup_without_overlap_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic exact-membership dedup without overlap comparison exercises the FW-08 negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "exact dedup without span-overlap logic remains outside the frozen residue shape",
+      "independence": "the negative expectation follows the AST co-occurrence scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_dedup_without_span_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic dedup set without span reads exercises the FW-08 negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary set-based deduplication is not misclassified as span-overlap residue",
+      "independence": "the negative expectation follows the AST co-occurrence scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_three_repeats_of_boundary_literal_flags_third",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "three identical clause-boundary regex literals exercise the FW-08 rule-of-three sensor",
+      "source_or_reviewer": "Python-audit L7/FW-08 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "repeated clause-boundary patterns remain visible as missing-abstraction structural debt",
+      "independence": "the expected hit follows the verbatim-literal sensor and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_two_repeats_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "two identical clause-boundary literals exercise the FW-08 rule-of-three negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a pair of repeated literals is not overclassified as a rule-of-three residue",
+      "independence": "the negative expectation follows the verbatim-literal sensor scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_distinct_boundary_literals_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "three distinct boundary literals exercise the FW-08 exact-repeat negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "different clause-boundary patterns are not collapsed into one duplication finding",
+      "independence": "the negative expectation follows the exact-literal sensor scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_non_boundary_repeat_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "three repeated non-boundary literals exercise the FW-08 clause-boundary classification boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "generic repeated strings are not misclassified as clause-boundary duplication debt",
+      "independence": "the negative expectation follows the literal taxonomy and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_residue_sensors_ratchet.py::TestFrozenResidueGuardLiveness::test_boundary_text_outside_pattern_context_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic prose mentioning legal section text exercises the FW-08 pattern-context false-positive boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface/legal text outside regex pattern declarations cannot become a frozen clause-boundary residue",
+      "independence": "the negative expectation follows the AST pattern-context contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
