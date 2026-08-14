@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.target_selector import AddressSegment
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.elaboration_context import TargetContext, ReplayLookups
 from lawvm.core.semantic_types import IRNodeKind
@@ -38,7 +39,6 @@ from lawvm.finland.op_provenance import (
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.apply_ir_ops import _relabel_section_ir
-from lawvm.finland.target_selector_facades import replace_target
 
 if TYPE_CHECKING:
     pass
@@ -158,9 +158,9 @@ def remap_body_root_replace_group_before_terminal_voimaantulo(
         or not group_ops
         or any(
             op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            or (target := _GroupTargetView.from_amendment_op(op)).paragraph
+            or target.item
+            or target.special
             or not has_recognizer(op.provenance, RecognizerId.BODY_ROOT_REPLACE)
             for op in group_ops
         )
@@ -191,14 +191,24 @@ def remap_body_root_replace_group_before_terminal_voimaantulo(
     if not insert_label or insert_label in lookups.all_section_labels:
         return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
-    remapped_ops = [
-        dc_replace(
-            op,
-            op_type=OpType.INSERT,
-            **replace_target(op, target_section=insert_label),
+    remapped_ops = []
+    for op in group_ops:
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        remapped_selector = dc_replace(
+            selector,
+            relative_path=(
+                AddressSegment(focus.kind, insert_label),
+                *selector.relative_path[1:],
+            ),
         )
-        for op in group_ops
-    ]
+        remapped_ops.append(
+            dc_replace(
+                op,
+                op_type=OpType.INSERT,
+                target_selector=remapped_selector,
+            )
+        )
     return BodyRootReplaceGroupRemap(
         insert_label,
         _relabel_section_ir(muutos_ir, insert_label),

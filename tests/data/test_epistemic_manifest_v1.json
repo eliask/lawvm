@@ -31507,6 +31507,16 @@
       "proposition": "sort and stabilization derive subsection, item, and facet ordering facts from the stored TargetSelector without reading target_cols",
       "independence": "the ordering result is checked by operation identity after the typed selector path runs, not by replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_decomposition.py::TestNormalizeAndCompileOps::test_remap_body_root_replace_group_uses_typed_carrier_without_hint",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the body-root replacement recovery seam is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "body-root recovery checks replacement granularity and remaps the typed selector without reading target_cols or smuggling a payload",
+      "independence": "the terminal-voimaantulo witness asserts the remapped selector and recognizer provenance, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

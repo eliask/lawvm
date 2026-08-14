@@ -60,6 +60,7 @@ from lawvm.finland.group_ops import (
     remap_body_root_replace_group_before_terminal_voimaantulo,
     sort_group_ops_for_apply,
 )
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
@@ -1485,7 +1486,7 @@ class TestNormalizeAndCompileOps:
         assert ops
         assert all(op.source_statute == "2015/42" for op in ops)
 
-    def test_remap_body_root_replace_group_uses_typed_carrier_without_hint(self) -> None:
+    def test_remap_body_root_replace_group_uses_typed_carrier_without_hint(self, monkeypatch) -> None:
         parent = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -1531,6 +1532,11 @@ class TestNormalizeAndCompileOps:
             )
         ]
 
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("body-root recovery must not read target_cols")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
         remap_result = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx,
             lookups,
@@ -1548,7 +1554,7 @@ class TestNormalizeAndCompileOps:
         assert remapped_muutos_ir.label == "3a"
         assert len(remapped_ops) == 1
         assert remapped_ops[0].op_type == "INSERT"
-        assert remapped_ops[0].target_cols.target_section == "3a"
+        assert remapped_ops[0].target_selector.relative_path[0].label == "3a"
         assert has_recognizer(remapped_ops[0].provenance, RecognizerId.BODY_ROOT_REPLACE)
 
     def test_remap_body_root_replace_group_does_not_fire_from_breadcrumb_string_alone(self) -> None:
