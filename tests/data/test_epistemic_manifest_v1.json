@@ -29691,6 +29691,139 @@
       "proposition": "compiled duplicate-label retargeting preserves the original scope, resolved chapter, provenance, and named retarget finding",
       "independence": "the expected typed operation and finding are stated from the compile-group contract; this direct test does not claim an independent implementation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_inserted_body_wrapper_does_not_override_typed_same_amendment_stem_owner",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic stem and suffix group exercises the inserted-body wrapper versus same-amendment stem ownership boundary",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a typed same-amendment stem owner is retained and a foreign inserted wrapper cannot hijack the suffix target",
+      "independence": "the resolved chapter, repathed operation, and named finding follow the typed scope-recovery contract without replay output, oracle text, or a rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_exact_pseudo_chapter_scope_overrides_inserted_stem_fallback",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an explicitly scoped pseudo-chapter stem and suffix are compared with an inserted-stem fallback candidate",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the exact typed pseudo-chapter scope owns its child suffix and overrides the weaker inserted-stem fallback",
+      "independence": "the selected scope, repathed address, and correction finding are asserted from the synthetic helper contract, not replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_inserted_body_chapter_scopes_following_child_section_insert",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a heading replacement and descendant section insert share a body chapter that is represented as inserted in the source",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the inserted body chapter correction repaths both the heading and descendant insert while retaining descendant-scope ownership",
+      "independence": "the operation paths and exact finding kind are derived from the typed scope boundary and do not use rendered text, replay state, or a second compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_source_body_part_scope_is_promoted_when_chapter_already_matches",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a source-body part wrapper surrounds an already matching live chapter and section insertion",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "matching chapter scope is enriched with the source part rather than losing the parent container identity",
+      "independence": "the effective part, chapter, and legal address are checked from the typed source/live-tree contract without an oracle or rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_source_body_chapter_with_heading_overrides_live_stem_insert_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "duplicate live section labels are paired with a source chapter heading and a live-stem suffix insert",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a source-owned chapter heading establishes the part/chapter scope for the suffix instead of the nearest live stem",
+      "independence": "the selected scope, repathed target, and source-boundary behavior are asserted directly from the typed helper contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_heading_insert_prefers_unique_live_section_over_stale_body_wrapper",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a heading facet is resolved against a unique live section while the source body wrapper names a stale chapter",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "heading-only mutation follows the unique live section identity and does not adopt a stale wrapper chapter",
+      "independence": "the live target and finding assertions follow the typed heading-scope contract, with no replay output or oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_heading_insert_does_not_choose_duplicate_live_section_by_sibling_distance",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "duplicate live sections make sibling-distance an insufficient target selector for a heading mutation",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "ambiguous duplicate heading scope remains unresolved rather than selecting a sibling by proximity alone",
+      "independence": "the refusal and diagnostic are checked from the ambiguity-preservation contract without replay, oracle text, or an alternate resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_pseudo_marker_body_chapter_scopes_following_child_section_insert",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a pseudo-marker chapter in the source precedes a child section insert and exercises chapter-scope correction",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the pseudo-marker chapter is retained as the effective destination and the child insert is repathed with a named correction",
+      "independence": "the expected scope, path, and finding are derived from the synthetic scope-recovery contract, not replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_compile_amendment_uses_pseudo_marker_chapter_as_inserted_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the real compile_amendment_ops entrypoint receives a pseudo-marker chapter and a child section insert",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the production compiler carries the pseudo-marker chapter into the resolved target address instead of leaving the section unscoped",
+      "independence": "the expected address is manually derived from the synthetic source/tree fixture; this is production-path evidence, not an oracle or independent compiler comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_real_inserted_body_chapter_overrides_nonexplicit_family_target",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an inserted body chapter conflicts with a non-explicit family target for a suffixed section",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the inserted source chapter corrects the weaker family target and preserves the move-from witness",
+      "independence": "the corrected scope, footprint metadata, and finding follow the typed recovery contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_compile_group_scope_recovery.py::test_real_inserted_body_chapter_scopes_unscoped_section_insert_before_live_stem",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an unscoped section insert has an inserted body chapter and a live stem that could otherwise supply a fallback",
+      "source_or_reviewer": "E1 FI inserted-body scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the source inserted chapter owns the unscoped section destination before live-stem fallback is considered",
+      "independence": "the selected chapter, repathed address, and correction finding are asserted from the typed scope contract rather than replay or a rival resolver",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
