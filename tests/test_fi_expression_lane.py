@@ -20,6 +20,7 @@ from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
     FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID,
     FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID,
+    FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID,
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
@@ -2779,6 +2780,141 @@ def test_finlex_part_marker_normalizer_is_language_shared_and_title_safe() -> No
     assert normalize_finlex_part_cross_heading_text("II avdelningen") == "2 osa"
     assert normalize_finlex_part_cross_heading_text("III osasto.") == "3 osa"
     assert normalize_finlex_part_cross_heading_text("Avdelningen för sjöfart") is None
+
+
+def test_operation_structure_projection_restores_fi_subsection_run_from_sv_sentences() -> None:
+    """FI subsection structure remains authoritative when SV flattens prose."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>7 §</num>
+          <subsection eId="sec_7__subsec_1"><content><p>FI first.</p></content></subsection>
+          <subsection eId="sec_7__subsec_2"><content><p>FI second.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>7 §</num>
+          <subsection><content><p>Första svenska meningen. Andra svenska meningen.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    section = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+    )
+    subsections = [
+        child for child in section if etree.QName(child).localname == "subsection"
+    ]
+    assert [subsection.get("eId") for subsection in subsections] == [
+        "sec_7__subsec_1",
+        "sec_7__subsec_2",
+    ]
+    assert [" ".join("".join(subsection.itertext()).split()) for subsection in subsections] == [
+        "Första svenska meningen.",
+        "Andra svenska meningen.",
+    ]
+    assert witness.subsection_structure_projection_labels == ("7",)
+    assert witness.as_detail()["subsection_structure_projection_rule_id"] == (
+        FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID
+    )
+
+
+def test_operation_structure_projection_keeps_finlex_abbreviation_inside_sentence() -> None:
+    """A ``mom.`` citation is not mistaken for a Swedish subsection boundary."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>7 §</num>
+          <subsection eId="sec_7__subsec_1"><content><p>FI first.</p></content></subsection>
+          <subsection eId="sec_7__subsec_2"><content><p>FI second.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>7 §</num>
+          <subsection><content><p>Första svenska meningen. Vad i 4 § 3 mom. är stadgat.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    section = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+    )
+    subsections = [
+        child for child in section if etree.QName(child).localname == "subsection"
+    ]
+    assert [" ".join("".join(subsection.itertext()).split()) for subsection in subsections] == [
+        "Första svenska meningen.",
+        "Vad i 4 § 3 mom. är stadgat.",
+    ]
+    assert witness.subsection_structure_projection_labels == ("7",)
+
+
+def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
+    """The real flattened Swedish base keeps FI's two subsection identities."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1972/572")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1972/572 expression pair")
+        payload = lane.normalized_payload_tree(pair.payload_bytes)
+        projected, witness = lane.project_operation_structure_onto_payload(
+            operation_bytes=pair.operation_bytes,
+            payload_tree=payload,
+        )
+        section = next(
+            element
+            for element in projected.iter()
+            if etree.QName(element).localname == "section"
+            and any(
+                " ".join("".join(child.itertext()).split()) == "7 §"
+                for child in element
+                if etree.QName(child).localname == "num"
+            )
+        )
+        subsections = [
+            child for child in section if etree.QName(child).localname == "subsection"
+        ]
+        assert [subsection.get("eId") for subsection in subsections] == [
+            "sec_7__subsec_1",
+            "sec_7__subsec_2",
+        ]
+        assert "3 mom." in " ".join("".join(subsections[1].itertext()).split())
+        assert witness.subsection_structure_projection_labels == ("7",)
+    finally:
+        store.close()
 
 
 def test_finlex_part_marker_parser_is_shared_with_apply_scaffolds() -> None:
