@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import cast
 
 from lawvm.core.bench_contract import BenchStatus
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_bytes
+from lawvm.core.semantic_stream_store import (
+    SemanticStreamAppendRequest,
+    SemanticStreamCommitReceipt,
+    SemanticStreamHead,
+    SemanticStreamStore,
+)
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.source import SourceBundleVersion
@@ -29,6 +36,9 @@ FINLAND_BENCH_VERIFICATION_IDENTITY_SCHEMA = (
     "lawvm.finland_bench_verification_identity.v1"
 )
 FINLAND_BENCH_VERIFICATION_IDENTITY_RULE_ID = "fi.bench.verification_identity.v1"
+FINLAND_BENCH_VERIFICATION_STREAM_SCHEMA = (
+    "lawvm.fi.bench_verification_observation.v1"
+)
 
 
 class FinlandBenchVerificationIdentityStatus(StrEnum):
@@ -387,6 +397,122 @@ class FinlandBenchVerificationBinding:
 
     def to_dict(self) -> dict[str, WireValue]:
         return self.to_canonical_dict()
+
+
+class FinlandBenchVerificationObservationCodec:
+    """Strict storage framing for one passive GB5 verification observation."""
+
+    schema_id = FINLAND_BENCH_VERIFICATION_STREAM_SCHEMA
+    _KEYS = frozenset({"schema", "rule_id", "identity"})
+
+    @classmethod
+    def encode(cls, identity: FinlandBenchVerificationIdentity) -> bytes:
+        if type(identity) is not FinlandBenchVerificationIdentity:
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation codec requires exact identity carrier"
+            )
+        return canonical_json_bytes(
+            {
+                "schema": cls.schema_id,
+                "rule_id": "fi.bench.verification_observation.v1",
+                "identity": identity.to_canonical_dict(),
+            }
+        )
+
+    @classmethod
+    def decode(cls, payload: bytes) -> dict[str, WireValue]:
+        if type(payload) is not bytes:
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation codec input must be bytes"
+            )
+        try:
+            decoded = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation codec payload is not UTF-8 JSON"
+            ) from error
+        if type(decoded) is not dict or set(decoded) != cls._KEYS:
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation codec envelope fields are not exact"
+            )
+        if decoded["schema"] != cls.schema_id or decoded["rule_id"] != (
+            "fi.bench.verification_observation.v1"
+        ):
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation codec schema is unsupported"
+            )
+        if type(decoded["identity"]) is not dict:
+            raise FinlandBenchVerificationIdentityError(
+                "verification observation identity projection is not a mapping"
+            )
+        return cast(dict[str, WireValue], decoded)
+
+
+class FinlandBenchVerificationStreamAdapter:
+    """Bind GB5's passive identity codec to one caller-owned stream key."""
+
+    codec_schema = FINLAND_BENCH_VERIFICATION_STREAM_SCHEMA
+
+    @classmethod
+    def append_observation(
+        cls,
+        *,
+        store: SemanticStreamStore,
+        stream_id: str,
+        identity: FinlandBenchVerificationIdentity,
+        expected_head: SemanticStreamHead,
+        idempotency_key: str,
+        actor: str,
+    ) -> SemanticStreamCommitReceipt:
+        if type(store) is not SemanticStreamStore:
+            raise TypeError("store must be exactly SemanticStreamStore")
+        stream = _identity_text(stream_id, "stream_id")
+        if ":" not in stream:
+            raise FinlandBenchVerificationIdentityError(
+                "verification stream id must include an explicit namespace"
+            )
+        if expected_head.stream_id != stream:
+            raise FinlandBenchVerificationIdentityError(
+                "verification stream head belongs to a different stream"
+            )
+        payload = FinlandBenchVerificationObservationCodec.encode(identity)
+        object_id = "sha256:" + hashlib.sha256(payload).hexdigest()
+        reference = store.put_object(
+            schema_id=cls.codec_schema,
+            object_id=object_id,
+            payload=payload,
+        )
+        return store.append(
+            SemanticStreamAppendRequest(
+                stream_id=stream,
+                expected_head_hash=expected_head.head_hash,
+                expected_generation=expected_head.generation,
+                record=reference,
+                idempotency_key=idempotency_key,
+                actor=actor,
+            )
+        )
+
+    @classmethod
+    def read_observations(
+        cls,
+        *,
+        store: SemanticStreamStore,
+        stream_id: str,
+    ) -> tuple[dict[str, WireValue], ...]:
+        if type(store) is not SemanticStreamStore:
+            raise TypeError("store must be exactly SemanticStreamStore")
+        stream = _identity_text(stream_id, "stream_id")
+        events = store.read_stream(stream_id=stream)
+        return tuple(
+            FinlandBenchVerificationObservationCodec.decode(
+                store.read_object(
+                    schema_id=event.record.schema_id,
+                    object_id=event.record.object_id,
+                )
+            )
+            for event in events
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1025,6 +1151,8 @@ __all__ = (
     "FinlandBenchVerificationBindingError",
     "FinlandBenchVerificationBindingResidual",
     "FinlandBenchVerificationBindingStatus",
+    "FinlandBenchVerificationObservationCodec",
+    "FinlandBenchVerificationStreamAdapter",
     "FinlandBenchVerificationIdentityError",
     "FinlandBenchVerificationIdentityInputs",
     "FinlandBenchVerificationIdentityResidual",

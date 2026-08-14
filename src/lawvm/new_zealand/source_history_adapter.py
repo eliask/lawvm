@@ -35,6 +35,12 @@ from collections.abc import Mapping
 from typing import ClassVar, Protocol, cast
 
 from lawvm.core.source_document.extraction import SourceManifestation as AcquisitionSourceManifestation
+from lawvm.core.semantic_stream_store import (
+    SemanticStreamAppendRequest,
+    SemanticStreamCommitReceipt,
+    SemanticStreamHead,
+    SemanticStreamStore,
+)
 from lawvm.new_zealand.acquisition import ArchiveStore, open_farchive
 from lawvm.new_zealand.source_tree import NZHistoryWitness, NZSourceDocument, parse_nz_source_document
 from lawvm.new_zealand.version_diff import (
@@ -416,6 +422,80 @@ class NZSourceHistoryTransitionCodec:
 
     def decode_transition(self, data: bytes) -> "NZSourceVersionTransitionEvidence":
         return self._decode_transition(self._decode_payload_bytes(data))
+
+
+class NZSourceHistoryStreamAdapter:
+    """Bind the existing NZ transition codec to the generic stream waist.
+
+    The adapter owns the source stream key and codec framing.  The substrate
+    store never interprets ``source_version_transition`` as a correction,
+    currentness result, or replay input.
+    """
+
+    codec_schema = NZ_SOURCE_HISTORY_CODEC_SCHEMA
+
+    @staticmethod
+    def stream_id(work_id: str) -> str:
+        return "nz:source-history:" + _require_text(work_id, "work_id")
+
+    @classmethod
+    def append_transition(
+        cls,
+        *,
+        store: SemanticStreamStore,
+        transition: "NZSourceVersionTransitionEvidence",
+        expected_head: SemanticStreamHead,
+        idempotency_key: str,
+        actor: str,
+    ) -> SemanticStreamCommitReceipt:
+        if type(store) is not SemanticStreamStore:
+            raise TypeError("store must be exactly SemanticStreamStore")
+        if type(transition) is not NZSourceVersionTransitionEvidence:
+            raise TypeError("transition must be exactly NZSourceVersionTransitionEvidence")
+        stream = cls.stream_id(transition.work_id)
+        if expected_head.stream_id != stream:
+            raise NZSourceHistoryAdapterError(
+                "NZ stream head belongs to a different source stream"
+            )
+        payload = NZSourceHistoryTransitionCodec().encode_transition(transition)
+        object_id = _bytes_hash(payload)
+        reference = store.put_object(
+            schema_id=cls.codec_schema,
+            object_id=object_id,
+            payload=payload,
+        )
+        return store.append(
+            SemanticStreamAppendRequest(
+                stream_id=stream,
+                expected_head_hash=expected_head.head_hash,
+                expected_generation=expected_head.generation,
+                record=reference,
+                idempotency_key=idempotency_key,
+                actor=actor,
+            )
+        )
+
+    @classmethod
+    def read_transitions(
+        cls,
+        *,
+        store: SemanticStreamStore,
+        work_id: str,
+    ) -> tuple["NZSourceVersionTransitionEvidence", ...]:
+        if type(store) is not SemanticStreamStore:
+            raise TypeError("store must be exactly SemanticStreamStore")
+        stream = cls.stream_id(work_id)
+        events = store.read_stream(stream_id=stream)
+        codec = NZSourceHistoryTransitionCodec()
+        return tuple(
+            codec.decode_transition(
+                store.read_object(
+                    schema_id=event.record.schema_id,
+                    object_id=event.record.object_id,
+                )
+            )
+            for event in events
+        )
 
 
 class _ArchiveHistorySpan(Protocol):
@@ -1032,6 +1112,7 @@ def build_nz_source_history_from_archive(
 
 __all__ = [
     "NZSourceHistoryAdapterError",
+    "NZSourceHistoryStreamAdapter",
     "NZSourceHistoryTransitionCodec",
     "NZSourceHistoryQualification",
     "NZSourceHistoryStrictError",
