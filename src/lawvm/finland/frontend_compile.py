@@ -232,6 +232,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryBatch,
     CitedScopeQueryProduct,
     CitedScopeSourceAccount,
+    CitedScopeSourceAccountResidual,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
@@ -3920,6 +3921,7 @@ def _cited_scope_artifact_projection(
             parse_totality_policy_key=parse_totality_policy_key,
         )
     source_account: CitedScopeSourceAccount | None = None
+    source_account_residual: CitedScopeSourceAccountResidual | None = None
     if _CITED_SCOPE_QUERY_PRODUCTS.get() is not None:
         # Account construction is a qualification aid only.  A malformed or
         # not-yet-projectable diagnostic shape declines the detached account;
@@ -3930,8 +3932,12 @@ def _cited_scope_artifact_projection(
                 parse_result=parse_result,
                 legal_ops=typed_legal_ops,
             )
-        except (TypeError, ValueError):
-            source_account = None
+        except (TypeError, ValueError) as error:
+            source_account_residual = CitedScopeSourceAccountResidual.from_error(
+                source_bytes=source_bytes,
+                reason_code="FI_CITED_SCOPE_SOURCE_ACCOUNT_PROJECTION_DECLINED",
+                error=error,
+            )
     projection = project_cited_scope_artifact(
         artifact,
         provision_index=master.provision_index,
@@ -3950,6 +3956,7 @@ def _cited_scope_artifact_projection(
                 projection=projection,
                 query_batch=query_batch,
                 source_account=source_account,
+                source_account_residual=source_account_residual,
             )
         )
 

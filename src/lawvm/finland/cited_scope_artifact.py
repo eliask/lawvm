@@ -1442,6 +1442,78 @@ class CitedScopeQueryBatch:
 
 
 @dataclass(frozen=True, slots=True)
+class CitedScopeSourceAccountResidual:
+    """Typed receipt for a source-account projection that declined.
+
+    Account construction is an observation-only qualification step.  If a
+    diagnostic/projection shape is not yet canonically representable, this
+    receipt keeps the failure visible beside the query product instead of
+    silently dropping the account.  It never authorizes a scope or replay.
+    """
+
+    source_sha256: str
+    source_byte_length: int
+    reason_code: str
+    error_type: str
+    message: str
+    schema: str = "lawvm.fi.cited_scope_source_account_residual.v1"
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_sha256) is not str
+            or not self.source_sha256.startswith("sha256:")
+            or len(self.source_sha256.removeprefix("sha256:")) != 64
+            or any(
+                char not in "0123456789abcdef"
+                for char in self.source_sha256.removeprefix("sha256:")
+            )
+        ):
+            raise ValueError("cited scope source-account residual source digest is malformed")
+        if type(self.source_byte_length) is not int or self.source_byte_length < 0:
+            raise ValueError("cited scope source-account residual source length is invalid")
+        for name in ("reason_code", "error_type", "message"):
+            value = getattr(self, name)
+            if type(value) is not str or not value:
+                raise ValueError(
+                    f"cited scope source-account residual {name} is required"
+                )
+        if self.schema != "lawvm.fi.cited_scope_source_account_residual.v1":
+            raise ValueError("unsupported cited scope source-account residual schema")
+
+    @classmethod
+    def from_error(
+        cls,
+        *,
+        source_bytes: bytes,
+        reason_code: str,
+        error: Exception,
+    ) -> "CitedScopeSourceAccountResidual":
+        if type(source_bytes) is not bytes:
+            raise TypeError("source-account residual source_bytes must be bytes")
+        return cls(
+            source_sha256=_source_digest(source_bytes),
+            source_byte_length=len(source_bytes),
+            reason_code=reason_code,
+            error_type=type(error).__name__,
+            message=str(error)[:400] or type(error).__name__,
+        )
+
+    def to_wire(self) -> Mapping[str, object]:
+        return {
+            "schema": self.schema,
+            "source_sha256": self.source_sha256,
+            "source_byte_length": self.source_byte_length,
+            "reason_code": self.reason_code,
+            "error_type": self.error_type,
+            "message": self.message,
+        }
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(_canonical_json(self.to_wire())).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
 class CitedScopeSourceAccount:
     """Detached roots for the parser/lowering account behind one query.
 
@@ -1679,6 +1751,7 @@ class CitedScopeQueryProduct:
     projection: CitedScopeProjection
     query_batch: CitedScopeQueryBatch
     source_account: CitedScopeSourceAccount | None = None
+    source_account_residual: CitedScopeSourceAccountResidual | None = None
 
     def __post_init__(self) -> None:
         if type(self.artifact) is not CitedVersionScopeArtifact:
@@ -1694,6 +1767,15 @@ class CitedScopeQueryProduct:
         if self.source_account is not None:
             if self.source_account.source_sha256 != self.artifact.source_sha256:
                 raise ValueError("cited scope query product source digests disagree")
+        if self.source_account_residual is not None:
+            if self.source_account is not None:
+                raise ValueError(
+                    "cited scope query product cannot carry both source account and residual"
+                )
+            if self.source_account_residual.source_sha256 != self.artifact.source_sha256:
+                raise ValueError(
+                    "cited scope query product source-account residual digest disagrees"
+                )
         certificate = self.query_batch.dependency_certificate
         if certificate is None:
             if self.projection.topology_digest is not None:
@@ -1750,6 +1832,11 @@ class CitedScopeQueryProduct:
             "rows": rows,
             "source_account": (
                 None if self.source_account is None else self.source_account.to_wire()
+            ),
+            "source_account_residual": (
+                None
+                if self.source_account_residual is None
+                else self.source_account_residual.to_wire()
             ),
         }
         return hashlib.sha256(_canonical_json(payload)).hexdigest()
@@ -1913,6 +2000,7 @@ __all__ = [
     "CitedScopeQueryBatch",
     "CitedScopeQueryProduct",
     "CitedScopeSourceAccount",
+    "CitedScopeSourceAccountResidual",
     "CitedScopeQueryRow",
     "CitedScopeTopologyDigest",
     "CitedVersionScopeArtifact",

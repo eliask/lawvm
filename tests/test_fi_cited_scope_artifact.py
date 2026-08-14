@@ -18,6 +18,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeFact,
     CitedScopeQueryBatch,
     CitedScopeQueryProduct,
+    CitedScopeSourceAccountResidual,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
@@ -1270,6 +1271,52 @@ def test_production_cited_scope_capture_retains_typed_source_account(
     assert account.lowering_diagnostic_count == 0
     assert account.totality_status == "off"
     assert account.digest
+
+
+def test_cited_scope_capture_retains_source_account_projection_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unsupported account projection is visible, never silently omitted."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parse_result = parse_clause("Muutetaan 2 § seuraavasti:")
+    # ClauseParseResult is intentionally mutable at this legacy parser waist;
+    # the production account builder must reject the untyped diagnostic rather
+    # than serializing it by repr or dropping it.
+    parse_result.lowering_diagnostics = (object(),)
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    products: list[CitedScopeQueryProduct] = []
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        with frontend_compile.cited_scope_query_product_capture(products):
+            result = frontend_compile._cited_scope_artifact_projection(
+                cited_id="2018/575",
+                source_bytes=b"source",
+                parse_result=parse_result,
+                master=_master(),
+                legal_ops=(legal_op,),
+                parent_id="1968/360",
+                parse_totality_policy_key="off",
+                required_sections=("9",),
+            )
+    finally:
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+    assert len(products) == 1
+    product = products[0]
+    assert product.source_account is None
+    residual = product.source_account_residual
+    assert isinstance(residual, CitedScopeSourceAccountResidual)
+    assert residual.reason_code == "FI_CITED_SCOPE_SOURCE_ACCOUNT_PROJECTION_DECLINED"
+    assert residual.error_type == "TypeError"
+    assert residual.digest
 
 
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
