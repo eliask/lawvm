@@ -31217,6 +31217,16 @@
       "proposition": "duplicate typed chapter scope is a named fail-loud residual rather than an accidental path-order choice",
       "independence": "the explicit diagnostic follows the typed selector boundary and does not depend on replay or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_source_model.py::test_source_model_content_authorization_uses_typed_selector",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "source-model uncovered-recovery authorization receives section, chapter, heading, and unknown-facet operations while the legacy target codec is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "content authorization uses typed target major-kind and raw facet ownership, preserving heading and unknown-facet refusal",
+      "independence": "the expected booleans follow the source-model gate contract and are not derived from replay or oracle projections",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

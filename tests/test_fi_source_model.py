@@ -23,6 +23,7 @@ from lawvm.finland.effective_date_authority import (
     qualify_fixed_entry_into_force_authority,
 )
 from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
@@ -2072,6 +2073,49 @@ def test_source_model_preamble_text_and_content_authorization() -> None:
     assert model.source_text_contains("LISÄTÄÄN")
     assert not model.source_text_contains("")
     assert model.has_uncovered_recovery_content_ops([])
+
+
+def test_source_model_content_authorization_uses_typed_selector(monkeypatch) -> None:
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>"),
+        source_ref="2000/6",
+    )
+    section_op = AmendmentOp(
+        op_id="section_content",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="4",
+    )
+    chapter_op = AmendmentOp(
+        op_id="chapter_content",
+        op_type=OpType.INSERT,
+        target_unit_kind="chapter",
+        target_section="2",
+    )
+    heading_op = AmendmentOp(
+        op_id="heading_content",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="4",
+        target_special="otsikko",
+    )
+    unknown_facet_op = AmendmentOp(
+        op_id="unknown_facet_content",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="4",
+        target_special="unknown_special",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("content authorization must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert model.has_uncovered_recovery_content_ops([section_op])
+    assert model.has_uncovered_recovery_content_ops([chapter_op])
+    assert not model.has_uncovered_recovery_content_ops([heading_op])
+    assert not model.has_uncovered_recovery_content_ops([unknown_facet_op])
 
 
 def test_source_model_builds_uncovered_recovery_context() -> None:
