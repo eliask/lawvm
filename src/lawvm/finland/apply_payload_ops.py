@@ -513,7 +513,17 @@ def _collapse_intro_list_amend_subsection_ir(muutos_ir: Optional[IRNode]) -> Opt
 
 def _make_item_repeal_placeholder_ir(paragraph: IRNode, op: AmendmentOp | ResolvedOp) -> IRNode:
     """Return a paragraph-scoped repeal placeholder preserving the visible item label."""
-    op_target_item = op.effective_target_item_label if isinstance(op, ResolvedOp) else op.target_cols.target_item
+    if isinstance(op, ResolvedOp):
+        op_target_item = op.effective_target_item_label
+    else:
+        op_target_item = next(
+            (
+                segment.label
+                for segment in op.target_selector.relative_path
+                if segment.kind == "item"
+            ),
+            None,
+        )
     label = paragraph.label or (op_target_item or "")
     attrs = {"lawvm_repeal_placeholder": "1"}
     if has_recognizer(op.provenance, RecognizerId.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK):

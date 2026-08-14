@@ -30969,6 +30969,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_apply.py::test_item_repeal_placeholder_uses_typed_selector_item_label",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "item repeal placeholder synthesis is driven while the legacy TargetSelector codec projection is forbidden, including an item-less negative case",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "the item repeal placeholder preserves the authored item label from the stored TargetSelector and leaves an already-labelled paragraph unchanged without reading target_cols",
+      "independence": "the helper is exercised directly at the production payload seam and the marker/label result follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
       "test_id": "tests/test_fi_apply.py::test_build_standalone_section_targets_does_not_let_unscoped_replace_shadow_new_chapter_child",
       "phase": "apply",
       "categories": ["independent_semantic"],

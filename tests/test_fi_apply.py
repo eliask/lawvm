@@ -95,7 +95,10 @@ from lawvm.finland.apply_item_ops import (
 from lawvm.finland.apply_payload_ops import (
     _collapse_intro_list_amend_subsection_ir,
     _has_intro_list_moment_shape_ir,
+    _make_item_repeal_placeholder_ir,
 )
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.apply_subsection_ops import (
     _apply_subsection_insert,
     _apply_subsection_repeal,
@@ -224,6 +227,36 @@ def _compat_upsert_policy():
 def _make_state(body_ir: IRNode) -> ReplayState:
     """Build a minimal ReplayState with the given IRNode as its .ir."""
     return ReplayState(ir=body_ir)
+
+
+@pytest.mark.parametrize(
+    ("target_item", "paragraph_label", "expected_label"),
+    (("2", None, "2"), (None, "existing", "existing")),
+)
+def test_item_repeal_placeholder_uses_typed_selector_item_label(
+    monkeypatch: pytest.MonkeyPatch,
+    target_item: str | None,
+    paragraph_label: str | None,
+    expected_label: str,
+) -> None:
+    """Placeholder synthesis does not project an AmendmentOp through target_cols."""
+
+    op = AmendmentOp(
+        op_id="repeal_item",
+        op_type=OpType.REPEAL,
+        **fi_section_target("12", subsection=1, item=target_item),
+    )
+    paragraph = IRNode(kind=IRNodeKind.PARAGRAPH, label=paragraph_label)
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("item placeholder must not project target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    placeholder = _make_item_repeal_placeholder_ir(paragraph, op)
+
+    assert placeholder.label == expected_label
+    assert placeholder.attrs["lawvm_repeal_placeholder"] == "1"
 
 
 def test_standalone_section_targets_reject_legacy_tuple_shape() -> None:
