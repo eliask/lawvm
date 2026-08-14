@@ -224,6 +224,7 @@ from lawvm.finland.scope import (
 )
 from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryBatch,
+    CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     project_cited_scope_artifact,
 )
@@ -2444,6 +2445,9 @@ class _CitedScopeTopologyCache:
     max_entries: int = 1024
     _topology_ir: IRNode | None = field(default=None, repr=False)
     _topology: _ProvisionTopology | None = field(default=None, repr=False)
+    _topology_digest: CitedScopeTopologyDigest | None = field(
+        default=None, repr=False
+    )
 
     def topology_for(self, master: "ReplayState") -> _ProvisionTopology:
         """Return the topology for one immutable state, building it once.
@@ -2457,10 +2461,27 @@ class _CitedScopeTopologyCache:
         if self._topology_ir is not master.ir:
             self._topology_ir = master.ir
             self._topology = _master_provision_topology(master)
+            self._topology_digest = None
         topology = self._topology
         if topology is None:
             raise RuntimeError("cited-scope topology cache failed to build")
         return topology
+
+    def topology_digest_for(self, master: "ReplayState") -> CitedScopeTopologyDigest:
+        """Return the exact cached digest for one immutable replay state.
+
+        ``_master_provision_topology`` and the cited-scope artifact digest
+        share the same canonical key/path entry representation.  Compute the
+        evidence root once per state, while ``project_cited_scope_artifact``
+        continues to resolve every subject through the live index itself.
+        """
+
+        topology = self.topology_for(master)
+        if self._topology_digest is None:
+            self._topology_digest = CitedScopeTopologyDigest.from_entries(
+                topology[1], provision_index=master.provision_index
+            )
+        return self._topology_digest
 
     def get(self, key: _CitedScopeTopologyCacheKey) -> _CitedScopeMap | None:
         cached = self.entries.get(key)
@@ -3409,6 +3430,7 @@ def _cited_scope_artifact_projection(
     parent_id: str = "",
     parse_totality_policy_key: str = "off",
     required_sections: Sequence[str] | None = None,
+    topology_digest: CitedScopeTopologyDigest | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project the narrow cited-scope artifact against one live topology.
 
@@ -3479,6 +3501,7 @@ def _cited_scope_artifact_projection(
     projection = project_cited_scope_artifact(
         artifact,
         provision_index=master.provision_index,
+        topology_digest=topology_digest,
     )
     if projection.status == "declined":
         return None
@@ -3694,6 +3717,11 @@ def _compiled_cited_section_scopes(
         if direct_scopes is not None:
             _store_cited_scope_cache(cache_key, direct_scopes)
             return direct_scopes
+        artifact_topology_digest = (
+            topology_cache.topology_digest_for(master)
+            if topology_cache is not None
+            else None
+        )
         artifact_scopes = _cited_scope_artifact_projection(
             cited_id=cited_id,
             source_bytes=xml_bytes,
@@ -3707,6 +3735,7 @@ def _compiled_cited_section_scopes(
             parent_id=parent_id,
             parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
             required_sections=required_sections,
+            topology_digest=artifact_topology_digest,
         )
         if artifact_scopes is not None:
             _store_cited_scope_cache(cache_key, artifact_scopes)
