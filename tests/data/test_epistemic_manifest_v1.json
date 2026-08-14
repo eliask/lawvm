@@ -27737,6 +27737,56 @@
       "proposition": "the lower-audit production entrypoint executes a historical statute without an infrastructure exception",
       "independence": "the row records the real corpus runner as evidence only; unavailable corpus remains a typed skip",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_tag_set_is_closed",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "corpus-free fallback census shape witness pins the registered heuristic tag family",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the fallback census exposes exactly the two named heuristic provenance tags",
+      "independence": "the closed tag-set assertion is a direct registry/shape check and cannot grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_pinned_baselines_well_formed",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "corpus-free fallback census shape witness pins positive per-statute counts and total reconciliation",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the load-bearing baseline maps are positive, reconcile to their totals, and retain both heuristic families",
+      "independence": "baseline structure is asserted directly as diagnostic evidence, not as a replay permit or deletion decision",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_johto_fallback_per_statute_load_bearing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "archive-gated per-statute census witness replays pinned Finnish statutes and counts typed fallback provenance",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "each pinned johtolause fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
+      "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_title_fallback_per_statute_load_bearing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "archive-gated per-statute census witness replays pinned Finnish statutes and counts typed fallback provenance",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "each pinned title fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
+      "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
