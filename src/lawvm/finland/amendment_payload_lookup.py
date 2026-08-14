@@ -483,6 +483,8 @@ def _find_muutos_ir(
     target_norm: str,
     target_chapter: Optional[str] = None,
     target_part: Optional[str] = None,
+    *,
+    preserve_positional_label_witness: bool = False,
 ) -> Tuple[Optional[IRNode], Optional[IRNode]]:
     """Find amendment section and preceding cross-heading as IRNodes.
 
@@ -502,6 +504,7 @@ def _find_muutos_ir(
         muutos_sec,
         target_unit_kind=target_unit_kind,
         target_norm=target_norm,
+        preserve_positional_label_witness=preserve_positional_label_witness,
     )
 
 

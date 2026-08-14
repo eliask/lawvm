@@ -6200,6 +6200,13 @@ class AmendmentSourceModel:
             target_norm=_norm_num_token(target_norm),
             target_chapter=target_chapter,
             target_part=target_part,
+            # The FI operation tree remains the structural authority, but a
+            # source-positional subsection label is still evidence needed by
+            # the paired-expression projection recognizer.  Rebuilding this
+            # lookup without the witness makes an unlabelled FI subsection
+            # indistinguishable from a native ``1`` target and blocks a
+            # proved explicit target such as ``1 §:n 2 mom.``.
+            preserve_positional_label_witness=True,
         )
         operation_scope_reconciled = False
         if operation_ir is None and target_chapter is not None:
@@ -6213,6 +6220,7 @@ class AmendmentSourceModel:
                 target_norm=_norm_num_token(target_norm),
                 target_chapter=None,
                 target_part=target_part,
+                preserve_positional_label_witness=True,
             )
             operation_scope_reconciled = operation_ir is not None
         if operation_ir is None or operation_ir.kind is not IRNodeKind.SECTION:

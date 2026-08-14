@@ -1350,6 +1350,59 @@ def test_real_2019_437_projects_positional_swedish_subsection_onto_fi_target() -
         store.close()
 
 
+def test_real_2011_997_preserves_fi_positional_subsection_witness() -> None:
+    """The FI 2-moment target survives an unlabelled paired body slot.
+
+    The amendment source contains one unlabelled subsection while its
+    johtolause targets ``1 §:n 2 momentti``.  The Swedish payload has the same
+    source-positioned slot.  The projection must carry the parser witness
+    through the FI lookup and relabel only from the typed FI target.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2011/997")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2011/997 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2011/997",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        payload = model.lookup_payload_ir("section", "1").payload_ir
+        assert payload is not None
+        projection = model.project_expression_payload_operation_structure(
+            "section", "1", None, None, "2", payload
+        )
+
+        assert projection.status == "proved"
+        assert (
+            projection.projection_rule_id
+            == EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID
+        )
+        assert projection.payload_ir is not None
+        subsection = next(
+            child
+            for child in projection.payload_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert subsection.label == "2"
+        assert "Bästämmelser om projektstöd" in irnode_to_text(subsection)
+    finally:
+        store.close()
+
+
 def test_real_1996_752_projects_terminal_swedish_omission_onto_fi_boundary() -> None:
     """The 1996/752 section 32 export differs only in omission placement."""
 
