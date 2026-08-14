@@ -72,6 +72,57 @@ _VTS_SCOPE_WITNESS_TAG = "target_scope_from_vts_citation"
 FI_VTS_VOIMAANTULO_REPEAL_RULE_ID = "fi.repeal_vts_voimaantulo"
 
 
+def _vts_target_path(op: AmendmentOp) -> tuple[tuple[str, str], ...]:
+    """Project a VTS repeal op's typed selector to its source target path."""
+    selector = op.target_selector
+    path: list[tuple[str, str]] = []
+    for segment in selector.scope.path:
+        if segment.kind == "part":
+            path.append(
+                (
+                    "part",
+                    canonical_structural_label("part", _norm_num_token(segment.label)),
+                )
+            )
+        elif segment.kind == "chapter":
+            path.append(
+                (
+                    "chapter",
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(segment.label)
+                    ),
+                )
+            )
+
+    focus = selector.relative_path[0]
+    if focus.kind == "chapter":
+        if not path:
+            path.append(
+                (
+                    "chapter",
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(focus.label)
+                    ),
+                )
+            )
+    elif focus.kind == "part":
+        if not path:
+            path.append(
+                (
+                    "part",
+                    canonical_structural_label("part", _norm_num_token(focus.label)),
+                )
+            )
+    else:
+        path.append(("section", focus.label))
+        for segment in selector.relative_path[1:]:
+            if segment.kind == "subsection":
+                path.append(("subsection", segment.label))
+            elif segment.kind == "item":
+                path.append(("item", segment.label))
+    return tuple(path)
+
+
 def _source_may_contain_vts_repeal(xml_bytes: bytes) -> bool:
     """Return True when raw XML contains a VTS repeal trigger family."""
     lowered = xml_bytes.lower()
@@ -1088,50 +1139,7 @@ def extract_voimaantulo_repeals_partition(
                 )
 
     for sequence, op in enumerate(ops):
-        cols = op.target_cols
-        path: list[tuple[str, str]] = []
-        if cols.target_part:
-            path.append(
-                (
-                    "part",
-                    canonical_structural_label("part", _norm_num_token(cols.target_part)),
-                )
-            )
-        if cols.target_chapter:
-            path.append(
-                (
-                    "chapter",
-                    canonical_structural_label(
-                        "chapter", _norm_num_token(cols.target_chapter)
-                    ),
-                )
-            )
-        if cols.target_unit_kind == "chapter":
-            if not path:
-                path.append(
-                    (
-                        "chapter",
-                        canonical_structural_label(
-                            "chapter", _norm_num_token(cols.target_section)
-                        ),
-                    )
-                )
-        elif cols.target_unit_kind == "part":
-            if not path:
-                path.append(
-                    (
-                        "part",
-                        canonical_structural_label(
-                            "part", _norm_num_token(cols.target_section)
-                        ),
-                    )
-                )
-        else:
-            path.append(("section", cols.target_section))
-            if cols.target_paragraph is not None:
-                path.append(("subsection", str(cols.target_paragraph)))
-            if cols.target_item is not None:
-                path.append(("item", str(cols.target_item)))
+        path = _vts_target_path(op)
         op.lo = LegalOperation(
             op_id=op.op_id,
             sequence=sequence,

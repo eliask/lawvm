@@ -31307,6 +31307,16 @@
       "proposition": "relabel destination context derives source chapter/part scope from the stored TargetSelector and preserves the destination ownership key",
       "independence": "the context builder is exercised at its production recovery seam and the expected ownership key follows typed source/destination addresses, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_vts.py::test_vts_target_path_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the VTS repeal target-path helper is called after the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "VTS repeal LegalOperation targets are projected from the stored TargetSelector without a late target_cols read",
+      "independence": "the helper is exercised at the production VTS target-path seam and the expected path follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

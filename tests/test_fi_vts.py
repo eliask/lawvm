@@ -14,6 +14,7 @@ from lawvm.finland.vts import (
     _parent_title_variants,
     _vts_extract_after_citation,
     _vts_parent_citation_re,
+    _vts_target_path,
     extract_voimaantulo_repeals,
 )
 
@@ -241,6 +242,22 @@ def test_extract_voimaantulo_repeals_single_section() -> None:
     assert op.scope_confidence.tag == "target_scope_from_vts_citation"
     assert op.scope_confidence.rung_id == "explicit_source"
     assert op.scope_confidence.is_explicit is True
+
+
+def test_vts_target_path_uses_typed_selector_without_legacy_projection(
+    monkeypatch,
+) -> None:
+    op = extract_voimaantulo_repeals(_vts_xml("28 §."), "1979/925")[0]
+
+    def _forbidden_projection(_selector):
+        raise AssertionError("VTS target-path projection must not read target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
+    assert _vts_target_path(op) == (("section", "28"),)
 
 
 def test_extract_voimaantulo_repeals_active_voice_inline_clause() -> None:
