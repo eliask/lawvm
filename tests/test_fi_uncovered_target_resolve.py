@@ -10,6 +10,9 @@ from typing import Optional, Set
 import pytest
 
 import lawvm.finland.uncovered_target_resolve as utr
+from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
+from lawvm.finland.ops import OpType
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.uncovered_target_resolve import (
     ProvisionPath,
     ResolvedTarget,
@@ -20,36 +23,24 @@ from lawvm.finland.uncovered_target_resolve import (
 
 
 class FakeOp:
-    """Minimal duck-typed op for the family-base-repeal check."""
+    """Minimal typed operation for the family-base-repeal check."""
 
-    def __init__(self, op_type: str, section: Optional[str]) -> None:
-        self.op_type = op_type
-        self.target_unit_kind = "section"
-        self.target_section = section
-        self.target_paragraph = None
-        self.target_item = None
-        self.target_special = None
-
-    @property
-    def target_cols(self):
-        """Mirror AmendmentOp.target_cols so the shim satisfies the column-read API."""
-        from lawvm.finland.target_selector_codec import (
-            AmendmentOpV1Record,
-            TargetSelectorCodecV1,
-        )
-
-        record = AmendmentOpV1Record(
-            target_unit_kind="section",
-            target_section=self.target_section or "",
-            target_chapter=None,
-            target_part=None,
-            target_paragraph=self.target_paragraph,
-            target_item=self.target_item,
-            target_subitem=None,
-            target_special=self.target_special,
-        )
-        return TargetSelectorCodecV1.to_legacy(
-            TargetSelectorCodecV1.from_legacy(record)
+    def __init__(
+        self,
+        op_type: str,
+        section: Optional[str],
+        *,
+        paragraph: int | None = None,
+        special_raw: str | None = None,
+    ) -> None:
+        relative_path = [AddressSegment("section", section or "")]
+        if paragraph is not None:
+            relative_path.append(AddressSegment("subsection", str(paragraph)))
+        self.op_type = OpType(op_type)
+        self.target_selector = TargetSelector(
+            relative_path=tuple(relative_path),
+            scope=TargetScope(scope_status=ScopeStatus.UNSPECIFIED),
+            special_raw=special_raw,
         )
 
 
@@ -220,10 +211,23 @@ def test_insert_source_owned_new_part_beats_family_base_override(monkeypatch) ->
 
 def test_insert_family_base_repealed_keeps_declared(monkeypatch) -> None:
     _patch_find_family(monkeypatch, (("chapter", "3"), ("section", "5")))
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("family-base repeal must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
     ops = [FakeOp("REPEAL", "5")]
     r = resolve_insert_chapter("5a", "9", None, FakeIRState(), ops, new_chapter_labels={"9"}, owned_chapter_labels=set())
     assert r.effective_chapter == "9"
     assert r.reason == "family_base_repealed"
+
+
+def test_insert_family_base_repeal_ignores_descendant_target(monkeypatch) -> None:
+    _patch_find_family(monkeypatch, (("chapter", "3"), ("section", "5")))
+    ops = [FakeOp("REPEAL", "5", paragraph=1)]
+    r = resolve_insert_chapter("5a", "9", None, FakeIRState(), ops, new_chapter_labels={"9"}, owned_chapter_labels=set())
+    assert r.effective_chapter == "3"
+    assert r.reason == "family_base_override"
 
 
 def test_insert_sub_chapter_keeps_declared(monkeypatch) -> None:

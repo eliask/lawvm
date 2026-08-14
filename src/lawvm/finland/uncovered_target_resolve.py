@@ -22,10 +22,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Iterable, Optional, Protocol, Sequence, Set, Tuple
+from typing import Any, TYPE_CHECKING, Iterable, Optional, Protocol, Sequence, Set, Tuple
 
 from lawvm.core import tree_ops as _tops
+from lawvm.core.target_selector import TargetSelector
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.ops import OpType
 
 PathStep = Tuple[str, str]
 ProvisionPath = Tuple[PathStep, ...]
@@ -63,6 +65,13 @@ class IRStateLookup(Protocol):
     """
 
     ir: Any
+
+
+class _FamilyRepealOp(Protocol):
+    """Typed operation slice needed by the family-base repeal predicate."""
+
+    op_type: OpType
+    target_selector: TargetSelector
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,19 +204,17 @@ class InsertChapter:
     reason: str
 
 
-def _family_base_repealed(ops: Iterable[Any], family_base_label: Optional[str]) -> bool:
-    from lawvm.finland.ops import OpType
-
+def _family_base_repealed(ops: Iterable[_FamilyRepealOp], family_base_label: Optional[str]) -> bool:
     if not family_base_label:
         return False
     return any(
         op.op_type == OpType.REPEAL
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section
-        and _norm_num_token(op.target_cols.target_section) == family_base_label
-        and not op.target_cols.target_paragraph
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and op.target_selector.major_kind == "section"
+        and len(op.target_selector.relative_path) == 1
+        and op.target_selector.relative_path[0].kind == "section"
+        and op.target_selector.relative_path[0].label
+        and _norm_num_token(op.target_selector.relative_path[0].label) == family_base_label
+        and op.target_selector.special_raw is None
         for op in ops
     )
 
@@ -217,7 +224,7 @@ def resolve_insert_chapter(
     amend_chapter: Optional[str],
     amend_part: Optional[str],
     state: "ReplayState | IRStateLookup",
-    ops: Iterable[Any],
+    ops: Iterable[_FamilyRepealOp],
     new_chapter_labels: Optional[Set[str]],
     owned_chapter_labels: Sequence[str] | Set[str],
     source_owned_chapter_labels: Optional[Set[str]] = None,

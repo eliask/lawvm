@@ -875,12 +875,12 @@
     {
       "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_base_repealed_keeps_declared",
       "phase": "target_resolution",
-      "categories": ["independent_semantic"],
-      "basis": "a synthetic REPEAL operation removes the family base before a suffixed insert is resolved",
-      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production family-base insert resolver receives a typed repeal selector while the legacy target codec is forbidden",
+      "source_or_reviewer": "E1 FI target-resolution and C1 selector-successor review inspected by complexity-reduction/test-evidence",
       "proposition": "a repealed family base cannot justify redirecting the new insert, so the declared chapter remains authoritative",
-      "independence": "the expected placement and family_base_repealed reason follow the pure resolver contract, not replay or an oracle",
-      "reviewed_on": "2026-08-13"
+      "independence": "the expected placement and family_base_repealed reason follow the pure typed resolver contract, not replay, an oracle, or a legacy projection",
+      "reviewed_on": "2026-08-14"
     },
     {
       "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_sub_chapter_keeps_declared",
@@ -31226,6 +31226,16 @@
       "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
       "proposition": "content authorization uses typed target major-kind and raw facet ownership, preserving heading and unknown-facet refusal",
       "independence": "the expected booleans follow the source-model gate contract and are not derived from replay or oracle projections",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_base_repeal_ignores_descendant_target",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a repeal of a descendant subsection is a nearby non-base shape for the family-base redirect rule",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "a descendant repeal does not falsely count as repeal of the section family base",
+      "independence": "the negative result is determined from typed relative-path granularity, without oracle or replay evidence",
       "reviewed_on": "2026-08-14"
     }
   ]
