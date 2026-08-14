@@ -29,6 +29,7 @@ from lawvm.core.mutation_boundary import (
     build_mutation_boundary_report,
     tree_path_from_legal_address,
 )
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.tree_ops import normalized_label_key, with_children
 
 
@@ -36,6 +37,7 @@ EditKind: TypeAlias = Literal[
     "replace",
     "replace_fields",
     "replace_same_kind_label",
+    "relabel",
     "remove",
     "insert",
     "insert_no_collision",
@@ -121,6 +123,74 @@ class ReplaceSameKindLabelEdit:
 
 
 @dataclass(frozen=True, slots=True)
+class RelabelTreeEdit:
+    """Relabel one exact node with an explicit same-parent migration witness.
+
+    This is the first renumber-shaped P4 mechanical primitive. It models only a
+    same-parent label change: kind, parent, ordered descendants, text, and
+    attrs remain fixed, while the caller supplies a typed ``MigrationEvent``
+    proving the old and new addresses. The event is evidence for this shadow
+    checker, never operation identity, lineage authority, or replay permission.
+    Cross-parent moves, collisions, rebirth, and jurisdiction-specific
+    renumber semantics remain outside this module.
+    """
+
+    target: LegalAddress
+    new_label: str
+    migration_event: MigrationEvent
+    operation_id: str = "tree.relabel"
+    kind: EditKind = "relabel"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("RelabelTreeEdit.target must be LegalAddress")
+        if not self.target.path:
+            raise ValueError("RelabelTreeEdit.target must name a non-root node")
+        if type(self.new_label) is not str or not self.new_label.strip():
+            raise ValueError("RelabelTreeEdit.new_label must be non-empty text")
+        if self.new_label != self.new_label.strip():
+            raise ValueError("RelabelTreeEdit.new_label must be canonical")
+        if type(self.migration_event) is not MigrationEvent:
+            raise TypeError("RelabelTreeEdit.migration_event must be MigrationEvent")
+        if self.migration_event.kind != "renumber":
+            raise ValueError("RelabelTreeEdit requires a renumber migration event")
+        if self.migration_event.from_address != self.target:
+            raise ValueError(
+                "RelabelTreeEdit migration event must start at the target address"
+            )
+        parent = self.target.parent()
+        destination = self.migration_event.to_address
+        same_parent = (
+            destination.parent() == parent
+            if parent is not None
+            else destination.parent() is None
+        )
+        if not same_parent:
+            raise ValueError(
+                "RelabelTreeEdit migration event must stay within the target parent"
+            )
+        if destination.leaf_kind() != self.target.leaf_kind():
+            raise ValueError(
+                "RelabelTreeEdit migration event must preserve the target kind"
+            )
+        if destination.leaf_label() != self.new_label:
+            raise ValueError(
+                "RelabelTreeEdit migration destination must use new_label"
+            )
+        if destination.ordinals != self.target.ordinals:
+            raise ValueError(
+                "RelabelTreeEdit migration destination must preserve ordinals"
+            )
+        if destination.root != self.target.root or destination.special != self.target.special:
+            raise ValueError(
+                "RelabelTreeEdit migration destination must preserve address facets"
+            )
+        _require_operation_id(self.operation_id)
+        if self.kind != "relabel":
+            raise ValueError("RelabelTreeEdit.kind must be 'relabel'")
+
+
+@dataclass(frozen=True, slots=True)
 class RemoveTreeEdit:
     """One exact structural removal candidate."""
 
@@ -197,6 +267,7 @@ TreeTransactionEdit: TypeAlias = (
     ReplaceTreeEdit
     | ReplaceNodeFieldsEdit
     | ReplaceSameKindLabelEdit
+    | RelabelTreeEdit
     | RemoveTreeEdit
     | InsertTreeEdit
     | InsertNoCollisionEdit
@@ -215,6 +286,12 @@ def _is_replace_edit(edit: TreeTransactionEdit) -> TypeGuard[ReplaceTreeEditLike
         ReplaceNodeFieldsEdit,
         ReplaceSameKindLabelEdit,
     )
+
+
+def _is_relabel_edit(edit: TreeTransactionEdit) -> TypeGuard[RelabelTreeEdit]:
+    """Narrow the exact same-parent relabel family."""
+
+    return type(edit) is RelabelTreeEdit
 
 
 def _is_insert_edit(edit: TreeTransactionEdit) -> TypeGuard[InsertTreeEditLike]:
@@ -239,6 +316,7 @@ class FrozenTreeResult:
                 ReplaceTreeEdit,
                 ReplaceNodeFieldsEdit,
                 ReplaceSameKindLabelEdit,
+                RelabelTreeEdit,
                 RemoveTreeEdit,
                 InsertTreeEdit,
                 InsertNoCollisionEdit,
@@ -331,6 +409,24 @@ def _replace_exact(
     return rebuild(snapshot.root, 0)
 
 
+def _relabel_exact(
+    snapshot: IndexedTreeSnapshot,
+    entry: SnapshotEntry,
+    new_label: str,
+) -> IRNode:
+    """Copy-on-write relabel preserving every non-address field and child."""
+
+    old = entry.node
+    content = IRNode(
+        kind=old.kind,
+        label=new_label,
+        text=old.text,
+        attrs=old.attrs,
+        children=old.children,
+    )
+    return _replace_exact(snapshot, entry, content)
+
+
 def _remove_exact(snapshot: IndexedTreeSnapshot, entry: SnapshotEntry) -> IRNode:
     if entry.parent is None:
         raise ValueError("transaction removal may not remove the root")
@@ -414,6 +510,13 @@ class TreeTransactionWorkspace:
         if _is_replace_edit(edit):
             entry = _entry_for(self._before, edit.target, "replace target")
             self._current_root = _replace_exact(self._before, entry, edit.content)
+        elif _is_relabel_edit(edit):
+            entry = _entry_for(self._before, edit.target, "relabel target")
+            self._current_root = _relabel_exact(
+                self._before,
+                entry,
+                edit.new_label,
+            )
         elif type(edit) is RemoveTreeEdit:
             entry = _entry_for(self._before, edit.target, "remove target")
             self._current_root = _remove_exact(self._before, entry)
@@ -479,6 +582,13 @@ def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[
                 else ((),)
             )
         return (tree_path_from_legal_address(edit.target),)
+    if _is_relabel_edit(edit):
+        parent = edit.target.parent()
+        return (
+            (tree_path_from_legal_address(parent),)
+            if parent is not None
+            else ((),)
+        )
     if type(edit) is RemoveTreeEdit:
         parent = edit.target.parent()
         return (
@@ -537,6 +647,62 @@ def _check_edit_semantics(
         )
         if parent.node.children != expected:
             reasons.append("replacement after-child sequence disagrees with the candidate")
+    elif _is_relabel_edit(edit):
+        try:
+            old = _entry_for(before, edit.target, "relabel target")
+        except ValueError as exc:
+            return (str(exc),)
+        if old.parent is None:
+            reasons.append("root relabel is not a supported P4 primitive")
+            return tuple(reasons)
+        target_parent = edit.target.parent() or LegalAddress(
+            path=(),
+            root=edit.target.root,
+            special=edit.target.special,
+        )
+        expected_destination = LegalAddress(
+            path=(
+                *target_parent.path,
+                (_kind_str(old.node.kind), edit.new_label),
+            ),
+            ordinals=edit.target.ordinals,
+            root=edit.target.root,
+            special=edit.target.special,
+        )
+        if edit.migration_event.from_address != edit.target:
+            reasons.append("relabel migration event source disagrees with target")
+        if edit.migration_event.to_address != expected_destination:
+            reasons.append("relabel migration event destination disagrees with target")
+        try:
+            before_parent = _entry_for(before, old.parent, "relabel parent before")
+            after_parent = _entry_for(after, old.parent, "relabel parent after")
+        except ValueError as exc:
+            return (str(exc),)
+        before_children = before_parent.node.children
+        after_children = after_parent.node.children
+        if len(before_children) != len(after_children):
+            reasons.append("relabel changes the parent child count")
+            return tuple(reasons)
+        changed = after_children[old.sibling_index]
+        if changed.kind != old.node.kind or changed.label != edit.new_label:
+            reasons.append("relabel after-child does not have the requested kind/label")
+        if changed.text != old.node.text or changed.attrs != old.node.attrs:
+            reasons.append("relabel changes text or attrs")
+        if len(changed.children) != len(old.node.children) or any(
+            before_child is not after_child
+            for before_child, after_child in zip(
+                old.node.children,
+                changed.children,
+                strict=True,
+            )
+        ):
+            reasons.append("relabel changes ordered child identity")
+        for index, (before_child, after_child) in enumerate(
+            zip(before_children, after_children, strict=True)
+        ):
+            if index != old.sibling_index and before_child is not after_child:
+                reasons.append("relabel changes an unrelated sibling")
+                break
     elif type(edit) is RemoveTreeEdit:
         try:
             old = _entry_for(before, edit.target, "remove target")
@@ -630,6 +796,7 @@ __all__ = [
     "FrozenTreeResult",
     "InsertNoCollisionEdit",
     "InsertTreeEdit",
+    "RelabelTreeEdit",
     "RemoveTreeEdit",
     "ReplaceNodeFieldsEdit",
     "ReplaceSameKindLabelEdit",

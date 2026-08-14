@@ -8,9 +8,11 @@ import pytest
 
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.proof_transaction import (
     InsertNoCollisionEdit,
     InsertTreeEdit,
+    RelabelTreeEdit,
     RemoveTreeEdit,
     ReplaceNodeFieldsEdit,
     ReplaceSameKindLabelEdit,
@@ -135,6 +137,75 @@ def test_same_kind_label_checker_rejects_identity_drift() -> None:
 
     assert not report.valid
     assert any("label" in reason for reason in report.reasons)
+
+
+def test_relabel_requires_and_proves_same_parent_migration() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    target = LegalAddress(path=(("section", "9"),))
+    destination = LegalAddress(path=(("section", "10"),))
+    event = MigrationEvent(
+        event_id="test:relabel:9-to-10",
+        kind="renumber",
+        from_address=target,
+        to_address=destination,
+        source_statute="synthetic",
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        RelabelTreeEdit(
+            target=target,
+            new_label="10",
+            migration_event=event,
+        )
+    )
+    frozen = workspace.freeze()
+    report = check_frozen_tree_transaction(frozen)
+
+    report.require_valid()
+    assert frozen.after_snapshot.lookup(target).status == "missing"
+    assert frozen.after_snapshot.lookup(destination).status == "unique"
+    relabeled = frozen.after_snapshot.lookup(destination).entry.node
+    original = before.lookup(target).entry.node
+    assert relabeled.text == original.text
+    assert relabeled.attrs == original.attrs
+    assert all(
+        before_child is after_child
+        for before_child, after_child in zip(
+            original.children,
+            relabeled.children,
+            strict=True,
+        )
+    )
+
+
+def test_relabel_checker_rejects_forged_migration_destination() -> None:
+    target = LegalAddress(path=(("section", "9"),))
+    event = MigrationEvent(
+        event_id="test:relabel:9-to-10",
+        kind="renumber",
+        from_address=target,
+        to_address=LegalAddress(path=(("section", "11"),)),
+        source_statute="synthetic",
+    )
+    with pytest.raises(ValueError, match="destination"):
+        RelabelTreeEdit(target=target, new_label="10", migration_event=event)
+
+
+def test_relabel_constructor_rejects_cross_parent_event() -> None:
+    target = LegalAddress(path=(("chapter", "1"), ("section", "9")))
+    event = MigrationEvent(
+        event_id="test:relabel:cross-parent",
+        kind="renumber",
+        from_address=target,
+        to_address=LegalAddress(
+            path=(("chapter", "2"), ("section", "10")),
+        ),
+        source_statute="synthetic",
+    )
+
+    with pytest.raises(ValueError, match="same-parent|target parent"):
+        RelabelTreeEdit(target=target, new_label="10", migration_event=event)
 
 
 def test_no_collision_insert_accepts_free_kind_label_key() -> None:
