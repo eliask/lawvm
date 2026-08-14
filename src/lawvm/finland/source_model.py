@@ -39,6 +39,7 @@ from lawvm.finland.body_pairing import (
     build_observed_body_inventory,
     build_observed_body_inventory_with_wrapper_facts,
 )
+from lawvm.finland.source_structure_artifact import FiSourceStructureArtifactV0
 from lawvm.finland.effective_date_authority import (
     FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
@@ -773,6 +774,15 @@ _source_body_inventory_cache: OrderedDict[
     str,
     ObservedBodyInventoryWithWrapperFacts,
 ] = OrderedDict()
+# Cited-scope wrapper queries need structural ancestry but not section prose.
+# Keep this narrower layer separately from the payload inventory so the query
+# path can avoid materializing full section text while the ordinary source
+# model retains its existing text witness cache.
+_SOURCE_BODY_STRUCTURE_CACHE_MAX = 256
+_source_body_structure_cache: OrderedDict[
+    str,
+    FiSourceStructureArtifactV0,
+] = OrderedDict()
 _source_body_inventory_index_cache: OrderedDict[
     str,
     SourceBodyInventoryIndex,
@@ -818,6 +828,7 @@ def clear_source_model_detached_caches() -> None:
     _source_payload_ir_entry_cache.clear()
     _source_payload_ir_digest_seen.clear()
     _source_body_inventory_cache.clear()
+    _source_body_structure_cache.clear()
     _source_body_inventory_index_cache.clear()
 
 
@@ -1529,6 +1540,78 @@ class AmendmentSourceModel:
                 _source_body_inventory_cache.popitem(last=False)
         return combined
 
+    def _cached_body_structure(self) -> FiSourceStructureArtifactV0:
+        """Return the text-free structure layer for wrapper-only consumers.
+
+        This path is intentionally separate from ``_cached_body_inventory``.
+        Payload/source-witness checks need section prose and keep the existing
+        inventory cache; cited-scope ancestry needs only labels and wrapper
+        facts.  The artifact is keyed by exact payload bytes and carries no
+        XML root, so it is safe to share across call-local source models.
+        """
+
+        digest = self._body_inventory_content_digest()
+        if digest is None:
+            raise ValueError(
+                "text-free source structure requires an exact payload digest"
+            )
+        cached = _source_body_structure_cache.get(digest)
+        if cached is not None:
+            _source_body_structure_cache.move_to_end(digest)
+            return cached
+        cached_inventory = _source_body_inventory_cache.get(digest)
+        if cached_inventory is not None:
+            _source_body_inventory_cache.move_to_end(digest)
+            artifact = FiSourceStructureArtifactV0.from_inventory_with_text_projection(
+                source_sha256=f"sha256:{digest}",
+                inventory=cached_inventory,
+            )
+        else:
+            combined = build_observed_body_inventory_with_wrapper_facts(
+                self._payload_muutos_tree,
+                include_non_section_source_text=False,
+                include_section_source_text=False,
+                _body_view=self._payload_body_with_orphans(),
+            )
+            artifact = FiSourceStructureArtifactV0.from_inventory(
+                source_sha256=f"sha256:{digest}",
+                inventory=combined,
+            )
+        _source_body_structure_cache[digest] = artifact
+        _source_body_structure_cache.move_to_end(digest)
+        while len(_source_body_structure_cache) > _SOURCE_BODY_STRUCTURE_CACHE_MAX:
+            _source_body_structure_cache.popitem(last=False)
+        return artifact
+
+    def body_structure_wrapper_index(self) -> SourceBodySectionWrapperIndex:
+        """Return wrapper ancestry from the text-free structure layer.
+
+        This is an explicit narrow API for cited-scope queries.  Ordinary
+        source compilation continues to use ``_body_section_wrapper_index``
+        because it may subsequently need section prose from the same model;
+        choosing this method is therefore a caller-owned declaration that no
+        text witness is required.
+        """
+
+        digest = self._body_inventory_content_digest()
+        if digest is None:
+            raise ValueError(
+                "text-free source structure requires an exact payload digest"
+            )
+        cached = _source_body_wrapper_index_cache.get(digest)
+        if cached is not None:
+            _source_body_wrapper_index_cache.move_to_end(digest)
+            return cached
+        structure = self._cached_body_structure()
+        index = _wrapper_index_from_facts(
+            structure.to_inventory_with_wrapper_facts().wrapper_facts
+        )
+        _source_body_wrapper_index_cache[digest] = index
+        _source_body_wrapper_index_cache.move_to_end(digest)
+        while len(_source_body_wrapper_index_cache) > _SOURCE_BODY_WRAPPER_INDEX_CACHE_MAX:
+            _source_body_wrapper_index_cache.popitem(last=False)
+        return index
+
     def compiler_tree(self) -> etree._Element:
         """Return the read-only FI-johto/payload compatibility projection.
 
@@ -1650,28 +1733,13 @@ class AmendmentSourceModel:
                 _body_view=self._payload_body_with_orphans(),
             )
             self._observed_body_inventory = combined.inventory
-            index = _wrapper_index_from_facts(
-                combined.wrapper_facts
-            )
+            index = _wrapper_index_from_facts(combined.wrapper_facts)
             self._body_section_wrapper_index_cache = index
             if digest is not None:
                 _source_body_wrapper_index_cache[digest] = index
                 _source_body_wrapper_index_cache.move_to_end(digest)
                 while len(_source_body_wrapper_index_cache) > _SOURCE_BODY_WRAPPER_INDEX_CACHE_MAX:
                     _source_body_wrapper_index_cache.popitem(last=False)
-                # The body walk already produced the complete root-free
-                # inventory.  Keep it beside the wrapper projection so later
-                # cited-scope models can reuse both facts without re-walking
-                # an identical XML artifact.
-                combined = ObservedBodyInventoryWithWrapperFacts(
-                    inventory=self._observed_body_inventory or (),
-                    wrapper_facts=ObservedBodyWrapperFacts(
-                        section_scopes_by_label=index.section_scopes_by_label,
-                        section_parts_by_label=index.section_parts_by_label,
-                        section_chapters_by_label=index.section_chapters_by_label,
-                        section_chapters_by_label_part=index.section_chapters_by_label_part,
-                    ),
-                )
                 _source_body_inventory_cache[digest] = combined
                 _source_body_inventory_cache.move_to_end(digest)
                 while len(_source_body_inventory_cache) > _SOURCE_BODY_INVENTORY_CACHE_MAX:

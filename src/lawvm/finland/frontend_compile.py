@@ -3172,7 +3172,11 @@ def _cached_cited_source_body_chapter_facts(
         source_ref=cited_id,
         source_bytes=source_bytes,
     )
-    wrapper_index = cited_source_model._body_section_wrapper_index()
+    # This query needs only wrapper ancestry.  Route it through the explicit
+    # text-free structure waist so section prose is not materialized merely to
+    # recover a chapter fact; ordinary cited compilation retains the full
+    # source-model inventory separately.
+    wrapper_index = cited_source_model.body_structure_wrapper_index()
     facts_list: list[_CitedSourceBodyChapterFact] = []
     for section, chapters in sorted(wrapper_index.section_chapters_by_label.items()):
         if len(chapters) != 1:

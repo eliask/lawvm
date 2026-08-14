@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 
 import pytest
 from lxml import etree
@@ -11,7 +13,10 @@ from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
-from lawvm.finland.body_pairing import build_observed_body_inventory
+from lawvm.finland.body_pairing import (
+    build_observed_body_inventory,
+    build_observed_body_inventory_with_wrapper_facts,
+)
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.effective_date_authority import (
     qualify_fixed_entry_into_force_authority,
@@ -24,6 +29,10 @@ from lawvm.finland.source_model import (
     strip_expression_payload_projection_markers,
 )
 import lawvm.finland.source_model as source_model_module
+from lawvm.finland.source_structure_artifact import (
+    FiSourceStructureArtifactCodec,
+    FiSourceStructureArtifactV0,
+)
 from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -287,6 +296,100 @@ def test_source_model_wrapper_projection_cache_is_content_addressed() -> None:
     )
     assert changed_model._body_section_wrapper_index() is not first_index
     assert changed_model.body_section_wrapper_scope("5") == ("5", "3")
+    source_model_module.clear_source_model_caches()
+
+
+def test_source_structure_artifact_is_detached_and_round_trips() -> None:
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    combined = build_observed_body_inventory_with_wrapper_facts(
+        etree.fromstring(raw),
+        include_non_section_source_text=False,
+        include_section_source_text=False,
+    )
+    artifact = FiSourceStructureArtifactV0.from_inventory(
+        source_sha256=f"sha256:{hashlib.sha256(raw).hexdigest()}",
+        inventory=combined,
+    )
+
+    restored = FiSourceStructureArtifactV0.from_bytes(artifact.canonical_bytes())
+    assert restored == artifact
+    assert restored.to_inventory_with_wrapper_facts() == combined
+    assert all(
+        unit.source_text == ""
+        for unit in restored.to_inventory_with_wrapper_facts().inventory
+    )
+    codec = FiSourceStructureArtifactCodec()
+    assert codec.decode(codec.encode(artifact)) == artifact
+    codec.validate(artifact)
+    source_model_module.clear_source_model_caches()
+
+
+def test_source_structure_artifact_rejects_dropped_source_text() -> None:
+    raw = etree.tostring(_tree())
+    with pytest.raises(ValueError, match="cannot discard observed source text"):
+        FiSourceStructureArtifactV0.from_inventory(
+            source_sha256=f"sha256:{hashlib.sha256(raw).hexdigest()}",
+            inventory=build_observed_body_inventory_with_wrapper_facts(
+                etree.fromstring(raw),
+                include_non_section_source_text=False,
+            ),
+        )
+
+
+def test_source_structure_artifact_rejects_unknown_and_noncanonical_wire() -> None:
+    raw = etree.tostring(_tree())
+    artifact = FiSourceStructureArtifactV0.from_inventory(
+        source_sha256=f"sha256:{hashlib.sha256(raw).hexdigest()}",
+        inventory=build_observed_body_inventory_with_wrapper_facts(
+            etree.fromstring(raw),
+            include_non_section_source_text=False,
+            include_section_source_text=False,
+        ),
+    )
+    wire = dict(artifact.to_wire())
+    wire["unexpected"] = True
+    with pytest.raises(ValueError, match="fields do not match"):
+        FiSourceStructureArtifactV0.from_bytes(
+            json.dumps(wire, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+
+    noncanonical = json.dumps(artifact.to_wire()).encode("utf-8")
+    with pytest.raises(ValueError, match="canonical"):
+        FiSourceStructureArtifactV0.from_bytes(noncanonical)
+
+
+def test_source_model_wrapper_index_uses_structure_layer_without_text_walk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.body_pairing as body_pairing_module
+
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    original_direct_text = body_pairing_module._direct_text
+    calls = 0
+
+    def counted_direct_text(element: etree._Element) -> str:
+        nonlocal calls
+        calls += 1
+        return original_direct_text(element)
+
+    monkeypatch.setattr(body_pairing_module, "_direct_text", counted_direct_text)
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="structure-only/1",
+        source_bytes=raw,
+    )
+
+    wrapper_index = model.body_structure_wrapper_index()
+    assert wrapper_index.section_chapters_by_label["5"] == frozenset({"2"})
+    assert calls == 0
+    assert model._observed_body_inventory is None
+    assert len(source_model_module._source_body_structure_cache) == 1
+
+    inventory = model.observed_body_inventory()
+    assert calls > 0
+    assert any(unit.source_text for unit in inventory if unit.kind == "section")
     source_model_module.clear_source_model_caches()
 
 
