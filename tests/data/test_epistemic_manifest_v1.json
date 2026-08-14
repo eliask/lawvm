@@ -14497,6 +14497,376 @@
       "proposition": "production replay carries real source-ingest observations into ReplayResult.findings and the certificate ledger without silently dropping them or treating them as legal-state authorization",
       "independence": "the source statute and registered diagnostic vocabulary provide the witness; the assertion does not compare oracle text or infer authority from finding presence",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_active_positive_frame",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish clause exercises active positive actor/modal recognition and its typed token, polarity, voice, and surface-only status",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the surface recognizer emits a typed actor/modal frame with explicit positive active features without deriving a legal duty or permission",
+      "independence": "the expected frame fields follow the recognizer contract and do not use replay output, oracle text, or interpretive vocabulary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_negated_polarity_ei_saa",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic negated Finnish modal phrase exercises the explicit `ei saa` polarity and active-voice carrier fields",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "negation remains typed surface polarity and is not collapsed into a replay prohibition or other legal conclusion",
+      "independence": "the expected token and polarity are grammar facts from the test clause, not oracle overlap or Python ordering",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_passive_voice_saadetaan",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic passive Finnish modal clause exercises the typed passive voice and positive polarity fields",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "passive voice is preserved as a surface feature without inventing an actor or legal authorization",
+      "independence": "the expected carrier fields follow the recognizer contract and do not rely on a rendered oracle or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_on_velvollinen_longest_first_beats_on",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a competing `on`/`on velvollinen` surface shape checks longest-first modal token recognition",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the canonical surface recognizer chooses the longer registered modal phrase and does not expose regex-order accident as semantic authority",
+      "independence": "the expected token is a local recognizer contract and does not use replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_on_oikeus_role_actor",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic `on oikeus` clause checks role-bearing surface actor capture and modal token preservation",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the recognizer records the phrase as a surface frame while keeping voice and actor spans typed and non-authorizing",
+      "independence": "the expected frame follows the parser contract and does not promote the surface phrase into a legal right",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_on_necessive_participle_is_a_frame",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a Finnish necessive participle construction exercises the sanctioned bare-`on` modal family",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare `on` is recognized only in its owned necessive surface construction and remains a surface fact",
+      "independence": "the expected frame is determined by the typed recognizer grammar and not by a downstream legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_bare_on_copula_is_not_a_modal_frame",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a plain copula clause supplies a negative witness for the bare-`on` modal recognizer",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-modal copula is not misclassified as a surface modal frame and cannot leak a guessed legal effect",
+      "independence": "the negative result follows the grammar boundary and does not use oracle comparison or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_relative_clause_on_copula_is_not_a_modal_frame",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a relative-clause copula supplies a second negative witness against bare-`on` overreach",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "relative-clause copulas remain outside the modal family rather than being promoted by a surface substring",
+      "independence": "the negative assertion follows the recognizer's clause boundary and not a legal-state or oracle decision",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_object_span_captured",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a synthetic clause exercises typed object-span capture and round-trips the byte offset and length into source text",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface object spans retain explicit source coordinates rather than becoming a positional or raw-text semantic shortcut",
+      "independence": "the expected span is checked against the source witness and does not authorize a target or replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_spans_round_trip_to_source",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "actor and modal source spans are sliced back into the exact synthetic clause bytes",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed surface waist preserves source-footed spans and does not reconstruct semantics from a rendered or normalized string",
+      "independence": "the byte round-trip is a local source-span contract and not an oracle or replay assertion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_modal_without_actor_is_typed_residual",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a modal clause without a resolvable actor is checked for a typed residual carrying the offending surface text",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "unsupported actor binding remains a self-evidencing typed residual rather than a guessed frame or silent drop",
+      "independence": "the residual kind and embedded surface witness follow the parser contract and do not become replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_ambiguous_actor_is_typed_residual_not_silent",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an ambiguous bare ministry actor supplies a negative binding witness and is inspected for a typed residual instead of a selected ministry",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous actor identity remains visible as a residual and cannot silently authorize one canonical actor or legal effect",
+      "independence": "the candidate ambiguity and surface witness are asserted directly from the typed recognizer result, not from oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_no_legal_conclusion_vocabulary_ever",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a mixed synthetic clause set is scanned for banned legal-conclusion vocabulary across every frame field",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface actor/modal frames remain interpretation-neutral and cannot smuggle duty, power, permission, or obligation labels across the typed waist",
+      "independence": "the no-conclusion assertion is an explicit plane-boundary guard and does not derive from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_frozen_types",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a surface frame and nested modal carrier are subjected to deliberate mutation attempts",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface semantic carriers are frozen at the Python waist so consumers cannot mutate an observation after recognition",
+      "independence": "the FrozenInstanceError contract is checked without replay, oracle, or mutable-dict conversion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_source_file_propagated_to_spans",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a recognizer call carrying a source-file identity checks propagation to actor, modal, and outer source spans",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "source identity remains attached to each typed span and is not recovered later from a lossy rendered surface",
+      "independence": "the source-file equality follows the span carrier contract and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_residuals_are_typed_dataclass",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an unresolved modal clause is checked to emit only ActorModalResidual instances",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface residue has a named typed carrier rather than an unstructured string or silent absence",
+      "independence": "the instance-type assertion follows the public residual contract and does not use replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_surface_modality_construction",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a SurfaceModality carrier is constructed with explicit token, polarity, voice, and SourceSpan fields",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the surface modality waist uses named typed fields and explicit source coordinates rather than positional semantic tuples",
+      "independence": "the construction contract is independent of replay and oracle state and remains non-authorizing",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_hand_sample_coverage_tally",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "reviewed_conformance"],
+      "basis": "the hand-curated Finnish actor/modal sample exercises positive frames and an explicit residual-only clause with a complete tally",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the reviewed surface sample is fully accounted for as frames or typed residuals without turning coverage into legal-state authority",
+      "independence": "the expected sample labels are fixed review witnesses and do not come from a current oracle or replay score",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_actor_modal_not_fused_across_sentence_boundary",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a cross-sentence actor/modal false-positive witness checks span boundaries and preserves the orphaned modal as a typed residual",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "sentence boundaries prevent fabricated actor binding and preserve unresolved surface evidence instead of guessing across punctuation",
+      "independence": "the boundary and residual assertions follow source spans and the recognizer contract, not replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_actor_modal_same_sentence_frame_still_binds",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a genuine same-sentence actor/modal clause supplies the positive companion to the cross-sentence negative witness",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the sentence-boundary guard blocks only cross-sentence fusion and preserves a valid same-sentence surface frame",
+      "independence": "the expected frame is a local recognizer result and does not use oracle overlap or legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_actor_modal.py::test_actor_modal_terminator_abutting_actor_end",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a sentence terminator directly abutting an actor supplies an adversarial boundary witness for modal fusion",
+      "source_or_reviewer": "E1 FI actor-modal/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "punctuation adjacency cannot widen an actor span into the next sentence or authorize a fabricated surface frame",
+      "independence": "the negative result follows explicit source-boundary handling and not replay or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_uses_sec1_pre_routing_fallback",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic section-1 amendment source exercises the named pre-routing acquisition lane and its normalized operative text",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the acquisition decision records the selected fallback lane and explicit route metadata before any downstream replay mutation",
+      "independence": "lane selection and normalized text follow the typed acquisition result and do not use oracle overlap as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_keeps_parent_owned_sec1_repeal_list",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a section-1 repeal list containing parent and cited statutes checks retention of the parent-owned target material",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "pre-routing normalization retains the parent-owned repeal list and does not silently broaden or delete cited legal units",
+      "independence": "the parent id and retained clause witnesses determine the result; no oracle or iteration order grants target authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_still_narrows_multi_parent_sec1_repeal",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a multi-parent section-1 repeal clause checks narrowing to the requested parent statute",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "citation routing keeps only the explicitly owned parent target and does not smuggle a sibling statute into acquisition scope",
+      "independence": "the parent citation witness and excluded sibling citations are asserted from the typed result, not from oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_narrows_numbered_multi_statute_sec1_repeal",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a numbered multi-statute repeal list checks target narrowing to the selected parent citation",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "numbered source context does not widen the parent-owned acquisition target or silently admit unrelated statute references",
+      "independence": "included and excluded citations are explicit source witnesses and do not depend on replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_reuses_supplied_tree",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a supplied XML tree is passed through acquisition while a reparsing trap proves the canonical source root is reused",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "acquisition consumes the owned parsed tree without per-call semantic re-derivation or hidden second parsing",
+      "independence": "the monkeypatch witness checks the source-root ownership contract and does not assert legal state from a rendered surface",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_keeps_short_operative_preamble",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a short operative preamble and populated body are used to verify preamble selection and parent-reference routing",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a valid operative preamble remains the selected acquisition lane and is not displaced by body content or a broader fallback",
+      "independence": "the normalized preamble and route reason follow the typed acquisition decision and do not use oracle text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_accepts_parent_validated_citation_typo",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a historical citation spelling variant is accepted only with an explicit parent issue-date validation witness",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "citation repair is a named, source-witnessed recovery lane and does not silently reinterpret an unvalidated reference",
+      "independence": "the parent issue date and typed route reason authorize this local recovery; no oracle overlap or raw substring alone does",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_classifies_nojalla_authority_skip",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a delegated-authority `nojalla` preamble is routed to an explicit non-apply decision",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "delegated-authority source material is classified as a typed skip rather than being silently admitted to amendment replay",
+      "independence": "the route reason and should-apply flag follow the acquisition classifier and do not use current oracle state as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_phase_witness_acquisition_projects_shared_acquisition_result",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract", "production_path_liveness"],
+      "basis": "the production phase witness is built from the shared acquisition result and checked for lane, normalized text, route, attempts, and diagnostics parity",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the phase witness is a typed projection of the canonical acquisition decision and does not become a second source-lane authority",
+      "independence": "witness fields are compared with the shared result and named lane attempts, not recomputed from raw XML or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_strict_profile_records_blocked_sec1_pre_routing_fallback",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a strict profile disables context-dependent section-1 fallback and checks rejected lanes, typed candidates, and blocking diagnostics",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode preserves the blocked candidate and receipt while selecting the remaining preamble lane instead of silently applying a recovery",
+      "independence": "the strict disposition and diagnostic rule ids follow the typed filter contract and do not use replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_phase_witness_projects_strict_blocked_acquisition_diagnostics",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract", "production_path_liveness"],
+      "basis": "the strict acquisition phase witness projects both blocking lane diagnostics and the rejected-lane receipt into the public witness shape",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "unsupported acquisition lanes remain conserved in typed diagnostics and witness rows rather than disappearing at projection",
+      "independence": "the expected rows follow the phase-witness contract and do not make a diagnostic string into replay authorization",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_uses_body_lead_pre_routing_fallback",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "an amendment with no operative preamble exercises the named body-lead pre-routing fallback and preserves its target text",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "body-lead recovery is an explicit acquisition candidate with a named lane, not an invisible broadening of source scope",
+      "independence": "selected text and lane follow the typed candidate decision and do not derive authority from oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_keeps_operative_preamble_over_body_lead",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a valid operative preamble competes with a body lead and supplies the precedence witness for the preamble lane",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the acquisition resolver keeps an explicit operative preamble over a fallback body lead and does not admit the fallback text",
+      "independence": "the selected lane and excluded text follow the named source-lane precedence rule, not list order or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_combines_split_preamble_body_lead",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "split operative text in the preamble and body lead exercises the named combined candidate and its full candidate ledger",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the combined lane is an explicitly witnessed candidate with selected status and conserved alternatives, not an unowned text concatenation",
+      "independence": "candidate order, selected flag, and normalized text follow the acquisition result contract and do not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_strict_blocks_split_preamble_body_lead",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "strict mode disables the context-dependent combined lane and checks the surviving preamble plus blocking diagnostic",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects the unproven split-lane combination while retaining its diagnostic receipt and selecting the independently supported preamble",
+      "independence": "the strict profile and named diagnostic determine the outcome; no fallback parser, oracle, or iteration accident supplies authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_acquisition.py::test_build_amendment_acquisition_result_extracts_pending_amendment_target_id",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a preamble that amends an intermediate parent law is classified as a pending-amendment skip with an explicit target amendment id",
+      "source_or_reviewer": "E1 FI acquisition/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "pending amendment routing preserves the target amendment identity and refuses direct apply rather than silently replaying against the wrong parent",
+      "independence": "the target id and skip reason follow the typed citation-routing result and do not use a broad live lookup or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
