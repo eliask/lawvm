@@ -20517,6 +20517,256 @@
       "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
       "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_with_children_preserves_text",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_with_children_preserves_attrs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_with_children_preserves_text_through_replace_at",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_with_children_preserves_attrs_through_remove_at",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_with_children_replaces_children_and_shares_other_fields",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_insert_child_sorted_same_key_inserts_after",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_insert_child_sorted_equal_key_stable_order",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_strip_nodes_removes_all_matching",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_strip_nodes_no_match_preserves_identity",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_remove_at_deep_path",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_remove_at_deep_path_only_removes_first_match",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_remove_at_3_level_path",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations preserve copy-on-write shape, sibling ownership, and deterministic ordering",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_eligible_in_force_respects_enacted_date",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_eligible_governing_ignores_enacted",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_eligible_in_force_no_enacted_is_ok",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_eligible_expires_boundary",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_explicit_later_substantive_operation_supersedes_repeal_placeholder",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_explicit_later_repeal_operation_supersedes_substantive_content",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_explicit_later_substantive_operation_supersedes_none_content",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_select_background_version_default_query_type",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_select_temporary_version_default_query_type",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline eligibility and precedence preserve explicit effective-date and repeal semantics",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_irnode_to_text_joins_with_space",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR text projection preserves owned text and child ordering without semantic reach-back",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_irnode_to_text_leaf_returns_text",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR text projection preserves owned text and child ordering without semantic reach-back",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_irnode_to_text_mixed_content_keeps_own_and_child_text",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR text projection preserves owned text and child ordering without semantic reach-back",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_gaps.py::test_irnode_to_text_nested_join",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "targeted regression witness banked from prior mutation analysis",
+      "source_or_reviewer": "Python-audit mutation-gap review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR text projection preserves owned text and child ordering without semantic reach-back",
+      "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
