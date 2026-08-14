@@ -13877,6 +13877,86 @@
       "proposition": "hash deferral remains explicit evidence state and does not become a hidden default or a guessed receipt identity",
       "independence": "expected deferred fields follow the typed receipt contract and do not use replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_mutation_runner.py::test_apply_guard_mutation_patches_have_one_exact_anchor",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "each observation-only apply-guard mutant has one exact source anchor and a compilable disposable replacement",
+      "source_or_reviewer": "E1/E2 FI apply-guard mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the apply-guard mutation campaign remains scoped to its named production seam rather than a broad or guessed source rewrite",
+      "independence": "the anchor and patch-shape contract is checked directly and grants no replay or mutation authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_mutation_runner.py::test_saved_apply_guard_campaign_records_unique_kills",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the saved observation-only campaign records three named apply guard mutants with designated and unique production-witness kills",
+      "source_or_reviewer": "E1/E2 FI apply-guard mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "granularity, payload-smuggling, and unstated-migration guard propositions each have a measured unique kill without treating the report as replay authority",
+      "independence": "the mutation meanings and kill partition are reviewed against the typed guard contracts, not an oracle-rendered text or a rival compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_sibling_mutation_runner.py::test_apply_sibling_patch_has_one_exact_anchor",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the sibling-drop mutant is restricted to one exact structural-apply anchor and a compilable disposable replacement",
+      "source_or_reviewer": "E1/E2 FI apply sibling-preservation mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the sibling-preservation campaign cannot silently patch an unrelated apply seam",
+      "independence": "the source-anchor contract is checked directly and does not authorize replay or select a legal winner",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_sibling_mutation_runner.py::test_saved_apply_campaign_records_unique_sibling_kill",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the saved observation-only sibling-drop campaign records one designated and unique kill while retaining precedence and receipt frontiers as manual residuals",
+      "source_or_reviewer": "E1/E2 FI apply sibling-preservation mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the no-sibling-deletion proposition has an independently recorded unique mutation kill and its unresolved neighboring frontiers remain visible",
+      "independence": "the expected mutation partition follows the typed conservation contract and does not use oracle overlap or list order as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_precedence_mutation_runner.py::test_precedence_patch_has_one_exact_anchor",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "the precedence-reversal mutant has one exact timeline-selection anchor and a compilable disposable replacement",
+      "source_or_reviewer": "E1/E2 FI precedence mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same-moment precedence campaign targets only the named source-sequence selector",
+      "independence": "the patch-shape assertion is a static contract and grants no timeline or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_precedence_mutation_runner.py::test_saved_precedence_campaign_records_unique_kill",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the saved observation-only precedence campaign records a unique kill for reversing same-source sequence selection and retains the receipt/coverage frontier",
+      "source_or_reviewer": "E1/E2 FI precedence mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "documented source-sequence precedence is distinguishable from accidental order, while the unresolved cross-lane receipt frontier remains explicit",
+      "independence": "the mutation witness is checked against typed temporal-selection contracts and not against rendered oracle text or dictionary order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_coverage_mutation_runner.py::test_receipt_coverage_mutants_have_one_exact_anchor_each",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the receipt and coverage omission mutants each have one exact downstream-accounting anchor and a compilable disposable replacement",
+      "source_or_reviewer": "E1/E2 FI receipt-coverage mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt-totality mutants remain confined to their named accounting writes rather than changing unrelated apply behavior",
+      "independence": "the anchor and patch-shape checks are static evidence only and cannot authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_coverage_mutation_runner.py::test_saved_receipt_coverage_campaign_records_two_unique_kills",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the saved observation-only receipt/coverage campaign records unique kills for omitting each required accounting lane",
+      "source_or_reviewer": "E1/E2 FI receipt-coverage mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt and declared-footprint coverage are independently witnessed conservation requirements, not optional projections",
+      "independence": "the kill partition follows typed receipt and coverage contracts and does not treat report existence as execution authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
