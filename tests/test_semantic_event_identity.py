@@ -37,6 +37,31 @@ def test_semantic_event_id_is_stable_and_not_positional() -> None:
     assert first.islower()
 
 
+def test_semantic_event_id_distinguishes_same_path_different_witnesses() -> None:
+    left = SemanticStructureNode(kind="section", label="1", text="old")
+    right = SemanticStructureNode(kind="section", label="1", text="new")
+    context = SemanticDiffEventIdentityContext(
+        work_id="2000/269",
+        state_coordinate="9999-12-31",
+        left_root_digest=semantic_structure_digest(left),
+        right_root_digest=semantic_structure_digest(right),
+        comparison_scope="section:1",
+    )
+    sibling = SemanticDiffEvent(
+        kind="wording_text_changed",
+        semantic_path=("section:1", "subsection:1"),
+        match_basis="exact_label",
+        unit_kind="subsection",
+        unit_label="1",
+        left_text="old sibling text",
+        right_text="new sibling text",
+    )
+
+    assert semantic_diff_event_id(_event(), context=context) != semantic_diff_event_id(
+        sibling, context=context
+    )
+
+
 def test_semantic_event_id_changes_with_state_or_side_root() -> None:
     event = _event()
     left = SemanticStructureNode(kind="section", label="1", text="old")

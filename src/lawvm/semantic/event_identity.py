@@ -74,12 +74,15 @@ def semantic_diff_event_id(
 ) -> str:
     """Return the stable ID for one typed comparison event.
 
-    Text and oracle-diagnosis witnesses are intentionally omitted from the
-    local discriminator: both side-root digests already cover the complete
-    semantic text, while diagnosis is mutable evidence annotation.  No list
-    position is used; an indistinguishable duplicate therefore remains a
-    detectable identity collision instead of being silently assigned an
-    ordinal identity.
+    The enclosing side-root digests cover the complete comparison scope, but
+    they do not distinguish two same-path events inside that scope (for
+    example repeated labels with different wording).  Include content
+    digests for the event witnesses so those distinct observations get stable
+    identities without resorting to an ordinal.  Raw text remains outside
+    the identity payload; the digest is only a comparison coordinate.  Oracle
+    diagnosis is mutable evidence annotation and stays excluded.  Equal
+    repeated observations still share an identity and are retained as
+    explicit multiplicity by the projection writer.
     """
 
     path = (
@@ -101,6 +104,12 @@ def semantic_diff_event_id(
             "unit_kind": event.unit_kind,
             "unit_label": event.unit_label,
             "facet_kind": event.facet_kind,
+            "left_text_digest": hashlib.sha256(
+                event.left_text.encode("utf-8")
+            ).hexdigest(),
+            "right_text_digest": hashlib.sha256(
+                event.right_text.encode("utf-8")
+            ).hexdigest(),
         },
     }
     encoded = json.dumps(
