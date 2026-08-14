@@ -2330,6 +2330,8 @@ def _similarity_point(
 def _oracle_tombstone_agreement(
     applied_paths: set[tuple[str, ...]],
     oracle: NZSourceDocument,
+    *,
+    oracle_index: _NodeTextIndex | None = None,
 ) -> tuple[int, int]:
     """Secondary per-op signal: at a path we repealed, is the oracle tombstoned?
 
@@ -2340,7 +2342,8 @@ def _oracle_tombstone_agreement(
     repealed path is a disagreement.
     """
 
-    oracle_index = _node_text_index(oracle)
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle)
     agree = 0
     disagree = 0
     for path in applied_paths:
@@ -2553,6 +2556,9 @@ def _oracle_content_agreement(
     materialized: NZSourceDocument,
     applied_paths: set[tuple[str, ...]],
     oracle: NZSourceDocument,
+    *,
+    materialized_index: _NodeTextIndex | None = None,
+    oracle_index: _NodeTextIndex | None = None,
 ) -> tuple[int, int]:
     """Per-op signal for content-producing families: does the produced node match?
 
@@ -2565,8 +2571,10 @@ def _oracle_content_agreement(
     op that yields a node the oracle lacks is a divergence, not a success.
     """
 
-    materialized_index = _node_text_index(materialized)
-    oracle_index = _node_text_index(oracle)
+    if materialized_index is None:
+        materialized_index = _node_text_index(materialized)
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle)
     agree = 0
     disagree = 0
     for path in applied_paths:
@@ -2865,13 +2873,24 @@ def build_chain_replay(
     repeal_agree = repeal_disagree = 0
     per_family_oracle: dict[str, tuple[int, int]] = {}
     if final_oracle is not None:
+        final_oracle_index = oracle_index_cache.get(final_oracle.version_id)
+        if final_oracle_index is None:
+            final_oracle_index = _node_text_index(final_oracle)
+            oracle_index_cache[final_oracle.version_id] = final_oracle_index
+        final_materialized_index = tree.node_index()
         repeal_agree, repeal_disagree = _oracle_tombstone_agreement(
-            applied_paths_by_family["repeal"], final_oracle
+            applied_paths_by_family["repeal"],
+            final_oracle,
+            oracle_index=final_oracle_index,
         )
         per_family_oracle["repeal"] = (repeal_agree, repeal_disagree)
         for family in ("text_replace", "replace", "insert"):
             per_family_oracle[family] = _oracle_content_agreement(
-                tree.document, applied_paths_by_family[family], final_oracle
+                tree.document,
+                applied_paths_by_family[family],
+                final_oracle,
+                materialized_index=final_materialized_index,
+                oracle_index=final_oracle_index,
             )
 
     per_family_stats = tuple(
