@@ -29523,6 +29523,90 @@
       "proposition": "container-subclass compatibility cannot execute custom iteration behavior or smuggle semantics across the IR JSON boundary",
       "independence": "the guard is exercised against a hostile synthetic shape and its expected output follows the exact projection contract",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_does_not_singleton_fallback_for_wrong_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic body contains one differently numbered chapter and exercises the scoped miss boundary",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a missing explicitly requested chapter remains unresolved instead of hijacking the singleton chapter that happens to exist",
+      "independence": "the expected None result follows the target-resolution contract directly and does not use replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_keeps_explicit_part_scope_for_chapter_targets",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "two parts contain the same chapter number and the explicit part target selects the named chapter",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "explicit part scope is preserved when duplicate chapter labels exist and the resolver does not broaden to the first match",
+      "independence": "the selected heading and section are stated from the synthetic tree and resolver contract, without oracle text or another implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_keeps_crossheading_part_scope_for_chapter_targets",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a crossHeading wrapper names the requested part before a duplicate chapter and the scoped lookup resolves its section",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "crossHeading-derived part scope remains attached to the chapter target rather than selecting an unrelated singleton",
+      "independence": "the expected node and child labels follow the synthetic scope contract and do not derive from replay or a rendered oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_synthesizes_part_from_crossheading_wrapper",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a wrapper with a part crossHeading and heading is projected into the typed part target used by lookup",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a named crossHeading wrapper supplies a synthetic part identity and heading without inventing a different scope",
+      "independence": "the expected part fields are directly stated by the fixture and resolver contract, not by replay or an independent parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_does_not_singleton_fallback_for_wrong_explicit_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic body contains one section with a foreign label and exercises an explicit section miss",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an absent explicitly named section remains unresolved rather than falling back to the only section in the body",
+      "independence": "the expected None result follows the no-target-hijacking contract and does not use an oracle or alternate resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_find_muutos_node_does_not_global_fallback_when_scoped_chapter_lacks_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "two chapters contain the requested section label but only the wrong chapter has it, exercising the scoped miss boundary",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a section absent from its explicit chapter remains unresolved and is not selected from another chapter",
+      "independence": "the expected None result is derived from the scoped target contract and not from replay, oracle overlap, or a rival parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_build_group_surface_does_not_use_unscoped_unique_section_for_carry_forward_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a uniquely labeled section exists only under a foreign chapter while a carry-forward target requests another scope",
+      "source_or_reviewer": "E1 FI target-resolution slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "group-surface elaboration emits a typed missing-payload finding instead of borrowing an unscoped unique section",
+      "independence": "the expected finding and target label follow the payload-scope contract directly; this direct owner test is not a full replay-path claim",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
