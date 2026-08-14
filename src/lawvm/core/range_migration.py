@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.substrate.canonical_json import JsonValue
 
 
 RANGE_MIGRATION_RULE_ID = "core.range_migration.atomic_sibling_relabel.v1"
@@ -54,7 +55,7 @@ class RangeMigrationStep:
         if self.source.path == self.destination.path:
             raise ValueError("range migration step must change its address")
 
-    def as_dict(self) -> dict[str, object]:
+    def as_dict(self) -> dict[str, JsonValue]:
         return {
             "source": _address_projection(self.source),
             "destination": _address_projection(self.destination),
@@ -107,7 +108,7 @@ class RangeMigrationSpec:
     def destination_addresses(self) -> tuple[LegalAddress, ...]:
         return tuple(step.destination for step in self.steps)
 
-    def as_dict(self) -> dict[str, object]:
+    def as_dict(self) -> dict[str, JsonValue]:
         return {
             "schema_version": "lawvm.core.range_migration.v1",
             "rule_id": self.rule_id,
@@ -138,7 +139,7 @@ class RangeMigrationApplyResult:
             raise ValueError("blocked range migration requires typed diagnostics")
 
 
-def _address_projection(address: LegalAddress) -> dict[str, object]:
+def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
     return {
         "root": address.root,
         "path": [[kind, label] for kind, label in address.path],
