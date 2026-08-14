@@ -4977,6 +4977,7 @@ def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
     @frontend_compile.with_flat_body_scope_inference_cache
     def resolve() -> tuple[
         set[str],
+        set[str],
         tuple[str | None, ...] | None,
         tuple[str | None, ...] | None,
         bool,
@@ -7490,9 +7491,33 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
     seen: list[bytes | None] = []
     original_from_tree = AmendmentSourceModel.from_tree
 
-    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
-        seen.append(cast(bytes | None, kwargs.get("source_bytes")))
-        return original_from_tree(tree, **kwargs)
+    from lawvm.core.expression_account import LanguageTag
+    from lawvm.finland.source_model import SourceMetadataSeed
+
+    def spy_from_tree(
+        tree: etree._Element,
+        *,
+        source_ref: str = "",
+        source_bytes: bytes | None = None,
+        pre_correction_bytes: bytes | None = None,
+        metadata_seed: SourceMetadataSeed | None = None,
+        payload_tree: etree._Element | None = None,
+        payload_source_bytes: bytes | None = None,
+        payload_language: LanguageTag | None = None,
+        payload_pre_correction_bytes: bytes | None = None,
+    ) -> AmendmentSourceModel:
+        seen.append(source_bytes)
+        return original_from_tree(
+            tree,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+            pre_correction_bytes=pre_correction_bytes,
+            metadata_seed=metadata_seed,
+            payload_tree=payload_tree,
+            payload_source_bytes=payload_source_bytes,
+            payload_language=payload_language,
+            payload_pre_correction_bytes=payload_pre_correction_bytes,
+        )
 
     monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
     monkeypatch.setattr(

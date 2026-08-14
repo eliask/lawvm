@@ -12,6 +12,7 @@ from lawvm.core.elaboration_context import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import Path
 
 
 class _StaleSectionPathMaster:
@@ -48,8 +49,28 @@ class _CountingProvisionIndex(dict[tuple[str, str], tuple[tuple[tuple[str, str],
 
 class _IndexedMaster:
     def __init__(self, provision_index: _CountingProvisionIndex) -> None:
+        self.ir = IRNode(kind=IRNodeKind.BODY, children=())
         self.provision_index = provision_index
         self.snapshot_rev = 1
+
+    def find_section_path(
+        self,
+        target_norm: str,
+        target_chapter: str | None,
+        target_part: str | None = None,
+    ) -> Path | None:
+        del target_norm, target_chapter, target_part
+        return None
+
+    def find(
+        self,
+        kind: str,
+        label: str,
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
+    ) -> Path | None:
+        del kind, label, scope_kind, scope_label
+        return None
 
 
 def test_snapshot_replay_lookups_consumes_provision_index_once() -> None:
