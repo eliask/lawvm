@@ -5404,6 +5404,63 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_exports_tombstone_tail_section_shell() -> None:
+    """2009/1686's 2019/169 shell carries its typed 52(2) repeal tombstone."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2019/169")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2019/169 pair")
+        pathologies: list[object] = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2009/1686",
+                mode="official_consolidation",
+                as_of="2026-08-14",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        timeline = (result.timelines or {}).get(
+            LegalAddress(path=(("chapter", "6"), ("section", "52")))
+        )
+        assert timeline is not None
+        versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "2019-12-21"
+            and version.source is not None
+            and version.source.statute_id == "2019/169"
+        ]
+        assert len(versions) == 1
+        assert versions[0].content is not None
+        assert "Skrovet på ett fartyg" in irnode_to_text(versions[0].content)
+        assert not [
+            pathology
+            for pathology in pathologies
+            if getattr(pathology, "source_statute", "") == "2019/169"
+            and getattr(pathology, "detail", {}).get("reason_code")
+            == "landed_exact_payload_not_canonical_source"
+            and getattr(pathology, "target_label", "") == "chapter:6/section:52"
+        ]
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
     """A Swedish complete section body retains its pre-existing heading.
 

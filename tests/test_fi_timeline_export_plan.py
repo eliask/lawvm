@@ -6679,6 +6679,190 @@ def test_exact_export_proves_fragmentary_section_tail_and_heading_noop() -> None
     ]
 
 
+def test_exact_export_proves_fragmentary_section_tombstone_tail() -> None:
+    """A typed descendant repeal may leave a carried tombstone tail.
+
+    The section shell owns only its leading subsection.  A preceding typed
+    repeal has already converted the omitted trailing subsection into a
+    placeholder, which the shell carries unchanged.  The proof may admit that
+    tail only from the exact before/after snapshots; a newly fabricated
+    placeholder is still rejected.
+    """
+
+    target = (("chapter", "6"), ("section", "52"))
+    tombstone = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    source_payload = _section(
+        "52",
+        IRNode(kind=IRNodeKind.NUM, text="52 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="heading"),
+        _subsection("1", _content("new leading body")),
+    )
+    landed = _section(
+        "52",
+        IRNode(kind=IRNodeKind.NUM, text="52 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="heading"),
+        _subsection("1", _content("new leading body")),
+        tombstone,
+    )
+    old = _section(
+        "52",
+        IRNode(kind=IRNodeKind.NUM, text="52 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="heading"),
+        _subsection("1", _content("old leading body")),
+        tombstone,
+    )
+    before_tree = _body(
+        IRNode(kind=IRNodeKind.CHAPTER, label="6", children=(old,))
+    )
+    after_tree = _body(IRNode(kind=IRNodeKind.CHAPTER, label="6", children=(landed,)))
+    source = OperationSource(
+        statute_id="2019/169",
+        effective="2019-12-21",
+        raw_text="typed section shell",
+    )
+    completeness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        reasons=("same_group_descendant_scoped_single_subsection_shell",),
+        tail_policy="preserve_unstated_tail",
+    )
+    op = AmendmentOp(
+        op_id="fragmentary-tombstone-parent",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="52",
+        target_chapter="6",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=10,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        payload=None,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.fragmentary_section_shell"),
+        witness_rule_id="fi.fragmentary_section_shell",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="52",
+        target_chapter="6",
+        target_address=LegalAddress(path=target),
+        op_source=source,
+        payload_completeness=completeness,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=target,
+        replaced_paths=(target,),
+        pre_hashes={receipt_address_string(target): structural_subtree_hash(old)},
+        post_hashes={receipt_address_string(target): structural_subtree_hash(landed)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(target,),
+            receipt_declared_paths=(target,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            matched_rule_ids=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(target, old, landed),),
+        exact_target_state=AppliedPathState(target, old, landed),
+        apply_sequence=10,
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    owned = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2019, 12, 21),
+        pathologies,
+    )
+    assert owned == {op.op_id}
+    assert len(rows) == 1
+    assert rows[0].payload == landed
+    assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
+    assert pathologies == []
+
+    fabricated = dc_replace(
+        landed,
+        children=(
+            *landed.children[:-1],
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                attrs={"lawvm_repeal_placeholder": "1"},
+            ),
+        ),
+    )
+    fabricated_before = dc_replace(
+        old,
+        children=(
+            *old.children[:-1],
+            _subsection("2", _content("not yet repealed")),
+        ),
+    )
+    fabricated_tree = _body(
+        IRNode(kind=IRNodeKind.CHAPTER, label="6", children=(fabricated,))
+    )
+    fabricated_before_tree = _body(
+        IRNode(kind=IRNodeKind.CHAPTER, label="6", children=(fabricated_before,))
+    )
+    fabricated_evidence = dc_replace(
+        evidence,
+        full_tree_before=fabricated_before_tree,
+        full_tree_after=fabricated_tree,
+        path_states=(AppliedPathState(target, fabricated_before, fabricated),),
+        exact_target_state=AppliedPathState(target, fabricated_before, fabricated),
+        write_receipt=dc_replace(
+            receipt,
+            pre_hashes={receipt_address_string(target): structural_subtree_hash(fabricated_before)},
+            post_hashes={receipt_address_string(target): structural_subtree_hash(fabricated)},
+        ),
+    )
+    rejected_rows: list[LegalOperation] = []
+    rejected_pathologies: list[SourcePathology] = []
+    rejected_owned = emit_landed_exact_timeline_ops(
+        [rop],
+        (fabricated_evidence,),
+        rejected_rows,
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2019, 12, 21),
+        rejected_pathologies,
+    )
+    assert rejected_owned == {op.op_id}
+    assert rejected_rows == []
+    assert rejected_pathologies[0].detail["reason_code"] == (
+        "landed_exact_payload_not_canonical_source"
+    )
+
+
 def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
     target = (("chapter", "3"), ("section", "27a"))
     before = _section("27a", _subsection("1", _content("old text")))

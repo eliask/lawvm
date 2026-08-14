@@ -126,6 +126,19 @@ def _semantic_ir_equal(left: IRNode | None, right: IRNode | None) -> bool:
     )
 
 
+def _walk_ir_nodes(node: IRNode) -> tuple[IRNode, ...]:
+    """Return one immutable depth-first witness walk for local proof checks."""
+
+    return (
+        node,
+        *(
+            descendant
+            for child in node.children
+            for descendant in _walk_ir_nodes(child)
+        ),
+    )
+
+
 def _timeline_semantic_rop(rop: "ResolvedOp") -> "ResolvedOp":
     """Carry only semantic IR into timeline publication.
 
@@ -4512,9 +4525,15 @@ def _fragmentary_section_shell_delta_is_proved(
 
     This proof is intentionally narrower than a general section merge:
     source children must be the exact leading prefix of the landed section,
-    the preserved tail must be the unique unchanged live suffix, and every
-    tail node must be a labelled subsection.  Other fragmentary shapes remain
-    unresolved and therefore continue to emit the existing authority finding.
+    the preserved tail must be the unique unchanged suffix, and every tail
+    node must be a labelled subsection.  A subsection carrying the typed
+    ``lawvm_repeal_placeholder`` marker is also admissible: a same-group
+    descendant repeal may have converted an omitted live tail into a
+    tombstone before the fragmentary section shell lands.  The full
+    before/after snapshots still have to prove that this marker-bearing tail
+    was already present and unchanged; a fabricated or newly introduced
+    tombstone remains unresolved.  Other fragmentary shapes continue to emit
+    the existing authority finding.
     """
 
     template = rop.op.lo
@@ -4594,7 +4613,6 @@ def _fragmentary_section_shell_delta_is_proved(
         or not _semantic_ir_equal(after, landed_payload)
     ):
         return False
-
     expected_markers = {
         "lawvm_tail_policy": witness.tail_policy,
         "lawvm_payload_completeness_kind": witness.kind,
@@ -4640,16 +4658,23 @@ def _fragmentary_section_shell_delta_is_proved(
     landed_semantic = strip_native_source_positional_witnesses(
         landed_without_markers
     )
+    fragmentary_proved_attrs = frozenset(
+        {*_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS, "lawvm_repeal_placeholder"}
+    )
     if (
         dc_replace(source_semantic, children=())
         != dc_replace(landed_semantic, children=())
+        or any(
+            "lawvm_repeal_placeholder" in current.attrs
+            for current in _walk_ir_nodes(source_payload)
+        )
         or _has_unproved_semantic_projection_attrs(
             source_without_markers,
-            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+            proved_attrs=fragmentary_proved_attrs,
         )
         or _has_unproved_semantic_projection_attrs(
             landed_without_markers,
-            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+            proved_attrs=fragmentary_proved_attrs,
         )
     ):
         return False
@@ -4672,8 +4697,29 @@ def _fragmentary_section_shell_delta_is_proved(
     if landed_children[: len(source_children)] != source_children:
         return False
     tail = landed_children[len(source_children) :]
-    if not tail or any(child.kind is not IRNodeKind.SUBSECTION for child in tail):
+    if not tail or any(
+        child.kind is not IRNodeKind.SUBSECTION
+        or not child.label
+        or child.attrs.get("lawvm_repeal_placeholder") not in {None, "1"}
+        for child in tail
+    ):
         return False
+    for index, child in enumerate(landed_payload.children):
+        marker = child.attrs.get("lawvm_repeal_placeholder")
+        if marker is None:
+            continue
+        if (
+            index < len(source_children)
+            or marker != "1"
+            or child.kind is not IRNodeKind.SUBSECTION
+            or child.label is None
+            or any(
+                "lawvm_repeal_placeholder" in descendant.attrs
+                for descendant in _walk_ir_nodes(child)
+                if descendant is not child
+            )
+        ):
+            return False
     source_subsections = tuple(
         child
         for child in source_children
