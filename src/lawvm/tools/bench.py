@@ -1941,6 +1941,7 @@ def _source_pathology_finding_projection(
     if not (
         kind == "ELAB.SOURCE_PATHOLOGY"
         or kind.startswith("APPLY.UNCOVERED_BODY")
+        or kind == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
         or kind.startswith("BASE_")
         or kind.startswith("SCAN.XML_INGEST")
         or kind == "LABEL_EID_DIVERGENCE"
@@ -2019,7 +2020,10 @@ def _source_pathology_finding_projection(
         code = kind
     for mapping in mappings:
         reason = str(mapping.get("reason") or mapping.get("reason_code") or "").strip()
-        if reason and kind.startswith("APPLY.UNCOVERED_BODY"):
+        if reason and (
+            kind.startswith("APPLY.UNCOVERED_BODY")
+            or kind == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+        ):
             code = f"{code}:{reason}"
             break
     if kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION":
@@ -2606,6 +2610,8 @@ def _semantic_section_score(
             if (
                 str(getattr(finding, "kind", "")) == "ELAB.SOURCE_PATHOLOGY"
                 or str(getattr(finding, "kind", "")).startswith("APPLY.UNCOVERED_BODY")
+                or str(getattr(finding, "kind", ""))
+                == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
                 or str(getattr(finding, "kind", "")).startswith("BASE_")
                 or str(getattr(finding, "kind", "")).startswith("SCAN.XML_INGEST")
                 or str(getattr(finding, "kind", "")) == "LABEL_EID_DIVERGENCE"

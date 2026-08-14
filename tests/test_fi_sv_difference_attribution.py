@@ -767,6 +767,33 @@ def test_timeline_authority_witness_beats_pair_shape_for_structure() -> None:
     assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
 
 
+def test_blocked_relabel_wave_missing_declared_insert_is_source_contradiction() -> None:
+    """A source-declared new slot with no typed payload stays source residual."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1987/320",
+            address="section:34/subsection:3",
+            source_pathology_codes=(
+                "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED:"
+                "fi.atomic_subsection_relabel_wave.v1."
+                "vacated_source_insert_missing_or_ambiguous",
+                "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            ),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:34", "subsection:3"],
+                "left_text": "",
+                "right_text": "source payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+
+
 def test_typed_payload_free_repeal_witness_owns_tombstone_presentation() -> None:
     instrument = SourceInstrumentRef(instrument_id="2011/535", effective="2012-01-01")
     repeal = EffectRef(

@@ -718,6 +718,18 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    # A relabel wave blocked because the declared head slot has no typed INSERT
+    # is a source-expression contradiction when the operation clause claims a
+    # new subsection but the paired payload carries no owned body for it.  The
+    # apply boundary has already withheld the mutation; classify the comparison
+    # residual from that typed failure instead of calling it a generic timeline
+    # export gap.  This remains evidence-only and never authorizes replay.
+    if any(
+        "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED:" in code
+        and "VACATED_SOURCE_INSERT_MISSING_OR_AMBIGUOUS" in code
+        for code in upper_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_timeline_authority_gap = any(
         "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
     )

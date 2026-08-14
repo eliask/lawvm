@@ -1666,6 +1666,74 @@ def test_real_1994_674_sv_expression_lane_has_no_fi_timeline_authority_gaps() ->
         store.close()
 
 
+def test_real_1987_320_sv_lane_preserves_missing_declared_relabel_body() -> None:
+    """A missing §34(3) body remains a typed source residual, not a guessed shift."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    source_pathologies: list = []
+    try:
+        try:
+            lane.source_pair(store, "2000/722")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2000/722 expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1987/320",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=source_pathologies),
+        )
+
+        blocked = [
+            finding
+            for finding in replay.findings
+            if finding.kind == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+            and finding.source_statute == "2000/722"
+        ]
+        assert {finding.detail.get("op_id") for finding in blocked} == {"op_0", "op_1"}
+        assert {
+            finding.detail.get("failure_code") for finding in blocked
+        } == {"vacated_source_insert_missing_or_ambiguous"}
+        assert {
+            finding.detail.get("wave_id") for finding in blocked
+        } == {
+            "fi.atomic_subsection_relabel_wave.v1:2000/722:2000-06-20:section:34:3->4,4->5"
+        }
+
+        authority_gaps = [
+            row
+            for row in source_pathologies
+            if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and row.source_statute == "2000/722"
+        ]
+        assert {
+            (row.detail.get("op_id"), row.detail.get("reason_code"))
+            for row in authority_gaps
+        } >= {
+            ("op_0", "landed_migration_apply_not_applied"),
+            ("op_1", "landed_migration_apply_not_applied"),
+        }
+        terminal_rows = [
+            row
+            for row in replay.products.fi_sv_effect_terminal_account
+            if row.source_statute == "2000/722" and row.op_id in {"op_0", "op_1"}
+        ]
+        assert {row.disposition for row in terminal_rows} == {"APPLY_FAILED"}
+    finally:
+        store.close()
+
+
 def test_real_2003_1200_projects_sv_content_onto_fi_section_34() -> None:
     """The 2003/1200 §34 positional body has a typed intro/content seam."""
 
