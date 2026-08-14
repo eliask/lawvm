@@ -31157,6 +31157,36 @@
       "proposition": "structural back-reference recognition declines a document anaphor and rewinds before any partial consumption",
       "independence": "the fail-closed cursor behavior follows the typed anaphora boundary without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_future_repeal.py::test_selector_projection_preserves_scoped_section_target",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed TargetSelector with an explicit chapter scope is projected into future-repeal bookkeeping",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "future-repeal target projection preserves the scoped section identity and chapter normalization owned by TargetSelector",
+      "independence": "the expected repeal reference is derived from the typed selector contract without legacy target_cols, replay, or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_future_repeal.py::test_selector_projection_preserves_container_target",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "typed chapter and part selectors enter the future-repeal projection adapter",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "future-repeal target projection preserves container identity and incumbent numeric normalization for chapter and part targets",
+      "independence": "the expected repeal references follow the typed selector and normalization contract without legacy target_cols, replay, or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_future_repeal.py::test_selector_projection_declines_empty_focus_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed selector with an empty focus label enters the future-repeal projection adapter",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "future-repeal target projection refuses an empty typed focus instead of widening or inventing a target",
+      "independence": "the explicit None residual follows the typed selector boundary without legacy target_cols, replay, or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

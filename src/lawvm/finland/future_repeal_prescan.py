@@ -10,6 +10,7 @@ import lxml.etree as etree
 
 from lawvm.contracts import WireValue
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.target_selector import TargetSelector
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.acquisition import build_amendment_acquisition_result
 from lawvm.finland.future_repeal import RepealTargetRef
@@ -117,6 +118,46 @@ def _record_prescan_diagnostic(
     )
 
 
+def _repeal_target_ref_from_selector(
+    selector: TargetSelector,
+) -> RepealTargetRef | None:
+    """Project one typed VTS selector into future-repeal bookkeeping.
+
+    ``TargetSelector`` is the stored FI target owner.  The legacy
+    ``AmendmentOp.target_cols`` shape remains a read-only codec projection and
+    must not be consulted by this pre-scan.  Descendant segments do not change
+    the VTS target unit: the first relative segment is the same focus that the
+    legacy ``target_unit_kind`` column represented.
+    """
+
+    focus = selector.relative_path[0]
+    if not focus.label:
+        return None
+    target_norm = _norm_num_token(focus.label)
+    if not target_norm:
+        return None
+
+    if focus.kind == "section":
+        chapter_labels = tuple(
+            segment.label for segment in selector.scope.path if segment.kind == "chapter"
+        )
+        if len(chapter_labels) > 1:
+            raise ValueError(
+                "typed VTS target selector carries duplicate chapter scope; "
+                "rule_id=fi.future_repeal_prescan.selector_scope"
+            )
+        chapter = chapter_labels[0] if chapter_labels else None
+        chapter_norm = (
+            _norm_num_token(chapter).removesuffix("luku") if chapter else None
+        )
+        return RepealTargetRef.section(target_norm, chapter_norm)
+    if focus.kind == "chapter":
+        return RepealTargetRef.chapter(target_norm)
+    if focus.kind == "part":
+        return RepealTargetRef.part(target_norm)
+    return None
+
+
 def _pre_scan_repeal_targets(
     request: PreScanRepealTargetsRequest,
     sinks: Optional[PreScanRepealTargetsSinks] = None,
@@ -196,14 +237,9 @@ def _pre_scan_repeal_targets(
                         source_diagnostics_out=vts_source_diagnostics_out,
                     )
                     for op in vts_ops:
-                        sec_norm = _norm_num_token(op.target_cols.target_section) if op.target_cols.target_section else ""
-                        ch_norm: Optional[str] = (
-                            _norm_num_token(op.target_cols.target_chapter).removesuffix("luku")
-                            if op.target_cols.target_chapter
-                            else None
-                        )
-                        if sec_norm:
-                            targets.add(RepealTargetRef(op.target_cols.target_unit_kind, sec_norm, ch_norm))
+                        target_ref = _repeal_target_ref_from_selector(op.target_selector)
+                        if target_ref is not None:
+                            targets.add(target_ref)
                 except (ValueError, KeyError, AttributeError, TypeError, IndexError) as exc:
                     _record_prescan_diagnostic(
                         prescan_diagnostics_out,
