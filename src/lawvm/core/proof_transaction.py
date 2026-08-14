@@ -24,6 +24,10 @@ from lawvm.core.indexed_tree_snapshot import (
     SnapshotEntry,
 )
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.mutation_boundary import (
+    build_mutation_boundary_report,
+    tree_path_from_legal_address,
+)
 from lawvm.core.tree_ops import with_children
 
 
@@ -332,6 +336,38 @@ def _same_children_except(
     return after == expected
 
 
+def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[str, str], ...], ...]:
+    """Return the conservative mechanical footprint for one typed edit.
+
+    A replacement owns its target path; insertion/removal own the parent
+    child-vector path.  Ordinal-bearing replacements/removals use the parent
+    path because the lossless mutation-boundary path language has no ordinal
+    component; ``_check_edit_semantics`` then performs the exact child-vector
+    check at that parent.  This keeps duplicate labels rejectable without
+    treating an unordinaled path as a unique target.
+    """
+
+    if type(edit) is ReplaceTreeEdit:
+        if edit.target.ordinals:
+            parent = edit.target.parent()
+            return (
+                (tree_path_from_legal_address(parent),)
+                if parent is not None
+                else ((),)
+            )
+        return (tree_path_from_legal_address(edit.target),)
+    if type(edit) is RemoveTreeEdit:
+        parent = edit.target.parent()
+        return (
+            (tree_path_from_legal_address(parent),)
+            if parent is not None
+            else ((),)
+        )
+    if type(edit) is InsertTreeEdit:
+        return (tree_path_from_legal_address(edit.parent),)
+    return ((),)
+
+
 def _check_edit_semantics(
     edit: TreeTransactionEdit,
     before: IndexedTreeSnapshot,
@@ -422,6 +458,16 @@ def check_frozen_tree_transaction(result: FrozenTreeResult) -> TransactionProofR
         reasons.append(f"independent frontier is incomplete: {exc}")
     if result.candidate_frontier != independent_frontier:
         reasons.append("candidate frontier disagrees with independently derived frontier")
+    boundary = build_mutation_boundary_report(
+        before.root,
+        after.root,
+        _declared_boundary_prefixes(result.edit),
+    )
+    if boundary.unexplained_changed_paths:
+        reasons.append(
+            "mutation boundary has unexplained changed paths: "
+            + repr(boundary.unexplained_changed_paths)
+        )
     reasons.extend(_check_edit_semantics(result.edit, before, after))
     return TransactionProofReport(
         status="valid" if not reasons else "invalid",

@@ -147,3 +147,36 @@ def test_checker_rejects_a_lying_candidate_frontier() -> None:
 
     assert not report.valid
     assert any("candidate frontier" in reason for reason in report.reasons)
+
+
+def test_checker_rejects_unrelated_change_outside_declared_boundary() -> None:
+    before_root = _root()
+    before = IndexedTreeSnapshot.build(before_root)
+    target = LegalAddress(path=(("section", "9"),))
+    edit = ReplaceTreeEdit(target=target, content=_section("9", "changed"))
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(edit)
+    frozen = workspace.freeze()
+
+    changed_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        text="unrelated",
+        children=before_root.children[0].children,
+    )
+    forged_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(changed_chapter, frozen.after_snapshot.root.children[1]),
+    )
+    forged_after = IndexedTreeSnapshot.build(forged_root)
+    forged = replace(
+        frozen,
+        after_snapshot=forged_after,
+        candidate_frontier=before.change_frontier(forged_root),
+    )
+
+    report = check_frozen_tree_transaction(forged)
+
+    assert not report.valid
+    assert any("mutation boundary" in reason for reason in report.reasons)
