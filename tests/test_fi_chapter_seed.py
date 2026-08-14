@@ -310,6 +310,26 @@ def test_op_targets_chapter_false_for_unscoped_section_op() -> None:
     assert _op_targets_chapter(op, {"3", "4", "5"}) is False
 
 
+def test_op_targets_chapter_uses_typed_selector_without_legacy_projection(monkeypatch: Any) -> None:
+    op = AmendmentOp(
+        op_id="",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="12",
+        target_chapter="3",
+    )
+
+    def _forbidden_projection(_selector: Any) -> Any:
+        raise AssertionError("chapter-seed target predicate must not project target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
+    assert _op_targets_chapter(op, {"3", "4"}) is True
+
+
 def test_seed_missing_chapters_seeds_textual_gap_notice() -> None:
     tree = _body(
         _chapter(

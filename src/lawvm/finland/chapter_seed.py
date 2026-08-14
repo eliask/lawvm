@@ -369,16 +369,25 @@ def _op_targets_chapter(op: AmendmentOp, chapter_labels: Set[str]) -> bool:
     """Return True if this op targets a chapter in the given label set.
 
     An op targets a seeded chapter if:
-    - It is a chapter-level op (target_kind == `TargetKind.CHAPTER`) whose target_section
-      matches a seeded chapter label, OR
-    - It is a section-level op (target_kind == `TargetKind.SECTION`) scoped to a seeded
-      chapter via target_chapter.
+    - Its typed selector focuses a chapter whose label matches a seeded chapter, OR
+    - Its typed selector focuses a section-family unit scoped to a seeded chapter.
+
+    The legacy ``target_*`` projection is deliberately not consulted here.  This
+    helper runs in structural preparation, where the selector is already the
+    canonical target waist; reaching back through the compatibility codec would
+    reintroduce the C1 late-waist dependency.
     """
-    if op.target_cols.target_unit_kind == "chapter" and op.target_cols.target_section in chapter_labels:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    if selector.major_kind == "chapter" and focus.kind == "chapter" and focus.label in chapter_labels:
         return True
-    if op.target_cols.target_unit_kind == "section" and op.target_cols.target_chapter in chapter_labels:
-        return True
-    return False
+    if selector.major_kind != "section":
+        return False
+    chapter = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+        None,
+    )
+    return chapter in chapter_labels
 
 
 # ---------------------------------------------------------------------------
