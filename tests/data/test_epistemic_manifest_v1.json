@@ -15107,6 +15107,336 @@
       "proposition": "same-wave descendant item replacements stay on target subsection-5 item paths and emit no REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET finding",
       "independence": "the real source artifact, typed mutation events, and boundary-finding absence provide the witness; the oracle selector is a comparison input, not replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_irnode_to_jsonable_dict_accepts_nested_jsonable_values",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an IRNode with nested lists, mappings, sets, and children is projected through the canonical JSON surface",
+      "source_or_reviewer": "Python-audit L0/L3 shared-core waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR projection preserves the declared nested wire shape without relying on repr or arbitrary object conversion",
+      "independence": "the expected mapping and child fields follow the IR codec contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_irnode_freezes_nested_attrs_recursively",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "nested IR attributes are mutated after construction and through mapping/set mutation attempts",
+      "source_or_reviewer": "Python-audit L3 frozen-value review inspected by complexity-reduction/test-evidence",
+      "proposition": "IR attribute values are recursively detached and frozen at the semantic waist rather than retaining caller aliases",
+      "independence": "the immutable nested shape follows the frozen-value contract and does not derive authority from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_freeze_mapping_public_helper_freezes_nested_values",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the public freeze_mapping helper receives a nested mutable value and the source alias is changed afterward",
+      "source_or_reviewer": "Python-audit L3 frozen-value review inspected by complexity-reduction/test-evidence",
+      "proposition": "the shared freeze helper owns a detached immutable mapping projection rather than exposing mutable caller state",
+      "independence": "the nested tuple/FrozenDict result follows the helper contract and does not use legal-state output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_frozen_dict_in_place_union_does_not_mutate",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an in-place union is attempted on the FrozenDict carrier",
+      "source_or_reviewer": "Python-audit L3 frozen-value review inspected by complexity-reduction/test-evidence",
+      "proposition": "the FrozenDict public carrier rejects in-place mutation instead of inheriting mutable dict semantics",
+      "independence": "the failure and unchanged mapping follow the carrier contract and do not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_frozen_dict_round_trips_through_pickle_without_losing_immutability",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a nested FrozenDict is serialized through pickle and subjected to post-round-trip mutation attempts",
+      "source_or_reviewer": "Python-audit L3 frozen-value review inspected by complexity-reduction/test-evidence",
+      "proposition": "the immutable mapping carrier retains its non-mutation contract across the supported pickle compatibility boundary",
+      "independence": "the round-trip and rejection assertions follow the carrier contract and do not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_irnode_to_jsonable_dict_rejects_non_jsonable_values",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an IRNode containing an arbitrary object is sent through the JSON projection",
+      "source_or_reviewer": "Python-audit L0 exact-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "unsupported values fail with a typed JSON-serializability error rather than crossing the wire as repr text",
+      "independence": "the rejection follows the canonical projection contract and does not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_irnode_json_projection_rejects_scalar_subclass_without_repr",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a scalar subclass whose repr raises is placed in a frozen set and projected",
+      "source_or_reviewer": "Python-audit L0 exact-wire/adversarial review inspected by complexity-reduction/test-evidence",
+      "proposition": "the JSON projection does not execute arbitrary repr behavior while rejecting an unsupported scalar subclass",
+      "independence": "the adversarial result follows the exact codec boundary and does not derive semantics from replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_ir_statute_to_jsonable_dict_rejects_non_string_metadata_keys",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an IRStatute metadata mapping with an integer key is projected through the exact wire boundary",
+      "source_or_reviewer": "Python-audit L0 exact-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-string mapping keys are rejected instead of being stringified or collapsed",
+      "independence": "the path-bearing projection error follows the codec contract and does not use replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_ir_statute_freezes_nested_metadata_recursively",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "nested IRStatute metadata lists, mappings, and sets are mutated after construction",
+      "source_or_reviewer": "Python-audit L3 frozen-value review inspected by complexity-reduction/test-evidence",
+      "proposition": "statute metadata is recursively detached and immutable at the public IR carrier boundary",
+      "independence": "the preserved nested values follow the frozen mapping contract and do not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_ir_statute_supplements_are_authoritative_and_serialized",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an IRStatute with a schedule supplement checks the authoritative tuple and serialized supplement row",
+      "source_or_reviewer": "Python-audit shared-IR projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "supplement nodes remain owned by the IRStatute carrier and are not dropped from the wire projection",
+      "independence": "the tuple and serialized label follow the IR schema and do not derive authority from an oracle surface",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_to_wire_jsonable_rejects_unregistered_dict_subclasses",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a dict subclass exposing competing to_dict and to_jsonable_dict hooks is passed to to_wire_jsonable",
+      "source_or_reviewer": "Python-audit L0 exact-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "the wire codec rejects unregistered dict subclasses rather than invoking arbitrary projection hooks",
+      "independence": "the exact-type codec rule determines the failure and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_to_wire_jsonable_rejects_non_string_keys_and_non_finite_floats",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the exact wire encoder receives an integer key and a non-finite float as separate malformed inputs",
+      "source_or_reviewer": "Python-audit L0 exact-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "wire values reject key coercion and non-finite numeric values with distinct typed errors",
+      "independence": "the malformed-value results follow the codec algebra and do not use Python repr or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_to_wire_jsonable_projects_declared_string_enum_values",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a declared StrEnum member is projected through the exact wire encoder",
+      "source_or_reviewer": "Python-audit L0 exact-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "only the declared string-enum scalar conversion crosses the wire boundary and arbitrary objects remain rejected",
+      "independence": "the explicit enum value follows the codec contract and does not depend on replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_ir_statute_from_dict_rejects_schedules_payload",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the legacy ir_statute_from_dict adapter receives a deprecated schedules payload",
+      "source_or_reviewer": "Python-audit shared-IR adapter review inspected by complexity-reduction/test-evidence",
+      "proposition": "the adapter rejects an obsolete input shape instead of silently discarding or re-routing schedule state",
+      "independence": "the typed rejection follows the adapter schema and does not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_xml_body_to_ir_preserves_top_level_supplements",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "XML body ingress with a top-level schedule is converted into an IRStatute and its supplement tuple",
+      "source_or_reviewer": "Python-audit shared-IR acquisition review inspected by complexity-reduction/test-evidence",
+      "proposition": "source supplements survive body-only XML ingress as owned IR nodes rather than being silently omitted",
+      "independence": "the source XML witness and IR result fields determine the outcome, not oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_xml_body_to_ir_is_body_only_ingress",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a minimal XML body is passed through xml_body_to_ir and its statute identity and body node are inspected",
+      "source_or_reviewer": "Python-audit shared-IR acquisition review inspected by complexity-reduction/test-evidence",
+      "proposition": "body-only ingress retains the explicit statute identity and body root without inventing unrelated source units",
+      "independence": "the expected identity and node kind follow the XML ingress contract and do not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_xml_body_to_ir_absorbs_orphaned_subsections_into_preceding_section",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "malformed XML with an orphaned subsection sibling exercises the named body-ingest repair",
+      "source_or_reviewer": "Python-audit shared-IR source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the orphaned subsection is reparented only through the owned XML-ingest normalization seam rather than disappearing or mutating replay state silently",
+      "independence": "the malformed source witness and resulting tree shape follow the ingress contract and do not use oracle overlap as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_result_findings_collect_runtime_roles_and_blocking_state",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a PhaseResult carries observation, obligation, and violation findings with explicit roles and blocking states",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "finding roles and blocking semantics remain distinct typed runtime facts rather than status strings inferred downstream",
+      "independence": "the expected rows follow the phase-result contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_carriers_are_slotted_keyword_only_and_non_positional",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "the four phase-signal carriers are inspected for slots, absent match_args, and rejection of positional construction",
+      "source_or_reviewer": "Python-audit dataclass-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "phase findings use the frozen keyword-only non-positional carrier policy and cannot regress into semantic tuples",
+      "independence": "the class-shape assertions follow the public dataclass contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_finding_rejects_invalid_role",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a Finding is constructed with an unregistered role value",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "finding role vocabulary is validated at construction instead of accepting an arbitrary status string",
+      "independence": "the negative result follows registry validation and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_string_identity_fields_reject_untyped_values",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "phase carrier kind, stage, and source-statute fields receive non-string and blank values",
+      "source_or_reviewer": "Python-audit typed-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "load-bearing finding identity fields reject untyped or blank values before they reach the evidence ledger",
+      "independence": "the field-validation diagnostics follow the phase-result contract and do not derive authority from replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_string_fields_preserve_explicit_text",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a Finding with explicit stage and source-statute text is constructed and read back",
+      "source_or_reviewer": "Python-audit typed-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "validated semantic text is preserved exactly at the phase carrier boundary",
+      "independence": "the round-trip follows the carrier contract and does not use oracle or replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_finding_rejects_registry_role_mismatch",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a registered observation kind is intentionally constructed with a violation role",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "registry role ownership prevents a finding from crossing planes through a caller-carried role mismatch",
+      "independence": "the expected rejection follows the registry contract and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_finding_rejects_observation_blocking_true",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an observation finding is constructed with blocking=True",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "informational observations cannot smuggle blocking authority through a boolean field",
+      "independence": "the negative result follows registry enforcement and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_finding_rejects_violation_blocking_false",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a violation finding is constructed with blocking=False",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "runtime violations remain blocking and cannot be downgraded by an untyped caller flag",
+      "independence": "the rejection follows the phase registry contract and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_tree_invariant_kind_requires_violation_role_in_runtime_finding_rows",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the tree-invariant runtime kind is checked against obligation and violation projections",
+      "source_or_reviewer": "Python-audit L3 authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree-invariant failures stay on the violation rail and cannot be reclassified as a softer obligation",
+      "independence": "the role rule follows the registry contract and does not derive authority from replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_builder_rejects_forged_finding_projection",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a forged Finding instance bypassing construction is passed through PhaseBuilder.add_findings",
+      "source_or_reviewer": "Python-audit L3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production builder revalidates finding projection and does not trust an author-carried role or blocking flag",
+      "independence": "the guard is exercised through the real builder path and does not use oracle or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_result_rejects_non_finding_ledger_items",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a PhaseResult findings tuple contains a non-Finding object",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the findings ledger admits only named Finding carriers and rejects arbitrary objects at the result waist",
+      "independence": "the type rejection follows the PhaseResult contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_result_finding_detail_is_frozen_recursively",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a nested Finding detail mapping is mutated after construction and through its frozen projection",
+      "source_or_reviewer": "Python-audit L3 finding-detail review inspected by complexity-reduction/test-evidence",
+      "proposition": "phase finding detail is detached and recursively frozen at the evidence waist rather than retaining mutable caller aliases",
+      "independence": "the nested tuple/FrozenDict shape follows the existing compatibility contract and does not grant legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_details_are_frozen_recursively",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "observation, obligation, and violation detail lists are projected through their phase carriers",
+      "source_or_reviewer": "Python-audit L3 finding-detail review inspected by complexity-reduction/test-evidence",
+      "proposition": "all phase signal roles share the same recursive freeze boundary without collapsing their authority semantics",
+      "independence": "the immutable detail values follow the phase-result contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_details_reject_non_mappings",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "observation and finding constructors receive list values instead of detail mappings",
+      "source_or_reviewer": "Python-audit L3 finding-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "phase evidence details have an explicit mapping boundary and do not accept arbitrary sequence shapes",
+      "independence": "the typed rejection follows the carrier contract and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_signal_details_reject_non_string_keys",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "all four phase signal roles receive mappings with integer keys",
+      "source_or_reviewer": "Python-audit L0/L3 detail-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "detail keys remain exact strings and cannot be coerced across the evidence boundary",
+      "independence": "the key rejection follows the typed detail contract and does not use repr, replay, or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_findings.py::test_phase_builder_violate_accepts_tree_invariant_violation_kind",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "PhaseBuilder.violate is driven through the production method for a tree-invariant kind and its resulting ledger row is inspected",
+      "source_or_reviewer": "Python-audit L3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production builder emits a registered blocking violation with the correct role instead of downgrading or dropping the invariant",
+      "independence": "the result is checked through PhaseBuilder.finish and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
