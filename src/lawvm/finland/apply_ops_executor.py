@@ -1274,6 +1274,7 @@ def _apply_ops_to_tree_typed(
                         path_hint=grp.group_path_hint,
                         rop=rop,
                         migration_ledger=migration_ledger,
+                        findings_out=findings_out,
                     )
                 )
             )

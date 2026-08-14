@@ -148,6 +148,7 @@ from lawvm.finland.merge import (
     _merge_sparse_alakohta_replace_ir,
 )
 from lawvm.finland.metadata import get_johtolause
+from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.normalize import (
     _dedupe_fallback_ops_ir,
     _extract_insert_subsection_ops_fallback,
@@ -7630,6 +7631,64 @@ def test_refresh_group_path_hint_finds_root_level_section() -> None:
         )
     )
     assert hint == (("hcontainer", ""), ("section", "45b"))
+
+
+def test_refresh_group_path_hint_records_ambiguous_lineage_without_selecting_successor() -> None:
+    """Apply path-hint refresh must conserve a branch ambiguity as evidence.
+
+    Core lineage resolution remains strict when called without a sink.  The
+    production apply fold supplies ``findings_out`` so a post-apply hint
+    refresh cannot turn the same source pathology into an uncaught replay
+    crash or select one successor by iteration order.
+    """
+
+    state = _replay_state(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="7", text="live"),),
+        )
+    )
+    ledger = MigrationLedger()
+    source = LegalAddress(path=(("section", "7"),))
+    ledger.record_renumber(
+        source,
+        LegalAddress(path=(("section", "9"),)),
+        effective="2020-01-01",
+        source_statute="2099/1",
+    )
+    ledger.record_renumber(
+        source,
+        LegalAddress(path=(("section", "268"),)),
+        effective="2020-01-01",
+        source_statute="2099/1",
+    )
+    from lawvm.finland.apply_group_replay import (
+        RefreshGroupPathHintRequest,
+        refresh_group_path_hint,
+    )
+
+    findings: list[Finding] = []
+    hint = refresh_group_path_hint(
+        RefreshGroupPathHintRequest(
+            state=state,
+            target_unit_kind="section",
+            target_norm="7",
+            target_chapter=None,
+            target_part=None,
+            path_hint=None,
+            rop=None,
+            migration_ledger=ledger,
+            findings_out=findings,
+        )
+    )
+
+    assert hint == (("section", "7"),)
+    assert len(findings) == 1
+    assert findings[0].kind == "LINEAGE.BRANCH_AMBIGUITY"
+    assert findings[0].blocking is True
+    assert findings[0].detail["diagnostic_id"] == "LINEAGE.BRANCH_AMBIGUITY"
+    assert "section:9" in findings[0].detail["error"]
+    assert "section:268" in findings[0].detail["error"]
 
 
 def test_find_muutos_ir_relabels_requested_letter_suffix_insert_section() -> None:
