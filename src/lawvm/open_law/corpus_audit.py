@@ -699,7 +699,7 @@ def _finding_evidence_row(row: OpenLawOperationAuditRow, finding: OpenLawFinding
         related_row_ids=(row.op_id,),
         blocking=bool(envelope["blocking"]),
         strict_disposition=str(envelope["strict_disposition"]),
-        quirks_disposition=coerce_quirks_disposition(envelope["quirks_disposition"]),
+        quirks_disposition=coerce_quirks_disposition(str(envelope["quirks_disposition"])),
         evidence={
             "codify_path": "|".join(finding.path or row.codify_path),
             "audit_status": row.audit_status,

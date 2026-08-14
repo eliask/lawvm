@@ -52,6 +52,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "P",
     "fi.recovery.uncovered_chapter_scaffold": "P",
     "fi.recovery.uncovered_kumotaan": "P",
+    "fi.recovery.payload_free_chapter_replace_child.v1": "P",
     "fi.restructure.renumber_timeline": "S",
     "fi.restructure.relabel_section_snapshot": "P",
     "fi.restructure.chapter_part_move_timeline": "S",
@@ -161,6 +162,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.fi.difference_attribution.v1": "P",
     "fi.fi.source_footing_gap.v1": "P",
     "fi.timeline.exact_item_node_projection.v1": "P",
+    "fi.timeline.exact_subitem_node_projection.v1": "P",
     "fi.timeline.landed_migration_event.v1": "P",
     "fi.timeline.mixed_scope_idempotent_child_projection.v1": "P",
     "fi.timeline.root_reparent_heading_projection.v1": "P",
@@ -172,6 +174,8 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.timeline.item_johd_recovery_projection.v1": "P",
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "P",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "P",
+    "fi.timeline.fragmentary_section_shell_projection.v1": "P",
+    "fi.timeline.part_rebound_heading_projection.v1": "P",
     "fi.insertion_malformed_section_luku_chapter": "S",
     # --- supplement: flat-body / letter-suffix scope inference (compiler-survival) ---
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "P",
@@ -184,7 +188,8 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "P",
     "fi_flat_body_insert_scope_from_base_family_continuation": "P",
     "fi_flat_body_replace_scope_from_live_section_gap": "P",
-    "fi.timeline.exact_subitem_node_projection.v1": "P",
+    "fi.operation_source_part_scope_without_chapter.v1": "P",
+    "fi.letter_suffix_descendant_scope_from_stem.v1": "P",
 }
 
 
@@ -212,6 +217,7 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "An oracle triple where a part-payload section materialized by this bypass is absent from (or misplaced in) the consolidated part.",
     "fi.recovery.uncovered_chapter_scaffold": "An oracle triple where the synthesized chapter scaffold hosts sections at a chapter the consolidated text does not show.",
     "fi.recovery.uncovered_kumotaan": "An oracle triple where the recovered kumotaan repeal removed a provision still present in the consolidated text.",
+    "fi.recovery.payload_free_chapter_replace_child.v1": "An oracle triple where payload-free chapter replacement recovery emits a child replacement at the wrong chapter, or changes a sibling not covered by the source-owned chapter payload.",
     "fi.restructure.renumber_timeline": "An oracle triple where a migration-event RENUMBER fired but the old address is still live (not tombstoned) in the consolidated text.",
     "fi.restructure.relabel_section_snapshot": "A rate of oracle triples where the post-relabel snapshot materialized a body at a path the consolidated text does not carry, exceeding tolerance.",
     "fi.restructure.chapter_part_move_timeline": "An oracle triple where a chapter moved under a new part is not preserved (old address kept or new address missing) in the consolidated text.",
@@ -311,6 +317,7 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.fi.difference_attribution.v1": "An attribution row whose semantic event or source footing disagrees with the independently derived FI difference.",
     "fi.fi.source_footing_gap.v1": "A difference row that should carry source footing but is emitted without the required source witness, or is incorrectly promoted despite that gap.",
     "fi.timeline.exact_item_node_projection.v1": "An oracle triple where an exact item projection emits an item at the wrong target or with content not proved by the landed write.",
+    "fi.timeline.exact_subitem_node_projection.v1": "An oracle triple where an exact subitem projection emits a subitem at the wrong target or with content not proved by the landed write.",
     "fi.timeline.landed_migration_event.v1": "A landed migration timeline row whose source, effective date, source address, or destination address differs from its unique typed migration-event witness.",
     "fi.recovery.uncovered_chapter_migrated_section_snapshot": "A recovered section snapshot whose destination, payload label, source statute, or effective date is not proved by its typed chapter-membership migration.",
     "fi.timeline.exact_intro_node_projection.v1": "An oracle triple where an exact intro projection emits a node whose target or content is not the source-owned landed intro.",
@@ -322,6 +329,8 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.timeline.root_reparent_heading_projection.v1": "An oracle triple where a root-reparent heading projection lacks the proved migration identity or lands the heading at the wrong destination.",
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "An oracle triple where a source-complete chapter omission repeal removes a child not covered by the proved chapter account, or leaves a proved child live.",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "An oracle triple where a source-complete chapter replacement emits an omission repeal for a child still present in the replacement payload, or fails to retire a live child omitted by that payload.",
+    "fi.timeline.fragmentary_section_shell_projection.v1": "An oracle triple where a fragmentary section-shell projection emits unproved descendant content or lands the shell at the wrong target.",
+    "fi.timeline.part_rebound_heading_projection.v1": "An oracle triple where a part-rebound heading projection lacks its typed reparenting witness or lands the heading at the wrong destination.",
     "fi.insertion_malformed_section_luku_chapter": "An oracle triple where the adjacent malformed '§ luku' form is not a chapter insertion, or where its chapter lands at the wrong address.",
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the replaced section.",
     "fi_letter_suffix_insert_scope_from_stem_host": "An oracle triple where the stem-host chapter inherited by the letter-suffix insert differs from the consolidated placement.",
@@ -333,5 +342,6 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the inserted section.",
     "fi_flat_body_insert_scope_from_base_family_continuation": "An oracle triple where the label-family chapter inherited by the lettered-suffix insert differs from the consolidated placement.",
     "fi_flat_body_replace_scope_from_live_section_gap": "An oracle triple where the gap-inferred chapter differs from the consolidated placement of the replaced section.",
-    "fi.timeline.exact_subitem_node_projection.v1": "An oracle triple where an exact subitem projection emits a subitem at the wrong target or with content not proved by the landed write.",
+    "fi.operation_source_part_scope_without_chapter.v1": "An oracle triple where a part-only source scope is treated as a different part or is silently widened to an unproved chapter.",
+    "fi.letter_suffix_descendant_scope_from_stem.v1": "An oracle triple where stem-derived scope places a letter-suffix descendant outside the source-owned stem family.",
 }

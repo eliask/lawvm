@@ -117,6 +117,7 @@ from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
@@ -1042,7 +1043,20 @@ def _capture_promotion_operation_frame(
         raise TypeError(
             "promotion apply requires the exact typed LegalOperation used by apply"
         )
-    detached_legal_operation = deepcopy(legal_operation)
+    # Native parser-order labels are source evidence, not legal-operation
+    # identity.  The FI composite projection and closed execution subject
+    # already commit the source-semantic payload; detach the same typed
+    # projection here so the generic mutation-boundary frame hashes the exact
+    # operation it stores instead of rejecting the otherwise valid candidate as
+    # stale merely because ``closed_ir_projection`` preserves source attrs.
+    detached_payload = legal_operation.payload
+    if detached_payload is not None:
+        detached_payload = strip_native_source_positional_witnesses(detached_payload)
+    detached_legal_operation = deepcopy(
+        legal_operation
+        if detached_payload is legal_operation.payload
+        else dc_replace(legal_operation, payload=detached_payload)
+    )
     operation_projection = fi_composite_operation_projection_for_resolved_op(
         resolved_op
     )

@@ -12,7 +12,10 @@ attributed via ``pdf_status``, never silently proceeding on an empty base.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Optional
+
+import pytest
 
 from lawvm.uk_legislation.enacted_base_loader import (
     load_enacted_base,
@@ -98,6 +101,19 @@ def test_real_xml_body_is_returned_unchanged_xml_lane_byte_identical() -> None:
     # Byte-identical: same IRStatute the historical path produced.
     assert result.base_ir == direct
     assert not xml_base_is_empty(result.base_ir)
+
+
+def test_enacted_base_result_rejects_unowned_source_lane_status() -> None:
+    archive = _FakeArchive({})
+    result = load_enacted_base("ukpga/1885/1", _REAL_XML, archive)
+    with pytest.raises(ValueError, match="source_lane must be xml or pdf"):
+        replace(result, source_lane="guess")
+    with pytest.raises(ValueError, match="must not carry pdf_status"):
+        replace(result, pdf_status="pdf_blob_absent")
+    with pytest.raises(ValueError, match="requires pdf_status"):
+        replace(result, source_lane="pdf")
+    with pytest.raises(TypeError, match="base_ir must be IRStatute"):
+        replace(result, base_ir=object())
 
 
 def test_pdf_only_stub_substitutes_pdf_replay_base(monkeypatch) -> None:

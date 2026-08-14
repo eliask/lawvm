@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,22 @@ def test_acquire_plan_to_dict_has_all_keys() -> None:
     assert d["enacted_already_cached"] is False
     assert d["current_stale"] is True
     assert d["effects_stale"] is True
+
+
+def test_acquire_plan_rejects_untyped_scalars() -> None:
+    plan = UKAcquirePlan(
+        statute_id="ukpga/2020/17",
+        enacted_url="https://example.test/enacted.xml",
+        enacted_already_cached=False,
+        current_url="https://example.test/current.xml",
+        current_stale=True,
+        effects_base_url="https://example.test/effects.feed",
+        effects_stale=True,
+    )
+    with pytest.raises(TypeError, match="enacted_already_cached must be bool"):
+        replace(plan, enacted_already_cached=1)
+    with pytest.raises(ValueError, match="current_url must be non-empty"):
+        replace(plan, current_url="")
 
 
 # ---------------------------------------------------------------------------
@@ -343,6 +360,14 @@ def test_uk_acquire_report_jsonable_wraps_live_report() -> None:
         "cached_source_as_current_legal_truth",
         "acquisition_success_as_replay_authorization",
     ]
+
+
+def test_acquire_report_rejects_untyped_event_and_count_lanes() -> None:
+    report = UKAcquireReport(statute_id="ukpga/2020/17")
+    with pytest.raises(TypeError, match="affecting_events must be a list"):
+        replace(report, affecting_events=())
+    with pytest.raises(ValueError, match="effects_pages_fetched must be non-negative"):
+        replace(report, effects_pages_fetched=-1)
 
 
 # ---------------------------------------------------------------------------

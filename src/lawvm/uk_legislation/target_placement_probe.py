@@ -73,6 +73,43 @@ class UKInsertionPlacementWitness:
     outcome: str
     placement_rule_id: str = "uk_resolve_insertion_parent"
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("op_id", self.op_id),
+            ("source_statute", self.source_statute),
+            ("helper", self.helper),
+            ("outcome", self.outcome),
+            ("placement_rule_id", self.placement_rule_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"placement witness {field_name} must be text")
+        if not self.op_id.strip() or not self.outcome.strip():
+            raise ValueError("placement witness requires op_id and outcome")
+        for field_name, path, allow_root in (
+            ("canonical_target_path", self.canonical_target_path, False),
+            ("placed_path", self.placed_path, False),
+            ("parent_path", self.parent_path, True),
+        ):
+            if type(path) is not tuple:
+                raise TypeError(f"placement witness {field_name} must be a tuple")
+            if not path and not allow_root:
+                raise ValueError(f"{field_name} must not be the root path")
+            for index, step in enumerate(path):
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                ):
+                    raise TypeError(
+                        f"{field_name}[{index}] must be an exact pair of strings"
+                    )
+                kind, label = step
+                if not kind or kind != kind.strip() or label != label.strip():
+                    raise ValueError(
+                        f"{field_name}[{index}] must use canonical path text"
+                    )
+
 
 def _normalised_leaf(path: TreePath) -> tuple[str, str] | None:
     if not path:

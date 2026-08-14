@@ -191,6 +191,8 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -204,6 +206,8 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -245,6 +249,7 @@ def test_ci_default_bounded_shards_cover_frontends_and_modules() -> None:
 
     assert sorted(default_shards) == expected_default_shards
     assert {
+        "korea_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -301,6 +306,32 @@ def test_test_shard_new_zealand_group_expands_to_subshards() -> None:
     assert module.affected_shards(["tests/test_new_zealand_acquisition.py"]) == [
         "new_zealand_sources"
     ]
+
+
+def test_test_shard_maps_korea_acquisition_to_korea_sources() -> None:
+    module = _load_test_shard_module()
+
+    assert "korea_sources" in module.expand_shard_names(["frontends"])
+    assert module.affected_shards(["tests/test_korea_acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_legalize.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_stream_mirror.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_history_witness.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_observed_index.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_source_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_replay_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_public_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_mirror.sh"]) == ["korea_sources"]
 
 
 def test_test_shard_evidence_group_expands_to_subshards() -> None:
@@ -856,6 +887,16 @@ def test_test_shard_maps_changed_tests_to_explicit_shards() -> None:
     ]
 
 
+def test_test_shard_maps_poland_inventory_paths_to_bounded_shard() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["src/lawvm/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/fixtures/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/test_poland_sources.py"]) == ["poland"]
+    assert module.affected_shards(["src/lawvm/tools/pl_source_census.py"]) == ["poland"]
+    assert module.affected_shards(["scripts/census_poland_amendments.py"]) == ["poland"]
+
+
 def test_test_shard_maps_source_modules_to_frontend_shards() -> None:
     module = _load_test_shard_module()
 
@@ -935,6 +976,9 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
         "new_zealand_effects",
         "new_zealand_reports",
         "new_zealand_sources",
+    ]
+    assert module.affected_shards(["src/lawvm/japan/acquisition.py"]) == [
+        "japan_sources"
     ]
     assert module.affected_shards(["src/lawvm/tools/sweden.py"]) == [
         *SWEDEN_EXECUTION_SHARDS,
@@ -1070,6 +1114,14 @@ def test_test_shard_maps_uk_broad_baseline_to_its_production_consumers() -> None
     assert module.affected_shards(["scripts/uk_broad_baseline.py"]) == [
         "finland_replay_rules",
         "uk",
+    ]
+
+
+def test_test_shard_maps_uk_source_first_causal_baseline_to_uk() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["scripts/uk_source_first_causal_baseline.py"]) == [
+        "uk"
     ]
 
 
@@ -1417,6 +1469,23 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
 
 def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -> None:
     module = _load_test_shard_module()
+
+    shared_plan = _without_path_expanded_shards(
+        module.affected_plan(["CLAUDE.md", "src/lawvm/corpus_store.py"])
+    )
+    assert "blocking_paths" not in shared_plan
+    assert shared_plan["paths"] == [
+        {
+            "path": "CLAUDE.md",
+            "shards": [],
+            "reason": "documentation path has no bounded pytest shard impact",
+        },
+        {
+            "path": "src/lawvm/corpus_store.py",
+            "shards": ["frontends", "modules"],
+            "reason": "known source path src/lawvm/corpus_store.py maps to frontends, modules",
+        },
+    ]
 
     # Directory selectors are valid for explicit source-support prefixes: a
     # fixture-only change should select its owning shard without requiring the

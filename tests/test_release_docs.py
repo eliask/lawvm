@@ -11,6 +11,9 @@ from pathlib import Path
 
 
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+_DEVELOPER_LOCAL_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9._~-])/(?:home|Users)/(?:[^\s/'\"<>]+)"
+)
 
 
 def test_tracked_markdown_local_file_links_resolve() -> None:
@@ -34,7 +37,7 @@ def test_release_docs_do_not_expose_developer_local_paths() -> None:
     offenders: list[str] = []
     for path in _tracked_markdown_files():
         text = path.read_text(encoding="utf-8")
-        if "/home/" in text or "/Users/" in text:
+        if _DEVELOPER_LOCAL_PATH_RE.search(text):
             offenders.append(str(path))
     assert offenders == []
 

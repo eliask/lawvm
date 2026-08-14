@@ -49,9 +49,9 @@ class _CountingProvisionIndex(dict[tuple[str, str], tuple[tuple[tuple[str, str],
 
 class _IndexedMaster:
     def __init__(self, provision_index: _CountingProvisionIndex) -> None:
-        self.ir = IRNode(kind=IRNodeKind.BODY, children=())
         self.provision_index = provision_index
         self.snapshot_rev = 1
+        self.ir = IRNode(kind=IRNodeKind.BODY, children=())
 
     def find_section_path(
         self,

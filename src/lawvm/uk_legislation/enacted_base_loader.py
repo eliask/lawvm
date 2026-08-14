@@ -82,6 +82,20 @@ class EnactedBaseResult:
     source_lane: str
     pdf_status: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        if type(self.base_ir) is not IRStatute:
+            raise TypeError("enacted base result base_ir must be IRStatute")
+        if self.source_lane not in {"xml", "pdf"}:
+            raise ValueError("enacted base result source_lane must be xml or pdf")
+        if self.pdf_status is not None and (
+            type(self.pdf_status) is not str or not self.pdf_status.strip()
+        ):
+            raise ValueError("enacted base result pdf_status must be non-empty text or None")
+        if self.source_lane == "xml" and self.pdf_status is not None:
+            raise ValueError("XML enacted base result must not carry pdf_status")
+        if self.source_lane == "pdf" and self.pdf_status is None:
+            raise ValueError("PDF enacted base result requires pdf_status")
+
 
 # ---------------------------------------------------------------------------
 # The chokepoint

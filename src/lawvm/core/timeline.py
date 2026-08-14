@@ -121,6 +121,7 @@ from lawvm.core.timeline_temporal_events import (
 )
 from lawvm.core.text_split import apply_text_split
 from lawvm.core.tree_ops import resolve_with_ordinals
+from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.core.commencement_totality_audit import (
     assert_selected_effect_totality,
 )
@@ -2065,6 +2066,246 @@ def compile_timelines(
                 continue
 
         if op.action is StructuralAction.RENUMBER:
+            if op.range_migration is not None:
+                range_migration = op.range_migration
+                if type(range_migration) is not RangeMigrationSpec:
+                    # LegalOperation validates this at construction; retain a
+                    # typed, phase-local guard for callers that bypass the
+                    # normal carrier factory through deserialization.
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="range_migration_source_missing",
+                        message=(
+                            "compile_timelines: blocked range migration because "
+                            "its typed RangeMigrationSpec carrier is invalid"
+                        ),
+                        address=target,
+                        source_statute=source_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+                if op.payload is not None or op.text_split is not None:
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="range_migration_payload_forbidden",
+                        message=(
+                            "compile_timelines: blocked atomic range migration "
+                            "with a payload or text split; source content must be "
+                            "carried solely by the typed range steps"
+                        ),
+                        address=target,
+                        source_statute=source_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+                wave_key = (
+                    op.source.statute_id if op.source is not None else "",
+                    effective,
+                    enacted,
+                )
+                if wave_key not in renumber_wave_source_snapshots:
+                    renumber_wave_source_snapshots[wave_key] = {
+                        address: (
+                            _select_active_cached(timeline, effective).version
+                            if timeline.versions
+                            else None
+                        )
+                        for address, timeline in timelines.items()
+                    }
+                source_snapshot = renumber_wave_source_snapshots[wave_key]
+                normalized_steps = tuple(
+                    (
+                        _norm_addr(step.source),
+                        _norm_addr(step.destination),
+                    )
+                    for step in range_migration.steps
+                )
+                source_addresses = frozenset(
+                    source_address for source_address, _ in normalized_steps
+                )
+                prepared: list[
+                    tuple[LegalAddress, LegalAddress, ProvisionVersion, IRNode]
+                ] = []
+                blocked = False
+                for source_address, destination_address in normalized_steps:
+                    source_active = source_snapshot.get(source_address)
+                    if (
+                        source_active is None
+                        or source_active.content is None
+                        or source_address not in timelines
+                    ):
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="range_migration_source_missing",
+                            message=(
+                                "compile_timelines: blocked atomic range migration "
+                                f"because source {source_address} has no active "
+                                "content in the common wave snapshot"
+                            ),
+                            address=source_address,
+                            source_statute=source_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        blocked = True
+                        continue
+                    source_content = source_active.content
+                    assert source_content is not None
+                    destination_active = source_snapshot.get(destination_address)
+                    current_destination_timeline = timelines.get(destination_address)
+                    current_destination_active = (
+                        _select_active_cached(
+                            current_destination_timeline,
+                            effective,
+                        ).version
+                        if current_destination_timeline is not None
+                        and current_destination_timeline.versions
+                        else None
+                    )
+                    if (
+                        destination_address not in source_addresses
+                        and (
+                            (
+                                destination_active is not None
+                                and destination_active.content is not None
+                            )
+                            or (
+                                current_destination_active is not None
+                                and current_destination_active.content is not None
+                            )
+                        )
+                    ):
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="range_migration_destination_occupied",
+                            message=(
+                                "compile_timelines: blocked atomic range migration "
+                                f"because destination {destination_address} is "
+                                "occupied outside the declared source set"
+                            ),
+                            address=destination_address,
+                            source_statute=source_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        blocked = True
+                        continue
+                    prepared.append(
+                        (
+                            source_address,
+                            destination_address,
+                            source_active,
+                            source_content,
+                        )
+                    )
+                if blocked or len(prepared) != len(normalized_steps):
+                    # No timeline writes occur before every source and
+                    # destination has been validated, preserving all-or-nothing
+                    # semantics for a source-proven range.
+                    continue
+
+                # Vacate every source first.  A shift such as 8→9, 9→10,
+                # 10→11 overlaps its own destination set; appending tombstones
+                # after incoming versions would make the incoming slot look
+                # absent at the same effective date.  The destination writes
+                # below therefore deliberately come last and carry the typed
+                # migration event as their lineage witness.
+                for (
+                    source_address,
+                    _destination_address,
+                    source_active,
+                    _source_content,
+                ) in prepared:
+                    source_applicability = (
+                        list(temporal_overrides.applicability)
+                        if temporal_overrides.applicability
+                        else list(op.applicability)
+                        if op.applicability
+                        else list(source_active.applicability)
+                    )
+                    timelines[source_address] = _append_version(
+                        timelines[source_address],
+                        ProvisionVersion(
+                            effective=effective,
+                            enacted=enacted,
+                            content=None,
+                            source=op.source,
+                            operation_sequence=op.sequence,
+                            applicability=source_applicability,
+                        ),
+                    )
+
+                for (
+                    _source_address,
+                    destination_address,
+                    source_active,
+                    source_content,
+                ) in prepared:
+                    migrated_expires = (
+                        temporal_overrides.expires
+                        if temporal_overrides.matched
+                        else source_active.expires
+                    )
+                    migrated_applicability = (
+                        list(temporal_overrides.applicability)
+                        if temporal_overrides.applicability
+                        else list(op.applicability)
+                        if op.applicability
+                        else list(source_active.applicability)
+                    )
+                    migrated_content = _retarget_root_node(
+                        source_content,
+                        destination_address,
+                    )
+                    migrated_content = IRNode(
+                        kind=migrated_content.kind,
+                        label=migrated_content.label,
+                        text=migrated_content.text,
+                        attrs={
+                            **dict(migrated_content.attrs),
+                            STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1",
+                        },
+                        children=migrated_content.children,
+                    )
+                    destination_timeline = timelines.get(destination_address)
+                    if destination_timeline is None:
+                        destination_timeline = ProvisionTimeline(
+                            address=destination_address
+                        )
+                    timelines[destination_address] = _append_version(
+                        destination_timeline,
+                        ProvisionVersion(
+                            effective=effective,
+                            enacted=enacted,
+                            expires=migrated_expires,
+                            variant_kind=(
+                                "temporary" if migrated_expires else "permanent"
+                            ),
+                            content=migrated_content,
+                            source=op.source,
+                            operation_sequence=op.sequence,
+                            applicability=migrated_applicability,
+                            content_hash=irnode_content_hash(migrated_content),
+                        ),
+                    )
+                    requested_paths, requested_roots, blocked_paths = (
+                        _requested_payload_paths(op, destination_address)
+                    )
+                    _seed_payload_descendants(
+                        destination_address,
+                        migrated_content,
+                        effective=effective,
+                        enacted=enacted,
+                        expires=migrated_expires,
+                        variant_kind=(
+                            "temporary" if migrated_expires else "permanent"
+                        ),
+                        source=op.source,
+                        operation_sequence=op.sequence,
+                        applicability=migrated_applicability,
+                        requested_paths=requested_paths,
+                        requested_roots=requested_roots,
+                        blocked_paths=blocked_paths,
+                    )
+                continue
             if op.destination is None:
                 _src_id = op.source.statute_id if op.source else "?"
                 _record_timeline_issue(

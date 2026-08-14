@@ -216,8 +216,10 @@ def test_projection_shape_and_key_fields():
         "fi.execution_subject_read_set.v9"
     )
     boundary_binding = _d(closed["mutation_boundary_binding"])
+    expected_projection = closed_legal_operation_projection(rop.op.lo)
+    expected_projection.setdefault("range_migration", None)
     assert boundary_binding["legal_operation_projection_hash"] == (
-        fi_composite_operation_projection_for_resolved_op(rop).selected_hash
+        canonical_json_hash(expected_projection)
     )
     assert boundary_binding["strip_root_prefix"] == [
         list(step) for step in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX

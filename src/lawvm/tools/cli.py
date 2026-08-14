@@ -41,6 +41,12 @@ Subcommands:
     bench-residual-gate    Fable residual-set diff gate: fail on new replay_bug/unknown or over-repeal.
     bench-hydrate          Serially hydrate source/oracle cache for a benchmark corpus.
     sync-finlex-latest     Sync latest Finnish PIT XMLs for known statutes into farchive.
+    kr-corpus               South Korean source acquisition into data/korea.farchive.
+    kr-observe              Parse one archived Korean detail XML into an observed dossier.
+    kr-observed-index       Index archived Korean detail history oldest-first (source-only).
+    kr-bench                Measure Korean observed-source coverage and residuals.
+    kr-replay               Replay one typed Korean quoted-replacement witness.
+    kr-replay-bench         Benchmark adjacent Korean snapshot replay coverage.
     nz-corpus closure       NZ acquisition: fetch works + transitive amending acts.
     corrigendum status|apply|classify|report|sources  Corrigendum (oikaisu) inspection and classification.
     audit     formats|staleness|html  Cross-format consistency audit (oracle staleness).
@@ -236,7 +242,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "-j",
         "--jurisdiction",
         default=jurisdiction_default,
-        choices=["fi", "ee", "uk", "no", "nz", "us"],
+        choices=["fi", "ee", "uk", "no", "nz", "us", "ch"],
         help="jurisdiction (default: fi, or LAWVM_JURISDICTION env var)",
     )
     _j_subcommand_parent = argparse.ArgumentParser(add_help=False)
@@ -244,12 +250,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "-j",
         "--jurisdiction",
         default=argparse.SUPPRESS,
-        choices=["fi", "ee", "uk", "no", "nz", "us"],
+        choices=["fi", "ee", "uk", "no", "nz", "us", "ch"],
         help="jurisdiction (default: fi, or LAWVM_JURISDICTION env var)",
     )
 
     _CAPABILITY_MAP = """\
-lawvm — point-in-time legal state + citation graph + amendment history across jurisdictions (fi/ee/uk/no/nz). Select with -j.
+lawvm — point-in-time legal state + citation graph + amendment history across jurisdictions (fi/ee/uk/no/nz/us/ch). Select with -j.
 
   FIND   topic (FTS text) · sgrep (structural) · refs / cite (citation graph, fwd+reverse) · fi-proposals (FI HE corpus)
   READ   oracle-text (section @version) · provision-state · pit-timeline · pit-diff
@@ -279,6 +285,878 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     _P = [_j_subcommand_parent]  # shorthand for parents= below
+
+    # --- kr-corpus ---
+    kr_corpus_p = sub.add_parser(
+        "kr-corpus",
+        help="acquire South Korean source/index lanes into an Farchive",
+        description=(
+            "K0 acquisition only: archive Law Information Center and Electronic "
+            "Gazette responses, the data.go.kr current-law index with exact returned "
+            "detail links, the Law Center initial full-list form, and documented "
+            "government-draft and ELIS surfaces and a configurable National Assembly "
+            "index lane. Every request, "
+            "cache hit, endpoint gap, "
+            "credential gap, and HTTP failure is retained as a typed receipt. "
+            "No replay authority is minted by this command."
+        ),
+    )
+    from lawvm.korea.acquisition import ALL_KOREAN_LANES
+
+    kr_corpus_p.add_argument(
+        "--db",
+        default="data/korea.farchive",
+        metavar="PATH",
+        help="Farchive DB path (default: data/korea.farchive)",
+    )
+    kr_corpus_p.add_argument(
+        "--lane",
+        action="append",
+        choices=[lane.value for lane in ALL_KOREAN_LANES],
+        help="acquire only this lane (repeatable; default: all registered lanes)",
+    )
+    kr_corpus_p.add_argument(
+        "--endpoint",
+        action="append",
+        metavar="LANE=URL",
+        help="explicit list endpoint for a configurable lane (repeatable)",
+    )
+    kr_corpus_p.add_argument(
+        "--param",
+        action="append",
+        metavar="LANE=KEY=VALUE",
+        help="explicit source query parameter for a lane (repeatable; required date scopes are never guessed)",
+    )
+    kr_corpus_p.add_argument("--page-size", type=int, default=100, metavar="N")
+    kr_corpus_p.add_argument("--max-pages", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--max-items", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--no-bodies", action="store_true", help="archive list/index responses only")
+    kr_corpus_p.add_argument("--refetch", action="store_true", help="refetch locators already in the archive")
+    kr_corpus_p.add_argument("--delay", type=float, default=0.25, metavar="SECS")
+    kr_corpus_p.add_argument("--request-budget", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--reserve-remaining", type=int, default=100, metavar="N")
+    kr_corpus_p.add_argument("--retry-attempts", type=int, default=30, metavar="N")
+    kr_corpus_p.add_argument("--max-retry-sleep-seconds", type=float, default=900.0, metavar="SECS")
+    kr_corpus_p.add_argument("--timeout", type=float, default=120.0, metavar="SECS")
+    kr_corpus_p.add_argument("--diagnostics", metavar="PATH", help="write acquisition diagnostics JSONL")
+    kr_corpus_p.add_argument("--run-id", default="", metavar="ID", help="stable run identifier for resume/audit")
+    kr_corpus_p.add_argument("--quiet", action="store_true")
+    kr_corpus_p.add_argument("--json", action="store_true", help="emit a JSON summary")
+
+    # --- kr-legalize ---
+    kr_legalize_p = sub.add_parser(
+        "kr-legalize",
+        help="acquire one bounded public Legalize-KR law snapshot and history",
+        description=(
+            "Acquire a Legalize-KR Markdown projection plus a bounded public "
+            "Git history for one named law. Git refs are retrieval locators, "
+            "not legal identity, and no replay authority is minted."
+        ),
+    )
+    kr_legalize_p.add_argument(
+        "--db",
+        default="data/korea.farchive",
+        metavar="PATH",
+        help="Farchive DB path (default: data/korea.farchive)",
+    )
+    kr_legalize_p.add_argument("--law-name", required=True, metavar="NAME", help="exact Legalize law title")
+    kr_legalize_p.add_argument("--instrument", default="법률", metavar="NAME", help="Legalize file kind (default: 법률)")
+    kr_legalize_p.add_argument("--history-limit", type=int, default=5, metavar="N")
+    kr_legalize_p.add_argument(
+        "--cache-release-tag",
+        default="",
+        metavar="TAG",
+        help="also pin a small Legalize-pipeline cache manifest (for example cache-20260808)",
+    )
+    kr_legalize_p.add_argument("--timeout", type=float, default=60.0, metavar="SECS")
+    kr_legalize_p.add_argument("--run-id", default="", metavar="ID")
+    kr_legalize_p.add_argument("--json", action="store_true", help="emit a JSON summary")
+
+    # --- kr-mirror ---
+    kr_mirror_p = sub.add_parser(
+        "kr-mirror",
+        help="stream Legalize-KR cache releases and hosted-proxy responses into an Farchive",
+        description=(
+            "Acquire split Legalize-KR cache releases oldest-first without an "
+            "extracted cache tree. Zstandard/tar members are streamed and stored "
+            "individually in farchive. Optional hosted-proxy queries use bounded "
+            "retry timers. This command is source-only; no replay authority is minted."
+        ),
+    )
+    kr_mirror_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_mirror_p.add_argument("--release-tag", action="append", default=[], metavar="TAG")
+    kr_mirror_p.add_argument("--no-all-releases", action="store_true")
+    kr_mirror_p.add_argument("--max-release-pages", type=int, default=10, metavar="N")
+    kr_mirror_p.add_argument("--retry-attempts", type=int, default=30, metavar="N")
+    kr_mirror_p.add_argument("--max-retry-sleep-seconds", type=float, default=900.0, metavar="SECS")
+    kr_mirror_p.add_argument("--timeout", type=float, default=120.0, metavar="SECS")
+    # The published Legalize-KR cache contains a witnessed ~440 MiB
+    # ``ordinance/ordinance_history_entries.json`` member.  Keep the CLI
+    # default aligned with ``stream_mirror._DEFAULT_MAX_MEMBER_BYTES`` so a
+    # direct invocation has the same bounded admission policy as the
+    # long-lived launcher; callers may still lower the cap explicitly.
+    kr_mirror_p.add_argument("--max-member-bytes", type=int, default=512 * 1024 * 1024, metavar="BYTES")
+    kr_mirror_p.add_argument("--min-free-gib", type=float, default=200.0, metavar="GIB")
+    kr_mirror_p.add_argument("--proxy-query", action="append", default=[], metavar="QUERY")
+    kr_mirror_p.add_argument("--proxy-base-url", default="https://k-skill-proxy.nomadamas.org", metavar="URL")
+    kr_mirror_p.add_argument("--proxy-max-details", type=int, default=20, metavar="N")
+    kr_mirror_p.add_argument("--receipt-flush-every", type=int, default=1000, metavar="N")
+    kr_mirror_p.add_argument("--batch-size", type=int, default=512, metavar="N")
+    kr_mirror_p.add_argument("--compression-level", type=int, default=1, metavar="N")
+    kr_mirror_p.add_argument("--run-id", default="", metavar="ID")
+    kr_mirror_p.add_argument("--json", action="store_true", help="emit JSON summaries")
+    kr_mirror_p.add_argument("--progress", action="store_true")
+    kr_mirror_p.add_argument("--follow", action="store_true", help="poll for new releases forever")
+    kr_mirror_p.add_argument("--poll-seconds", type=float, default=1800.0, metavar="SECS")
+
+    # --- kr-observe ---
+    kr_observe_p = sub.add_parser(
+        "kr-observe",
+        help="parse one archived Korean Law Center detail XML into an observed-state dossier",
+        description=(
+            "Parse one exact archived structured Korean 법령 response.  The result keeps "
+            "article hierarchy, supplementary provisions, annexes, source markers and "
+            "typed residual findings on the observed-state plane; it emits no replay ops."
+        ),
+    )
+    kr_observe_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_observe_p.add_argument("--locator", required=True, metavar="LOCATOR", help="exact archived XML locator")
+    kr_observe_p.add_argument("--mst", default="", metavar="MST", help="MST from acquisition request metadata, when available")
+    kr_observe_p.add_argument("--observed-at", default="", metavar="TIMESTAMP", help="explicit observation timestamp")
+    kr_observe_p.add_argument("--store-manifest", action="store_true", help="store the typed dossier beside the source witness")
+    kr_observe_p.add_argument("--run-id", default="", metavar="ID")
+    kr_observe_p.add_argument("--json", action="store_true", help="emit the full typed dossier as JSON")
+
+    # --- kr-observed-index ---
+    kr_observed_index_p = sub.add_parser(
+        "kr-observed-index",
+        help="index historical Korean observed-state detail spans oldest-first",
+        description=(
+            "Walk archived Korean Legalize detail locators and every farchive historical "
+            "span, oldest-first, into a compact observed-source revision index. "
+            "Rows remain source witnesses and emit no replay operations."
+        ),
+    )
+    kr_observed_index_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_observed_index_p.add_argument(
+        "--pattern",
+        default="kr://legalize/cache/detail/%.xml",
+        metavar="GLOB",
+        help="farchive locator pattern (default: Legalize detail XMLs)",
+    )
+    kr_observed_index_p.add_argument("--mst", default="", metavar="MST", help="MST coordinate when known")
+    kr_observed_index_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound selected locators (0 = all; selection is lexical before history expansion)",
+    )
+    kr_observed_index_p.add_argument(
+        "--max-revisions",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound oldest historical spans after expansion (0 = all)",
+    )
+    kr_observed_index_p.add_argument(
+        "--store-manifest",
+        action="store_true",
+        help="store the compact index dossier in the same farchive",
+    )
+    kr_observed_index_p.add_argument("--run-id", default="", metavar="ID")
+    kr_observed_index_p.add_argument("--json", action="store_true", help="emit the full index JSON")
+    kr_observed_index_p.add_argument(
+        "--select-law-id",
+        default="",
+        metavar="LAW_ID",
+        help="also select one source revision for this exact law id after indexing",
+    )
+    kr_observed_index_p.add_argument(
+        "--select-axis",
+        choices=["archive_observed_at", "source_promulgation_date", "source_effective_date"],
+        default="",
+        metavar="AXIS",
+        help="selection axis used with --select-law-id/--select-coordinate",
+    )
+    kr_observed_index_p.add_argument(
+        "--select-coordinate",
+        default="",
+        metavar="COORDINATE",
+        help="ISO timestamp or YYYYMMDD/ISO date used for source selection",
+    )
+
+    # --- kr-bench ---
+    kr_bench_p = sub.add_parser(
+        "kr-bench",
+        help="measure Korean observed-source coverage and typed residuals",
+        description=(
+            "Measure archived Korean detail XML source coverage (or mirror JSONL acquisition "
+            "receipts with --mode receipts), retaining explicit denominators and residual "
+            "families. This is not a replay/oracle accuracy score and emits no replay operations."
+        ),
+    )
+    kr_bench_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_bench_p.add_argument(
+        "--mode",
+        choices=["source", "receipts"],
+        default="source",
+        help="metric plane: observed detail source (default) or mirror JSONL receipts",
+    )
+    kr_bench_p.add_argument(
+        "--pattern",
+        default="",
+        metavar="GLOB",
+        help="farchive locator pattern (default depends on --mode)",
+    )
+    kr_bench_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound sorted source locators (0 = all)",
+    )
+    kr_bench_p.add_argument(
+        "--store-manifest",
+        action="store_true",
+        help="store aggregate metrics in the same farchive",
+    )
+    kr_bench_p.add_argument("--run-id", default="", metavar="ID")
+    kr_bench_p.add_argument("--json", action="store_true", help="emit JSON metrics")
+
+    # --- kr-replay ---
+    kr_replay_p = sub.add_parser(
+        "kr-replay",
+        help="replay one typed Korean quoted-replacement witness",
+        description=(
+            "Parse and replay one bounded Korean quoted-replacement clause against "
+            "two archived detail snapshots. The result is a conditional candidate: "
+            "strict status remains blocked without an independent Gazette witness or "
+            "when source residuals remain."
+        ),
+    )
+    kr_replay_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_replay_p.add_argument(
+        "--pre-locator",
+        default="kr://legalize/cache/detail/210754.xml",
+        metavar="LOCATOR",
+        help="exact archived pre-amendment detail XML locator",
+    )
+    kr_replay_p.add_argument(
+        "--post-locator",
+        default="kr://legalize/cache/detail/287547.xml",
+        metavar="LOCATOR",
+        help="exact archived post-amendment detail XML locator",
+    )
+    kr_replay_p.add_argument(
+        "--gazette-locator",
+        default="",
+        metavar="LOCATOR",
+        help="independent Gazette witness locator (required for strict admission)",
+    )
+    kr_replay_p.add_argument(
+        "--history-locator",
+        default="",
+        metavar="LOCATOR",
+        help="independent revision-history witness locator (required for strict admission)",
+    )
+    kr_replay_p.add_argument("--store-manifest", action="store_true")
+    kr_replay_p.add_argument("--run-id", default="", metavar="ID")
+    kr_replay_p.add_argument("--json", action="store_true", help="emit the full replay account as JSON")
+
+    # --- kr-replay-bench ---
+    kr_replay_bench_p = sub.add_parser(
+        "kr-replay-bench",
+        help="benchmark adjacent Korean snapshot replay coverage",
+        description=(
+            "Pair adjacent archived Korean detail snapshots by typed law identity, "
+            "parse every supported quoted-replacement claim, and account semantic "
+            "replay results and residuals. Candidates never become replay authority."
+        ),
+    )
+    kr_replay_bench_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_replay_bench_p.add_argument(
+        "--pattern",
+        default="kr://legalize/cache/detail/%.xml",
+        metavar="GLOB",
+        help="farchive locator pattern",
+    )
+    kr_replay_bench_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound sorted source locators (0 = all)",
+    )
+    kr_replay_bench_p.add_argument("--store-manifest", action="store_true")
+    kr_replay_bench_p.add_argument("--run-id", default="", metavar="ID")
+    kr_replay_bench_p.add_argument("--json", action="store_true", help="emit JSON metrics")
+    # --- japan frontend ---
+    japan_p = sub.add_parser(
+        "japan",
+        help="acquire and inspect the Japanese e-Gov law corpus",
+        description=(
+            "Acquire Japanese law catalog pages, complete revision histories, "
+            "and revision-specific XML checkpoints into data/japan.farchive. "
+            "Acquisition is resumable; e-Gov XML is a checkpoint, not replay authority."
+        ),
+    )
+    japan_sub = japan_p.add_subparsers(
+        dest="japan_command", metavar="<japan-command>", required=True
+    )
+    japan_acquire_p = japan_sub.add_parser(
+        "acquire",
+        help="resume full e-Gov catalog/history/XML acquisition (use a RAM-capped systemd service)",
+    )
+    japan_acquire_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_acquire_p.add_argument("--workers", type=int, default=8)
+    japan_acquire_p.add_argument("--page-size", type=int, default=100)
+    japan_acquire_p.add_argument(
+        "--current-only",
+        action="store_true",
+        help="smoke mode: fetch only each law's newest revision",
+    )
+    japan_acquire_p.add_argument("--max-laws", type=int, default=None)
+    japan_acquire_p.add_argument("--max-revisions", type=int, default=None)
+    japan_acquire_p.add_argument("--strict", action="store_true")
+    japan_acquire_p.add_argument("--min-interval", type=float, default=0.05)
+    japan_acquire_p.add_argument("--progress-every", type=int, default=100)
+    japan_acquire_p.add_argument("--history-circuit-breaker", type=int, default=64)
+    japan_acquire_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only source locators in the latest persisted retry queue",
+    )
+
+    japan_bulk_p = japan_sub.add_parser(
+        "bulk",
+        help="download and ingest the official e-Gov all-XML ZIP",
+        description=(
+            "Download the disk-backed e-Gov all-XML ZIP and ingest members one at "
+            "a time. Run this heavy command under systemd-run with a RAM cap."
+        ),
+    )
+    japan_bulk_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_bulk_p.add_argument(
+        "--zip",
+        type=str,
+        default=".tmp/japan_all_xml.zip",
+        help="local ZIP path; its .part file is resumed",
+    )
+    japan_bulk_p.add_argument("--url", type=str, default=None)
+    japan_bulk_p.add_argument("--no-download", action="store_true")
+    japan_bulk_p.add_argument("--timeout", type=int, default=7200)
+    japan_bulk_p.add_argument("--retries", type=int, default=8)
+    japan_bulk_p.add_argument("--max-members", type=int, default=None)
+    japan_bulk_p.add_argument("--max-member-bytes", type=int, default=64 * 1024 * 1024)
+    japan_bulk_p.add_argument("--progress-every", type=int, default=250)
+
+    japan_attachments_p = japan_sub.add_parser(
+        "attachments",
+        help="acquire revision-specific e-Gov JPG/PDF attachment ZIPs",
+        description=(
+            "Fetch revision attachments serially by default. Run this heavy "
+            "command under systemd-run with a RAM cap and a polite interval."
+        ),
+    )
+    japan_attachments_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_attachments_p.add_argument("--min-interval", type=float, default=0.5)
+    japan_attachments_p.add_argument("--max-revisions", type=int, default=None)
+    japan_attachments_p.add_argument("--max-zip-bytes", type=int, default=64 * 1024 * 1024)
+    japan_attachments_p.add_argument("--max-members", type=int, default=10_000)
+    japan_attachments_p.add_argument(
+        "--max-total-uncompressed-bytes", type=int, default=512 * 1024 * 1024
+    )
+    japan_attachments_p.add_argument("--max-member-bytes", type=int, default=128 * 1024 * 1024)
+    japan_attachments_p.add_argument("--progress-every", type=int, default=25)
+    japan_attachments_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only attachment locators in the persisted retry queue",
+    )
+
+    japan_law_data_p = japan_sub.add_parser(
+        "law-data",
+        help="acquire official law_data attachment metadata for archived revisions",
+        description=(
+            "Fetch and archive e-Gov law_data response envelopes and their "
+            "publisher-declared attached_files metadata. Run this heavy command "
+            "under systemd-run with a RAM cap."
+        ),
+    )
+    japan_law_data_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_law_data_p.add_argument("--min-interval", type=float, default=0.5)
+    japan_law_data_p.add_argument("--max-revisions", type=int, default=None)
+    japan_law_data_p.add_argument("--progress-every", type=int, default=100)
+    japan_law_data_p.add_argument("--strict", action="store_true")
+    japan_law_data_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only law_data locators in the latest law-data retry queue",
+    )
+
+    japan_house_p = japan_sub.add_parser(
+        "house",
+        help="acquire House enacted-Act indexes and target texts",
+        description=(
+            "Acquire official House of Representatives 制定法律 session indexes "
+            "and, by default, enacted texts whose law numbers appear in e-Gov "
+            "revision histories. Use a polite serial interval."
+        ),
+    )
+    japan_house_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_house_p.add_argument("--min-interval", type=float, default=2.0)
+    japan_house_p.add_argument("--max-sessions", type=int, default=None)
+    japan_house_p.add_argument(
+        "--law-number",
+        action="append",
+        default=[],
+        help="target one enacted Act law number; repeatable",
+    )
+    japan_house_p.add_argument(
+        "--no-egov-targets",
+        action="store_true",
+        help="do not derive target law numbers from archived e-Gov histories",
+    )
+    japan_house_p.add_argument(
+        "--index-only",
+        action="store_true",
+        help="acquire session indexes without enacted-text pages",
+    )
+    japan_house_p.add_argument("--progress-every", type=int, default=10)
+
+    japan_inventory_p = japan_sub.add_parser(
+        "inventory",
+        help="count Japan archive histories, revisions, runs, and failures",
+    )
+    japan_inventory_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_inventory_p.add_argument("--json", action="store_true")
+
+    japan_audit_p = japan_sub.add_parser(
+        "acquisition-audit",
+        help="audit one persisted Japan acquisition report and its source receipts",
+        description=(
+            "Read-only conservation audit for report, manifest, failure and "
+            "retry-queue receipts. It never writes the farchive."
+        ),
+    )
+    japan_audit_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_audit_p.add_argument(
+        "--run-id",
+        type=str,
+        default=None,
+        help="audit this run; default selects the newest readable run report",
+    )
+
+    japan_show_p = japan_sub.add_parser(
+        "show",
+        help="parse and summarize one archived PIT revision XML",
+    )
+    japan_show_p.add_argument("revision_id")
+    japan_show_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_show_p.add_argument("--json", action="store_true")
+
+    japan_xml_amendment_p = japan_sub.add_parser(
+        "parse-xml-amendment",
+        help="extract observation-only AmendProvision/NewProvision XML candidates",
+    )
+    japan_xml_amendment_p.add_argument("revision_id")
+    japan_xml_amendment_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+
+    japan_census_p = japan_sub.add_parser(
+        "census",
+        help="classify archived revision edges by source/checkpoint availability",
+    )
+    japan_census_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_census_p.add_argument("--max-rows", type=int, default=None)
+    japan_census_p.add_argument("--out", type=str, default=None)
+    japan_census_p.add_argument("--json", action="store_true")
+
+    japan_edge_census_p = japan_sub.add_parser(
+        "edge-census",
+        help="build conserved pre/post transition edges with source-lane receipts",
+    )
+    japan_edge_census_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_edge_census_p.add_argument("--max-edges", type=int, default=None)
+    japan_edge_census_p.add_argument("--out", type=str, default=None)
+    japan_edge_census_p.add_argument("--json", action="store_true")
+
+    japan_matrix_p = japan_sub.add_parser(
+        "qualification-matrix",
+        help="write a deterministic, stratum-balanced edge qualification matrix",
+    )
+    japan_matrix_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_matrix_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_matrix_p.add_argument("--max-edges", type=int, default=None)
+    japan_matrix_p.add_argument(
+        "--out", type=str, default=None, help="optional JSON output path"
+    )
+
+    japan_review_pack_p = japan_sub.add_parser(
+        "qualification-review-pack",
+        help="write a deterministic non-authorizing qualification review pack",
+        description=(
+            "Read-only edge census plus a stable matrix/review-pack projection. "
+            "Readers may coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_review_pack_p.add_argument("--dest", type=str, default=None)
+    japan_review_pack_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_review_pack_p.add_argument("--max-edges", type=int, default=None)
+    japan_review_pack_p.add_argument(
+        "--out", type=str, default=None, help="optional canonical JSON output path"
+    )
+
+    japan_review_p = japan_sub.add_parser(
+        "qualification-review",
+        help="bind typed reviewer dispositions to an exact qualification matrix",
+        description=(
+            "Read-only edge census plus an explicit decision JSON. Every retained "
+            "matrix row must be decided exactly once; the resulting projection "
+            "never authorizes replay."
+        ),
+    )
+    japan_review_p.add_argument("--dest", type=str, default=None)
+    japan_review_p.add_argument(
+        "--decisions",
+        required=True,
+        type=str,
+        help="JSON file containing a list of typed review decision objects",
+    )
+    japan_review_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_review_p.add_argument("--max-edges", type=int, default=None)
+    japan_review_p.add_argument(
+        "--out", type=str, default=None, help="optional canonical JSON output path"
+    )
+
+    japan_xml_role_p = japan_sub.add_parser(
+        "xml-role-census",
+        help="census archived XML tags against the published Japanese Law XSD role map",
+        description=(
+            "Read-only observed XML role accounting. A scope cap reports omitted "
+            "documents explicitly; run a full census under systemd-run with a RAM cap."
+        ),
+    )
+    japan_xml_role_p.add_argument("--dest", type=str, default=None)
+    japan_xml_role_p.add_argument("--max-documents", type=int, default=None)
+    japan_xml_role_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_xml_role_p.add_argument("--out", type=str, default=None)
+
+    japan_house_partition_p = japan_sub.add_parser(
+        "house-partition-census",
+        help="prove byte/character partition accounting over archived House HTML",
+        description=(
+            "Read-only M3 source-partition accounting for House text manifests. "
+            "A scope cap remains explicitly incomplete; run the full census "
+            "under systemd-run with a RAM cap. Readers may coexist with the "
+            "sole leased farchive writer."
+        ),
+    )
+    japan_house_partition_p.add_argument("--dest", type=str, default=None)
+    japan_house_partition_p.add_argument("--max-manifests", type=int, default=None)
+    japan_house_partition_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_house_partition_p.add_argument("--out", type=str, default=None)
+
+    japan_attachment_role_p = japan_sub.add_parser(
+        "attachment-role-census",
+        help="classify archived attachment members without OCR or replay authority",
+        description=(
+            "Read-only role census for PDF/JPG/table/form members. A scope cap "
+            "reports omitted members explicitly; raw bytes remain source-bearing."
+        ),
+    )
+    japan_attachment_role_p.add_argument("--dest", type=str, default=None)
+    japan_attachment_role_p.add_argument("--max-members", type=int, default=None)
+    japan_attachment_role_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_attachment_role_p.add_argument("--out", type=str, default=None)
+
+    japan_attachment_observe_p = japan_sub.add_parser(
+        "observe-attachment",
+        help="extract a bounded, non-authorizing PDF/image observation from one member",
+        description=(
+            "Read one archived PDF/JPG/PNG attachment member through the optional "
+            "text/image adapter. The raw member remains the source; extracted "
+            "text and OCR-free image observations never authorize replay."
+        ),
+    )
+    japan_attachment_observe_p.add_argument("locator")
+    japan_attachment_observe_p.add_argument("--dest", type=str, default=None)
+    japan_attachment_observe_p.add_argument("--media-type", type=str, default=None)
+    japan_attachment_observe_p.add_argument("--max-pages", type=int, default=5_000)
+    japan_attachment_observe_p.add_argument(
+        "--max-text-chars", type=int, default=1_000_000
+    )
+
+    for command_name, help_text in (
+        ("source-inspect", "inspect exact House bytes, encoding, and source units"),
+        ("parse-amendment", "parse supported exact-quote amendment clauses"),
+        ("parse-supplementary", "classify supplementary source effects without replay authority"),
+        ("parse-comparison-table", "parse observation-only 新旧対照表 rows"),
+    ):
+        parser_for_source = japan_sub.add_parser(command_name, help=help_text)
+        parser_for_source.add_argument(
+            "--dest", type=str, default=None,
+            help="farchive destination (default: data/japan.farchive)",
+        )
+        parser_for_source.add_argument("--house-locator", required=True)
+        parser_for_source.add_argument("--old-text", default=None)
+        parser_for_source.add_argument(
+            "--strict",
+            action="store_true",
+            help="mark any typed residual as blocking and exit non-zero",
+        )
+
+    japan_lower_p = japan_sub.add_parser(
+        "lower", help="lower one exact-quote House clause to a typed core operation"
+    )
+    japan_lower_p.add_argument("--dest", type=str, default=None)
+    japan_lower_p.add_argument("--house-locator", required=True)
+    japan_lower_p.add_argument("--revision-id", required=True)
+    japan_lower_p.add_argument("--old-text", default=None)
+    japan_lower_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+
+    japan_replay_p = japan_sub.add_parser(
+        "replay", help="dry-run or phase-admit one typed Japanese operation"
+    )
+    japan_replay_p.add_argument("--dest", type=str, default=None)
+    japan_replay_p.add_argument("--house-locator", required=True)
+    japan_replay_p.add_argument("--revision-id", required=True)
+    japan_replay_p.add_argument("--old-text", default=None)
+    japan_replay_p.add_argument(
+        "--authorize", action="store_true",
+        help="use the exact-state admission assessment (requires no blocking residual)",
+    )
+    japan_replay_p.add_argument("--strict", action="store_true")
+
+    japan_pit_p = japan_sub.add_parser(
+        "pit", help="select an observed e-Gov checkpoint without replaying amendments"
+    )
+    japan_pit_p.add_argument("law_id")
+    japan_pit_p.add_argument("--as-of", required=True, metavar="YYYY-MM-DD")
+    japan_pit_p.add_argument("--dest", type=str, default=None)
+    japan_pit_p.add_argument(
+        "--precedence-witness",
+        type=str,
+        default=None,
+        help=(
+            "optional JSON source witness for an exact same-date checkpoint "
+            "ordering; remains observation-only"
+        ),
+    )
+    japan_pit_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+
+    japan_dossier_p = japan_sub.add_parser(
+        "dossier", help="emit the current source/lowering dossier projection"
+    )
+    japan_dossier_p.add_argument("--dest", type=str, default=None)
+    japan_dossier_p.add_argument("--house-locator", required=True)
+    japan_dossier_p.add_argument("--revision-id", required=True)
+    japan_dossier_p.add_argument("--old-text", default=None)
+    japan_dossier_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+    japan_dossier_p.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="optional JSON path for the re-projectable dossier/certificate export",
+    )
+
+    japan_profile_p = japan_sub.add_parser(
+        "profile",
+        help="cProfile one Japan dossier/replay path without changing the archive",
+        description=(
+            "Profile the synchronous Japan source-inspect → parse → resolve → "
+            "lower → replay/dossier path. The farchive is opened read-only; "
+            "the optional --out file is a pstats measurement, not legal state. "
+            "Run representative paths before optimizing (AGENTS.md §2.7)."
+        ),
+    )
+    japan_profile_p.add_argument("--dest", type=str, default=None)
+    japan_profile_p.add_argument("--house-locator", required=True)
+    japan_profile_p.add_argument("--revision-id", required=True)
+    japan_profile_p.add_argument("--old-text", default=None)
+    japan_profile_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the frontend-wide japan.strict.v1 residual/exit profile",
+    )
+    japan_profile_p.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="optional pstats output path (the dossier remains printed as JSON)",
+    )
+    japan_profile_p.add_argument(
+        "--top",
+        type=int,
+        default=25,
+        metavar="N",
+        help="number of cumulative-time rows to print (default: 25)",
+    )
+
+    japan_replay_corpus_p = japan_sub.add_parser(
+        "replay-corpus",
+        help="run the production dossier path over an explicit Japan case manifest",
+        description=(
+            "Read-only, non-authorizing corpus replay qualification. The manifest "
+            "must name each House source, pre-checkpoint revision and exact quote; "
+            "every case is retained as a clean, partial, blocked, mismatch or "
+            "error receipt. Run under systemd-run with a RAM cap; readers may "
+            "coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--manifest",
+        required=True,
+        type=str,
+        help="JSON list (or {cases: [...]}) of explicit replay cases",
+    )
+    japan_replay_corpus_p.add_argument("--dest", type=str, default=None)
+    japan_replay_corpus_p.add_argument("--max-cases", type=int, default=None)
+    japan_replay_corpus_p.add_argument(
+        "--shard-index",
+        type=int,
+        default=None,
+        metavar="I",
+        help=(
+            "optional zero-based manifest-case shard index; use with "
+            "--shard-count for concurrent read-only qualification"
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--shard-count",
+        type=int,
+        default=None,
+        metavar="N",
+        help="total deterministic manifest-case shards (must be positive)",
+    )
+    japan_replay_corpus_p.add_argument(
+        "--shard-partition",
+        choices=("ordinal", "house_locator"),
+        default=None,
+        help=(
+            "deterministic shard partition; house_locator keeps all cases from "
+            "one House source on one reader"
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--scope-label", type=str, default="explicit_manifest"
+    )
+    japan_replay_corpus_p.add_argument("--out", type=str, default=None)
+    japan_replay_corpus_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit non-zero unless the retained, uncapped case set is all clean",
+    )
+
+    japan_replay_manifest_p = japan_sub.add_parser(
+        "build-replay-manifest",
+        help="build a conserved exact-quote replay-case manifest from edge sources",
+        description=(
+            "Read-only source census and parser projection. Every scanned edge is "
+            "either expanded into one or more exact-quote cases or retained as a "
+            "typed residual. This never authorizes replay; run under systemd-run "
+            "RAM limits. Readers may coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_replay_manifest_p.add_argument("--dest", type=str, default=None)
+    japan_replay_manifest_p.add_argument("--max-edges", type=int, default=None)
+    japan_replay_manifest_p.add_argument("--max-cases", type=int, default=None)
+    japan_replay_manifest_p.add_argument("--out", type=str, default=None)
+    japan_replay_manifest_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit non-zero unless the uncapped edge profile has no residuals",
+    )
 
     # --- bisect ---
     bisect_p = sub.add_parser(
@@ -7559,6 +8437,316 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--raw-text",
         action="store_true",
         help="with --show-text, print raw pdftotext output instead of cleaned text",
+    )
+
+    # --- switzerland ---
+    # Acquisition-only status is intentionally registered before any live
+    # Fedlex command exists.  The handler imports the Swiss package lazily so
+    # ``lawvm --help`` remains light and the status surface cannot imply replay.
+    ch_corpus_p = sub.add_parser(
+        "ch-corpus",
+        help="Switzerland native multilingual federal-law frontend",
+        description=(
+            "Inspect the Switzerland DE/FR/IT source, alignment, dry-run, and "
+            "evidence surfaces.  Strict replay remains claim-scoped and "
+            "profile-gated."
+        ),
+    )
+    ch_corpus_sub = ch_corpus_p.add_subparsers(
+        dest="ch_corpus_command", metavar="<subcommand>"
+    )
+    ch_status_p = ch_corpus_sub.add_parser(
+        "status",
+        help="show Swiss scope, source boundary, and current non-claim status",
+    )
+    ch_status_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_status_p.add_argument(
+        "--manifest-dir",
+        dest="ch_status_manifest_dir",
+        metavar="DIR",
+        help="acquisition checkpoint directory (default: data/switzerland/manifests)",
+    )
+    ch_status_p.add_argument(
+        "--db",
+        dest="ch_status_db",
+        metavar="PATH",
+        help="farchive path reported by the status projection (default: data/switzerland.farchive)",
+    )
+    ch_census_p = ch_corpus_sub.add_parser(
+        "census",
+        help="summarize the rebuildable Swiss acquisition/evidence manifests",
+    )
+    ch_census_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_census_p.add_argument(
+        "--manifest-dir",
+        dest="ch_census_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_census_p.add_argument(
+        "--db",
+        dest="ch_census_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_census_p.add_argument(
+        "--limit",
+        dest="ch_census_limit",
+        type=int,
+        default=60,
+        metavar="N",
+        help="maximum XML artifacts to parse (default: 60)",
+    )
+    ch_replay_audit_p = ch_corpus_sub.add_parser(
+        "replay-audit",
+        help="audit target-local replay agreement for a verified Swiss fixture",
+        description=(
+            "Walk every graph target in a source-complete fixture, retain "
+            "blocked rows, and measure replay errors only after source-bound "
+            "three-language admission.  This command never authorizes replay."
+        ),
+    )
+    ch_replay_audit_p.add_argument(
+        "--fixture",
+        dest="ch_replay_audit_fixture",
+        metavar="PATH",
+        help=(
+            "verified source-complete fixture (default: "
+            "switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json)"
+        ),
+    )
+    ch_replay_audit_p.add_argument(
+        "--db",
+        dest="ch_replay_audit_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_replay_audit_p.add_argument(
+        "--out",
+        dest="ch_replay_audit_output",
+        metavar="PATH",
+        help="optional path for the JSON evidence projection",
+    )
+    ch_replay_audit_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_acquire_p = ch_corpus_sub.add_parser(
+        "acquire",
+        help="acquire Fedlex source/evidence lanes into data/switzerland.farchive",
+        description=(
+            "Run the resumable, acquisition-only Swiss source lanes.  Raw "
+            "SPARQL responses and exact file bytes are archived; this command "
+            "does not parse XML or emit replay operations."
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--lane",
+        dest="ch_acquisition_lane",
+        choices=["all", "ontology", "vocabularies", "impacts", "versions", "manifestations"],
+        default="all",
+        help="lane set/order (default: all; ontology → vocabularies → impacts → versions → manifestations)",
+    )
+    ch_acquire_p.add_argument(
+        "--limit",
+        dest="ch_acquisition_limit",
+        type=int,
+        default=None,
+        metavar="N",
+        help="bounded probe cap per lane; omitted means resume until the frontier is exhausted",
+    )
+    ch_acquire_p.add_argument(
+        "--batch-size",
+        dest="ch_acquisition_batch_size",
+        type=int,
+        default=2000,
+        metavar="N",
+        help="SPARQL page size (default: 2000)",
+    )
+    ch_acquire_p.add_argument(
+        "--db",
+        dest="ch_acquisition_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_acquire_p.add_argument(
+        "--manifest-dir",
+        dest="ch_acquisition_manifest_dir",
+        metavar="DIR",
+        help="checkpoint/JSONL directory (default: data/switzerland/manifests)",
+    )
+    ch_acquire_p.add_argument(
+        "--delay",
+        dest="ch_acquisition_delay",
+        type=float,
+        default=1.0,
+        metavar="SECONDS",
+        help="minimum delay between upstream requests (default: 1.0; no public Fedlex quota is documented)",
+    )
+    ch_acquire_p.add_argument(
+        "--workers",
+        dest="ch_acquisition_workers",
+        type=int,
+        default=1,
+        metavar="N",
+        help="request workers (currently only 1 is admitted while Fedlex limits are undocumented)",
+    )
+    ch_acquire_p.add_argument(
+        "--request-budget",
+        dest="ch_acquisition_request_budget",
+        type=int,
+        default=1_000_000,
+        metavar="N",
+        help="maximum upstream requests for this invocation before a resumable stop (default: 1000000)",
+    )
+    ch_acquire_p.add_argument(
+        "--max-retries",
+        dest="ch_acquisition_max_retries",
+        type=int,
+        default=2,
+        metavar="N",
+        help="bounded retries for 403/429/5xx/transport failures (default: 2)",
+    )
+    ch_acquire_p.add_argument(
+        "--timeout",
+        dest="ch_acquisition_timeout",
+        type=float,
+        default=60.0,
+        metavar="SECONDS",
+        help="per-request timeout (default: 60)",
+    )
+    ch_acquire_p.add_argument(
+        "--rendered-format",
+        dest="ch_acquisition_rendered_format",
+        choices=["html", "pdf-a", "pdf"],
+        default=None,
+        help=(
+            "explicit rendered co-witness format for official compilations; "
+            "without this option multiple Fedlex formats remain unresolved; "
+            "revisits completed OC work when supplied"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--work",
+        dest="ch_acquisition_work",
+        metavar="FEDLEX_URI",
+        default=None,
+        help=(
+            "restrict the manifestation lane to one explicit OC/CC work URI; "
+            "useful for a bounded source-completeness cohort"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--source-work",
+        dest="ch_acquisition_source_work",
+        metavar="FEDLEX_OC_URI",
+        default=None,
+        help=(
+            "restrict the impacts lane to one explicit Official Compilation "
+            "source work; use with --lane impacts for a deterministic "
+            "source-completeness cohort"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--relation",
+        dest="ch_acquisition_relation",
+        choices=["current", "previous"],
+        default=None,
+        help=(
+            "explicit manifestation revision relation; required to select one "
+            "revision when Fedlex exposes several current/previous exemplars; "
+            "revisits completed work when supplied"
+        ),
+    )
+
+    # Read-only Swiss evidence projections.  These are separate top-level
+    # commands so their names cannot be mistaken for acquisition or replay
+    # subcommands.  Every handler emits an explicit non-claim marker.
+    ch_transition_p = sub.add_parser(
+        "ch-transition",
+        help="inspect a Swiss transition dossier projection",
+    )
+    ch_transition_sub = ch_transition_p.add_subparsers(
+        dest="ch_transition_command", metavar="<subcommand>"
+    )
+    ch_transition_show_p = ch_transition_sub.add_parser(
+        "show", help="show one rebuildable transition row"
+    )
+    ch_transition_show_p.add_argument("ch_transition_id")
+    ch_transition_show_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_transition_show_p.add_argument(
+        "--manifest-dir",
+        dest="ch_transition_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+
+    ch_source_tree_p = sub.add_parser(
+        "ch-source-tree",
+        help="inspect one archived Swiss source tree",
+    )
+    ch_source_tree_p.add_argument("ch_source_artifact_id")
+    ch_source_tree_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_source_tree_p.add_argument(
+        "--manifest-dir",
+        dest="ch_source_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_source_tree_p.add_argument(
+        "--db",
+        dest="ch_source_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+
+    ch_diagnose_p = sub.add_parser(
+        "ch-diagnose-phase",
+        help="show Swiss phase evidence and residuals for one transition",
+    )
+    ch_diagnose_p.add_argument("ch_diagnose_transition_id")
+    ch_diagnose_p.add_argument(
+        "--language",
+        dest="ch_diagnose_language",
+        choices=["de", "fr", "it"],
+        default=None,
+    )
+    ch_diagnose_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_diagnose_p.add_argument(
+        "--manifest-dir",
+        dest="ch_diagnose_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+
+    ch_dry_run_p = sub.add_parser(
+        "ch-dry-run",
+        help="report the Swiss dry-run gate for an operation family",
+    )
+    ch_dry_run_p.add_argument("--family", dest="ch_dry_run_family", required=True)
+    ch_dry_run_p.add_argument("--corpus", dest="ch_dry_run_corpus", required=True)
+    ch_dry_run_p.add_argument("--json", action="store_true", help="emit JSON")
+
+    ch_evidence_p = sub.add_parser(
+        "ch-evidence",
+        help="export a rebuildable Swiss evidence projection",
+    )
+    ch_evidence_sub = ch_evidence_p.add_subparsers(
+        dest="ch_evidence_command", metavar="<subcommand>"
+    )
+    ch_evidence_export_p = ch_evidence_sub.add_parser(
+        "export", help="export one transition projection"
+    )
+    ch_evidence_export_p.add_argument("ch_evidence_transition_id")
+    ch_evidence_export_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_evidence_export_p.add_argument(
+        "--manifest-dir",
+        dest="ch_evidence_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_evidence_export_p.add_argument(
+        "--out",
+        dest="ch_evidence_output",
+        metavar="PATH",
+        help="optional output path for the JSON projection",
     )
 
     # --- finland rulebook ---
@@ -15270,6 +16458,46 @@ def _main_impl() -> None:
 
         ee_corpus_main(args)
 
+    elif args.command == "kr-corpus":
+        from lawvm.korea.acquisition import main as kr_corpus_main
+
+        kr_corpus_main(args)
+
+    elif args.command == "kr-legalize":
+        from lawvm.korea.legalize_snapshot_adapter import main as kr_legalize_main
+
+        kr_legalize_main(args)
+
+    elif args.command == "kr-mirror":
+        from lawvm.korea.stream_mirror import main as kr_mirror_main
+
+        kr_mirror_main(args)
+
+    elif args.command == "kr-observe":
+        from lawvm.korea.observed_state import main as kr_observe_main
+
+        kr_observe_main(args)
+
+    elif args.command == "kr-observed-index":
+        from lawvm.korea.observed_index import main as kr_observed_index_main
+
+        kr_observed_index_main(args)
+
+    elif args.command == "kr-bench":
+        from lawvm.korea.source_benchmark import main as kr_bench_main
+
+        kr_bench_main(args)
+
+    elif args.command == "kr-replay":
+        from lawvm.korea.replay import main as kr_replay_main
+
+        kr_replay_main(args)
+
+    elif args.command == "kr-replay-bench":
+        from lawvm.korea.replay_benchmark import main as kr_replay_bench_main
+
+        kr_replay_bench_main(args)
+
     elif args.command == "nz-corpus":
         if args.nz_corpus_command == "closure":
             from lawvm.new_zealand.closure import main as nz_corpus_closure_main
@@ -15931,6 +17159,18 @@ def _main_impl() -> None:
         from lawvm.tools.sweden import main as sweden_main
 
         sweden_main(args)
+
+    elif args.command in {
+        "ch-corpus",
+        "ch-transition",
+        "ch-source-tree",
+        "ch-diagnose-phase",
+        "ch-dry-run",
+        "ch-evidence",
+    }:
+        from lawvm.tools.switzerland import main as switzerland_main
+
+        switzerland_main(args)
 
     elif args.command == "finland-rulebook":
         from lawvm.tools.finland_rulebook import main as finland_rulebook_main
@@ -17151,6 +18391,11 @@ def _main_impl() -> None:
 
         us_evidence_pack_main(args)
     # --- END us_federal jurisdiction dispatch ---
+
+    elif args.command == "japan":
+        from lawvm.japan.cli import main as japan_main
+
+        japan_main(args)
 
     elif args.command is None:
         parser.print_help()

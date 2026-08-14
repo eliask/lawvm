@@ -206,16 +206,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
-        module="lawvm.core.assumption_register",
-        classification="test_only_live",
-        owner="complexity-reduction/core-assumption-contract",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding assumption kinds until the canonical claim-boundary consumer is selected.",
-        banked_artifact="tests/test_assumption_register.py",
-        parity_or_replacement="The register records non-guarantees as evidence-plane objects and cannot authorize replay.",
-        deletion_trigger="Delete or wire the register after a canonical claim-boundary owner preserves assumption ids and status parity.",
-    ),
-    FrontierOwnership(
         module="lawvm.core.authority_verifier",
         classification="test_only_live",
         owner="complexity-reduction/core-authority-verifier",
@@ -274,16 +264,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_ctsf.py",
         parity_or_replacement="The rule catalog is a comparison input; it cannot silently rewrite source or legal state.",
         deletion_trigger="Delete or wire after a canonical CTSF rule registry preserves rule identity and classification parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.core.expression_policy",
-        classification="test_only_live",
-        owner="complexity-reduction/core-expression-policy",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding expected-expression policy carriers until a frontend-neutral consumer is selected.",
-        banked_artifact="tests/test_expression_policy.py",
-        parity_or_replacement="Policy rows constrain evidence comparisons and never become an execution authorization.",
-        deletion_trigger="Delete or wire after the canonical expression-policy owner preserves policy and residue parity.",
     ),
     FrontierOwnership(
         module="lawvm.core.fire_drill_registry",
@@ -464,16 +444,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_fi_annotation_reliability.py",
         parity_or_replacement="The census reports annotation-vs-grammar evidence and cannot authorize a target.",
         deletion_trigger="Delete or wire after a canonical reference census preserves witness, family, and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.us_federal.release_points",
-        classification="test_only_live",
-        owner="complexity-reduction/us-release-points",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding U.S. release-point coordinates until the canonical window/release consumer is selected.",
-        banked_artifact="tests/test_us_release_point_coordinate.py",
-        parity_or_replacement="Release-point rows are typed U.S.-local evidence and cannot mutate a statute outside the window owner.",
-        deletion_trigger="Delete or wire after the canonical U.S. window resolver preserves coordinate and straddle parity.",
     ),
     FrontierOwnership(
         module="lawvm.core.performance_dossier",
@@ -755,6 +725,45 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         parity_or_replacement="The assumption register is a typed evidence contract and cannot authorize a Sweden replay mutation.",
         deletion_trigger="Delete or wire after a canonical SE assumption registry preserves ids, source anchors, and status parity.",
     ),
+    FrontierOwnership(
+        module="lawvm.poland",
+        classification="test_only_live",
+        owner="poland/frontend-integration",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the Poland acquisition/replay surface until one canonical "
+            "production entrypoint and checkpoint consumer own the frontend."
+        ),
+        banked_artifact="notes/POLAND_IMPLEMENTATION_PLAN.md",
+        parity_or_replacement=(
+            "The Poland package is an observation-only acquisition/replay frontier; "
+            "its source accounts, temporal claims, and residuals remain typed and "
+            "cannot authorize a cross-jurisdiction replay path."
+        ),
+        deletion_trigger=(
+            "Delete unused Poland modules or wire the package through a maintained "
+            "Poland CLI/checkpoint consumer after saved-corpus parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.us_federal.measurement",
+        classification="test_only_live",
+        owner="complexity-reduction/us-measurement",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop adding measurement dimensions until the U.S. comparator has a "
+            "canonical report consumer."
+        ),
+        banked_artifact="tests/test_us_measurement.py",
+        parity_or_replacement=(
+            "The measurement harness reports evidence-plane classifier outcomes "
+            "and never grants replay authority or rewrites U.S. legal state."
+        ),
+        deletion_trigger=(
+            "Delete or wire the harness after a maintained U.S. measurement report "
+            "preserves metric and residual parity."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new
@@ -866,12 +875,19 @@ class TestBaselineIntegrity:
                 f"frontier banked artifact is missing for {row.module}: "
                 f"{row.banked_artifact}"
             )
-        owned_test_only = {
+        owned_test_only = tuple(
             row.module
             for row in FRONTIER_OWNERSHIP
             if row.classification == "test_only_live"
-        }
-        missing_test_only = sorted(set(_STATE["test_only_live"]) - owned_test_only)
+        )
+        missing_test_only = sorted(
+            module
+            for module in _STATE["test_only_live"]
+            if not any(
+                module == owner or module.startswith(owner + ".")
+                for owner in owned_test_only
+            )
+        )
         assert not missing_test_only, (
             "every test_only_live module needs an explicit, time-bounded frontier "
             "owner; missing rows: "

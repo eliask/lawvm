@@ -67,7 +67,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.state_head import StateHeadCache
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
@@ -132,6 +132,7 @@ from lawvm.core.statute_tree_paths import (
     rooted_tree_path_from_legal_address,
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "State",
@@ -141,6 +142,8 @@ __all__ = [
     "IR_STATUTE_PATH_METRIC",
     "MaterializeResult",
     "Materializer",
+    "NoOpRecord",
+    "ApplyOutcome",
     "BoundaryMode",
     "ApplyFailure",
     "RecoveryAction",
@@ -694,6 +697,25 @@ class _IRStatutePathMetric:
 IR_STATUTE_PATH_METRIC: _IRStatutePathMetric = _IRStatutePathMetric()
 
 
+# ── Compatibility outcome projection ───────────────────────────────────────
+
+# ``OperationOutcome`` is the canonical apply-seam account.  This small
+# compatibility carrier remains for the structured U.S. result, which is an
+# additive projection that predates the universal outcome calculus.  It is not
+# used as ``AppliedOp.outcome`` and never authorizes replay.
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyOutcome:
+    """Small, additive outcome projection for the universal apply seam."""
+
+    no_op_record: NoOpRecord | None = None
+
+    def __post_init__(self) -> None:
+        if self.no_op_record is not None and type(self.no_op_record) is not NoOpRecord:
+            raise TypeError("ApplyOutcome.no_op_record must be NoOpRecord or None")
+
+
 # ── Materializer: the per-op tree mutation (frontend-pluggable) ───────────────
 
 
@@ -725,6 +747,9 @@ class MaterializeResult(Generic[State]):
     * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — legacy
       compatibility evidence. They never authorize boundary widening and cause
       a typed rejected-declaration finding when used without paired allowances.
+    * ``no_op`` — optional typed evidence that the operation intentionally
+      produced an idempotent, zero-write result; the independent region metric
+      remains authoritative for landed reality.
     """
 
     new_state: State
@@ -888,6 +913,12 @@ BoundaryMode = Literal["off", "observe", "block"]
 ClosureMode = Literal["off", "observe", "block"]
 FootprintMode = Literal["off", "observe", "block"]
 
+# A frontend may own a typed structural projection whose declared target is a
+# containing host while the landed primary receipt path is one child in that
+# observed region.  The resolver receives only the already-typed operation and
+# observed diff; it may not inspect raw source text or re-resolve legal meaning.
+ReceiptLandedPathResolver = Callable[[LegalOperation, TreePaths], TreePath | None]
+
 
 # ── Coverage delta (the §3.1 coverage_delta feeding §3.3) ─────────────────────
 
@@ -970,6 +1001,11 @@ class ApplyProfile(Generic[State]):
       strangler byte-identity contract (the receipt helper is the only
       jurisdiction-named string in the receipt; everything else is computed from
       the IR diff + the op).
+    * ``receipt_landed_path_resolver`` — an optional typed frontend hook for a
+      host-scoped structural operation whose primary landed node is a child in
+      the observed diff region.  The hook cannot authorize a path outside an
+      observed path prefix; ``receipt_landed_path_rule_id`` names the
+      projection rule carried on the receipt when it is used.
     """
 
     jurisdiction: str
@@ -991,6 +1027,8 @@ class ApplyProfile(Generic[State]):
     emit_coverage: bool = True
     renumber_migration_rule_ids: tuple[str, ...] = ()
     receipt_helper_prefix: Optional[str] = None
+    receipt_landed_path_resolver: ReceiptLandedPathResolver | None = None
+    receipt_landed_path_rule_id: str = ""
     #: EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate resolver. Answers
     #: ``(op) -> ExecutionAuthorization | None`` per op; a mutating op whose
     #: resolver yields ``None`` (or an authorization with an empty
@@ -1758,6 +1796,25 @@ def _identity_from_closure(
     raise ValueError("operation closure has no typed identity projection")
 
 
+def _footprint_operation_for_state_metric(
+    operation: LegalOperation,
+    *,
+    profile: ApplyProfile[State],
+) -> LegalOperation:
+    """Project a statute operation into the metric's collision-free frame.
+
+    ``IR_STATUTE_PATH_METRIC`` observes paths rooted at ``lawvm_root/body`` or
+    ``lawvm_root/supplements``.  The legal operation itself must retain its
+    native address, but the neutral declared-vs-observed footprint account
+    compares coordinates in one frame.  Keep this projection local to the
+    evidence account; it never changes the operation sent to the materializer.
+    """
+
+    if isinstance(profile.region_metric, _IRStatutePathMetric):
+        return rooted_operation_for_statute_audit(operation)
+    return operation
+
+
 def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
@@ -1767,6 +1824,7 @@ def _blocked_before_replay(
     source_statute: str,
     closure: OperationClosureResult,
     extra_findings: tuple[object, ...] = (),
+    state_head_cache: StateHeadCache | None = None,
 ) -> AppliedOp[State]:
     """Return a complete typed rejection without invoking the materializer."""
 
@@ -1789,8 +1847,12 @@ def _blocked_before_replay(
         receipt_present=False,
         additional_residuals=_closure_outcome_residuals(closure),
         state_head_memo=state_head_memo,
+        state_head_cache=state_head_cache,
     )
-    declared = DeclaredFootprint.from_operation(typed_op, complete=True)
+    declared = DeclaredFootprint.from_operation(
+        _footprint_operation_for_state_metric(typed_op, profile=profile),
+        complete=True,
+    )
     observed = _tree_observed_footprint(
         observed_paths=()
         if isinstance(base_state, (IRNode, IRStatute))
@@ -1831,7 +1893,9 @@ def _blocked_before_replay(
             base_state,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
-            state_head_memo=state_head_memo,
+            state_head_cache=(
+                state_head_cache if state_head_cache is not None else state_head_memo
+            ),
         )
         if isinstance(base_state, (IRNode, IRStatute))
         else None
@@ -1870,6 +1934,8 @@ def apply_op(
     provenance: Optional[OperationSource],
     profile: ApplyProfile[State],
     source_statute: str = "",
+    state_head_cache: StateHeadCache | None = None,
+    _state_head_cache: StateHeadCache | None = None,
 ) -> AppliedOp[State]:
     """Apply one fully-resolved typed op through the universal per-op kernel.
 
@@ -1895,6 +1961,14 @@ def apply_op(
         raise ValueError("footprint mode must be off, observe, or block")
     if type(typed_op) is not LegalOperation:
         raise TypeError("typed_op must be exactly LegalOperation")
+    if (
+        state_head_cache is not None
+        and _state_head_cache is not None
+        and state_head_cache is not _state_head_cache
+    ):
+        raise ValueError("state head cache supplied through two distinct carriers")
+    if state_head_cache is None:
+        state_head_cache = _state_head_cache
     state_head_memo = StateHeadMemo()
 
     # CO2 production seam: close the typed operation before replay.  In
@@ -1914,6 +1988,7 @@ def apply_op(
             profile=profile,
             source_statute=source_statute,
             closure=operation_closure,
+            state_head_cache=state_head_cache,
         )
     closure_observation = _closure_finding(
         operation_closure,
@@ -1974,6 +2049,7 @@ def apply_op(
                     source_statute=source_statute,
                     closure=rewritten_closure,
                     extra_findings=tuple(result.findings),
+                    state_head_cache=state_head_cache,
                 )
             if rewritten_closure.is_blocked:
                 rewritten_finding = _closure_finding(
@@ -2184,7 +2260,9 @@ def apply_op(
     # CO4 production accounting starts from the same independently observed
     # metric witness used by boundary/receipt synthesis.  The declared side is
     # projected only from typed operation fields; no source text is consulted.
-    declared_footprint = DeclaredFootprint.from_operation(typed_op)
+    declared_footprint = DeclaredFootprint.from_operation(
+        _footprint_operation_for_state_metric(typed_op, profile=profile)
+    )
     observed_footprint = _tree_observed_footprint(
         observed_paths=observed_paths,
         candidate_write=candidate_write,
@@ -2592,6 +2670,15 @@ def apply_op(
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
     operation_identity = _identity_from_closure(operation_closure)
+    # Reuse the same call-local provider for the outcome and independent
+    # observation lanes.  The legacy ``StateHeadMemo`` remains the default so
+    # its identity-checked lookup is observable in the production seam; callers
+    # that supply the bounded two-entry ``StateHeadCache`` retain that explicit
+    # cache contract.
+    transition_state_head_cache = state_head_cache
+    transition_state_head_memo = (
+        state_head_memo if transition_state_head_cache is None else None
+    )
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
@@ -2607,7 +2694,8 @@ def apply_op(
         no_op=result.no_op,
         receipt_present=write_receipt is not None,
         additional_residuals=closure_outcome_residuals,
-        state_head_memo=state_head_memo,
+        state_head_cache=transition_state_head_cache,
+        state_head_memo=transition_state_head_memo,
     )
 
     # CO7 production capture is deliberately independent of the producer-side
@@ -2629,7 +2717,11 @@ def apply_op(
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
-            state_head_memo=state_head_memo,
+            state_head_cache=(
+                transition_state_head_cache
+                if transition_state_head_cache is not None
+                else state_head_memo
+            ),
         )
 
     observed_audit = None
@@ -3220,9 +3312,30 @@ def _synthesize_receipt(
         else _legal_path_to_tree_path(op.target)
     )
 
+    projected_landed_path: TreePath | None = None
+    projection_rule_ids: tuple[str, ...] = ()
+    if profile.receipt_landed_path_resolver is not None:
+        projected_landed_path = profile.receipt_landed_path_resolver(op, changed)
+        if projected_landed_path is not None:
+            if not any(
+                projected_landed_path[: len(observed_path)] == observed_path
+                for observed_path in changed
+            ):
+                raise ValueError(
+                    "apply_op.receipt_landed_path_projection_outside_observed_region"
+                )
+            rule_id = profile.receipt_landed_path_rule_id.strip()
+            if not rule_id:
+                raise ValueError(
+                    "apply_op.receipt_landed_path_projection_rule_id_missing"
+                )
+            projection_rule_ids = (rule_id,)
+
     landed_primary_path: TreePath | None
-    if action_value in {"insert", "repeal", "replace", "text_replace"}:
+    if action_value in {"repeal", "replace", "text_replace"}:
         landed_primary_path = bound_target_path or None
+    elif action_value == "insert":
+        landed_primary_path = projected_landed_path or bound_target_path or None
     elif action_value == "renumber":
         landed_primary_path = (
             (
@@ -3244,7 +3357,11 @@ def _synthesize_receipt(
     if action_value in {"replace", "text_replace"}:
         replaced_paths = changed
     elif action_value == "insert":
-        created_paths = (bound_target_path,) if bound_target_path else ()
+        created_paths = (
+            changed
+            if projected_landed_path is not None
+            else ((bound_target_path,) if bound_target_path else ())
+        )
     elif action_value == "repeal":
         # WHOLE_ACT is represented by a synthetic forest subject in the
         # address frame, but its landed footprint is the concrete body and
@@ -3260,15 +3377,48 @@ def _synthesize_receipt(
             if statute_before is not None
             else _legal_path_to_tree_path(op.destination)
         )
-        renumbered_paths = ((bound_target_path, destination_path),)
+        if op.range_migration is not None:
+            if statute_before is not None:
+                renumbered_paths = tuple(
+                    (
+                        rooted_tree_path_from_legal_address(step.source),
+                        rooted_tree_path_from_legal_address(step.destination),
+                    )
+                    for step in op.range_migration.steps
+                )
+            else:
+                renumbered_paths = tuple(
+                    (
+                        _legal_path_to_tree_path(step.source),
+                        _legal_path_to_tree_path(step.destination),
+                    )
+                    for step in op.range_migration.steps
+                )
+        else:
+            renumbered_paths = ((bound_target_path, destination_path),)
 
     migration_rule_ids: tuple[str, ...] = ()
     if action_value == "renumber" and op.destination is not None:
-        migration_rule_ids = profile.renumber_migration_rule_ids
+        if op.range_migration is not None:
+            migration_rule_ids = tuple(
+                dict.fromkeys(
+                    (
+                        op.range_migration.rule_id,
+                        *profile.renumber_migration_rule_ids,
+                    )
+                )
+            )
+        else:
+            migration_rule_ids = profile.renumber_migration_rule_ids
 
     pre_hashes: dict[str, str] = {}
     post_hashes: dict[str, str] = {}
     hash_paths: TreePaths = (landed_primary_path,) if landed_primary_path else ()
+    if op.range_migration is not None:
+        range_paths: list[TreePath] = []
+        for source_path, destination_path in renumbered_paths:
+            range_paths.extend((source_path, destination_path))
+        hash_paths = tuple(dict.fromkeys((*range_paths, *hash_paths)))
     if (
         statute_before is not None
         and str(op.target.special or "") == "whole_act"
@@ -3304,6 +3454,7 @@ def _synthesize_receipt(
         removed_paths=removed_paths,
         renumbered_paths=renumbered_paths,
         migration_rule_ids=migration_rule_ids,
+        fallback_rule_ids=projection_rule_ids,
         pre_hashes=pre_hashes,
         post_hashes=post_hashes,
     )

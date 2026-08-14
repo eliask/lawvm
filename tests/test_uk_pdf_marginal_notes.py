@@ -190,6 +190,19 @@ def test_pdf_ir_admitted_as_replay_base_shape_matches_xml_loader() -> None:
     assert base.metadata["source_lane"] == "pdf"
 
 
+def test_pdf_replay_base_rejects_provenance_metadata_override() -> None:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="One."),),
+    )
+    with pytest.raises(ValueError, match="provenance_override_rejected"):
+        pdf_ir_to_replay_base(
+            body,
+            statute_id="ukpga/test/1",
+            extra_metadata={"source_lane": "xml"},
+        )
+
+
 def test_pdf_base_admitted_into_replay_and_op_applies() -> None:
     base = uk_pdf_layout_to_replay_base(
         _layout_two_sections_with_notes(),

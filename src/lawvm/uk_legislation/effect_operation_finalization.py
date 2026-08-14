@@ -101,6 +101,7 @@ def finalize_uk_target_operation(
         extracted_text=ctx.extracted_text,
         allow_payload_identity_synthesis=ctx.allow_payload_identity_synthesis,
         lowering_rejections_out=ctx.lowering_rejections_out,
+        fragment_subs=ctx.fragment_subs,
     )
     if payload_preparation.skip_effect:
         return UKFinalizedTargetOperation(

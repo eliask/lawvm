@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effect_witness_attribution import (
     UNATTRIBUTED_WITNESS_BLIND_SPOT,
     build_uk_effect_witness_attribution,
@@ -133,6 +134,33 @@ def test_record_shape_and_fields() -> None:
         "source_lane",
         "effect_row_present",
     }
+
+
+def test_attribution_preserves_root_and_sparse_ordinal_target_identity() -> None:
+    target = LegalAddress(
+        path=(("section", "1"),),
+        root="supplements",
+        ordinals=((0, 2),),
+    )
+    op = LegalOperation(
+        op_id="eff-rooted-ordinal",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        source=OperationSource(
+            statute_id="uksi/1994/1935",
+            title="Some Affecting Order",
+        ),
+        group_id="eff-rooted-ordinal",
+    )
+
+    record = build_uk_effect_witness_attribution(
+        ops=[op],
+        effect_rows=[_effect("eff-rooted-ordinal")],
+    )[0]
+
+    assert record.target == legal_address_identity_token(target)
+    assert record.to_dict()["target"] == "@supplements section:1[ordinals:0=2]"
 
 
 def test_action_family_from_effect_type() -> None:

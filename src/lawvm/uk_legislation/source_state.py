@@ -4,7 +4,9 @@ from typing import override
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
+import hashlib
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlsplit
@@ -108,6 +110,226 @@ class UKStatuteXmlContentStatus(StrEnum):
     AVAILABLE = "available"
 
 
+class UKStatuteLegalTreeStatus(StrEnum):
+    """Post-parse status of the legal-tree portion of a UK manifestation.
+
+    ``UKStatuteXmlContentStatus.AVAILABLE`` is deliberately only a transport
+    and XML-shape result.  A well-formed current manifestation can contain no
+    live provisions because the publisher has represented a whole-act repeal
+    (or another explicit lifecycle state).  Keeping that fact separate from
+    ``metadata_only`` prevents replay and comparison callers from treating a
+    typed empty legal state as either a parser failure or an ordinary empty
+    enacted base.
+    """
+
+    PARSED_NONEMPTY = "parsed_nonempty"
+    PARSED_EMPTY_TYPED_LEGAL_STATE = "parsed_empty_typed_legal_state"
+    METADATA_ONLY = "metadata_only"
+    SCHEMA_UNSUPPORTED = "schema_unsupported"
+    MALFORMED = "malformed"
+    WRONG_MANIFESTATION = "wrong_manifestation"
+    UNREADABLE = "unreadable"
+
+
+class UKSourceQualityTier(StrEnum):
+    """Evidence quality of one post-parse UK manifestation."""
+
+    STRUCTURED_XML = "structured_xml"
+    METADATA_ONLY = "metadata_only"
+    SCHEMA_UNSUPPORTED = "schema_unsupported"
+    MALFORMED = "malformed"
+    WRONG_MANIFESTATION = "wrong_manifestation"
+    SOURCE_UNAVAILABLE = "source_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceRootCounts:
+    """Root-partitioned structural counts from one parsed manifestation."""
+
+    body_structural: int = 0
+    body_live: int = 0
+    supplements_structural: int = 0
+    supplements_live: int = 0
+    other_structural: int = 0
+    other_live: int = 0
+
+    def __post_init__(self) -> None:
+        values = (
+            self.body_structural,
+            self.body_live,
+            self.supplements_structural,
+            self.supplements_live,
+            self.other_structural,
+            self.other_live,
+        )
+        if any(type(value) is not int for value in values):
+            raise TypeError("UK source root counts must be integers")
+        if any(value < 0 for value in values):
+            raise ValueError("UK source root counts must be non-negative")
+
+    @property
+    def structural(self) -> int:
+        return (
+            self.body_structural
+            + self.supplements_structural
+            + self.other_structural
+        )
+
+    @property
+    def live(self) -> int:
+        return self.body_live + self.supplements_live + self.other_live
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "body_structural": self.body_structural,
+            "body_live": self.body_live,
+            "supplements_structural": self.supplements_structural,
+            "supplements_live": self.supplements_live,
+            "other_structural": self.other_structural,
+            "other_live": self.other_live,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceManifestationFinding:
+    """Typed source/evidence finding; never a replay authorization."""
+
+    rule_id: str
+    blocking: bool
+    witness: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.rule_id) is not str or type(self.witness) is not str:
+            raise TypeError("source manifestation finding fields must be text")
+        if type(self.blocking) is not bool:
+            raise TypeError("source manifestation finding blocking must be bool")
+        if not self.rule_id.strip():
+            raise ValueError("source manifestation finding requires rule_id")
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceManifestationAssessment:
+    """Complete source-plane assessment for one requested manifestation.
+
+    The carrier is deliberately independent of ``IRStatute``.  It records
+    what was observed at acquisition/parse time and exposes a derived replay
+    base gate, but it contains no operation, target, or execution authority.
+    """
+
+    work_id: str
+    requested_manifestation: str
+    source_locator: str
+    retrieved_at: str
+    body_sha256: str
+    media_type: str
+    schema_identity: str
+    byte_status: UKStatuteXmlAcquisitionStatus
+    content_status: UKStatuteXmlContentStatus
+    legal_tree_status: UKStatuteLegalTreeStatus
+    root_counts: UKSourceRootCounts
+    source_quality_tier: UKSourceQualityTier
+    findings: tuple[UKSourceManifestationFinding, ...] = ()
+
+    def __post_init__(self) -> None:
+        text_fields = (
+            ("work_id", self.work_id),
+            ("requested_manifestation", self.requested_manifestation),
+            ("source_locator", self.source_locator),
+            ("retrieved_at", self.retrieved_at),
+            ("body_sha256", self.body_sha256),
+            ("media_type", self.media_type),
+            ("schema_identity", self.schema_identity),
+        )
+        for field_name, value in text_fields:
+            if type(value) is not str:
+                raise TypeError(f"source manifestation {field_name} must be text")
+        enum_fields = (
+            ("byte_status", self.byte_status, UKStatuteXmlAcquisitionStatus),
+            ("content_status", self.content_status, UKStatuteXmlContentStatus),
+            ("legal_tree_status", self.legal_tree_status, UKStatuteLegalTreeStatus),
+            ("source_quality_tier", self.source_quality_tier, UKSourceQualityTier),
+        )
+        for field_name, value, enum_type in enum_fields:
+            if type(value) is not enum_type:
+                raise TypeError(f"source manifestation {field_name} must be {enum_type.__name__}")
+        if type(self.root_counts) is not UKSourceRootCounts:
+            raise TypeError("source manifestation root_counts must be UKSourceRootCounts")
+        if type(self.findings) is not tuple or any(
+            type(finding) is not UKSourceManifestationFinding for finding in self.findings
+        ):
+            raise TypeError("source manifestation findings must be typed tuple")
+        required_text_fields = (
+            ("work_id", self.work_id),
+            ("requested_manifestation", self.requested_manifestation),
+            ("source_locator", self.source_locator),
+            ("media_type", self.media_type),
+        )
+        for field_name, value in required_text_fields:
+            if not value.strip():
+                raise ValueError(
+                    f"source manifestation assessment requires {field_name}"
+                )
+        if self.body_sha256 and (
+            len(self.body_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.body_sha256)
+        ):
+            raise ValueError("source manifestation body_sha256 must be lowercase SHA-256")
+
+    @property
+    def replay_base_admissible(self) -> bool:
+        """True only for a parsed nonempty legal tree."""
+
+        return self.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+
+    def replay_base_block_reason(self, *, require_nonempty: bool) -> str | None:
+        """Return the stable source-admission reason for this manifestation.
+
+        The assessment is the source-plane owner of the byte/content/legal-tree
+        decision.  Review and replay callers must consume this decision rather
+        than reconstructing it from a lossy ``xml_content_status`` or treating a
+        byte-present envelope as an ordinary empty statute.
+        """
+
+        if self.byte_status is not UKStatuteXmlAcquisitionStatus.AVAILABLE:
+            return f"{self.byte_status.value}:{self.legal_tree_status.value}"
+        if require_nonempty and not self.replay_base_admissible:
+            return f"enacted_base_not_replayable:{self.legal_tree_status.value}"
+        if self.legal_tree_status in {
+            UKStatuteLegalTreeStatus.METADATA_ONLY,
+            UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED,
+            UKStatuteLegalTreeStatus.MALFORMED,
+            UKStatuteLegalTreeStatus.WRONG_MANIFESTATION,
+            UKStatuteLegalTreeStatus.UNREADABLE,
+        }:
+            return f"oracle_manifestation_not_legal_tree:{self.legal_tree_status.value}"
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "work_id": self.work_id,
+            "requested_manifestation": self.requested_manifestation,
+            "source_locator": self.source_locator,
+            "retrieved_at": self.retrieved_at,
+            "body_sha256": self.body_sha256,
+            "media_type": self.media_type,
+            "schema_identity": self.schema_identity,
+            "byte_status": self.byte_status.value,
+            "content_status": self.content_status.value,
+            "legal_tree_status": self.legal_tree_status.value,
+            "root_counts": self.root_counts.to_dict(),
+            "source_quality_tier": self.source_quality_tier.value,
+            "replay_base_admissible": self.replay_base_admissible,
+            "findings": [
+                {
+                    "rule_id": finding.rule_id,
+                    "blocking": finding.blocking,
+                    "witness": finding.witness,
+                }
+                for finding in self.findings
+            ],
+        }
+
+
 class UKStatuteXmlAcquisitionStatus(StrEnum):
     """Admission state for a downloaded/cached act-level XML body."""
 
@@ -123,6 +345,14 @@ class UKStatuteXmlAcquisitionStatus(StrEnum):
 class UKSourceState:
     source_state_status: UKSourceStatus
     size: int
+
+    def __post_init__(self) -> None:
+        if type(self.source_state_status) is not UKSourceStatus:
+            raise TypeError("UK source state status must be UKSourceStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK source state size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK source state size must be non-negative")
 
     @property
     def available(self) -> bool:
@@ -141,6 +371,12 @@ class UKMultipleChoiceCandidate:
     href: str
     title: str
 
+    def __post_init__(self) -> None:
+        if type(self.href) is not str or type(self.title) is not str:
+            raise TypeError("UK multiple-choice candidate fields must be text")
+        if not self.href.strip():
+            raise ValueError("UK multiple-choice candidate requires href")
+
     def to_dict(self) -> dict[str, str]:
         return {"href": self.href, "title": self.title}
 
@@ -154,10 +390,53 @@ class UKStatuteXmlContentState:
     has_schedules: bool
     parse_error: str = ""
     multiple_choice_candidates: tuple[UKMultipleChoiceCandidate, ...] = ()
+    legal_tree_status: UKStatuteLegalTreeStatus = UKStatuteLegalTreeStatus.UNREADABLE
+    structural_node_count: int = 0
+    live_structural_node_count: int = 0
+    schema_identity: str = ""
+    root_counts: UKSourceRootCounts = UKSourceRootCounts()
+
+    def __post_init__(self) -> None:
+        if type(self.xml_content_status) is not UKStatuteXmlContentStatus:
+            raise TypeError("UK XML content status must be UKStatuteXmlContentStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK XML content size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK XML content size must be non-negative")
+        for field_name, value in (
+            ("number_of_provisions", self.number_of_provisions),
+            ("parse_error", self.parse_error),
+            ("schema_identity", self.schema_identity),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"UK XML content {field_name} must be text")
+        for field_name, value in (
+            ("has_body", self.has_body),
+            ("has_schedules", self.has_schedules),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"UK XML content {field_name} must be bool")
+        if type(self.multiple_choice_candidates) is not tuple or any(
+            type(candidate) is not UKMultipleChoiceCandidate
+            for candidate in self.multiple_choice_candidates
+        ):
+            raise TypeError("UK XML content candidates must be typed tuple")
+        if type(self.legal_tree_status) is not UKStatuteLegalTreeStatus:
+            raise TypeError("UK XML content legal tree status must be UKStatuteLegalTreeStatus")
+        for field_name, value in (
+            ("structural_node_count", self.structural_node_count),
+            ("live_structural_node_count", self.live_structural_node_count),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"UK XML content {field_name} must be an integer")
+            if value < 0:
+                raise ValueError(f"UK XML content {field_name} must be non-negative")
+        if type(self.root_counts) is not UKSourceRootCounts:
+            raise TypeError("UK XML content root_counts must be UKSourceRootCounts")
 
     @property
     def usable_as_replay_base(self) -> bool:
-        return self.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+        return self.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE and self.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
 
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -167,6 +446,11 @@ class UKStatuteXmlContentState:
             "has_body": self.has_body,
             "has_schedules": self.has_schedules,
             "usable_as_replay_base": self.usable_as_replay_base,
+            "legal_tree_status": self.legal_tree_status.value,
+            "structural_node_count": self.structural_node_count,
+            "live_structural_node_count": self.live_structural_node_count,
+            "schema_identity": self.schema_identity,
+            "root_counts": self.root_counts.to_dict(),
         }
         if self.parse_error:
             row["parse_error"] = self.parse_error
@@ -192,6 +476,22 @@ class UKStatuteXmlAcquisitionState:
     content_status: UKStatuteXmlContentStatus
     size: int
     parse_error: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.acquisition_status) is not UKStatuteXmlAcquisitionStatus:
+            raise TypeError(
+                "UK XML acquisition status must be UKStatuteXmlAcquisitionStatus"
+            )
+        if type(self.source_status) is not UKSourceStatus:
+            raise TypeError("UK XML source status must be UKSourceStatus")
+        if type(self.content_status) is not UKStatuteXmlContentStatus:
+            raise TypeError("UK XML content status must be UKStatuteXmlContentStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK XML acquisition size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK XML acquisition size must be non-negative")
+        if type(self.parse_error) is not str:
+            raise TypeError("UK XML acquisition parse_error must be text")
 
     @property
     def available(self) -> bool:
@@ -247,6 +547,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             number_of_provisions="",
             has_body=False,
             has_schedules=False,
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     if source_state.source_state_status is UKSourceStatus.TOO_SMALL:
         return UKStatuteXmlContentState(
@@ -255,6 +556,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             number_of_provisions="",
             has_body=False,
             has_schedules=False,
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     if source_state.source_state_status is UKSourceStatus.MULTIPLE_CHOICES:
         return UKStatuteXmlContentState(
@@ -264,6 +566,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             has_body=False,
             has_schedules=False,
             multiple_choice_candidates=extract_uk_multiple_choice_candidates(blob),
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     assert blob is not None
     try:
@@ -276,21 +579,48 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             has_body=False,
             has_schedules=False,
             parse_error=str(exc),
+            legal_tree_status=UKStatuteLegalTreeStatus.MALFORMED,
         )
     number_of_provisions = str(root.get("NumberOfProvisions") or "")
-    has_body, has_schedules = _uk_xml_body_schedule_flags(root)
+    has_body = _uk_xml_has_local_name(root, "Body")
+    has_schedules = _uk_xml_has_local_name(root, "Schedules") or _uk_xml_has_local_name(
+        root,
+        "Schedule",
+    )
+    schema_identity = _uk_schema_identity(root)
+    structural_node_count = 0
+    live_structural_node_count = 0
+    root_counts = UKSourceRootCounts()
     if _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     ):
         status = UKStatuteXmlContentStatus.METADATA_ONLY
+        legal_tree_status = UKStatuteLegalTreeStatus.METADATA_ONLY
     else:
         status = UKStatuteXmlContentStatus.AVAILABLE
+        structural_node_count, live_structural_node_count = _uk_legal_tree_counts(root)
+        root_counts = _uk_legal_tree_root_counts(root)
+        legal_tree_status = _classify_uk_legal_tree_status(
+            root,
+            has_body=has_body,
+            has_schedules=has_schedules,
+            structural_node_count=structural_node_count,
+            live_structural_node_count=live_structural_node_count,
+        )
+    if status is UKStatuteXmlContentStatus.METADATA_ONLY:
+        structural_node_count = 0
+        live_structural_node_count = 0
     return UKStatuteXmlContentState(
         xml_content_status=status,
         size=source_state.size,
         number_of_provisions=number_of_provisions,
         has_body=has_body,
         has_schedules=has_schedules,
+        legal_tree_status=legal_tree_status,
+        structural_node_count=structural_node_count,
+        live_structural_node_count=live_structural_node_count,
+        schema_identity=schema_identity,
+        root_counts=root_counts,
     )
 
 
@@ -338,6 +668,162 @@ def classify_uk_statute_xml_acquisition(
     )
 
 
+def assess_uk_source_manifestation(
+    *,
+    work_id: str,
+    requested_manifestation: str,
+    source_locator: str,
+    blob: bytes | None,
+    retrieved_at: str = "",
+    media_type: str = "application/xml",
+) -> UKSourceManifestationAssessment:
+    """Build one complete post-parse source manifestation assessment.
+
+    The content classifier is invoked exactly once here.  Acquisition status,
+    schema identity, root counts, and the typed finding are derived from that
+    same parsed observation; callers must not use this carrier as replay
+    authority.
+    """
+
+    source_state = classify_uk_source_blob(blob)
+    content_state = classify_uk_statute_xml_content(blob)
+    if source_state.source_state_status is UKSourceStatus.ABSENT:
+        byte_status = UKStatuteXmlAcquisitionStatus.ABSENT
+    elif source_state.source_state_status is UKSourceStatus.TOO_SMALL:
+        byte_status = UKStatuteXmlAcquisitionStatus.TOO_SMALL
+    elif source_state.source_state_status is UKSourceStatus.MULTIPLE_CHOICES:
+        byte_status = UKStatuteXmlAcquisitionStatus.MULTIPLE_CHOICES
+    elif blob is not None and not _is_uk_xml_source_shape(blob):
+        byte_status = UKStatuteXmlAcquisitionStatus.NON_XML
+    elif content_state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        byte_status = UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR
+    else:
+        byte_status = UKStatuteXmlAcquisitionStatus.AVAILABLE
+
+    manifestation_mismatch = (
+        byte_status is UKStatuteXmlAcquisitionStatus.AVAILABLE
+        and content_state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+        and _uk_manifestation_locator_mismatch(
+            requested_manifestation,
+            source_locator,
+        )
+    )
+    legal_tree_status = content_state.legal_tree_status
+    if manifestation_mismatch:
+        # The parsed tree may be perfectly well formed, but it is not the
+        # manifestation the caller asked for.  Keep that distinction in the
+        # source plane instead of allowing a latest/revised or PIT body to be
+        # mistaken for an enacted base (or vice versa).
+        legal_tree_status = UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+
+    if byte_status in {
+        UKStatuteXmlAcquisitionStatus.NON_XML,
+        UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR,
+    }:
+        quality = UKSourceQualityTier.MALFORMED
+        finding_rule = "uk_source_manifestation.malformed"
+        finding_blocking = True
+    elif byte_status is not UKStatuteXmlAcquisitionStatus.AVAILABLE:
+        quality = UKSourceQualityTier.SOURCE_UNAVAILABLE
+        finding_rule = "uk_source_manifestation.byte_admission_blocked"
+        finding_blocking = True
+    elif content_state.xml_content_status is UKStatuteXmlContentStatus.METADATA_ONLY:
+        quality = UKSourceQualityTier.METADATA_ONLY
+        finding_rule = "uk_source_manifestation.metadata_only"
+        finding_blocking = True
+    elif content_state.legal_tree_status is UKStatuteLegalTreeStatus.MALFORMED:
+        quality = UKSourceQualityTier.MALFORMED
+        finding_rule = "uk_source_manifestation.malformed"
+        finding_blocking = True
+    elif content_state.legal_tree_status is UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED:
+        quality = UKSourceQualityTier.SCHEMA_UNSUPPORTED
+        finding_rule = "uk_source_manifestation.schema_unsupported"
+        finding_blocking = True
+    elif manifestation_mismatch:
+        quality = UKSourceQualityTier.WRONG_MANIFESTATION
+        finding_rule = "uk_source_manifestation.wrong_manifestation"
+        finding_blocking = True
+    else:
+        quality = UKSourceQualityTier.STRUCTURED_XML
+        finding_rule = (
+            "uk_source_manifestation.typed_empty_legal_state"
+            if legal_tree_status
+            is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+            else "uk_source_manifestation.parsed_nonempty"
+        )
+        finding_blocking = False
+
+    body_sha256 = hashlib.sha256(blob).hexdigest() if blob is not None else ""
+    return UKSourceManifestationAssessment(
+        work_id=work_id,
+        requested_manifestation=requested_manifestation,
+        source_locator=source_locator,
+        retrieved_at=retrieved_at,
+        body_sha256=body_sha256,
+        media_type=media_type,
+        schema_identity=content_state.schema_identity,
+        byte_status=byte_status,
+        content_status=content_state.xml_content_status,
+        legal_tree_status=legal_tree_status,
+        root_counts=content_state.root_counts,
+        source_quality_tier=quality,
+        findings=(
+            UKSourceManifestationFinding(
+                rule_id=finding_rule,
+                blocking=finding_blocking,
+                witness=source_locator,
+            ),
+        ),
+    )
+
+
+def _uk_manifestation_locator_mismatch(
+    requested_manifestation: str,
+    source_locator: str,
+) -> bool:
+    """Return whether a recognizable UK XML locator contradicts its request.
+
+    This is a source-identity check, not a legal-state predicate.  It only
+    judges the canonical legislation.gov.uk-style ``.../data.xml`` paths (and
+    equivalent test locators); opaque storage locators remain unclassified
+    rather than being guessed.  The recognized requests are the three values
+    emitted by the structural-review loader: ``enacted``, ``latest_revised``,
+    and ``point_in_time:YYYY-MM-DD``.
+    """
+
+    requested = requested_manifestation.strip().lower()
+    path = urlsplit(source_locator).path.rstrip("/")
+    if not path.endswith("/data.xml"):
+        return False
+    segments = tuple(segment for segment in path.split("/") if segment)
+    if len(segments) < 2 or segments[-1] != "data.xml":
+        return False
+    manifestation_segment = segments[-2]
+
+    if requested == "enacted":
+        return manifestation_segment != "enacted"
+    if requested == "latest_revised":
+        return manifestation_segment == "enacted" or _is_iso_date_segment(
+            manifestation_segment
+        )
+    if requested.startswith("point_in_time:"):
+        expected = requested.removeprefix("point_in_time:")
+        if not _is_iso_date_segment(expected):
+            return True
+        return manifestation_segment != expected
+    return False
+
+
+def _is_iso_date_segment(value: str) -> bool:
+    """Recognize the canonical date segment without a surface regex guess."""
+
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return len(value) == 10
+
+
 def _uk_root_is_metadata_only(
     number_of_provisions: str, *, has_body: bool, has_schedules: bool
 ) -> bool:
@@ -349,8 +835,8 @@ def _uk_xml_body_schedule_flags(root: ET._Element) -> tuple[bool, bool]:
 
     has_body = False
     has_schedules = False
-    for el in root.iter():
-        tag = el.tag
+    for element in root.iter():
+        tag = element.tag
         if not isinstance(tag, str):
             continue
         local_name = tag.rsplit("}", 1)[-1]
@@ -361,6 +847,173 @@ def _uk_xml_body_schedule_flags(root: ET._Element) -> tuple[bool, bool]:
         if has_body and has_schedules:
             break
     return has_body, has_schedules
+
+
+_UK_LEGAL_TREE_TAGS = frozenset(
+    {
+        "Body",
+        "Schedules",
+        "Schedule",
+        "Part",
+        "Chapter",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "Pblock",
+        "P1group",
+        "Pgroup",
+        "Pparagraph",
+        "Psubparagraph",
+        "Pitem",
+        "Rule",
+        "Article",
+        "Regulation",
+        "Paragraph",
+        "Subparagraph",
+        "Table",
+        "ScheduleEntry",
+    }
+)
+_UK_INACTIVE_STATUS_VALUES = frozenset(
+    {"repealed", "revoked", "spent", "abandoned", "omitted"}
+)
+
+
+def _uk_schema_identity(root: ET._Element) -> str:
+    """Return the parsed root namespace/local-name identity."""
+
+    tag = root.tag
+    if not isinstance(tag, str):
+        return ""
+    if tag.startswith("{") and "}" in tag:
+        namespace, local_name = tag[1:].split("}", 1)
+        return f"{namespace}#{local_name}"
+    return tag
+
+
+def _uk_local_name(element: ET._Element) -> str:
+    tag = element.tag
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _uk_structural_element(element: ET._Element) -> bool:
+    return _uk_local_name(element) in _UK_LEGAL_TREE_TAGS
+
+
+def _uk_element_is_inactive(element: ET._Element) -> bool:
+    status = str(element.get("Status") or "").strip().lower()
+    return status in _UK_INACTIVE_STATUS_VALUES
+
+
+def _uk_legal_tree_counts(root: ET._Element) -> tuple[int, int]:
+    """Count source-addressable structural nodes and explicitly live nodes.
+
+    This is a source observation only.  It intentionally does not evaluate
+    commencement dates or invent a point-in-time slice; it only recognizes
+    publisher lifecycle markers that make a whole-act empty manifestation
+    distinguishable from a parser that produced no tree.
+    """
+
+    structural = 0
+    live = 0
+    for element in root.iter():
+        if not _uk_structural_element(element):
+            continue
+        if not (element.get("eId") or element.get("id")):
+            continue
+        structural += 1
+        if not _uk_element_is_inactive(element):
+            live += 1
+    return structural, live
+
+
+def _uk_legal_tree_root_counts(root: ET._Element) -> UKSourceRootCounts:
+    """Partition source-addressable nodes by body/supplements/other root."""
+
+    body_structural = body_live = 0
+    supplements_structural = supplements_live = 0
+    other_structural = other_live = 0
+    for element in root.iter():
+        if not _uk_structural_element(element):
+            continue
+        if not (element.get("eId") or element.get("id")):
+            continue
+        local_name = _uk_local_name(element)
+        root_kind = "other"
+        if local_name in {"Schedule", "Schedules"}:
+            root_kind = "supplements"
+        else:
+            for ancestor in element.iterancestors():
+                ancestor_name = _uk_local_name(ancestor)
+                if ancestor_name == "Body":
+                    root_kind = "body"
+                    break
+                if ancestor_name in {"Schedule", "Schedules"}:
+                    root_kind = "supplements"
+                    break
+        live = not _uk_element_is_inactive(element)
+        if root_kind == "body":
+            body_structural += 1
+            body_live += int(live)
+        elif root_kind == "supplements":
+            supplements_structural += 1
+            supplements_live += int(live)
+        else:
+            other_structural += 1
+            other_live += int(live)
+    return UKSourceRootCounts(
+        body_structural=body_structural,
+        body_live=body_live,
+        supplements_structural=supplements_structural,
+        supplements_live=supplements_live,
+        other_structural=other_structural,
+        other_live=other_live,
+    )
+
+
+def _uk_has_explicit_whole_act_lifecycle_marker(root: ET._Element) -> bool:
+    """Return whether a root/container explicitly marks the legal tree inactive."""
+
+    root_status = str(root.get("Status") or "").strip().lower()
+    if root_status in _UK_INACTIVE_STATUS_VALUES:
+        return True
+    if root.get("RestrictStartDate") or root.get("RestrictEndDate"):
+        # A restricted manifestation is not automatically empty.  It is a
+        # lifecycle witness only when the body/schedule container itself also
+        # carries an inactive status.
+        pass
+    for element in root.iter():
+        if _uk_local_name(element) not in {"Body", "Schedules", "Schedule"}:
+            continue
+        if _uk_element_is_inactive(element):
+            return True
+    return False
+
+
+def _classify_uk_legal_tree_status(
+    root: ET._Element,
+    *,
+    has_body: bool,
+    has_schedules: bool,
+    structural_node_count: int,
+    live_structural_node_count: int,
+) -> UKStatuteLegalTreeStatus:
+    if not has_body and not has_schedules:
+        return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    if structural_node_count == 0:
+        return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    if live_structural_node_count > 0:
+        return UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+    if _uk_has_explicit_whole_act_lifecycle_marker(root):
+        return UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
 
 
 def uk_root_is_metadata_only_stub(root: ET._Element) -> bool:

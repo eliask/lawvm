@@ -8,6 +8,7 @@ from typing import Any, Iterable, NamedTuple, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_container,
     _addr_leaf_kind,
@@ -1348,7 +1349,7 @@ def _uk_table_entry_relating_cells_text_selector(
         "replacement_text": replacement,
         "preimage_mode": "whole_cell_nonempty",
         "table_label": "",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "source_names_containing_target": source_names_containing_target,
     }
@@ -1453,7 +1454,7 @@ def _uk_table_entry_inline_text_selector(
                 "column_index": column_index,
                 "match_text": original_text,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     row_column_match = re.search(
@@ -1483,7 +1484,7 @@ def _uk_table_entry_inline_text_selector(
                 ),
                 "match_text": original_text,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
             }
@@ -1518,7 +1519,7 @@ def _uk_table_entry_inline_text_selector(
                 "relating_text": relating_text,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
             }
@@ -1550,7 +1551,7 @@ def _uk_table_entry_inline_text_selector(
                 "relating_text": relating_text,
                 "match_text": original_text,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
             }
@@ -1572,7 +1573,7 @@ def _uk_table_entry_inline_text_selector(
                 "relating_text": relating_text,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
             }
@@ -1611,7 +1612,7 @@ def _uk_table_entry_inline_text_selector(
                 "relating_text": relating_text,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
             }
@@ -1640,7 +1641,7 @@ def _uk_table_entry_inline_text_selector(
                 "entry_labels": entry_labels,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     deictic_entry_column_match = re.search(
@@ -1669,7 +1670,7 @@ def _uk_table_entry_inline_text_selector(
                 "entry_label": entry_label,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 **entry_context,
             }
@@ -1691,7 +1692,7 @@ def _uk_table_entry_inline_text_selector(
                 "entry_label": entry_label,
                 "column_index": column_index,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     entry_label_match = re.search(
@@ -1708,7 +1709,7 @@ def _uk_table_entry_inline_text_selector(
                 "entry_label": entry_label,
                 "match_text": original_text,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     match = re.search(
@@ -1732,7 +1733,7 @@ def _uk_table_entry_inline_text_selector(
         "entry_index": entry_index,
         "relating_text": relating_text,
         "table_label": table_match.group(1) if table_match is not None else "",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
     }
 
@@ -1797,7 +1798,7 @@ def _uk_table_column_entry_text_patch_claim(
                 "column_index": column_index,
                 "match_text": original,
                 "table_label": "",
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 "source_names_containing_target": source_names_containing_target,
                 "source_parent_id": source_parent_id,
@@ -1970,7 +1971,7 @@ def _uk_table_column_entry_omission_text_patch_claim(
         "match_text": entry_text,
         "match_scope": "full_cell",
         "table_label": "",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "source_names_containing_target": source_names_containing_target,
         "source_parent_id": source_parent_id,
@@ -2024,7 +2025,7 @@ def _uk_source_previous_table_column_entry_omission_text_patch_claim(
         "match_text": entry_text,
         "match_scope": "full_cell",
         "table_label": "",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "source_names_containing_target": source_names_containing_target,
         "source_parent_id": source_parent_id,
@@ -2155,7 +2156,7 @@ def _uk_source_parent_single_table_column_entry_omission_text_patch_claim(
             "match_text": entry_text,
             "match_scope": "full_cell",
             "table_label": "",
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target
             or parent_names_target,
@@ -2313,7 +2314,7 @@ def _uk_source_parent_table_entry_relating_substitution_text_patch_claim(
             "preimage_mode": "whole_cell_nonempty",
             "replacement_text": replacement,
             "table_label": "",
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target,
             "source_parent_id": resolved_parent_id,
@@ -2411,7 +2412,7 @@ def _uk_source_parent_table_column_entry_omission_text_patch_claim(
             "match_text": entry_text,
             "match_scope": "full_cell",
             "table_label": "",
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target or parent_names_target,
             "source_parent_id": resolved_parent_id,
@@ -2556,7 +2557,7 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
             "match_text": entry_text,
             "match_scope": "full_cell",
             "table_label": "",
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target or parent_names_target,
             "source_parent_id": resolved_parent_id,
@@ -2631,7 +2632,7 @@ def _uk_table_entry_text_patch_claim(
         "match_text": original,
         "replacement_text": replacement,
         "table_entry_action": "replace_entry_text",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "text_patch_original": original,
         "text_patch_replacement": replacement,
@@ -2769,7 +2770,7 @@ def _uk_table_target_column_text_patch_claim(
             "source_reference_group_text": reference_group.source_text,
             "source_reference_group_act": reference_group.act,
             "table_label": "",
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target,
             "source_parent_id": source_parent_id,
@@ -2783,7 +2784,7 @@ def _uk_table_target_column_text_patch_claim(
         "column_index": column_index,
         "match_text": original,
         "table_label": "",
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "source_names_containing_target": source_names_containing_target,
         "source_parent_id": source_parent_id,
@@ -3450,7 +3451,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_shape": "direct_table_end_row",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     deictic_subsection_end_match = re.search(
@@ -3525,7 +3526,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_deictic_source_id_witness": tuple(source_id_matches),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     deictic_previous_entry_insert = re.search(
@@ -3558,7 +3559,7 @@ def _uk_table_entry_row_insert_selector(
                     else {}
                 ),
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 **entry_context,
             }
@@ -3578,7 +3579,7 @@ def _uk_table_entry_row_insert_selector(
                 "anchor_entry_label": anchor_entry_label,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     row_number_insert_match = re.search(
@@ -3600,7 +3601,7 @@ def _uk_table_entry_row_insert_selector(
                 "row_number": row_number,
                 "source_payload_mode": "table_rows",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     entry_for_insert_match = re.search(
@@ -3664,7 +3665,7 @@ def _uk_table_entry_row_insert_selector(
                 ),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     entry_for_source_names_column = re.search(
@@ -3698,7 +3699,7 @@ def _uk_table_entry_row_insert_selector(
                 "inserted_text": inserted_text,
                 "source_payload_mode": "table_rows",
                 "source_names_table": False,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     if (
@@ -3723,7 +3724,7 @@ def _uk_table_entry_row_insert_selector(
                 "inserted_text": inserted_text,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     first_second_columns_insert_match = _UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE.search(
@@ -3751,7 +3752,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_construct_rule_id": UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     distinct_first_second_columns_insert_match = (
@@ -3803,7 +3804,7 @@ def _uk_table_entry_row_insert_selector(
                 ),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     prior_inserted_words_match = re.search(
@@ -3846,7 +3847,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 **source_context,
             }
@@ -3879,7 +3880,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_construct_rule_id": UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     each_column_anchor_insert_match = re.search(
@@ -3911,7 +3912,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_construct_rule_id": UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     entry_in_column_relating_insert_match = re.search(
@@ -3948,7 +3949,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 **(
                     {
@@ -3980,7 +3981,7 @@ def _uk_table_entry_row_insert_selector(
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_payload_mode": "table_rows",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     column_entry_insert_match = re.search(
@@ -4013,7 +4014,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     column_relating_entry_insert_match = re.search(
@@ -4052,7 +4053,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     column_passive_entry_insert_match = re.search(
@@ -4091,7 +4092,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     distributed_column_entry_insert_match = re.search(
@@ -4130,7 +4131,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     distributed_column_words_insert_match = re.search(
@@ -4169,7 +4170,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     leading_column_end_entry_insert_match = re.search(
@@ -4204,7 +4205,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_shape": "leading_column_end_direct_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     column_end_entry_insert_match = re.search(
@@ -4300,7 +4301,7 @@ def _uk_table_entry_row_insert_selector(
                 ),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
                 **(
                     {
@@ -4347,7 +4348,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     each_column_final_entry_insert_match = re.search(
@@ -4374,7 +4375,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_payload_mode": "each_column_entry_text",
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     each_column_final_words_insert_match = _UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RE.search(
@@ -4398,7 +4399,7 @@ def _uk_table_entry_row_insert_selector(
                 "source_construct_rule_id": UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     if implicit_subsection_entry_group is not None and not source_names_table:
@@ -4413,7 +4414,7 @@ def _uk_table_entry_row_insert_selector(
                 "inserted_text": inserted_text,
                 "source_payload_mode": "table_rows",
                 "source_names_table": False,
-                "original_target": str(target),
+                "original_target": legal_address_identity_token(target),
                 "target_ref": target_ref,
             }
     match = re.search(
@@ -4450,7 +4451,7 @@ def _uk_table_entry_row_insert_selector(
             "inserted_text": inserted_text,
             "table_label": table_match.group(1) if table_match is not None else "",
             "source_names_table": source_names_table,
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
         }
     relating_match = re.search(
@@ -4476,7 +4477,7 @@ def _uk_table_entry_row_insert_selector(
         "inserted_text": inserted_text,
         "table_label": table_match.group(1) if table_match is not None else "",
         "source_names_table": source_names_table,
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
     }
 
@@ -4633,7 +4634,7 @@ def _uk_table_entry_row_replace_selector(
             "source_column_preservation_rule_id": (
                 UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID
             ),
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": target_ref,
         }
     match = re.search(
@@ -4658,7 +4659,7 @@ def _uk_table_entry_row_replace_selector(
         "relating_texts": relating_texts,
         "source_payload_mode": "table_rows",
         "source_names_table": "table" in text.lower(),
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "target_ref": target_ref,
     }
 
@@ -4702,7 +4703,7 @@ def _uk_table_column_text_patch_selector(
         "column_index": column_index,
         "match_text": match_text,
         "target_ref": target_ref,
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
     }
 
 
@@ -4818,7 +4819,7 @@ def _uk_broad_table_entry_instruction(
         inserted_table_rows = _inserted_table_payload_rows(extracted_el)
     return {
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "entry_shape": entry_shape,
         "inserted_table_rows": inserted_table_rows,
         "source_action": (
@@ -4869,7 +4870,7 @@ def _uk_embedded_table_payload_structural_substitution(
         return None
     return {
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "source_action": f"{target_kind}_substitution",
     }
 
@@ -4911,7 +4912,7 @@ def _uk_embedded_table_payload_structural_insertion(
         return None
     return {
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "source_action": "structural_insertion",
         "target_kind": target_kind,
     }
@@ -4963,7 +4964,7 @@ def _uk_schedule_table_end_rows_selector(
     return {
         "rule_id": UK_SCHEDULE_TABLE_END_ROWS_RULE_ID,
         "direction": "end",
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "target_ref": target_ref,
         "source_phrase": "at the end of schedule",
     }
@@ -5002,10 +5003,12 @@ def _source_root_element_by_id(
     extracted_id = str(extracted_el.get("id") or "")
     if not extracted_id:
         return extracted_el
-    # Reuse the duplicate-preserving source-owned index, but retain the old
-    # exact-``id`` predicate: an ``eId``-only element is not a match here, and
-    # duplicate exact IDs still resolve in document order.  This is source
-    # lookup only; the typed selector below remains authoritative.
+    # The extraction walk already builds duplicate-preserving raw ``id``/``eId``
+    # buckets for this root.  Reuse that evidence index, but retain the old
+    # exact-``id`` predicate: an ``eId``-only element is not a match for this
+    # helper, and duplicate exact IDs still resolve in document order.  This is
+    # source lookup only; target resolution and replay authorization remain in
+    # the typed selector below.
     for candidate in _source_elements_by_id(source_root).get(extracted_id, ()):
         if str(candidate.get("id") or "") == extracted_id:
             return candidate
@@ -5479,5 +5482,5 @@ def _uk_table_column_insert_selector(
         "source_payload_mode": "single_column_table",
         "payload_row_count": len(payload_rows),
         "target_ref": target_ref,
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
     }

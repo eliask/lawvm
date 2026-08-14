@@ -47,6 +47,7 @@ from enum import StrEnum
 from typing import Literal, Optional, Protocol, Union
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.insert_order import InsertOrder
 # Re-export OccupancyClass for the long-standing canonical-intent import path;
 # the type owner is core.occupancy alongside OccupancyPolicy.
 from lawvm.core.occupancy import OccupancyClass, OccupancyPolicy  # noqa: F401
@@ -72,24 +73,6 @@ class CoverageMode(StrEnum):
     """
     EXACT = "exact"
     PRESERVE_UNSPECIFIED_WITHIN_TARGET = "preserve_unspecified_within_target"
-
-
-class InsertOrder(StrEnum):
-    """Where a new node is placed among its siblings.
-
-    SORTED_FAMILY
-        Insert in canonical label order within the sibling family (e.g. 14a
-        sorts between 14 and 14b).
-
-    BEFORE_ANCHOR
-        Insert immediately before the anchor node specified on the Insert intent.
-
-    AFTER_ANCHOR
-        Insert immediately after the anchor node specified on the Insert intent.
-    """
-    SORTED_FAMILY = "sorted_family"
-    BEFORE_ANCHOR = "before_anchor"
-    AFTER_ANCHOR = "after_anchor"
 
 
 class PlaceholderPolicy(StrEnum):
@@ -513,6 +496,8 @@ def _projection_unsupported_riders(
         )
     if operation.text_split is not None:
         yield "text_split_present", "text split is not represented"
+    if operation.range_migration is not None:
+        yield "range_migration_present", "range migration is not represented"
     if operation.execution_authorization is not None:
         yield "execution_authorization_present", (
             "execution authorization is not represented by the neutral projection"

@@ -120,6 +120,40 @@ def test_clean_landed_write_carries_positive_results_not_silence() -> None:
     assert account.coverage_delta is applied.coverage_delta
 
 
+def test_landed_path_projection_cannot_escape_observed_region() -> None:
+    payload = IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="new three")
+    operation = LegalOperation(
+        op_id="insert-3",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"), ("subsection", "3"))),
+        payload=payload,
+    )
+
+    def _insert_child(before: IRNode, _op: LegalOperation) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=tree_ops.insert_sorted(before, (("section", "1"),), payload),
+            applied=True,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="receipt_landed_path_projection_outside_observed_region",
+    ):
+        apply_op(
+            _body(),
+            operation,
+            provenance=None,
+            profile=ApplyProfile(
+                jurisdiction="syn",
+                materializer=_insert_child,
+                boundary_mode="off",
+                receipt_landed_path_resolver=lambda _op, _paths: (("section", "999"),),
+                receipt_landed_path_rule_id="syn_projection",
+            ),
+        )
+
+
 def test_sibling_escape_is_typed_as_violated_even_in_observe_only_mode() -> None:
     def _escape(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
         target = _replace_target(before, op).new_state

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from lawvm.contracts import WireValue
 from lawvm.core.frozen_values import FrozenDict, _freeze_value, _jsonable_value
+from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import OperationSource
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     # class (the ``provenance.MigrationEvent`` precedent for the same cycle).
     from lawvm.core.execution_authorization import ExecutionAuthorization
     from lawvm.core.parse_witness import ParseWitness
+    from lawvm.core.range_migration import RangeMigrationSpec
 
 
 PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
@@ -554,6 +556,18 @@ class LegalOperation:
     # evidence carrier only: core stores and validates its neutral shape but
     # never interprets the value or treats it as replay authority.
     parameter_update: Optional[ParameterUpdateSpec] = None
+    # Typed sibling placement for INSERT.  This is deliberately optional for
+    # compatibility with existing frontends whose sorted-family insertion is
+    # resolved by their own lowering; a frontend that supplies an anchor must
+    # carry the source-proven placement explicitly so replay cannot infer
+    # before/after from raw prose or list order.
+    insert_order: Optional[InsertOrder] = None
+    # A core-owned atomic same-parent relabel set carried by a RENUMBER
+    # operation.  Frontends mint this only after their source-language range
+    # proof; core validates/stores the typed carrier and never derives it from
+    # raw text.  It follows existing optional riders so positional legacy
+    # constructors retain their pre-range field order.
+    range_migration: Optional["RangeMigrationSpec"] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, StructuralAction):
@@ -585,6 +599,14 @@ class LegalOperation:
             raise TypeError(
                 "LegalOperation.text_split must be a TextSplitSpec when provided"
             )
+        if self.range_migration is not None:
+            from lawvm.core.range_migration import RangeMigrationSpec as _RangeMigrationSpec
+
+            if not isinstance(self.range_migration, _RangeMigrationSpec):
+                raise TypeError(
+                    "LegalOperation.range_migration must be a RangeMigrationSpec "
+                    "when provided"
+                )
         if self.parameter_update is not None and not isinstance(
             self.parameter_update, ParameterUpdateSpec
         ):
@@ -592,10 +614,36 @@ class LegalOperation:
                 "LegalOperation.parameter_update must be a ParameterUpdateSpec "
                 "when provided"
             )
+        if self.insert_order is not None and type(self.insert_order) is not InsertOrder:
+            raise TypeError(
+                "LegalOperation.insert_order must be exactly InsertOrder or None"
+            )
+        if self.insert_order is not None and self.action is not StructuralAction.INSERT:
+            raise ValueError(
+                "LegalOperation.insert_order is only valid for insert operations"
+            )
         if self.text_split is not None and self.action is not StructuralAction.RENUMBER:
             raise ValueError(
                 "LegalOperation.text_split is only valid for renumber operations"
             )
+        if self.range_migration is not None and self.action is not StructuralAction.RENUMBER:
+            raise ValueError(
+                "LegalOperation.range_migration is only valid for renumber operations"
+            )
+        if self.range_migration is not None:
+            if self.destination is None:
+                raise ValueError(
+                    "range migration operations require a first destination address"
+                )
+            first = self.range_migration.steps[0]
+            if self.target != first.source or self.destination != first.destination:
+                raise ValueError(
+                    "range migration operation target/destination must match its first step"
+                )
+            if self.text_split is not None:
+                raise ValueError(
+                    "range migration and text_split are mutually exclusive"
+                )
         if self.anchor is not None and self.action is not StructuralAction.INSERT:
             raise ValueError(f"LegalOperation anchor is only valid for insert; got action={self.action!r}")
         if self.destination is not None and self.action not in {

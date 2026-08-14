@@ -67,6 +67,23 @@ class UKAcquirePlan:
     effects_base_url: str
     effects_stale: bool
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("statute_id", self.statute_id),
+            ("enacted_url", self.enacted_url),
+            ("current_url", self.current_url),
+            ("effects_base_url", self.effects_base_url),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"acquisition plan {field_name} must be non-empty text")
+        for field_name, value in (
+            ("enacted_already_cached", self.enacted_already_cached),
+            ("current_stale", self.current_stale),
+            ("effects_stale", self.effects_stale),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"acquisition plan {field_name} must be bool")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "statute_id": self.statute_id,
@@ -109,6 +126,37 @@ class UKAcquireReport:
     affecting_errors: int = 0
     affecting_events: list[dict[str, Any]] = field(default_factory=list)
     multiple_choice_candidate_sources_fetched: int = 0
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("acquisition report statute_id must be non-empty text")
+        for field_name in (
+            "enacted_fetched",
+            "enacted_already_cached",
+            "current_fetched",
+            "current_already_cached",
+            "effects_already_cached",
+        ):
+            if type(getattr(self, field_name)) is not bool:
+                raise TypeError(f"acquisition report {field_name} must be bool")
+        for field_name in (
+            "effects_pages_fetched",
+            "affecting_fetched",
+            "affecting_cached",
+            "affecting_errors",
+            "multiple_choice_candidate_sources_fetched",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"acquisition report {field_name} must be non-negative int")
+        for field_name in ("enacted_error", "current_error", "effects_error"):
+            value = getattr(self, field_name)
+            if value is not None and type(value) is not str:
+                raise TypeError(f"acquisition report {field_name} must be text or None")
+        if type(self.affecting_events) is not list:
+            raise TypeError("acquisition report affecting_events must be a list")
+        if any(type(event) is not dict for event in self.affecting_events):
+            raise TypeError("acquisition report affecting_events must contain dict values")
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {

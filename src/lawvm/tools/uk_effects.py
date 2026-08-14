@@ -637,6 +637,7 @@ def summarize_uk_effect(
     )
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=extracted_tag or "",
         extracted_text=extracted_text,

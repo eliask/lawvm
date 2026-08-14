@@ -1089,6 +1089,10 @@ _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
         "Chain-replay refusal: the op's effective date falls after the latest archived version of the work "
         "(beyond the verified consolidation window) — replay refuses rather than extrapolating."
     ),
+    "nz_chain_replay_archived_base_version_unavailable": (
+        "Chain-replay refusal: no archived base version was available for the operation's proof window; "
+        "the op remains a typed skip rather than replaying against an invented or empty base tree."
+    ),
     "nz_chain_replay_insert_def_term_case_fold_collision_recognized": (
         "Family-D (def-term case-fold collision) -- chain-replay recognised that "
         "an INSERT op's ``def-para:<term>`` leaf targets the SAME def-term as an "
@@ -1294,11 +1298,6 @@ _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
         "version-detail payload via the Legislation API v0 — surfaced as a variant of the "
         "nz_api_v0_version_detail source-lane tag with the `_http_error` suffix, distinguishing the "
         "fetcher-failure lane from the source-lane-flavour lane (§1.10)."
-    ),
-    "nz_chain_replay_archived_base_version_unavailable": (
-        "A chain-replay step whose required archived base version is unavailable is a typed "
-        "non-authorizing residual; replay withholds the step rather than reconstructing a base "
-        "from an unproved current surface."
     ),
 }
 

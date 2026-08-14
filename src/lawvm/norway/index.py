@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Optional, cast
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.norway.grafter import iter_no_document_change_ops, lovdata_amendment_filename_to_id
 from lawvm.norway.sources import (
@@ -459,7 +460,7 @@ def _no_index_parser_adjudication_diagnostic(
     rule_id = str(detail.get("rule_id") or adjudication.kind)
     phase = str(detail.get("phase") or "parse")
     family = str(detail.get("family") or "source_pathology")
-    diagnostic = diagnostic_detail(
+    diagnostic = dict(diagnostic_detail(
         rule_id=rule_id,
         family=family,
         phase=phase,
@@ -473,8 +474,8 @@ def _no_index_parser_adjudication_diagnostic(
         locator=artifact.locator,
         archive=artifact.source_name,
         member_name=artifact.member_name,
-    )
-    diagnostic["detail"] = detail
+    ))
+    diagnostic["detail"] = freeze_mapping(detail)
     return diagnostic
 
 

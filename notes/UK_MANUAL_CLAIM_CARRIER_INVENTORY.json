@@ -1,0 +1,486 @@
+{
+  "carrier_count": 15,
+  "carriers": [
+    {
+      "authority_kind": "evidence_finding_only",
+      "claim_kinds": [
+        "application_overlay"
+      ],
+      "class_name": "ApplicationOverlayClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "affected_target",
+        "overlay_kind",
+        "scope_kind",
+        "applying_instrument_id",
+        "source_snippet",
+        "scope_predicate",
+        "applying_provision_ref",
+        "temporal_window",
+        "deictic_applying_provision",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/application_overlay_claim.py",
+      "review_reason": "Application overlays retain scope evidence and never mutate base text.",
+      "site_id": "src/lawvm/uk_legislation/application_overlay_claim.py::ApplicationOverlayClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "affected_target",
+        "applying_provision_ref",
+        "deictic_applying_provision"
+      ]
+    },
+    {
+      "authority_kind": "typed_target_insert_or_evidence",
+      "claim_kinds": [
+        "appropriate_place_definition_entry",
+        "appropriate_place_index_entry",
+        "appropriate_place_insert"
+      ],
+      "class_name": "AppropriatePlaceInsertClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "target_list_eid",
+        "entry_label",
+        "entry_text",
+        "source_snippet",
+        "position_kind",
+        "preceding_sibling_eid",
+        "following_sibling_eid",
+        "alphabetical_index",
+        "alphabetical_index_raw",
+        "container_kind",
+        "relating_column_index",
+        "claimant",
+        "claim_status",
+        "relating_column_index_raw",
+        "table_rows",
+        "target_address"
+      ],
+      "path": "src/lawvm/uk_legislation/appropriate_place_claim.py",
+      "review_reason": "Generic placement remains evidence-only; local-list/table carriers require a typed address.",
+      "site_id": "src/lawvm/uk_legislation/appropriate_place_claim.py::AppropriatePlaceInsertClaim",
+      "target_boundary": "typed_address_when_replayable",
+      "target_fields": [
+        "target_address",
+        "target_list_eid",
+        "preceding_sibling_eid",
+        "following_sibling_eid",
+        "container_kind"
+      ]
+    },
+    {
+      "authority_kind": "effect_selection",
+      "claim_kinds": [
+        "conditional_temporal_repeal",
+        "contingent_commencement"
+      ],
+      "class_name": "ContingentCommencementClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "trigger_id",
+        "deadline_date",
+        "source_snippet",
+        "resolution",
+        "repeal_fires_on",
+        "witness_si_id",
+        "commenced_by_date",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/contingent_commencement_claim.py",
+      "review_reason": "The claim selects a temporal effect branch and never supplies a tree target.",
+      "site_id": "src/lawvm/uk_legislation/contingent_commencement_claim.py::ContingentCommencementClaim",
+      "target_boundary": "none",
+      "target_fields": []
+    },
+    {
+      "authority_kind": "evidence_finding_only",
+      "claim_kinds": [
+        "deixis_in_application"
+      ],
+      "class_name": "DeixisInApplicationClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "affected_target",
+        "applying_instrument_id",
+        "deictic_provision_ref",
+        "deictic_surface",
+        "source_snippet",
+        "resolved_provision_eid",
+        "resolution_basis",
+        "inserting_instrument_id",
+        "inserting_amendment_ref",
+        "inserting_program_snippet",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/deixis_application_claim.py",
+      "review_reason": "Deixis resolution is a non-replayable finding; the application overlay remains separate.",
+      "site_id": "src/lawvm/uk_legislation/deixis_application_claim.py::DeixisInApplicationClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "affected_target",
+        "deictic_provision_ref",
+        "resolved_provision_eid"
+      ]
+    },
+    {
+      "authority_kind": "effect_builder",
+      "claim_kinds": [
+        "historical_source_chain_insertion"
+      ],
+      "class_name": "HistoricalSourceChainInsertionClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "source_statute_id",
+        "source_provision",
+        "effect_type",
+        "affected_provisions",
+        "effective_date",
+        "source_snippet",
+        "commencement_snippet",
+        "source_sha256",
+        "rationale",
+        "claimant",
+        "claim_status",
+        "commencement_source_statute_id",
+        "commencement_source_provision",
+        "commencement_source_snippet",
+        "commencement_source_sha256"
+      ],
+      "path": "src/lawvm/uk_legislation/historical_source_chain_claim.py",
+      "review_reason": "Historical source bytes and affected references are parsed and witnessed before effect construction.",
+      "site_id": "src/lawvm/uk_legislation/historical_source_chain_claim.py::HistoricalSourceChainInsertionClaim",
+      "target_boundary": "parsed_at_gate",
+      "target_fields": [
+        "source_provision",
+        "affected_provisions",
+        "commencement_source_provision"
+      ]
+    },
+    {
+      "authority_kind": "effect_builder",
+      "claim_kinds": [
+        "historical_source_chain_substitution"
+      ],
+      "class_name": "HistoricalSourceChainSubstitutionClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "source_statute_id",
+        "source_provision",
+        "effect_type",
+        "affected_provisions",
+        "effective_date",
+        "source_snippet",
+        "commencement_snippet",
+        "source_sha256",
+        "payload_provision",
+        "rationale",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/historical_source_chain_substitution_claim.py",
+      "review_reason": "Historical substitution claims build a source-witnessed effect only after typed target parsing.",
+      "site_id": "src/lawvm/uk_legislation/historical_source_chain_substitution_claim.py::HistoricalSourceChainSubstitutionClaim",
+      "target_boundary": "parsed_at_gate",
+      "target_fields": [
+        "source_provision",
+        "affected_provisions",
+        "payload_provision"
+      ]
+    },
+    {
+      "authority_kind": "effect_builder",
+      "claim_kinds": [
+        "historical_table_chain_substitution"
+      ],
+      "class_name": "HistoricalTableChainSubstitutionClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "source_statute_id",
+        "source_provision",
+        "effect_type",
+        "affected_provisions",
+        "effective_date",
+        "source_snippet",
+        "commencement_snippet",
+        "source_sha256",
+        "commencement_source_statute_id",
+        "commencement_source_provision",
+        "commencement_source_snippet",
+        "commencement_source_sha256",
+        "rationale",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/historical_table_chain_claim.py",
+      "review_reason": "Historical table-chain targets are parsed at the effect gate and retain source/commencement proof.",
+      "site_id": "src/lawvm/uk_legislation/historical_table_chain_claim.py::HistoricalTableChainSubstitutionClaim",
+      "target_boundary": "parsed_at_gate",
+      "target_fields": [
+        "source_provision",
+        "affected_provisions",
+        "commencement_source_provision"
+      ]
+    },
+    {
+      "authority_kind": "effect_builder",
+      "claim_kinds": [
+        "historical_table_effect"
+      ],
+      "class_name": "HistoricalTableEffectClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "source_statute_id",
+        "source_provision",
+        "effect_type",
+        "affected_provisions",
+        "effective_date",
+        "source_snippet",
+        "commencement_snippet",
+        "source_sha256",
+        "rationale",
+        "claimant",
+        "claim_status",
+        "source_table_column_recovery_rule_id",
+        "source_table_column_recovery"
+      ],
+      "path": "src/lawvm/uk_legislation/historical_table_effect_claim.py",
+      "review_reason": "Historical table effects carry source table geometry and parse affected provisions before lowering.",
+      "site_id": "src/lawvm/uk_legislation/historical_table_effect_claim.py::HistoricalTableEffectClaim",
+      "target_boundary": "parsed_at_gate",
+      "target_fields": [
+        "source_provision",
+        "affected_provisions"
+      ]
+    },
+    {
+      "authority_kind": "effect_builder",
+      "claim_kinds": [
+        "historical_text_effect"
+      ],
+      "class_name": "HistoricalTextEffectClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "source_statute_id",
+        "source_provision",
+        "effect_type",
+        "affected_provisions",
+        "effective_date",
+        "source_snippet",
+        "commencement_snippet",
+        "source_sha256",
+        "inserted_text",
+        "rationale",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/historical_text_effect_claim.py",
+      "review_reason": "Historical text effects parse one owned affected reference before building the typed effect.",
+      "site_id": "src/lawvm/uk_legislation/historical_text_effect_claim.py::HistoricalTextEffectClaim",
+      "target_boundary": "parsed_at_gate",
+      "target_fields": [
+        "source_provision",
+        "affected_provisions"
+      ]
+    },
+    {
+      "authority_kind": "proof_only",
+      "claim_kinds": [
+        "oracle_suspect_feed_repeal"
+      ],
+      "class_name": "OracleSuspectClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "suspect_eids",
+        "affected_target",
+        "rationale",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/oracle_suspect_claim.py",
+      "review_reason": "Oracle-suspect claims classify comparison evidence and cannot rewrite replay state.",
+      "site_id": "src/lawvm/uk_legislation/oracle_suspect_claim.py::OracleSuspectClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "suspect_eids",
+        "affected_target"
+      ]
+    },
+    {
+      "authority_kind": "proof_only",
+      "claim_kinds": [
+        "oracle_suspect_feed_repeal"
+      ],
+      "class_name": "OracleSuspectProofClaim",
+      "fields": [
+        "claim_id",
+        "statute_id",
+        "subject",
+        "effect_id",
+        "source_occurrence_id",
+        "source_account_root",
+        "source_manifestation_digest",
+        "coordinate_digest",
+        "keeper_manifestation_digest",
+        "keeper_status_source_ref",
+        "keeper_annotation_status",
+        "keeper_effect_status",
+        "receipt_op_ids",
+        "mutation_event_ids",
+        "claimant"
+      ],
+      "path": "src/lawvm/uk_legislation/oracle_suspect_claim.py",
+      "review_reason": "The proof claim joins exact subject/account/coordinate/receipt evidence only.",
+      "site_id": "src/lawvm/uk_legislation/oracle_suspect_claim.py::OracleSuspectProofClaim",
+      "target_boundary": "none",
+      "target_fields": []
+    },
+    {
+      "authority_kind": "evidence_finding_only",
+      "claim_kinds": [
+        "range_to_container_resolution"
+      ],
+      "class_name": "RangeToContainerClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "container_eid",
+        "range_start_label",
+        "range_end_label",
+        "source_snippet",
+        "resolved_member_eids",
+        "resolution_basis",
+        "renumbering_program_id",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/range_to_container_claim.py",
+      "review_reason": "Range expansion remains a non-replayable ordered-member finding.",
+      "site_id": "src/lawvm/uk_legislation/range_to_container_claim.py::RangeToContainerClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "container_eid",
+        "resolved_member_eids"
+      ]
+    },
+    {
+      "authority_kind": "ordering_selection",
+      "claim_kinds": [
+        "same_moment_precedence"
+      ],
+      "class_name": "SameMomentPrecedenceClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "effective_date",
+        "affected_target",
+        "conflicting_affecting_acts",
+        "winner_affecting_act_id",
+        "basis",
+        "statute_id",
+        "winner_effect_id",
+        "basis_note",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/same_moment_precedence_claim.py",
+      "review_reason": "Precedence claims select only an exact detected conflict; input order never supplies precedence.",
+      "site_id": "src/lawvm/uk_legislation/same_moment_precedence_claim.py::SameMomentPrecedenceClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "affected_target"
+      ]
+    },
+    {
+      "authority_kind": "evidence_finding_only",
+      "claim_kinds": [
+        "savings_scoped_omission"
+      ],
+      "class_name": "SavingsScopedOmissionClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "affected_target",
+        "omitted_text",
+        "omission_anchor",
+        "saving_basis",
+        "saving_scope",
+        "saving_snippet",
+        "source_snippet",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/savings_omission_claim.py",
+      "review_reason": "Savings-scoped omission claims preserve applicability evidence and do not mutate base text.",
+      "site_id": "src/lawvm/uk_legislation/savings_omission_claim.py::SavingsScopedOmissionClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "affected_target"
+      ]
+    },
+    {
+      "authority_kind": "evidence_finding_only",
+      "claim_kinds": [
+        "source_feed_target_reconciliation"
+      ],
+      "class_name": "SourceFeedReconciliationClaim",
+      "fields": [
+        "claim_id",
+        "claim_kind",
+        "statute_id",
+        "effect_id",
+        "effect_type",
+        "source_named_target",
+        "feed_named_target",
+        "resolved_target_eid",
+        "reconciliation_basis",
+        "source_snippet",
+        "rationale",
+        "claimant",
+        "claim_status"
+      ],
+      "path": "src/lawvm/uk_legislation/source_feed_reconciliation_claim.py",
+      "review_reason": "Source/feed reconciliation emits a typed finding; a resolved EID is never replay authority by itself.",
+      "site_id": "src/lawvm/uk_legislation/source_feed_reconciliation_claim.py::SourceFeedReconciliationClaim",
+      "target_boundary": "validated_text_witness",
+      "target_fields": [
+        "source_named_target",
+        "feed_named_target",
+        "resolved_target_eid"
+      ]
+    }
+  ],
+  "schema": "lawvm.uk_manual_claim_carrier_inventory.v1"
+}

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from lxml import etree
 from types import SimpleNamespace
 import warnings
-from typing import Any, Literal, cast
+from typing import Any, Callable, Literal, cast
 
 import pytest
 
@@ -7489,7 +7489,9 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
             return source_bytes
 
     seen: list[bytes | None] = []
-    original_from_tree = AmendmentSourceModel.from_tree
+    original_from_tree = cast(
+        Callable[..., AmendmentSourceModel], AmendmentSourceModel.from_tree
+    )
 
     from lawvm.core.expression_account import LanguageTag
     from lawvm.finland.source_model import SourceMetadataSeed

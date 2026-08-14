@@ -1,0 +1,4601 @@
+"""Single-pass, typed recognizer for the first Polish amendment families.
+
+The recognizer uses bounded module-scope regexes only as lexical prefilters and
+then constructs explicit target/payload carriers.  An unrecognised or
+ambiguous clause becomes a residual with its source text; it is never silently
+discarded and never lowered from a late raw-text fallback.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from typing import Iterable, Optional, Sequence
+
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.poland.amendment_ast import (
+    PLAmendmentInstruction,
+    PLAmendmentParseResult,
+    PLAmendmentProgram,
+    PLCompoundMember,
+    PLCompoundOperation,
+    PLInstructionKind,
+    PLParserDisposition,
+    PLParserResidual,
+    PLScopeConfidence,
+    PLSourceClause,
+    PLSourceSpan,
+    PLTargetKind,
+    PLTargetCitationBoundary,
+    PLTargetListMember,
+    PLTargetRef,
+    PLTextEdit,
+    PLTextPayload,
+)
+from lawvm.poland.drafting_rules import PLDraftingPolicy, PLDraftingPolicyId
+
+
+POLAND_AMENDMENT_PARSER_SCHEMA = "lawvm.poland.amendment_parser.v1"
+
+# These patterns only answer "could this clause belong to a known family?".
+# Captures are validated by the typed scanners below before an instruction is
+# admitted.  Quantifiers are bounded as required by the regex safety contract.
+_FAMILY_PREFILTER_RE = compile_classifier_regex(
+    r"(?:otrzym(?:uje|ują)\s+brzmienie|dodaje\s+si[eę]|uchyla\s+si[eę]|"
+    r"skre[sś]la\s+si[eę]|zast[eę]puje\s+si[eę]|wstawia\s+si[eę]|"
+    r"oznacza\s+si[eę])",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.family_prefilter",
+)
+_TARGET_TOKEN_RE = compile_classifier_regex(
+    # The corpus uses both abbreviated and full-form target nouns.  Keep the
+    # lexical variants in the one canonical target scanner; downstream
+    # productions still validate level/order/parent scope before admission.
+    r"(?P<marker>art(?:yku[lł]|ykul|ykule|ykułu|ykułem)?|rozdzia[lł]|rozdz|"
+    r"ust(?:ępy|ęp|epy|ep)?|"
+    r"pkt|punkt(?:y)?|ppkt|podpunkt(?:y)?|lit|poz|§)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?\s{0,8}"
+    r"(?:\((?P<label_paren>[0-9A-Za-z][0-9A-Za-z.]{0,11})\)|"
+    r"(?P<label>[0-9A-Za-z][0-9A-Za-z.]{0,11}))",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.target_token",
+)
+_FULL_FORM_TARGET_LABEL_RE = compile_classifier_regex(
+    r"^[0-9][0-9A-Za-z.]{0,11}$",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.full_form_target_label",
+)
+_INSERT_TARGET_PLURAL_TAIL_RE = compile_classifier_regex(
+    r"(?:,|\b(?:i|oraz)\b)\s{0,8}\(?[0-9][0-9A-Za-z.]{0,11}\)?",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_target_plural_tail",
+)
+_PUBLICATION_CITATION_RE = compile_classifier_regex(
+    r"\bDz\.?\s{0,8}Ust\.?\s{0,8}Rz\.?\s{0,8}P\.?"
+    r"|\bDz\.?\s{0,8}Ust\.?",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.publication_citation_boundary",
+)
+_RANGE_TARGET_RE = compile_classifier_regex(
+    r"(?P<marker>art(?:yku[lł])?|ust|pkt|ppkt|lit|§)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?\s{0,8}"
+    r"(?P<start>[0-9A-Za-z][0-9A-Za-z.]{0,11})\s{0,8}"
+    r"(?:[-–—]|\bdo\b)\s{0,8}"
+    r"(?P<end>[0-9A-Za-z][0-9A-Za-z.]{0,11})",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.range_target_prefilter",
+)
+_ENUM_MEMBER_RE = compile_classifier_regex(
+    r"(?P<label>[0-9]{1,4})\s*\)",
+    classifier_id="pl.amendment_parser.enumerated_member",
+)
+_QUOTED_RE = compile_classifier_regex(
+    r"„(?P<polish>[^”]{1,400})”|\"(?P<ascii>[^\"]{1,400})\"",
+    classifier_id="pl.amendment_parser.quoted_payload",
+)
+_REPLACE_WORDS_RE = compile_classifier_regex(
+    # ``wstawia się ... słowa`` is the same exact-text replacement family as
+    # ``zastępuje się wyrazy``; the typed quoted-payload branch still admits
+    # only the exactly-two-payload shape.
+    r"(?:zast[eę]puje\s+si[eę]\s+wyraz(?:y|em|ami)?|wstawia\s+si[eę])",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.replace_words",
+)
+_INSERT_WORDS_RE = compile_classifier_regex(
+    # ``przecinek oraz wyrazy`` is a source-attested exact-text insertion
+    # construction; it must reach the typed quoted-payload branch instead of
+    # falling through to the generic structural ``dodaje się`` marker.
+    r"dodaje\s+si[eę]\s+(?:wyraz(?:y|ami)?|przecinek\s+oraz\s+wyraz(?:y|ami)?)",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_words",
+)
+_INSERT_AFTER_WORDS_RE = compile_classifier_regex(
+    # ``po wyrazach „anchor” dodaje się wyrazy „new”`` and the historical
+    # marker-before-anchor ordering are exact text insertion candidates.  The
+    # typed helper below proves the quote cardinality and local grammar;
+    # this regex is only a bounded lexical prefilter.
+    r"po[ ]{1,8}wyraz(?:ie|ach|u|ami|em|ów)?"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])[ ]{0,8}:?",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_after_words",
+)
+_INSERT_AT_END_RE = compile_classifier_regex(
+    # ``na końcu dodaje się wyrazy/zdanie ...`` and the witnessed inverse
+    # ordering are exact terminal-text insertion candidates.  This is only a
+    # bounded lexical prefilter; the helper below proves one quote, one
+    # insertion marker, an explicit operand noun, and the target chain.
+    r"na[ ]{1,8}końcu|dodaje[ ]{1,8}si[eę][ ]{1,8}na[ ]{1,8}końcu",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_at_end",
+)
+_CITATION_NOUN_RE = compile_classifier_regex(
+    r"\bpowołani(?:e|a|em|u)\b",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.citation_noun",
+)
+_CITATION_REPLACE_MARKER_RE = compile_classifier_regex(
+    r"zast[eę]puje\s+si[eę]",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.citation_replace_marker",
+)
+_DELETE_WORDS_RE = compile_classifier_regex(
+    # ``uchyla się wyrazy`` is a source-attested exact deletion idiom in
+    # table/list amendments.  It is deliberately admitted here, before the
+    # generic repeal marker, so the quoted payload cannot be reinterpreted as
+    # a whole-unit repeal or silently dropped when its containing target is
+    # absent.  The typed branch below still requires an exact quoted payload
+    # and an explicit target (or a caller-owned scope).
+    r"(?:skre[sś]la|usuwa|uchyla)\s+si[eę]\s+"
+    r"(?:końcowe\s+wyraz(?:y|ami)?|wyraz(?:y|ami)?|"
+    r"słowo|słowa|słowem|zdanie|zdania|cyfrę|cyfry)",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.delete_words",
+)
+_DELETE_WORDS_PREFIX_NOUN_RE = compile_classifier_regex(
+    # Historical Polish drafting also puts the quoted operand before the
+    # action marker: ``wyrazy: „...” skreśla się``.  This is only a lexical
+    # prefilter; the typed production below proves one quote, one marker, and
+    # one monotone target chain before admitting a text edit.
+    r"(?:wyraz|wyrazy|wyrazem|wyrazami|wyrażenie|wyrażenia|"
+    r"określenie|określenia|powołanie|powołania)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])[ ]{0,8}:?",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.delete_words_prefix_noun",
+)
+_DELETE_WORDS_AFTER_QUOTE_RE = compile_classifier_regex(
+    r"skre[sś]la[ ]{1,8}si[eę]",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.delete_words_after_quote",
+)
+_PUNCTUATION_RE = compile_classifier_regex(
+    r"(?P<old>kropk(?:ę|a|ą)|średnik(?:iem|a)?|przecinek|przecinkiem|przecinka)\s+"
+    r"zast[eę]puje\s+si[eę]\s+"
+    r"(?P<new>kropk(?:ę|a|ą)|średnik(?:iem|a)?|przecinek|przecinkiem|przecinka)",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.punctuation_replacement",
+)
+_PUNCTUATION_TEXT_INSERT_NOUN_RE = compile_classifier_regex(
+    r"\s{0,8}(?:słowo|słowa|wyraz|wyrazy|wyrazu|wyrazów|"
+    r"wyrażenie|wyrażenia|zdanie|zdania)\s{0,8}:?[ \t]{0,8}",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.punctuation_text_insert_noun",
+)
+_REN_NUMBER_RE = compile_classifier_regex(
+    r"(?:dotychczas(?:ową|owe|owy)[^:]{0,180}?|oznacza[ ]{1,8}si[eę])"
+    r"(?:jako|numerem)[ ]{1,8}"
+    r"(?P<marker>art(?:yku[lł])?|rozdzia[lł]|rozdz|ust|pkt|ppkt|lit|§)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?(?:\s{0,8})"
+    r"(?P<label>[0-9A-Za-z][0-9A-Za-z.]{0,11})",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.renumber",
+)
+_REN_EXISTING_UNIT_RE = compile_classifier_regex(
+    r"dotychczasowy\s{1,8}"
+    r"(?P<source_marker>art(?:yku[lł])?|rozdzia[lł]|rozdz|ust|pkt|ppkt|lit|§)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?(?:\s{0,8})"
+    r"(?P<source_label>[0-9A-Za-z][0-9A-Za-z.]{0,11})"
+    r"[^:]{0,400}?oznacza\s{1,8}si[eę]\s{1,8}jako\s{1,8}"
+    r"(?P<destination_marker>art(?:yku[lł])?|rozdzia[lł]|rozdz|ust|pkt|ppkt|lit|§)"
+    r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?(?:\s{0,8})"
+    r"(?P<destination_label>[0-9A-Za-z][0-9A-Za-z.]{0,11})",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.renumber_existing_unit",
+)
+_COMPOUND_RENUMBER_INSERT_RE = compile_classifier_regex(
+    r"(?:dotychczasową\s{1,8}treść|dotychczasowe\s{1,8}brzmienie)"
+    r"\s{1,8}oznacza\s{1,8}si[eę]\s{1,8}jako\s{1,8}"
+    r"(?P<destination_marker>ust|§)\s{0,8}\.?(?:\s{0,8})"
+    r"(?P<destination_label>[0-9]{1,4})\s{1,12}(?:i|oraz)\s{1,12}"
+    r"dodaje\s{1,8}si[eę]\s{1,8}"
+    r"(?P<insert_marker>ust|§)\s{0,8}\.?(?:\s{0,8})"
+    r"(?P<insert_label>[0-9]{1,4})",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.compound_renumber_insert",
+)
+_COMPOUND_EXTRA_INSERT_LABEL_RE = compile_classifier_regex(
+    r"(?:[-–—]\s*[0-9]{1,4}|\b(?:i|oraz)\s+[0-9]{1,4})",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.compound_renumber_extra_insert_label",
+)
+_PAYLOAD_UNIT_LABEL_RE = compile_classifier_regex(
+    r"^\s*(?P<label>[0-9]{1,4})\s*[.)]",
+    classifier_id="pl.amendment_parser.compound_renumber_payload_label",
+)
+_PAYLOAD_SECTION_LABEL_RE = compile_classifier_regex(
+    r"^\s*§\s*(?P<label>[0-9]{1,4})\s*[.)]",
+    classifier_id="pl.amendment_parser.compound_renumber_section_payload_label",
+)
+_REPEAL_MARKER_RE = compile_classifier_regex(
+    r"(?:uchyla|skre[sś]la)\s+si[eę]",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.repeal_marker",
+)
+_REPLACE_MARKER_RE = compile_classifier_regex(
+    r"otrzym(?:uje|ują)\s+brzmienie",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.replace_marker",
+)
+_INSERT_MARKER_RE = compile_classifier_regex(
+    r"dodaje\s+si[eę]",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_marker",
+)
+_PRECEDING_ANCHOR_RE = compile_classifier_regex(
+    r"\bpo\b",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.preceding_anchor",
+)
+_POSITION_CONTEXT_RE = compile_classifier_regex(
+    r"(?:\bpo|\bsi[eę])\s{1,8}$",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.position_context",
+)
+
+_KIND_RANK: dict[PLTargetKind, int] = {
+    PLTargetKind.BOOK: 10,
+    PLTargetKind.TITLE: 20,
+    PLTargetKind.DIVISION: 30,
+    PLTargetKind.CHAPTER: 40,
+    PLTargetKind.SUBCHAPTER: 50,
+    PLTargetKind.ARTICLE: 60,
+    # ``§`` is a top-level unit in regulations, but Polish amendment
+    # formulas also use it as a child of an explicit article (``art. 833
+    # w § 2``).  Keep it just below article in the source-order lattice so
+    # that this proven compound target is admitted while same-level article
+    # or paragraph lists remain non-monotone and therefore residual.
+    PLTargetKind.SECTION: 65,
+    PLTargetKind.PARAGRAPH: 70,
+    PLTargetKind.POINT: 80,
+    PLTargetKind.SUBPOINT: 90,
+    PLTargetKind.LETTER: 100,
+    PLTargetKind.POSITION: 105,
+    PLTargetKind.DASH: 110,
+    PLTargetKind.DOUBLE_DASH: 120,
+    PLTargetKind.ANNEX: 5,
+}
+
+
+class PLAmendmentParseError(ValueError):
+    """Raised only for invalid parser API inputs, not source residuals."""
+
+
+class PLDeclaredScopeParseError(PLAmendmentParseError):
+    """A declared target chapeau is ambiguous and cannot be narrowed."""
+
+    def __init__(self, *, source_text: str, reason: str) -> None:
+        self.rule_id = "POLAND.AST.DECLARED_SCOPE_AMBIGUOUS"
+        self.source_text = source_text[:400]
+        self.reason = reason[:400]
+        super().__init__(
+            f"{self.rule_id}: {self.reason}; source={self.source_text!r}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _TargetToken:
+    kind: PLTargetKind
+    label: str
+    start: int
+    end: int
+    source_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CitationPayloadWitness:
+    """Typed proof that one quoted citation contains no prose.
+
+    Polish citation operands commonly abbreviate a same-level list after one
+    marker (``ust. 1, 2 i 4``) or a bounded numeric range (``ust. 1-4``).
+    The witness keeps those continuation labels separate from the raw quote;
+    the replacement operation still carries the exact source payload and does
+    not derive replay authority from this surface representation.
+    """
+
+    tokens: tuple[_TargetToken, ...]
+    continuation_labels: tuple[str, ...]
+    source_span: PLSourceSpan
+    source_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _EnumeratedPayloadSegment:
+    label: int
+    start: int
+    end: int
+    source_text: str
+
+
+_TARGET_CITATION_BOUNDARY_RULE = "POLAND.AST.TARGET_CITATION_BOUNDARY"
+
+
+def _publication_citation_spans(
+    text: str,
+    *,
+    start: int,
+    end: int,
+) -> tuple[tuple[int, int], ...]:
+    """Locate bounded publication-citation spans outside quoted payloads."""
+
+    quoted_spans = tuple(
+        (match.start(), match.end())
+        for match in _QUOTED_RE.finditer(text, start, end)
+    )
+    return tuple(
+        (match.start(), match.end())
+        for match in _PUBLICATION_CITATION_RE.finditer(text, start, end)
+        if not any(
+            quoted_start < match.end() and match.start() < quoted_end
+            for quoted_start, quoted_end in quoted_spans
+        )
+    )
+
+
+def _target_citation_boundaries(
+    text: str,
+    *,
+    start: int = 0,
+    end: Optional[int] = None,
+) -> tuple[PLTargetCitationBoundary, ...]:
+    """Build typed witnesses for target-like tokens inside publication cites."""
+
+    limit = len(text) if end is None else end
+    boundaries: list[PLTargetCitationBoundary] = []
+    for citation_start, citation_end in _publication_citation_spans(
+        text,
+        start=start,
+        end=limit,
+    ):
+        excluded_tokens: list[str] = []
+        for token_match in _TARGET_TOKEN_RE.finditer(
+            text,
+            citation_start,
+            citation_end,
+        ):
+            marker = token_match.group("marker")
+            label = token_match.group("label") or token_match.group("label_paren")
+            if marker is None or label is None:
+                continue
+            if _marker_kind(marker) is PLTargetKind.PARAGRAPH:
+                excluded_tokens.append(token_match.group(0))
+        if excluded_tokens:
+            boundaries.append(
+                PLTargetCitationBoundary(
+                    rule_id=_TARGET_CITATION_BOUNDARY_RULE,
+                    source_span=PLSourceSpan(citation_start, citation_end),
+                    source_text=text[citation_start:citation_end],
+                    excluded_target_tokens=tuple(excluded_tokens),
+                    reason=(
+                        "publication citation abbreviation contains a target-like "
+                        "Ust. token; it is source evidence, not amendment scope"
+                    ),
+                )
+            )
+    return tuple(boundaries)
+
+
+def _marker_kind(marker: str) -> PLTargetKind:
+    normalized = marker.lower().rstrip(".")
+    if normalized in {
+        "art",
+        "artykuł",
+        "artykul",
+        "artykule",
+        "artykułu",
+        "artykulem",
+        "artykułem",
+    }:
+        return PLTargetKind.ARTICLE
+    if normalized in {"rozdział", "rozdzial", "rozdz"}:
+        return PLTargetKind.CHAPTER
+    if normalized in {"ust", "ustęp", "ustępy", "ustep", "ustepy"}:
+        return PLTargetKind.PARAGRAPH
+    if normalized in {"pkt", "punkt", "punkty"}:
+        return PLTargetKind.POINT
+    if normalized in {"ppkt", "podpunkt", "podpunkty"}:
+        return PLTargetKind.SUBPOINT
+    if normalized == "lit":
+        return PLTargetKind.LETTER
+    if normalized == "poz":
+        return PLTargetKind.POSITION
+    if normalized == "§":
+        return PLTargetKind.SECTION
+    raise PLAmendmentParseError(f"unsupported Polish target marker: {marker!r}")
+
+
+def _full_form_target_label_is_valid(label: str) -> bool:
+    """Validate a full-form target label after the bounded lexical prefilter."""
+
+    if _FULL_FORM_TARGET_LABEL_RE.fullmatch(label) is None:
+        return False
+    components = label.casefold().split(".")
+    if not 1 <= len(components) <= 4 or any(not component for component in components):
+        return False
+    for index, component in enumerate(components):
+        if component.isdigit():
+            if len(component) > 4:
+                return False
+            continue
+        if index != len(components) - 1 or len(component) < 2:
+            return False
+        digit_count = len(component) - len(component.lstrip("0123456789"))
+        suffix = component[digit_count:]
+        if digit_count == 0 or not suffix.isalpha() or len(suffix) > 4:
+            return False
+        if digit_count > 4:
+            return False
+    return True
+
+
+def _scan_target_tokens(
+    text: str,
+    *,
+    start: int = 0,
+    end: Optional[int] = None,
+    allow_positions: bool = False,
+) -> tuple[_TargetToken, ...]:
+    limit = len(text) if end is None else end
+    citation_spans = _publication_citation_spans(text, start=start, end=limit)
+    tokens: list[_TargetToken] = []
+    for match in _TARGET_TOKEN_RE.finditer(text, start, limit):
+        marker = match.group("marker")
+        label = match.group("label") or match.group("label_paren")
+        if marker is None or label is None:
+            continue
+        # A drafting sentence commonly writes ``art. 5. otrzymuje``.  The
+        # trailing full stop is punctuation, not part of the legal label;
+        # retain decimal dots inside labels such as ``6.2``.
+        label = label.strip(".")
+        if not label:
+            continue
+        normalized_marker = marker.casefold().rstrip(".")
+        if normalized_marker in {
+            "ustęp",
+            "ustępy",
+            "ustep",
+            "ustepy",
+            "punkt",
+            "punkty",
+            "podpunkt",
+            "podpunkty",
+        } and not _full_form_target_label_is_valid(label):
+            # Full-form nouns are only admitted with a numeric/legal label.
+            # In particular, ``ustęp następny`` is drafting prose, not a
+            # typed target; retaining it as a residual avoids minting the
+            # accidental label ``nast`` from the bounded lexical matcher.
+            continue
+        kind = _marker_kind(marker)
+        if kind is PLTargetKind.PARAGRAPH and any(
+            citation_start <= match.start() < citation_end
+            for citation_start, citation_end in citation_spans
+        ):
+            # ``Dz. Ust. Rz. P.`` is an old publication citation.  Its
+            # ``Ust. Rz.`` abbreviation resembles ``ust. 2`` but cannot name
+            # a target.  The typed boundary is carried on the admitted
+            # instruction by ``_parsed`` below; this scanner only applies the
+            # lexical prefilter.
+            continue
+        if kind is PLTargetKind.POSITION and not allow_positions:
+            # ``poz. N`` also occurs in publication citations.  It is admitted
+            # only by the insertion production that proves the local
+            # ``po/dodaje się`` position grammar; ordinary target scans must
+            # not turn a citation into legal scope.
+            continue
+        if kind is PLTargetKind.POSITION and allow_positions:
+            context = text[max(0, match.start() - 16) : match.start()]
+            if _POSITION_CONTEXT_RE.search(context) is None:
+                continue
+        tokens.append(
+            _TargetToken(
+                kind=kind,
+                label=label.lower(),
+                start=match.start(),
+                end=match.end(),
+                source_text=match.group(0),
+            )
+        )
+    return tuple(tokens)
+
+
+def _target_ref_from_tokens(tokens: Sequence[_TargetToken]) -> Optional[PLTargetRef]:
+    """Build one explicit outer-to-inner chain from a token sequence."""
+
+    if not tokens:
+        return None
+    current: Optional[PLTargetRef] = None
+    for token in tokens:
+        if current is not None and _KIND_RANK[token.kind] <= _KIND_RANK[current.kind]:
+            current = None
+        current = PLTargetRef(
+            kind=token.kind,
+            label=token.label,
+            parent=current,
+            source_text=token.source_text,
+        )
+    return current
+
+
+def _last_target_before(text: str, end: int) -> Optional[PLTargetRef]:
+    tokens = _scan_target_tokens(text, end=end)
+    return _target_ref_from_tokens(tokens[-1:]) if tokens else None
+
+
+def _target_chain_before(
+    text: str,
+    end: int,
+    *,
+    start: int = 0,
+) -> Optional[PLTargetRef]:
+    return _target_ref_from_tokens(_scan_target_tokens(text, start=start, end=end))
+
+
+def _target_chain_before_action(
+    text: str,
+    end: int,
+    *,
+    start: int = 0,
+) -> Optional[PLTargetRef]:
+    """Resolve target tokens before an action, excluding quoted operands."""
+
+    quoted = _QUOTED_RE.search(text, 0, end)
+    return _target_chain_before(
+        text,
+        quoted.start() if quoted is not None else end,
+        start=start,
+    )
+
+
+def _source_article_heading_end(
+    text: str,
+    *,
+    source_article: str,
+    source_heading: Optional[PLTargetRef] = None,
+    action_end: int,
+) -> int:
+    """Return the proven source-heading boundary, or zero.
+
+    Flat ELI article/paragraph units often carry their own ``Art. N.`` or
+    ``§ N.`` heading in the same text as an amendment to another unit.  The
+    structural source label is the only authority allowed to identify that
+    heading; without it the parser must retain the full target-token stream
+    and may emit an ambiguity residual.  We only skip the heading when a
+    second, unquoted target token appears before the action marker, so a
+    normal single-target heading keeps its target.
+    """
+
+    expected = source_article.strip().lower().rstrip(".")
+    expected_kind = (
+        source_heading.kind if source_heading is not None else None
+    )
+    if source_heading is not None:
+        expected = source_heading.label.strip().lower().rstrip(".")
+    if not expected:
+        return 0
+    first = _scan_target_tokens(text, end=action_end)
+    if not first:
+        return 0
+    heading = first[0]
+    if (
+        heading.kind
+        not in (
+            {PLTargetKind.ARTICLE, PLTargetKind.SECTION}
+            if expected_kind is None
+            else {expected_kind}
+        )
+        or heading.label != expected
+        or text[: heading.start].strip()
+    ):
+        return 0
+    quoted_spans = tuple(
+        (match.start(), match.end()) for match in _QUOTED_RE.finditer(text, 0, action_end)
+    )
+    has_body_target = any(
+        token.start >= heading.end
+        and not any(start <= token.start < stop for start, stop in quoted_spans)
+        for token in first[1:]
+    )
+    return heading.end if has_body_target else 0
+
+
+def parse_poland_declared_scope(text: str) -> Optional[PLTargetRef]:
+    """Parse the typed target chapeau before a nested colon.
+
+    This is a surface-to-AST helper for structural extraction.  It never
+    emits an operation; callers must still parse each leaf clause and retain a
+    residual when the scope is absent or ambiguous.
+    """
+
+    if not isinstance(text, str) or not text.strip():
+        raise PLAmendmentParseError("scope text must be non-empty")
+    colon = text.find(":")
+    if colon < 0:
+        return None
+    tokens = _scan_target_tokens(text, end=colon)
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        raise PLDeclaredScopeParseError(
+            source_text=text,
+            reason=(
+                "multiple or non-monotone target components precede the scope colon; "
+                "an exact compound scope carrier is required"
+            ),
+        )
+    return _target_ref_from_tokens(tokens)
+
+
+def _scoped_target(
+    local: Optional[PLTargetRef],
+    scope: Optional[PLTargetRef],
+) -> Optional[PLTargetRef]:
+    """Join a typed nested target to its structural parent scope."""
+
+    if local is None or scope is None:
+        return local or scope
+    scope_chain = scope.chain()
+    local_chain = local.chain()
+    if len(local_chain) >= len(scope_chain) and all(
+        left.kind is right.kind and left.label == right.label
+        # ``scope_chain`` is a prefix witness.  A local target may legally
+        # continue below it (for example ``§ 1 / pkt 1 / lit. f``), so strict
+        # zip cardinality would turn a valid deeper target into an accidental
+        # runtime exception instead of preserving the typed scope.
+        for left, right in zip(local_chain, scope_chain, strict=False)
+    ):
+        return local
+    # An explicitly repeated outer article is authoritative for this clause;
+    # a lower-level local target (paragraph/point/letter) inherits the parent.
+    if _KIND_RANK[local_chain[0].kind] <= _KIND_RANK[scope_chain[-1].kind]:
+        return local
+    combined: Optional[PLTargetRef] = None
+    for component in (*scope_chain, *local_chain):
+        combined = PLTargetRef(
+            kind=component.kind,
+            label=component.label,
+            parent=combined,
+            source_text=component.source_text,
+        )
+    return combined
+
+
+def _payload_after_colon(text: str, family_end: int) -> Optional[PLTextPayload]:
+    colon = text.find(":", family_end)
+    if colon < 0:
+        return None
+    payload_text = text[colon + 1 :].strip()
+    if not payload_text:
+        return None
+    return PLTextPayload(
+        text=payload_text,
+        source_span=PLSourceSpan(colon + 1, len(text)),
+    )
+
+
+def _payload_after_replacement_marker(
+    text: str,
+    family_end: int,
+) -> Optional[PLTextPayload]:
+    """Extract a full-unit replacement payload from its source separator.
+
+    The ordinary drafting form uses ``:`` after ``otrzymuje brzmienie``.
+    A small historical lane instead uses ``;`` immediately before one Polish
+    quoted payload.  Admit only that balanced, punctuation-tailed form; an
+    unquoted semicolon or a mixed-action tail remains a residual.
+    """
+
+    colon = text.find(":", family_end)
+    if colon >= 0:
+        return _payload_after_colon(text, family_end)
+    separator = text.find(";", family_end)
+    if separator < 0:
+        return None
+    payload_start = separator + 1
+    payload_text = text[payload_start:].strip()
+    if not payload_text.startswith("„"):
+        return None
+    quoted = _outer_polish_quoted_payload(text, start=payload_start)
+    if quoted is None:
+        return None
+    _, quoted_span = quoted
+    if text[quoted_span.end :].strip(" \t,;.:()"):
+        return None
+    return PLTextPayload(
+        text=payload_text,
+        source_span=PLSourceSpan(payload_start, len(text)),
+    )
+
+
+def _quoted_payloads(text: str) -> tuple[PLTextPayload, ...]:
+    payloads: list[PLTextPayload] = []
+    for match in _QUOTED_RE.finditer(text):
+        quoted = match.group("polish")
+        if quoted is None:
+            quoted = match.group("ascii")
+        if quoted is None:
+            continue
+        payloads.append(
+            PLTextPayload(
+                text=quoted,
+                source_span=PLSourceSpan(match.start(), match.end()),
+            )
+        )
+    return tuple(payloads)
+
+
+def _outer_polish_quoted_payload(
+    text: str,
+    *,
+    start: int,
+) -> tuple[str, PLSourceSpan] | None:
+    """Scan one balanced Polish quoted payload without a length cap.
+
+    The ordinary quoted-payload prefilter is intentionally bounded because it
+    is used across many source families.  Compound paragraph insertions often
+    carry several paragraphs (and nested quotations) whose payload is longer
+    than that prefilter's 400-character bound.  This small scanner owns only
+    the quote envelope; the caller still validates the inserted labels and
+    source-owned operation shape before lowering.
+    """
+
+    opening = text.find("„", start)
+    if opening < 0:
+        return None
+    depth = 0
+    for index in range(opening, len(text)):
+        character = text[index]
+        if character == "„":
+            depth += 1
+        elif character == "”":
+            depth -= 1
+            if depth == 0:
+                payload = text[opening + 1 : index]
+                if not payload.strip():
+                    return None
+                return payload, PLSourceSpan(opening, index + 1)
+            if depth < 0:
+                return None
+    return None
+
+
+def _plain_delete_words_list(text: str, marker_end: int) -> tuple[PLTextPayload, ...] | None:
+    """Recognize only a source-enumerated ``X oraz Y`` delete list.
+
+    The quoted payloads are still carried as typed edits; this predicate only
+    proves that the material between them is the bounded conjunction/punctuation
+    grammar, not that arbitrary prose means deletion.
+    """
+
+    matches = tuple(_QUOTED_RE.finditer(text, marker_end))
+    if len(matches) < 2:
+        return None
+    pieces: list[str] = []
+    cursor = marker_end
+    for match in matches:
+        pieces.append(text[cursor : match.start()])
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    between = " ".join(pieces)
+    tail_tokens = (
+        between.replace(",", " , ")
+        .replace(";", " ; ")
+        .replace(".", " . ")
+        .split()
+    )
+    if any(token.casefold() not in {"oraz", "i", ",", ";", "."} for token in tail_tokens):
+        return None
+    payloads = _quoted_payloads(text)
+    if len(payloads) != len(matches):
+        return None
+    return payloads
+
+
+def _punctuation_symbol(token: str) -> str | None:
+    normalized = token.casefold()
+    if normalized.startswith("kropk"):
+        return "."
+    if normalized.startswith("średnik"):
+        return ";"
+    # The corpus uses both the nominative ``przecinek`` and the inflected
+    # ``przecinkiem``/``przecinka`` forms in the same replacement formula.
+    # Keep this lexical normalization inside the typed punctuation family;
+    # an unknown token still remains a parser residual.
+    if normalized.startswith(("przecinek", "przecink")):
+        return ","
+    return None
+
+
+def _punctuation_only_tail(text: str, end: int) -> bool:
+    """Prove a punctuation replacement is not hiding another action."""
+
+    tail = text[end:].strip()
+    return not tail or all(character in ";,." for character in tail)
+
+
+def _span_for_clause(text: str, supplied: Optional[PLSourceSpan]) -> PLSourceSpan:
+    if supplied is None:
+        return PLSourceSpan(0, len(text))
+    return PLSourceSpan(supplied.start, supplied.end, supplied.unit)
+
+
+def _instruction_id(source_work_id: str, span: PLSourceSpan, kind: PLInstructionKind) -> str:
+    return f"{source_work_id}:pl:{span.unit}:{span.start}:{span.end}:{kind.value}"
+
+
+def _residual(
+    *,
+    source_work_id: str,
+    target_work_id: str,
+    text: str,
+    span: Optional[PLSourceSpan],
+    rule_id: str,
+    reason: str,
+) -> PLAmendmentParseResult:
+    residual = PLParserResidual(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=text,
+        source_span=span,
+        rule_id=rule_id,
+        reason=f"{reason}; source={text[:400]!r}",
+    )
+    return PLAmendmentParseResult(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=text,
+        residual=residual,
+        disposition=PLParserDisposition.RESIDUAL,
+    )
+
+
+def _first_unquoted_range(
+    text: str,
+    *,
+    start: int = 0,
+    end: int,
+) -> Optional[re.Match[str]]:
+    """Find a target range only in the unquoted source prefix."""
+
+    quoted_spans = tuple((match.start(), match.end()) for match in _QUOTED_RE.finditer(text, 0, end))
+    for match in _RANGE_TARGET_RE.finditer(text, start, end):
+        if not any(start <= match.start() < stop for start, stop in quoted_spans):
+            return match
+    return None
+
+
+def _scan_enumerated_payload_segments(
+    text: str,
+    *,
+    start: int,
+) -> tuple[_EnumeratedPayloadSegment, ...]:
+    """Scan ``1) ...; 2) ...`` payload members at explicit separators.
+
+    This is a source-language scanner, not a semantic fallback.  A member
+    marker is admitted only at the beginning of the payload or after a
+    semicolon/newline, and the caller must still prove ordered labels and
+    complete cardinality against the target range.
+    """
+
+    cursor = start
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    first = _ENUM_MEMBER_RE.match(text, cursor)
+    if first is None:
+        return ()
+
+    candidates: list[tuple[int, re.Match[str]]] = [(cursor, first)]
+    search = first.end()
+    while search < len(text):
+        separator = text.find(";", search)
+        newline = text.find("\n", search)
+        positions = tuple(position for position in (separator, newline) if position >= 0)
+        if not positions:
+            break
+        boundary = min(positions)
+        candidate_start = boundary + 1
+        while candidate_start < len(text) and text[candidate_start].isspace():
+            candidate_start += 1
+        candidate = _ENUM_MEMBER_RE.match(text, candidate_start)
+        if candidate is None:
+            search = boundary + 1
+            continue
+        candidates.append((candidate_start, candidate))
+        search = candidate.end()
+
+    segments: list[_EnumeratedPayloadSegment] = []
+    for index, (member_start, marker) in enumerate(candidates):
+        member_end = candidates[index + 1][0] if index + 1 < len(candidates) else len(text)
+        source_text = text[member_start:member_end].strip()
+        label = marker.group("label")
+        if label is None or not source_text or source_text[marker.end() - member_start :].strip(" ;\n\t") == "":
+            return ()
+        segments.append(
+            _EnumeratedPayloadSegment(
+                label=int(label),
+                start=member_start,
+                end=member_end,
+                source_text=source_text,
+            )
+        )
+    return tuple(segments)
+
+
+def _build_enumerated_compound_result(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_kind: PLTargetKind,
+    target_labels: tuple[int, ...],
+    parent: Optional[PLTargetRef],
+    marker_text: str,
+    action_end: int,
+    scope: Optional[PLTargetRef],
+    rule_id: str,
+    notes: tuple[str, ...] = (),
+) -> PLAmendmentParseResult:
+    """Admit a complete ordered payload enumeration for one target group."""
+
+    colon = clause.find(":", action_end)
+    segments = (
+        _scan_enumerated_payload_segments(clause, start=colon + 1)
+        if colon >= 0
+        else ()
+    )
+    observed_labels = tuple(segment.label for segment in segments)
+    if observed_labels != target_labels:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RANGE_REQUIRES_ENUMERATION",
+            reason=(
+                "compound replacement requires one source-enumerated payload member "
+                f"for each ordered target; expected={target_labels!r}, "
+                f"observed={observed_labels!r}"
+            ),
+        )
+    instruction_id = _instruction_id(source_work_id, span, PLInstructionKind.REPLACE_RANGE)
+    members = tuple(
+        PLCompoundMember(
+            member_id=f"{instruction_id}:member:{index}",
+            target=PLTargetRef(
+                kind=target_kind,
+                label=str(label),
+                parent=parent,
+                source_text=f"{marker_text} {label}",
+            ),
+            payload=PLTextPayload(
+                text=segment.source_text,
+                source_span=PLSourceSpan(segment.start, segment.end),
+            ),
+            source_text=segment.source_text,
+            source_span=PLSourceSpan(segment.start, segment.end),
+        )
+        for index, (label, segment) in enumerate(zip(target_labels, segments, strict=True))
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.REPLACE_RANGE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id=rule_id,
+        scope_confidence=PLScopeConfidence(
+            rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+            reason="target group and complete ordered payload enumeration agree",
+        ),
+        members=members,
+        group_id=instruction_id,
+        notes=notes,
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _target_list_connector_is_explicit(
+    text: str,
+    *,
+    start: int,
+    end: int,
+) -> bool:
+    """Accept only punctuation/conjunctions between repeated target tokens."""
+
+    connector = text[start:end].lower().replace(",", " ").replace(";", " ")
+    words = connector.split()
+    return bool(words) and all(word in {"i", "oraz"} for word in words)
+
+
+def _marker_text_for_kind(kind: PLTargetKind) -> str:
+    markers = {
+        PLTargetKind.ARTICLE: "art.",
+        PLTargetKind.SECTION: "§",
+        PLTargetKind.PARAGRAPH: "ust.",
+        PLTargetKind.POINT: "pkt",
+        PLTargetKind.SUBPOINT: "ppkt",
+        PLTargetKind.LETTER: "lit.",
+        PLTargetKind.POSITION: "poz.",
+    }
+    try:
+        return markers[kind]
+    except KeyError as exc:
+        raise PLAmendmentParseError(
+            f"POLAND.AST.TARGET_LIST_MARKER_UNMAPPED: {kind.value!r}"
+        ) from exc
+
+
+def _parsed(
+    *,
+    source_work_id: str,
+    target_work_id: str,
+    text: str,
+    instruction: PLAmendmentInstruction,
+) -> PLAmendmentParseResult:
+    citation_boundaries = _target_citation_boundaries(text)
+    if citation_boundaries:
+        instruction = replace(
+            instruction,
+            target_citation_boundaries=citation_boundaries,
+        )
+    return PLAmendmentParseResult(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=text,
+        instruction=instruction,
+        disposition=PLParserDisposition.PARSED,
+    )
+
+
+def _try_parse_punctuation_insert_sequence(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse the exact ``punctuation replacement + sibling insertion`` family.
+
+    Polish drafting often closes a list member and adds its next sibling in one
+    sentence.  The recognizer admits only the witnessed two-step shape: one
+    unquoted punctuation replacement, one unquoted ``dodaje się`` marker, one
+    typed sibling label of the same kind, and one quoted payload.  Any other
+    compound remains with the ordinary residual path.
+    """
+
+    quoted_matches = tuple(_QUOTED_RE.finditer(clause))
+    quoted_start = min((match.start() for match in quoted_matches), default=len(clause))
+    punctuation = next(
+        (
+            match
+            for match in _PUNCTUATION_RE.finditer(clause)
+            if match.start() < quoted_start
+        ),
+        None,
+    )
+    if punctuation is None:
+        return None
+    insertions = tuple(
+        match
+        for match in _INSERT_MARKER_RE.finditer(clause, punctuation.end())
+        if match.start() < quoted_start
+    )
+    if not insertions:
+        return None
+    if len(insertions) != 1 or len(quoted_matches) != 1:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason=(
+                "compound punctuation-plus-insert requires exactly one unquoted "
+                "insertion marker and one quoted payload"
+            ),
+        )
+    insertion = insertions[0]
+    old_symbol = _punctuation_symbol(punctuation.group("old") or "")
+    new_symbol = _punctuation_symbol(punctuation.group("new") or "")
+    base_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=punctuation.start(),
+    )
+    base_ranks = tuple(_KIND_RANK[token.kind] for token in base_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(base_ranks, base_ranks[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason="compound punctuation target chain is repeated or non-monotone",
+        )
+    base_target = _scoped_target(_target_ref_from_tokens(base_tokens), scope)
+    if old_symbol is None or new_symbol is None or base_target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason=(
+                "compound punctuation-plus-insert lacks a typed punctuation pair "
+                "or containing target"
+            ),
+        )
+    insertion_lead = clause[insertion.end() : quoted_start]
+    if _PUNCTUATION_TEXT_INSERT_NOUN_RE.fullmatch(insertion_lead) is not None:
+        quoted_match = quoted_matches[0]
+        if clause[quoted_match.end() :].strip(" \t,;.:()"):
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+                reason=(
+                    "punctuation-plus-text insertion has a non-punctuation tail; "
+                    "mixed actions remain residual"
+                ),
+            )
+        payload = PLTextPayload(
+            text=(quoted_match.group("polish") or quoted_match.group("ascii") or ""),
+            source_span=PLSourceSpan(quoted_match.start(), quoted_match.end()),
+        )
+        if not payload.text.strip():
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+                reason="punctuation-plus-text insertion requires a non-empty quoted payload",
+            )
+        instruction_id = _instruction_id(
+            source_work_id,
+            span,
+            PLInstructionKind.COMPOUND_SEQUENCE,
+        )
+        confidence = PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason=(
+                "punctuation replacement and same-target quoted text insertion "
+                "are source-explicit"
+            ),
+        )
+        operations = (
+            PLCompoundOperation(
+                operation_id=f"{instruction_id}:step:0",
+                kind=PLInstructionKind.REPLACE_TEXT,
+                target=base_target,
+                source_text=clause[punctuation.start() : insertion.start()].strip(),
+                rule_id="POLAND.AST.TEXT_REPLACE_PUNCTUATION",
+                source_span=PLSourceSpan(punctuation.start(), punctuation.end()),
+                scope_confidence=confidence,
+                old_text=PLTextPayload(
+                    text=old_symbol,
+                    source_span=PLSourceSpan(
+                        punctuation.start("old"), punctuation.end("old")
+                    ),
+                ),
+                new_text=PLTextPayload(
+                    text=new_symbol,
+                    source_span=PLSourceSpan(
+                        punctuation.start("new"), punctuation.end("new")
+                    ),
+                ),
+            ),
+            PLCompoundOperation(
+                operation_id=f"{instruction_id}:step:1",
+                kind=PLInstructionKind.INSERT_TEXT,
+                target=base_target,
+                source_text=clause[insertion.start() :].strip(),
+                rule_id="POLAND.AST.TEXT_INSERT_AFTER_PUNCTUATION",
+                source_span=PLSourceSpan(insertion.start(), len(clause)),
+                scope_confidence=confidence,
+                new_text=payload,
+            ),
+        )
+        instruction = PLAmendmentInstruction(
+            instruction_id=instruction_id,
+            kind=PLInstructionKind.COMPOUND_SEQUENCE,
+            target=None,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_TEXT_INSERT",
+            scope_confidence=confidence,
+            compound_operations=operations,
+            group_id=instruction_id,
+            notes=("punctuation_replacement_then_same_target_text_insert",),
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+    inserted_tokens = _scan_target_tokens(
+        clause,
+        start=insertion.end(),
+        end=quoted_start,
+    )
+    if len(inserted_tokens) != 1:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason="compound insertion must carry exactly one typed sibling target",
+        )
+    inserted_token = inserted_tokens[0]
+    if inserted_token.kind is not base_target.kind:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason=(
+                "compound insertion target must be a same-level sibling of the "
+                "punctuation target"
+            ),
+        )
+    payload = _payload_after_colon(clause, insertion.end())
+    if payload is None or not payload.text.strip().startswith(("„", '"')):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID",
+            reason="compound insertion requires a quoted typed payload",
+        )
+    inserted_target = PLTargetRef(
+        kind=inserted_token.kind,
+        label=inserted_token.label,
+        parent=base_target.parent,
+        source_text=inserted_token.source_text,
+    )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.COMPOUND_SEQUENCE,
+    )
+    confidence = PLScopeConfidence(
+        rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+        reason="same-level punctuation target and inserted sibling are source-explicit",
+    )
+    operations = (
+        PLCompoundOperation(
+            operation_id=f"{instruction_id}:step:0",
+            kind=PLInstructionKind.REPLACE_TEXT,
+            target=base_target,
+            source_text=clause[punctuation.start() : insertion.start()].strip(),
+            rule_id="POLAND.AST.TEXT_REPLACE_PUNCTUATION",
+            source_span=PLSourceSpan(punctuation.start(), punctuation.end()),
+            scope_confidence=confidence,
+            old_text=PLTextPayload(
+                text=old_symbol,
+                source_span=PLSourceSpan(
+                    punctuation.start("old"), punctuation.end("old")
+                ),
+            ),
+            new_text=PLTextPayload(
+                text=new_symbol,
+                source_span=PLSourceSpan(
+                    punctuation.start("new"), punctuation.end("new")
+                ),
+            ),
+        ),
+        PLCompoundOperation(
+            operation_id=f"{instruction_id}:step:1",
+            kind=PLInstructionKind.INSERT_UNIT,
+            target=inserted_target,
+            source_text=clause[insertion.start() :].strip(),
+            rule_id="POLAND.AST.INSERT_UNIT",
+            source_span=PLSourceSpan(insertion.start(), len(clause)),
+            scope_confidence=confidence,
+            anchor=base_target,
+            payload=payload,
+        ),
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.COMPOUND_SEQUENCE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.COMPOUND_PUNCTUATION_INSERT",
+        scope_confidence=confidence,
+        compound_operations=operations,
+        group_id=instruction_id,
+        notes=("punctuation_replacement_then_sibling_insert",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_compound_renumber_insert(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Recognize the narrow existing-content wrap plus one-child insertion.
+
+    This is deliberately a two-operation production, not a generic
+    interpretation of ``oznacza się``.  The source must name child 1, add
+    exactly same-level child 2, and carry exactly one quoted child payload.
+    Ranges, multiple inserted children, mixed source clauses, and any missing
+    target/payload remain typed residuals so the singular RENUMBER family
+    cannot manufacture a destination from an unproved marker.
+    """
+
+    match = _COMPOUND_RENUMBER_INSERT_RE.search(clause)
+    if match is None:
+        return None
+    destination_marker = match.group("destination_marker")
+    insert_marker = match.group("insert_marker")
+    destination_label = match.group("destination_label")
+    insert_label = match.group("insert_label")
+    if (
+        destination_marker is None
+        or insert_marker is None
+        or destination_label is None
+        or insert_label is None
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason="compound renumber-and-insert marker did not carry typed labels",
+        )
+    if match.end() < len(clause) and clause[match.end()] in "-–—0123456789":
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason="compound insertion target is a range or compound label, not one paragraph",
+        )
+    try:
+        destination_kind = _marker_kind(destination_marker)
+        insert_kind = _marker_kind(insert_marker)
+    except PLAmendmentParseError as exc:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason=str(exc),
+        )
+    admitted_child_kinds = {PLTargetKind.PARAGRAPH, PLTargetKind.SECTION}
+    if (
+        destination_kind not in admitted_child_kinds
+        or insert_kind is not destination_kind
+        or destination_label != "1"
+        or insert_label != "2"
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason=(
+                "only a single same-level child-1 wrap followed by child-2 "
+                "insertion is admitted; ranges and other child levels remain residual"
+            ),
+        )
+    if destination_kind is PLTargetKind.SECTION:
+        # A ``§`` child is common under an article, but the same marker also
+        # denotes a top-level unit in regulations.  Admit only the explicit
+        # one-token article/section parent form; a longer token stream usually
+        # belongs to a surrounding multi-action source clause and must remain
+        # a residual rather than inherit a sibling's target.
+        parent_tokens = _scan_target_tokens(
+            clause,
+            start=target_start,
+            end=match.start(),
+        )
+        if len(parent_tokens) != 1 or parent_tokens[0].kind not in {
+            PLTargetKind.ARTICLE,
+            PLTargetKind.SECTION,
+        }:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+                reason=(
+                    "section-child content wrap requires exactly one explicit "
+                    "article or section parent"
+                ),
+            )
+    target = _scoped_target(
+        _target_chain_before(clause, match.start(), start=target_start),
+        scope,
+    )
+    if target is None or target.kind not in {
+        PLTargetKind.ARTICLE,
+        PLTargetKind.SECTION,
+    }:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_TARGET_MISSING",
+            reason="compound content wrap requires an explicit article or section target",
+        )
+    quoted_payload = _outer_polish_quoted_payload(clause, start=match.end())
+    if quoted_payload is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason="compound insertion requires one balanced Polish quoted payload",
+        )
+    payload_text, payload_span = quoted_payload
+    if destination_kind is PLTargetKind.SECTION and clause[payload_span.end :].strip(
+        " \t,;.:"
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason=(
+                "section-child content wrap must terminate after its quoted "
+                "payload; mixed actions remain residual"
+            ),
+        )
+    insertion_lead = clause[match.end() : payload_span.start].lstrip()
+    if _COMPOUND_EXTRA_INSERT_LABEL_RE.match(insertion_lead) is not None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason=(
+                "compound insertion names more than one new child label; the "
+                "single-child production cannot authorize a range or list"
+            ),
+        )
+    payload_label = (
+        _PAYLOAD_SECTION_LABEL_RE.match(payload_text)
+        if insert_kind is PLTargetKind.SECTION
+        else _PAYLOAD_UNIT_LABEL_RE.match(payload_text)
+    )
+    if payload_label is None or payload_label.group("label") != insert_label:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED",
+            reason="quoted paragraph payload does not begin with the inserted label",
+        )
+    destination = PLTargetRef(
+        kind=destination_kind,
+        label=destination_label,
+        parent=target,
+        source_text=clause[match.start() : match.end()],
+    )
+    inserted = PLTargetRef(
+        kind=insert_kind,
+        label=insert_label,
+        parent=target,
+        source_text=clause[match.start() : match.end()],
+    )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.COMPOUND_SEQUENCE,
+    )
+    confidence = PLScopeConfidence(
+        rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+        reason="source explicitly wraps the existing target as paragraph 1 and adds paragraph 2",
+    )
+    operations = (
+        PLCompoundOperation(
+            operation_id=f"{instruction_id}:step:0",
+            kind=PLInstructionKind.RENUMBER_UNIT,
+            target=target,
+            destination=destination,
+            source_text=clause[: match.end()].strip(),
+            rule_id="POLAND.AST.RENUMBER_CONTENT_TO_CHILD",
+            source_span=PLSourceSpan(match.start(), match.end()),
+            scope_confidence=confidence,
+        ),
+        PLCompoundOperation(
+            operation_id=f"{instruction_id}:step:1",
+            kind=PLInstructionKind.INSERT_UNIT,
+            target=inserted,
+            payload=PLTextPayload(
+                text=payload_text.strip(),
+                source_span=payload_span,
+            ),
+            source_text=clause[match.start() :].strip(),
+            rule_id="POLAND.AST.INSERT_UNIT",
+            source_span=PLSourceSpan(match.start(), len(clause)),
+            scope_confidence=confidence,
+        ),
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.COMPOUND_SEQUENCE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id=(
+            "POLAND.AST.COMPOUND_SECTION_RENUMBER_INSERT"
+            if destination_kind is PLTargetKind.SECTION
+            else "POLAND.AST.COMPOUND_RENUMBER_INSERT"
+        ),
+        scope_confidence=confidence,
+        compound_operations=operations,
+        group_id=instruction_id,
+        notes=(
+            "existing_content_as_section_1_then_section_2"
+            if destination_kind is PLTargetKind.SECTION
+            else "existing_content_as_paragraph_1_then_paragraph_2",
+        ),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_existing_unit_renumber(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Recognize one explicit same-level existing-unit renumber.
+
+    This production owns the source unit named inside ``dotychczasowy pkt 5``
+    (or the analogous article/paragraph/point marker).  The generic renumber
+    recognizer starts at the destination wording and therefore cannot see that
+    source token when it builds the target chain.  Only an exact source marker,
+    source label, destination marker, and destination label are admitted; a
+    cross-level form remains a typed residual.
+    """
+
+    match = _REN_EXISTING_UNIT_RE.search(clause)
+    if match is None:
+        return None
+    source_marker = match.group("source_marker")
+    source_label = match.group("source_label")
+    destination_marker = match.group("destination_marker")
+    destination_label = match.group("destination_label")
+    if None in {source_marker, source_label, destination_marker, destination_label}:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RENUMBER_EXISTING_UNIT_UNADMITTED",
+            reason="existing-unit renumber did not carry all typed marker/label fields",
+        )
+    try:
+        source_kind = _marker_kind(source_marker)
+        destination_kind = _marker_kind(destination_marker)
+    except PLAmendmentParseError as exc:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RENUMBER_EXISTING_UNIT_UNADMITTED",
+            reason=str(exc),
+        )
+    if destination_kind is not source_kind:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RENUMBER_DESTINATION_LEVEL_MISMATCH",
+            reason=(
+                "existing-unit renumber changes structural level; only same-level "
+                "renumber is admitted by this production"
+            ),
+        )
+    outer = _scoped_target(
+        _target_chain_before(clause, match.start(), start=target_start),
+        scope,
+    )
+    local = PLTargetRef(
+        kind=source_kind,
+        label=source_label.lower(),
+        parent=outer,
+        source_text=clause[match.start() : match.end()],
+    )
+    target = _scoped_target(local, scope)
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RENUMBER_EXISTING_UNIT_TARGET_MISSING",
+            reason="existing-unit renumber has no typed source target",
+        )
+    destination = PLTargetRef(
+        kind=destination_kind,
+        label=destination_label.lower(),
+        parent=target.parent,
+        source_text=clause[match.start() : match.end()],
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.RENUMBER_UNIT),
+        kind=PLInstructionKind.RENUMBER_UNIT,
+        target=target,
+        destination=destination,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.RENUMBER_EXISTING_UNIT",
+        scope_confidence=PLScopeConfidence(
+            rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+            reason="source and destination unit labels are explicit in one same-level renumber clause",
+        ),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_delete_words_prefix(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse ``wyrazy: „...” skreśla się`` exact-text deletion.
+
+    The older production owns the verb-first spelling (``skreśla się wyrazy
+    „...”``).  Historical instruments also put the operand before the
+    marker.  This helper owns only that source grammar: one quoted operand,
+    one deletion marker immediately after it, a punctuation-only tail, and a
+    strictly outer-to-inner target chain.  Anything that claims the prefix
+    family but violates one of those facts remains a named residual instead of
+    falling through to whole-unit repeal.
+    """
+
+    quoted_matches = tuple(_QUOTED_RE.finditer(clause))
+    markers = tuple(_DELETE_WORDS_AFTER_QUOTE_RE.finditer(clause))
+    if not markers:
+        return None
+
+    def noun_at(end: int) -> re.Match[str] | None:
+        prefix = clause[:end].rstrip(" \t,;:")
+        match = _DELETE_WORDS_PREFIX_NOUN_RE.search(prefix)
+        if match is None or match.end() != len(prefix):
+            return None
+        return match
+
+    # A marker without a quote can still be a malformed claim on this family;
+    # retain it as a payload residual rather than letting ``skreśla się``
+    # authorize structural repeal.
+    if not quoted_matches:
+        if any(noun_at(marker.start()) is not None for marker in markers):
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_DELETE_PREFIX_PAYLOAD_MISSING",
+                reason=(
+                    "prefix-form exact deletion names a word operand but carries "
+                    "no quoted payload"
+                ),
+            )
+        return None
+
+    # A prefix noun before a quote is the source witness that this is the
+    # operand-before-marker family.  We keep the first such quote as the
+    # claimed operand; a second quote or any prose between it and the marker
+    # is then rejected below as an unadmitted compound.
+    prefix_quotes = tuple(
+        quoted
+        for quoted in quoted_matches
+        if noun_at(quoted.start()) is not None
+    )
+    if not prefix_quotes:
+        return None
+    operand = prefix_quotes[0]
+    following_markers = tuple(marker for marker in markers if marker.start() > operand.end())
+    if not following_markers:
+        # The existing verb-first production (``skreśla się wyrazy „...”``)
+        # also has a noun immediately before its quote, but its marker is
+        # before the operand and is therefore outside this source family.
+        if any(marker.start() < operand.start() for marker in markers):
+            return None
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PREFIX_MARKER_MISSING",
+            reason=(
+                "prefix-form exact deletion has a quoted operand but no following "
+                "deletion marker"
+            ),
+        )
+
+    marker = following_markers[0]
+    between = clause[operand.end() : marker.start()]
+    tail = clause[marker.end() :].strip(" \t,;:.")
+    if (
+        len(quoted_matches) != 1
+        or len(following_markers) != 1
+        or between.strip(" \t,;:")
+        or tail
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PREFIX_COMPOUND_UNADMITTED",
+            reason=(
+                "prefix-form exact deletion requires exactly one quoted operand, "
+                "one adjacent marker, and punctuation-only trailing text"
+            ),
+        )
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=operand.start(),
+    )
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PREFIX_TARGET_AMBIGUOUS",
+            reason=(
+                "prefix-form exact deletion target chain is repeated or non-monotone; "
+                "a source-explicit compound target is required"
+            ),
+        )
+    target = _scoped_target(_target_ref_from_tokens(target_tokens), scope)
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PREFIX_TARGET_MISSING",
+            reason="prefix-form exact deletion has no typed containing target",
+        )
+
+    payload_text = operand.group("polish") or operand.group("ascii")
+    if payload_text is None or not payload_text:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PREFIX_PAYLOAD_MISSING",
+            reason="prefix-form exact deletion quote did not carry text",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.DELETE_TEXT),
+        kind=PLInstructionKind.DELETE_TEXT,
+        target=target,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_DELETE_EXACT_WORDS_PREFIX",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason=(
+                "quoted deletion operand precedes a source-explicit deletion marker"
+            ),
+        ),
+        old_text=PLTextPayload(
+            text=payload_text,
+            source_span=PLSourceSpan(operand.start(), operand.end()),
+        ),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+_INSERT_WORD_NOUNS = frozenset(
+    {
+        "wyraz",
+        "wyrazy",
+        "wyrazie",
+        "wyrazach",
+        "wyrazów",
+        "wyrazem",
+        "wyrazami",
+        "wyrażenie",
+        "wyrażenia",
+        "określenie",
+        "określenia",
+    }
+)
+
+
+def _insert_word_payload_relation_is_explicit(text: str) -> bool:
+    words = _source_words(text)
+    return bool(words) and all(word in _INSERT_WORD_NOUNS for word in words)
+
+
+def _try_parse_insert_after_words(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse one exact insertion after a quoted word anchor.
+
+    Only the ``wyrazy`` insertion operand is admitted here.  Punctuation-plus-
+    words forms remain residual because a text insertion operation carrying
+    only the quoted payload would otherwise lose the source's comma request.
+    """
+
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    if len(quoted) != 2:
+        return None
+
+    def outside(match: re.Match[str]) -> bool:
+        return not any(
+            candidate.start() <= match.start() < candidate.end()
+            for candidate in quoted
+        )
+
+    insertion_markers = tuple(
+        match
+        for match in _INSERT_MARKER_RE.finditer(clause)
+        if outside(match)
+    )
+    anchors = tuple(
+        match
+        for match in _INSERT_AFTER_WORDS_RE.finditer(clause)
+        if outside(match)
+    )
+    if len(insertion_markers) != 1 or len(anchors) != 1:
+        return None
+    marker = insertion_markers[0]
+    anchor = anchors[0]
+    old_quote, new_quote = quoted
+    if old_quote.start() < anchor.end() or clause[anchor.end() : old_quote.start()].strip(
+        " \t,;:"
+    ):
+        return None
+
+    marker_before_anchor = marker.start() < anchor.start()
+    if marker_before_anchor:
+        if clause[marker.end() : anchor.start()].strip(" \t,;:"):
+            return None
+        insertion_relation = clause[old_quote.end() : new_quote.start()]
+    else:
+        if marker.start() < old_quote.end() or clause[old_quote.end() : marker.start()].strip(
+            " \t,;:"
+        ):
+            return None
+        insertion_relation = clause[marker.end() : new_quote.start()]
+    if not _insert_word_payload_relation_is_explicit(insertion_relation):
+        return None
+    if clause[new_quote.end() :].strip(" \t,;:."):
+        # A trailing semantic clause belongs to the incumbent compound
+        # recognizers.  Returning ``None`` preserves their typed residual or
+        # operation instead of shadowing it with this narrower family.
+        return None
+
+    mixed_patterns = (
+        _REPLACE_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(
+        outside(match)
+        for pattern in mixed_patterns
+        for match in pattern.finditer(clause)
+    ):
+        # In particular, punctuation-plus-word clauses must remain with the
+        # punctuation/compound parser.  This recognizer owns only the exact
+        # quoted word insertion, not a partial interpretation of a mixed
+        # action sentence.
+        return None
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=anchor.start(),
+    )
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AFTER_WORDS_TARGET_AMBIGUOUS",
+            reason="exact word insertion target chain is repeated or non-monotone",
+        )
+    target = _scoped_target(_target_ref_from_tokens(target_tokens), scope)
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AFTER_WORDS_TARGET_MISSING",
+            reason="exact word insertion after an anchor has no typed target",
+        )
+    old_text = old_quote.group("polish") or old_quote.group("ascii")
+    new_text = new_quote.group("polish") or new_quote.group("ascii")
+    if old_text is None or new_text is None or not old_text or not new_text:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AFTER_WORDS_PAYLOAD_MISSING",
+            reason="exact word insertion quote did not carry non-empty text",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.INSERT_TEXT),
+        kind=PLInstructionKind.INSERT_TEXT,
+        target=target,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason="source names one quoted anchor and one quoted insertion operand",
+        ),
+        old_text=PLTextPayload(
+            text=old_text,
+            source_span=PLSourceSpan(old_quote.start(), old_quote.end()),
+        ),
+        new_text=PLTextPayload(
+            text=new_text,
+            source_span=PLSourceSpan(new_quote.start(), new_quote.end()),
+        ),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_insert_at_end(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse one exact terminal-text insertion.
+
+    The source language has a distinct terminal relation, e.g. ``w ust. 2 na
+    końcu dodaje się wyrazy „...”`` or ``dodaje się na końcu zdanie w
+    brzmieniu: „...”``.  It has no old-text anchor, so it lowers to the typed
+    append patch rather than borrowing an arbitrary selector.  Multiple
+    quotes, a second action marker, and mixed punctuation/replacement clauses
+    stay with the incumbent residual families.
+    """
+
+    if _INSERT_AT_END_RE.search(clause) is None:
+        return None
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    if len(quoted) != 1:
+        return None
+    quote = quoted[0]
+
+    def outside(match: re.Match[str]) -> bool:
+        return not (quote.start() <= match.start() < quote.end())
+
+    markers = tuple(
+        match
+        for match in _INSERT_MARKER_RE.finditer(clause)
+        if outside(match)
+    )
+    if len(markers) != 1:
+        return None
+    marker = markers[0]
+    end_markers = tuple(
+        match
+        for match in _INSERT_AT_END_RE.finditer(clause)
+        if outside(match)
+    )
+    if len(end_markers) != 1:
+        return None
+    end_marker = end_markers[0]
+
+    # The terminal relation must be adjacent to the insertion marker and the
+    # quoted payload must be the marker's sole operand.  Allow only the
+    # source's lexical nouns and punctuation wrappers; a second semantic
+    # clause is owned by a different recognizer.
+    relation_start = (
+        end_marker.end()
+        if end_marker.start() <= marker.start() < end_marker.end()
+        else marker.end()
+    )
+    relation = clause[relation_start:quote.start()]
+    target_end = min(marker.start(), end_marker.start())
+    if not _insert_word_payload_relation_is_explicit(
+        relation.replace("zdanie", "wyrazy")
+    ) and "zdanie" not in _source_words(relation):
+        return None
+    if quote.start() < marker.end() or not relation.strip(" \t,;:-"):
+        return None
+    if clause[quote.end() :].strip(" \t,;:."):
+        return None
+
+    mixed_patterns = (
+        _REPLACE_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(
+        outside(match)
+        for pattern in mixed_patterns
+        for match in pattern.finditer(clause)
+    ):
+        return None
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=target_end,
+    )
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AT_END_TARGET_AMBIGUOUS",
+            reason="terminal insertion target chain is repeated or non-monotone",
+        )
+    target = _scoped_target(_target_ref_from_tokens(target_tokens), scope)
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AT_END_TARGET_MISSING",
+            reason="terminal text insertion has no typed containing target",
+        )
+    new_text = quote.group("polish") or quote.group("ascii")
+    if new_text is None or not new_text:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_AT_END_PAYLOAD_MISSING",
+            reason="terminal text insertion quote did not carry non-empty text",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.INSERT_TEXT),
+        kind=PLInstructionKind.INSERT_TEXT,
+        target=target,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_INSERT_AT_END_EXACT",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason="source names one terminal insertion marker and one quoted payload",
+        ),
+        new_text=PLTextPayload(
+            text=new_text,
+            source_span=PLSourceSpan(quote.start(), quote.end()),
+        ),
+        notes=("terminal_text_insertion",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+_TEXT_REPLACEMENT_OPERAND_NOUNS = frozenset(
+    {
+        "wyraz",
+        "wyrazy",
+        "wyrazem",
+        "wyrazami",
+        "wyrażenie",
+        "wyrażenia",
+        "określenie",
+        "określenia",
+        "powołanie",
+        "powołania",
+        "liczba",
+        "liczbę",
+        "liczby",
+        "kwota",
+        "kwotę",
+        "kwoty",
+        "odwołanie",
+        "odwołania",
+    }
+)
+_TEXT_REPLACEMENT_CONNECTOR_WORDS = frozenset(
+    {"a", "i", "oraz", "zaś"}
+)
+
+
+def _source_words(text: str) -> tuple[str, ...]:
+    """Tokenize bounded connector text without making it a legal predicate."""
+
+    words: list[str] = []
+    current: list[str] = []
+    for character in text.casefold():
+        if character.isalpha():
+            current.append(character)
+        elif current:
+            words.append("".join(current))
+            current = []
+    if current:
+        words.append("".join(current))
+    return tuple(words)
+
+
+def _replacement_pair_relation_is_explicit(text: str) -> bool:
+    """Prove one quoted pair has the canonical ``zastępuje się`` relation."""
+
+    markers = tuple(_REPLACE_WORDS_RE.finditer(text))
+    if len(markers) != 1:
+        return False
+    marker = markers[0]
+    return not text[: marker.start()].strip(" \t,;:") and not text[marker.end() :].strip(
+        " \t,;:."
+    )
+
+
+def _replacement_pair_relation_is_elliptical(text: str) -> bool:
+    """Prove the source's bounded repeated-noun ellipsis (``- wyrazem``)."""
+
+    normalized = " ".join(text.replace("–", "-").replace("—", "-").split())
+    normalized = normalized.strip(" \t,;:.")
+    if normalized.startswith("-"):
+        normalized = normalized[1:].strip()
+    return normalized.casefold() in _TEXT_REPLACEMENT_OPERAND_NOUNS
+
+
+def _replacement_pair_connector_is_explicit(text: str) -> bool:
+    """Prove the bounded connector introducing the next old operand."""
+
+    words = _source_words(text)
+    if not words or len(words) > 3:
+        return False
+    if any(
+        word not in _TEXT_REPLACEMENT_CONNECTOR_WORDS
+        and word not in _TEXT_REPLACEMENT_OPERAND_NOUNS
+        for word in words
+    ):
+        return False
+    return any(word in _TEXT_REPLACEMENT_OPERAND_NOUNS for word in words)
+
+
+_TEXT_INSERTION_CONNECTOR_WORDS = frozenset({"a", "i", "oraz", "po"})
+
+
+def _insertion_pair_connector_is_explicit(text: str) -> bool:
+    """Prove the bounded connector between exact insertion pairs."""
+
+    words = _source_words(text)
+    if not words or len(words) > 6:
+        return False
+    allowed = _TEXT_INSERTION_CONNECTOR_WORDS | _INSERT_WORD_NOUNS
+    if any(word not in allowed for word in words):
+        return False
+    return any(word in {"a", "i", "oraz"} for word in words)
+
+
+def _try_parse_compound_text_insertions(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse two through four source-enumerated exact word insertions.
+
+    A repeated ``po wyrazach ... dodaje się wyrazy ...`` construction owns
+    every quoted anchor/payload pair.  We therefore lower it as an ordered
+    compound sequence rather than admitting only the first pair.  Punctuation,
+    replacement, deletion, and trailing semantic actions remain with their
+    incumbent residual families.
+    """
+
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    if len(quoted) < 4 or len(quoted) > 8 or len(quoted) % 2:
+        return None
+    pair_count = len(quoted) // 2
+
+    def outside(match: re.Match[str]) -> bool:
+        return not any(
+            candidate.start() <= match.start() < candidate.end()
+            for candidate in quoted
+        )
+
+    anchors = tuple(
+        match
+        for match in _INSERT_AFTER_WORDS_RE.finditer(clause)
+        if outside(match)
+    )
+    markers = tuple(
+        match
+        for match in _INSERT_MARKER_RE.finditer(clause)
+        if outside(match)
+    )
+    if len(anchors) != pair_count or len(markers) not in {1, pair_count}:
+        return None
+
+    mixed_patterns = (
+        _REPLACE_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(
+        outside(match)
+        for pattern in mixed_patterns
+        for match in pattern.finditer(clause)
+    ):
+        return None
+
+    for index in range(pair_count):
+        old_quote = quoted[index * 2]
+        new_quote = quoted[index * 2 + 1]
+        anchor = anchors[index]
+        marker = (
+            markers[index]
+            if len(markers) == pair_count
+            else (markers[0] if index == 0 else None)
+        )
+        if old_quote.start() < anchor.end() or clause[
+            anchor.end() : old_quote.start()
+        ].strip(" \t,;:"):
+            return None
+        if marker is None:
+            # Historical elliptical pairs repeat only the anchor and quoted
+            # operand: ``a po wyrazach ... wyrazy ...``.
+            relation = clause[old_quote.end() : new_quote.start()]
+        else:
+            marker_before_anchor = marker.start() < anchor.start()
+            if marker_before_anchor:
+                if clause[marker.end() : anchor.start()].strip(" \t,;:"):
+                    return None
+                relation = clause[old_quote.end() : new_quote.start()]
+            else:
+                if marker.start() < old_quote.end() or clause[
+                    old_quote.end() : marker.start()
+                ].strip(" \t,;:"):
+                    return None
+                relation = clause[marker.end() : new_quote.start()]
+        if not _insert_word_payload_relation_is_explicit(relation):
+            return None
+        if index:
+            connector = clause[quoted[index * 2 - 1].end() : anchor.start()]
+            if not _insertion_pair_connector_is_explicit(connector):
+                return None
+
+    if clause[quoted[-1].end() :].strip(" \t,;:."):
+        return None
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=anchors[0].start(),
+    )
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        return None
+    target = _scoped_target(_target_ref_from_tokens(target_tokens), scope)
+    if target is None:
+        return None
+
+    confidence = PLScopeConfidence(
+        rung_id=(
+            "explicit_source_with_context" if scope is not None else "explicit_source"
+        ),
+        reason="complete quoted insertion pairs and bounded connectors are source-explicit",
+    )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.COMPOUND_SEQUENCE,
+    )
+    operations: list[PLCompoundOperation] = []
+    for index in range(pair_count):
+        old_quote = quoted[index * 2]
+        new_quote = quoted[index * 2 + 1]
+        old_text = old_quote.group("polish") or old_quote.group("ascii")
+        new_text = new_quote.group("polish") or new_quote.group("ascii")
+        if old_text is None or new_text is None or not old_text or not new_text:
+            return None
+        marker = (
+            markers[index]
+            if len(markers) == pair_count
+            else (markers[0] if index == 0 else None)
+        )
+        pair_start = min(
+            anchors[index].start(),
+            marker.start() if marker is not None else old_quote.start(),
+            old_quote.start(),
+        )
+        operations.append(
+            PLCompoundOperation(
+                operation_id=f"{instruction_id}:step:{index}",
+                kind=PLInstructionKind.INSERT_TEXT,
+                target=target,
+                source_text=clause[pair_start : new_quote.end()],
+                rule_id="POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS_COMPOUND",
+                source_span=PLSourceSpan(pair_start, new_quote.end()),
+                scope_confidence=confidence,
+                old_text=PLTextPayload(
+                    text=old_text,
+                    source_span=PLSourceSpan(old_quote.start(), old_quote.end()),
+                ),
+                new_text=PLTextPayload(
+                    text=new_text,
+                    source_span=PLSourceSpan(new_quote.start(), new_quote.end()),
+                ),
+            )
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.COMPOUND_SEQUENCE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS_COMPOUND",
+        scope_confidence=confidence,
+        compound_operations=tuple(operations),
+        group_id=instruction_id,
+        notes=(f"compound_text_insertion_pairs={pair_count}",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_compound_text_replacements(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse a bounded sequence of exact quoted old→new text replacements.
+
+    The source language uses two related spellings: every pair may repeat the
+    full ``zastępuje się wyrazami`` marker, or a following pair may use the
+    witnessed elliptical ``a wyrazy „old” - wyrazami „new”`` form.  We admit
+    only two through four complete quoted pairs, one bounded connector between
+    pairs, and one monotone target chain.  Mixed deletion/punctuation/action
+    clauses remain residuals and never get split by payload position alone.
+    """
+
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    if len(quoted) < 4 or len(quoted) % 2:
+        return None
+    if len(quoted) > 8:
+        return None
+
+    def outside(match: re.Match[str]) -> bool:
+        return not any(
+            candidate.start() <= match.start() < candidate.end()
+            for candidate in quoted
+        )
+
+    replacement_markers = tuple(
+        match
+        for match in _REPLACE_WORDS_RE.finditer(clause)
+        if outside(match)
+    )
+    if not replacement_markers:
+        return None
+    # ``wstawia się`` has a separate source family: historical clauses can
+    # carry several replacement-like payloads after one insertion marker, but
+    # that does not prove a sequence of exact replacements.  Keep those
+    # clauses on the existing conserved residual path until an insertion
+    # production owns their cardinality and anchor semantics.
+    if any(not match.group(0).casefold().startswith("zast") for match in replacement_markers):
+        return None
+    mixed_patterns = (
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _INSERT_WORDS_RE,
+        _INSERT_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(
+        outside(match)
+        for pattern in mixed_patterns
+        for match in pattern.finditer(clause)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_COMPOUND_MIXED_UNADMITTED",
+            reason=(
+                "multiple quoted replacement operands are combined with another "
+                "action family; an ordered mixed-operation production is required"
+            ),
+        )
+
+    pair_count = len(quoted) // 2
+    for index in range(pair_count):
+        old_quote = quoted[index * 2]
+        new_quote = quoted[index * 2 + 1]
+        relation = clause[old_quote.end() : new_quote.start()]
+        if not (
+            _replacement_pair_relation_is_explicit(relation)
+            or _replacement_pair_relation_is_elliptical(relation)
+        ):
+            return None
+        if index == 0:
+            continue
+        connector = clause[quoted[index * 2 - 1].end() : old_quote.start()]
+        if not _replacement_pair_connector_is_explicit(connector):
+            return None
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=quoted[0].start(),
+    )
+    target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+    if any(
+        current <= previous
+        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_COMPOUND_TARGET_AMBIGUOUS",
+            reason=(
+                "compound text replacement target chain is repeated or non-monotone; "
+                "a source-explicit compound target is required"
+            ),
+        )
+    target = _scoped_target(_target_ref_from_tokens(target_tokens), scope)
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_COMPOUND_TARGET_MISSING",
+            reason="compound text replacement has no typed containing target",
+        )
+
+    confidence = PLScopeConfidence(
+        rung_id=(
+            "explicit_source_with_context" if scope is not None else "explicit_source"
+        ),
+        reason="complete quoted replacement pairs and bounded connectors are source-explicit",
+    )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.COMPOUND_SEQUENCE,
+    )
+    operations: list[PLCompoundOperation] = []
+    for index in range(pair_count):
+        old_quote = quoted[index * 2]
+        new_quote = quoted[index * 2 + 1]
+        old_text = old_quote.group("polish") or old_quote.group("ascii")
+        new_text = new_quote.group("polish") or new_quote.group("ascii")
+        if old_text is None or new_text is None or not old_text or not new_text:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_REPLACE_COMPOUND_PAYLOAD_MISSING",
+                reason="compound replacement quote did not carry non-empty text",
+            )
+        operations.append(
+            PLCompoundOperation(
+                operation_id=f"{instruction_id}:step:{index}",
+                kind=PLInstructionKind.REPLACE_TEXT,
+                target=target,
+                source_text=clause[old_quote.start() : new_quote.end()],
+                rule_id="POLAND.AST.TEXT_REPLACE_EXACT_WORDS_COMPOUND",
+                source_span=PLSourceSpan(old_quote.start(), new_quote.end()),
+                scope_confidence=confidence,
+                old_text=PLTextPayload(
+                    text=old_text,
+                    source_span=PLSourceSpan(old_quote.start(), old_quote.end()),
+                ),
+                new_text=PLTextPayload(
+                    text=new_text,
+                    source_span=PLSourceSpan(new_quote.start(), new_quote.end()),
+                ),
+            )
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.COMPOUND_SEQUENCE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_REPLACE_EXACT_WORDS_COMPOUND",
+        scope_confidence=confidence,
+        compound_operations=tuple(operations),
+        group_id=instruction_id,
+        notes=(f"compound_text_replacement_pairs={pair_count}",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _citation_segment_is_exact(
+    text: str,
+    *,
+    start: int,
+    end: int,
+) -> tuple[_TargetToken, ...]:
+    """Return citation tokens only when the segment contains no extra prose."""
+
+    tokens = _scan_target_tokens(text, start=start, end=end)
+    if not tokens:
+        return ()
+    cursor = start
+    for token in tokens:
+        if text[cursor : token.start].strip(" \t.,;:()"):
+            return ()
+        cursor = token.end
+    if text[cursor:end].strip(" \t.,;:()"):
+        return ()
+    return tokens
+
+
+def _citation_connector_is_exact(text: str, *, start: int, end: int) -> bool:
+    """Accept only punctuation/whitespace and bounded citation connectors."""
+
+    connector = text[start:end]
+    allowed_punctuation = frozenset(" \t\r\n.,;:()")
+    if any(
+        character.isdigit()
+        or (not character.isalpha() and character not in allowed_punctuation)
+        for character in connector
+    ):
+        return False
+    return all(word in {"i", "oraz"} for word in _source_words(connector))
+
+
+def _scan_citation_continuation(
+    text: str,
+    *,
+    start: int,
+    end: int,
+    first_label: str,
+) -> Optional[tuple[str, ...]]:
+    """Scan numeric citation-list/range continuations after one marker.
+
+    This is a small source-language scanner rather than a regex-authorized
+    mutation path.  It admits only ``-``/``–``/``—`` ranges and comma/
+    ``i``/``oraz``-joined one-to-four-digit labels.  Any prose or malformed
+    continuation remains a residual at the caller.
+    """
+
+    if not first_label.isdigit():
+        return () if not text[start:end].strip() else None
+    cursor = start
+    labels: list[str] = []
+    while True:
+        while cursor < end and text[cursor].isspace():
+            cursor += 1
+        if cursor >= end:
+            return tuple(labels)
+        marker = text[cursor]
+        if marker in "-–—,;":
+            cursor += 1
+        elif text[cursor].casefold() == "i" and (
+            cursor + 1 == end or not text[cursor + 1].isalpha()
+        ):
+            cursor += 1
+        elif text[cursor : cursor + 4].casefold() == "oraz" and (
+            cursor + 4 == end or not text[cursor + 4].isalpha()
+        ):
+            cursor += 4
+        else:
+            return None
+        while cursor < end and text[cursor].isspace():
+            cursor += 1
+        label_start = cursor
+        while cursor < end and text[cursor].isdigit() and cursor - label_start < 4:
+            cursor += 1
+        if label_start == cursor:
+            return None
+        if cursor < end and text[cursor].isalpha():
+            return None
+        labels.append(text[label_start:cursor])
+
+
+def _scan_exact_quoted_citation(
+    text: str,
+    *,
+    start: int,
+    end: int,
+) -> Optional[_CitationPayloadWitness]:
+    """Prove that a quoted citation payload contains only typed references."""
+
+    tokens = _scan_target_tokens(text, start=start, end=end)
+    if not tokens:
+        return None
+    if text[start : tokens[0].start].strip(" \t\r\n.,;:()"):
+        return None
+    for left, right in zip(tokens, tokens[1:], strict=False):
+        if _KIND_RANK[right.kind] <= _KIND_RANK[left.kind]:
+            return None
+        if not _citation_connector_is_exact(
+            text,
+            start=left.end,
+            end=right.start,
+        ):
+            return None
+    continuation = _scan_citation_continuation(
+        text,
+        start=tokens[-1].end,
+        end=end,
+        first_label=tokens[-1].label,
+    )
+    if continuation is None:
+        return None
+    return _CitationPayloadWitness(
+        tokens=tokens,
+        continuation_labels=continuation,
+        source_span=PLSourceSpan(start, end),
+        source_text=text[start:end],
+    )
+
+
+def _try_parse_citation_replacement(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse one source-explicit unquoted citation substitution.
+
+    This production is intentionally narrower than the general text
+    replacement family: exactly two ``powołanie`` nouns, one ``zastępuje się``
+    marker, and citation-token-only old/new segments.  The containing target
+    is scanned only before the first citation noun, so citation ``art./ust./pkt``
+    tokens cannot hijack the target chain.
+    """
+
+    nouns = tuple(_CITATION_NOUN_RE.finditer(clause))
+    markers = tuple(_CITATION_REPLACE_MARKER_RE.finditer(clause))
+    if len(nouns) != 2 or len(markers) != 1:
+        return None
+    first_noun, second_noun = nouns
+    marker = markers[0]
+    if not (first_noun.start() < marker.start() < second_noun.start()):
+        return None
+    if clause[first_noun.end() : marker.start()].strip(" \t,;:") == "":
+        return None
+    old_tokens = _citation_segment_is_exact(
+        clause,
+        start=first_noun.end(),
+        end=marker.start(),
+    )
+    new_tokens = _citation_segment_is_exact(
+        clause,
+        start=second_noun.end(),
+        end=len(clause),
+    )
+    if not old_tokens or not new_tokens:
+        return None
+    old_start, old_end = old_tokens[0].start, old_tokens[-1].end
+    new_start, new_end = new_tokens[0].start, new_tokens[-1].end
+
+    mixed_patterns = (
+        _REPLACE_WORDS_RE,
+        _INSERT_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _INSERT_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(
+        match.start() != marker.start()
+        for pattern in mixed_patterns
+        for match in pattern.finditer(clause)
+    ):
+        return None
+
+    target = _scoped_target(
+        _target_chain_before(clause, first_noun.start(), start=target_start),
+        scope,
+    )
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_CITATION_TARGET_MISSING",
+            reason="citation replacement has no typed containing target",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.REPLACE_TEXT),
+        kind=PLInstructionKind.REPLACE_TEXT,
+        target=target,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_REPLACE_EXACT_CITATION",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason="citation nouns, token-only references, and one replacement marker are source-explicit",
+        ),
+        old_text=PLTextPayload(
+            text=clause[old_start:old_end],
+            source_span=PLSourceSpan(old_start, old_end),
+        ),
+        new_text=PLTextPayload(
+            text=clause[new_start:new_end],
+            source_span=PLSourceSpan(new_start, new_end),
+        ),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_quoted_citation_replacement(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse an exact replacement between two quoted citation operands.
+
+    The quoted payload scanner admits only target-token chains plus the
+    witnessed same-level numeric list/range continuation (for example
+    ``ust. 1, 2 i 4`` or ``ust. 1-4``).  It never treats a quote as authority
+    until that typed proof succeeds.
+    """
+
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    nouns = tuple(_CITATION_NOUN_RE.finditer(clause))
+    markers = tuple(_CITATION_REPLACE_MARKER_RE.finditer(clause))
+    if len(quoted) != 2 or len(nouns) != 2 or len(markers) != 1:
+        return None
+    first_quote, second_quote = quoted
+    first_noun, second_noun = nouns
+    marker = markers[0]
+    if not (
+        first_noun.start()
+        < first_quote.start()
+        < marker.start()
+        < second_noun.start()
+        < second_quote.start()
+    ):
+        return None
+    if any(
+        segment.strip(" \t\r\n,;:()")
+        for segment in (
+            clause[first_noun.end() : first_quote.start()],
+            clause[first_quote.end() : marker.start()],
+            clause[marker.end() : second_noun.start()],
+            clause[second_noun.end() : second_quote.start()],
+        )
+    ):
+        return None
+    if clause[second_quote.end() :].strip(" \t\r\n,;:."):
+        return None
+
+    mixed_patterns = (
+        _INSERT_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _INSERT_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(pattern.search(clause) is not None for pattern in mixed_patterns):
+        return None
+
+    def payload_span(match: re.Match[str]) -> tuple[int, int] | None:
+        for group_name in ("polish", "ascii"):
+            if match.group(group_name) is not None:
+                return match.start(group_name), match.end(group_name)
+        return None
+
+    old_span = payload_span(first_quote)
+    new_span = payload_span(second_quote)
+    if old_span is None or new_span is None:
+        return None
+    old_witness = _scan_exact_quoted_citation(
+        clause,
+        start=old_span[0],
+        end=old_span[1],
+    )
+    new_witness = _scan_exact_quoted_citation(
+        clause,
+        start=new_span[0],
+        end=new_span[1],
+    )
+    if old_witness is None or new_witness is None:
+        return None
+
+    target = _scoped_target(
+        _target_chain_before(clause, first_noun.start(), start=target_start),
+        scope,
+    )
+    if target is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_CITATION_TARGET_MISSING",
+            reason="quoted citation replacement has no typed containing target",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.REPLACE_TEXT),
+        kind=PLInstructionKind.REPLACE_TEXT,
+        target=target,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_REPLACE_EXACT_CITATION_QUOTED",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason=(
+                "citation nouns, quoted typed citation payloads, and one replacement "
+                "marker are source-explicit"
+            ),
+        ),
+        old_text=PLTextPayload(
+            text=old_witness.source_text,
+            source_span=PLSourceSpan(first_quote.start(), first_quote.end()),
+        ),
+        new_text=PLTextPayload(
+            text=new_witness.source_text,
+            source_span=PLSourceSpan(second_quote.start(), second_quote.end()),
+        ),
+        notes=("quoted_citation_payloads",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_same_level_repeal_list_before_marker(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse a same-level repeal list whose operands precede the marker.
+
+    The incumbent repeal production handles ``skreśla się art. 1 i art. 2``
+    by scanning operands after the marker.  Historical instruments also use
+    the source-explicit inverse ``art. 1 i art. 2 skreśla się``.  This helper
+    owns only that ordering, requiring one marker, a punctuation-only tail,
+    same-level target tokens, and a proved conjunction between every pair.
+    """
+
+    if _QUOTED_RE.search(clause) is not None:
+        return None
+    marker = _REPEAL_MARKER_RE.search(clause)
+    if marker is None:
+        return None
+    if clause[marker.end() :].strip(" \t\r\n,;."):
+        return None
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=marker.start(),
+    )
+    if len(target_tokens) < 2:
+        return None
+    first_kind = target_tokens[0].kind
+    if any(token.kind is not first_kind for token in target_tokens):
+        return None
+    if any(
+        not _target_list_connector_is_explicit(
+            clause,
+            start=left.end,
+            end=right.start,
+        )
+        for left, right in zip(target_tokens, target_tokens[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+            reason=(
+                "pre-marker same-level repeal list has an unproved connector; "
+                "no sibling target may be dropped"
+            ),
+        )
+    list_parent = _scoped_target(
+        _target_chain_before(
+            clause,
+            target_tokens[0].start,
+            start=target_start,
+        ),
+        scope,
+    )
+    targets = tuple(
+        _scoped_target(
+            PLTargetRef(
+                kind=token.kind,
+                label=token.label,
+                source_text=token.source_text,
+            ),
+            list_parent,
+        )
+        for token in target_tokens
+    )
+    if any(target is None for target in targets):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+            reason="pre-marker repeal list did not produce typed targets",
+        )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.REPEAL_LIST,
+    )
+    target_members = tuple(
+        PLTargetListMember(
+            member_id=f"{instruction_id}:member:{index}",
+            target=target,
+            source_text=token.source_text,
+            source_span=PLSourceSpan(token.start, token.end),
+        )
+        for index, (token, target) in enumerate(
+            zip(target_tokens, targets, strict=True)
+        )
+        if target is not None
+    )
+    if len(target_members) != len(target_tokens):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+            reason="pre-marker repeal list lost a typed member",
+        )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.REPEAL_LIST,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.REPEAL_TARGET_LIST_PREMARKER",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context"
+                if scope is not None or list_parent is not None
+                else "explicit_source"
+            ),
+            reason="same-level pre-marker target labels and conjunctions are source-explicit",
+        ),
+        target_members=target_members,
+        group_id=instruction_id,
+        notes=("target_list_order=before_marker",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _try_parse_plural_section_repeal_list(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse the exact numeric ``§§ 2, 3 i 4 skreśla się`` family."""
+
+    if _QUOTED_RE.search(clause) is not None:
+        return None
+    marker = _REPEAL_MARKER_RE.search(clause)
+    if marker is None:
+        return None
+    cursor = marker.end()
+    while cursor < len(clause) and clause[cursor].isspace():
+        cursor += 1
+    if clause[cursor : cursor + 2] == "§§":
+        payload_start = cursor
+        payload_end = len(clause)
+        parent_end = marker.start()
+        tail_start = cursor
+    else:
+        payload_start = clause.find("§§", target_start, marker.start())
+        if payload_start < 0:
+            return None
+        payload_end = marker.start()
+        parent_end = payload_start
+        tail_start = payload_start
+        if clause[target_start:payload_start].strip(" \t\r\n,;:") == "":
+            return None
+        cursor = payload_start
+    if clause[cursor : cursor + 2] != "§§":
+        return None
+    cursor += 2
+    labels: list[tuple[str, int, int]] = []
+    while True:
+        while cursor < payload_end and clause[cursor].isspace():
+            cursor += 1
+        label_start = cursor
+        while cursor < payload_end and clause[cursor].isdigit() and cursor - label_start < 4:
+            cursor += 1
+        if label_start == cursor:
+            return None
+        if cursor < payload_end and clause[cursor].isalpha():
+            return None
+        labels.append((clause[label_start:cursor], label_start, cursor))
+        while cursor < payload_end and clause[cursor].isspace():
+            cursor += 1
+        if cursor >= payload_end or clause[cursor] in ".;":
+            break
+        if clause[cursor] == ",":
+            cursor += 1
+            continue
+        if clause[cursor].casefold() == "i":
+            cursor += 1
+            continue
+        if clause[cursor : cursor + 4].casefold() == "oraz":
+            cursor += 4
+            continue
+        return None
+    if len(labels) < 2 or clause[cursor:payload_end].strip(" \t\r\n,;."):
+        return None
+    if clause[tail_start:payload_start].strip():
+        return None
+    parent = _scoped_target(
+        _target_chain_before(clause, parent_end, start=target_start),
+        scope,
+    )
+    if parent is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+            reason="plural section repeal list has no typed containing target",
+        )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.REPEAL_LIST,
+    )
+    target_members = tuple(
+        PLTargetListMember(
+            member_id=f"{instruction_id}:member:{index}",
+            target=PLTargetRef(
+                kind=PLTargetKind.SECTION,
+                label=label,
+                parent=parent,
+                source_text=f"§ {label}",
+            ),
+            source_text=f"§ {label}",
+            source_span=PLSourceSpan(label_start, label_end),
+        )
+        for index, (label, label_start, label_end) in enumerate(labels)
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.REPEAL_LIST,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.REPEAL_PLURAL_SECTION_LIST",
+        scope_confidence=PLScopeConfidence(
+            rung_id=(
+                "explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            reason="plural section marker, numeric labels, and repeal marker are source-explicit",
+        ),
+        target_members=target_members,
+        group_id=instruction_id,
+        notes=("target_list_kind=plural_section",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def _same_level_target_connector_is_explicit(text: str, *, start: int, end: int) -> bool:
+    """Prove the bounded connector between repeated same-level targets.
+
+    A comma-only separator is source-explicit in a target enumeration; a bare
+    whitespace separator is not.  Repeated ``w``/``we`` prepositions are also
+    admitted because historical clauses commonly write ``art. 7, w art. 8``.
+    This helper owns only the list connector and never chooses a target from
+    an untyped token.
+    """
+
+    connector = text[start:end]
+    words = _source_words(connector)
+    if any(word not in {"i", "oraz", "w", "we"} for word in words):
+        return False
+    if not words:
+        return any(character in connector for character in ",;")
+    return True
+
+
+def _replacement_operand_relation_is_explicit(text: str) -> bool:
+    """Prove a quoted pair's bounded replacement-noun relation."""
+
+    operand_nouns = _TEXT_REPLACEMENT_OPERAND_NOUNS | {
+        "słowo",
+        "słowa",
+        "słowem",
+        "słowami",
+        "tekst",
+        "tekstu",
+        "treść",
+        "treści",
+    }
+    words = _source_words(text)
+    return bool(words) and any(word in operand_nouns for word in words) and all(
+        word in operand_nouns or word in _TEXT_REPLACEMENT_CONNECTOR_WORDS
+        for word in words
+    )
+
+
+def _try_parse_same_level_text_replacement_list(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    scope: Optional[PLTargetRef],
+) -> PLAmendmentParseResult | None:
+    """Parse one exact replacement shared by a same-level target list.
+
+    The production is deliberately narrower than a general target-list
+    expander: exactly two quoted payloads, one ``zastępuje się`` marker, all
+    target tokens at one level, explicit list connectors, and no trailing
+    semantic qualifier.  Each target becomes its own typed sequence step, so
+    replay never has to infer that one operation applies to siblings.
+    """
+
+    quoted = tuple(_QUOTED_RE.finditer(clause))
+    marker = _REPLACE_WORDS_RE.search(clause)
+    if len(quoted) != 2 or marker is None:
+        return None
+    marker_text = marker.group(0).casefold()
+    if not marker_text.startswith("zast"):
+        return None
+    if not (quoted[0].start() < marker.start() < quoted[1].start()):
+        return None
+    if clause[quoted[1].end() :].strip(" \t,;:."):
+        return None
+    marker_operand = re.sub(
+        r"zast[eę]puje\s+si[eę]",
+        " ",
+        marker.group(0),
+        flags=re.IGNORECASE,
+    )
+    if not _replacement_operand_relation_is_explicit(
+        marker_operand + " " + clause[marker.end() : quoted[1].start()]
+    ):
+        return None
+
+    mixed_patterns = (
+        _INSERT_WORDS_RE,
+        _DELETE_WORDS_RE,
+        _REPEAL_MARKER_RE,
+        _PUNCTUATION_RE,
+        _REPLACE_MARKER_RE,
+        _INSERT_MARKER_RE,
+        _REN_NUMBER_RE,
+    )
+    if any(pattern.search(clause) is not None for pattern in mixed_patterns):
+        return None
+
+    target_tokens = _scan_target_tokens(
+        clause,
+        start=target_start,
+        end=quoted[0].start(),
+    )
+    if len(target_tokens) < 2:
+        return None
+    first_kind = target_tokens[0].kind
+    if any(token.kind is not first_kind for token in target_tokens):
+        return None
+    if not _replacement_operand_relation_is_explicit(
+        clause[target_tokens[-1].end : quoted[0].start()]
+    ):
+        return None
+    if any(
+        not _same_level_target_connector_is_explicit(
+            clause,
+            start=left.end,
+            end=right.start,
+        )
+        for left, right in zip(target_tokens, target_tokens[1:], strict=False)
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_TARGET_LIST_UNADMITTED",
+            reason=(
+                "same-level replacement target list has an unproved connector; "
+                "no sibling target may be inferred"
+            ),
+        )
+
+    old_text = quoted[0].group("polish") or quoted[0].group("ascii")
+    new_text = quoted[1].group("polish") or quoted[1].group("ascii")
+    if not old_text or not new_text:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_TARGET_LIST_PAYLOAD_MISSING",
+            reason="same-level replacement list did not carry two non-empty quotes",
+        )
+
+    confidence = PLScopeConfidence(
+        rung_id=(
+            "explicit_source_with_context" if scope is not None else "explicit_source"
+        ),
+        reason="same-level targets, connectors, and one exact replacement pair are source-explicit",
+    )
+    instruction_id = _instruction_id(
+        source_work_id,
+        span,
+        PLInstructionKind.COMPOUND_SEQUENCE,
+    )
+    operations = tuple(
+        PLCompoundOperation(
+            operation_id=f"{instruction_id}:step:{index}",
+            kind=PLInstructionKind.REPLACE_TEXT,
+            target=_scoped_target(
+                PLTargetRef(
+                    kind=token.kind,
+                    label=token.label,
+                    source_text=token.source_text,
+                ),
+                scope,
+            )
+            or PLTargetRef(
+                kind=token.kind,
+                label=token.label,
+                source_text=token.source_text,
+            ),
+            source_text=clause[token.start : quoted[1].end()],
+            rule_id="POLAND.AST.TEXT_REPLACE_EXACT_WORDS_TARGET_LIST",
+            source_span=PLSourceSpan(token.start, quoted[1].end()),
+            scope_confidence=confidence,
+            old_text=PLTextPayload(
+                text=old_text,
+                source_span=PLSourceSpan(quoted[0].start(), quoted[0].end()),
+            ),
+            new_text=PLTextPayload(
+                text=new_text,
+                source_span=PLSourceSpan(quoted[1].start(), quoted[1].end()),
+            ),
+        )
+        for index, token in enumerate(target_tokens)
+    )
+    instruction = PLAmendmentInstruction(
+        instruction_id=instruction_id,
+        kind=PLInstructionKind.COMPOUND_SEQUENCE,
+        target=None,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_text=clause,
+        source_span=span,
+        rule_id="POLAND.AST.TEXT_REPLACE_EXACT_WORDS_TARGET_LIST",
+        scope_confidence=confidence,
+        compound_operations=operations,
+        group_id=instruction_id,
+        notes=(f"same_level_target_count={len(target_tokens)}",),
+    )
+    return _parsed(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        instruction=instruction,
+    )
+
+
+def parse_poland_amendment_clause(
+    text: str,
+    *,
+    source_work_id: str,
+    target_work_id: str = "",
+    source_span: Optional[PLSourceSpan] = None,
+    scope: Optional[PLTargetRef] = None,
+    source_article: str = "",
+    source_heading: Optional[PLTargetRef] = None,
+) -> PLAmendmentParseResult:
+    """Parse one clause into one typed instruction or one residual.
+
+    This function intentionally handles one clause at a time.  Callers that
+    have a source article with several nested changes should provide one
+    ``PLSourceClause`` per source-owned unit and use
+    :func:`parse_poland_amendment_program` to preserve source order.
+    """
+
+    if not isinstance(text, str) or not text.strip():
+        raise PLAmendmentParseError("amendment clause text must be non-empty")
+    if not source_work_id.strip():
+        raise PLAmendmentParseError("source_work_id must be non-empty")
+    clause = text.strip()
+    span = _span_for_clause(clause, source_span)
+    family = _FAMILY_PREFILTER_RE.search(clause)
+    if family is None:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.UNSUPPORTED_FAMILY",
+            reason="no admitted Polish amendment-family marker",
+        )
+
+    action_markers = tuple(
+        match
+        for pattern in (
+            _REPLACE_WORDS_RE,
+            _INSERT_WORDS_RE,
+            _DELETE_WORDS_RE,
+            _PUNCTUATION_RE,
+            _REPEAL_MARKER_RE,
+            _REPLACE_MARKER_RE,
+            _INSERT_MARKER_RE,
+            _REN_NUMBER_RE,
+        )
+        if (match := pattern.search(clause)) is not None
+    )
+    action_end = min((match.start() for match in action_markers), default=len(clause))
+    target_start = _source_article_heading_end(
+        clause,
+        source_article=source_article,
+        source_heading=source_heading,
+        action_end=action_end,
+    )
+
+    range_match = _first_unquoted_range(clause, start=target_start, end=action_end)
+    if range_match is not None:
+        marker = range_match.group("marker")
+        start_label = range_match.group("start")
+        end_label = range_match.group("end")
+        if marker is None or start_label is None or end_label is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.RANGE_ENDPOINT_INVALID",
+                reason="range target did not carry all typed endpoint fields",
+            )
+        if not start_label.isdigit() or not end_label.isdigit():
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.RANGE_ENDPOINT_NOT_ORDERABLE",
+                reason="range endpoints are not plain ordered numeric labels",
+            )
+        start_number = int(start_label)
+        end_number = int(end_label)
+        if end_number < start_number or end_number - start_number > 256:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.RANGE_ENDPOINT_INVALID",
+                reason="range endpoints are reversed or exceed the bounded member limit",
+            )
+        try:
+            range_kind = _marker_kind(marker)
+        except PLAmendmentParseError as exc:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.RANGE_ENDPOINT_INVALID",
+                reason=str(exc),
+            )
+        expected_labels = tuple(range(start_number, end_number + 1))
+        repeal_marker = _REPEAL_MARKER_RE.search(clause, range_match.end())
+        if repeal_marker is not None and not clause[repeal_marker.end() :].strip(
+            " \t,;."
+        ):
+            parent = _scoped_target(
+                _target_chain_before(clause, range_match.start(), start=target_start),
+                scope,
+            )
+            target_members = tuple(
+                PLTargetListMember(
+                    member_id=(
+                        f"{_instruction_id(source_work_id, span, PLInstructionKind.REPEAL_LIST)}"
+                        f":member:{index}"
+                    ),
+                    target=PLTargetRef(
+                        kind=range_kind,
+                        label=str(label),
+                        parent=parent,
+                        source_text=f"{marker} {label}",
+                    ),
+                    source_text=f"{marker} {label}",
+                    source_span=PLSourceSpan(range_match.start(), range_match.end()),
+                )
+                for index, label in enumerate(expected_labels)
+            )
+            if parent is not None or target_members:
+                instruction_id = _instruction_id(
+                    source_work_id,
+                    span,
+                    PLInstructionKind.REPEAL_LIST,
+                )
+                instruction = PLAmendmentInstruction(
+                    instruction_id=instruction_id,
+                    kind=PLInstructionKind.REPEAL_LIST,
+                    target=None,
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    source_text=clause,
+                    source_span=span,
+                    rule_id="POLAND.AST.REPEAL_RANGE_ENUMERATED",
+                    scope_confidence=PLScopeConfidence(
+                        rung_id=(
+                            "explicit_source_with_context"
+                            if scope is not None or parent is not None
+                            else "explicit_source"
+                        ),
+                        reason=(
+                            "numeric range endpoints and repeal marker are source-explicit"
+                        ),
+                    ),
+                    target_members=target_members,
+                    group_id=instruction_id,
+                    notes=(
+                        f"range_start={start_number}",
+                        f"range_end={end_number}",
+                    ),
+                )
+                return _parsed(
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    text=clause,
+                    instruction=instruction,
+                )
+        return _build_enumerated_compound_result(
+            clause=clause,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            span=span,
+            target_kind=range_kind,
+            target_labels=expected_labels,
+            parent=_scoped_target(
+                _target_chain_before(clause, range_match.start(), start=target_start),
+                scope,
+            ),
+            marker_text=marker,
+            action_end=action_end,
+            scope=scope,
+            rule_id="POLAND.AST.REPLACE_RANGE_ENUMERATED",
+            notes=(f"range_start={start_number}", f"range_end={end_number}"),
+        )
+
+    punctuation_insert = _try_parse_punctuation_insert_sequence(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if punctuation_insert is not None:
+        return punctuation_insert
+
+    compound_renumber_insert = _try_parse_compound_renumber_insert(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if compound_renumber_insert is not None:
+        return compound_renumber_insert
+
+    existing_unit_renumber = _try_parse_existing_unit_renumber(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if existing_unit_renumber is not None:
+        return existing_unit_renumber
+
+    insert_after_words = _try_parse_insert_after_words(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if insert_after_words is not None:
+        return insert_after_words
+
+    insert_at_end = _try_parse_insert_at_end(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if insert_at_end is not None:
+        return insert_at_end
+
+    compound_text_insertions = _try_parse_compound_text_insertions(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if compound_text_insertions is not None:
+        return compound_text_insertions
+
+    compound_text_replacements = _try_parse_compound_text_replacements(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if compound_text_replacements is not None:
+        return compound_text_replacements
+
+    citation_replacement = _try_parse_citation_replacement(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if citation_replacement is not None:
+        return citation_replacement
+
+    quoted_citation_replacement = _try_parse_quoted_citation_replacement(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if quoted_citation_replacement is not None:
+        return quoted_citation_replacement
+
+    plural_section_repeal_list = _try_parse_plural_section_repeal_list(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if plural_section_repeal_list is not None:
+        return plural_section_repeal_list
+
+    premarker_repeal_list = _try_parse_same_level_repeal_list_before_marker(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if premarker_repeal_list is not None:
+        return premarker_repeal_list
+
+    same_level_replacement_list = _try_parse_same_level_text_replacement_list(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if same_level_replacement_list is not None:
+        return same_level_replacement_list
+
+    delete_words_prefix = _try_parse_delete_words_prefix(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        scope=scope,
+    )
+    if delete_words_prefix is not None:
+        return delete_words_prefix
+
+    quoted = _QUOTED_RE.search(clause, 0, action_end)
+    target_prefix_end = quoted.start() if quoted is not None else action_end
+    target_tokens = _scan_target_tokens(clause, start=target_start, end=target_prefix_end)
+    if len(target_tokens) >= 2 and len({token.kind for token in target_tokens}) == 1:
+        connectors_valid = all(
+            _target_list_connector_is_explicit(
+                clause,
+                start=left.end,
+                end=right.start,
+            )
+            for left, right in zip(target_tokens, target_tokens[1:], strict=False)
+        )
+        numeric_labels = tuple(
+            int(token.label) for token in target_tokens if token.label.isdigit()
+        )
+        if connectors_valid and len(numeric_labels) == len(target_tokens):
+            return _build_enumerated_compound_result(
+                clause=clause,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                span=span,
+                target_kind=target_tokens[0].kind,
+                target_labels=numeric_labels,
+                parent=_scoped_target(
+                    _target_chain_before(
+                        clause,
+                        target_tokens[0].start,
+                        start=target_start,
+                    ),
+                    scope,
+                ),
+                marker_text=_marker_text_for_kind(target_tokens[0].kind),
+                action_end=action_end,
+                scope=scope,
+                rule_id="POLAND.AST.REPLACE_LIST_ENUMERATED",
+                notes=("target_list=explicit_same_level",),
+            )
+
+    if action_markers:
+        target_tokens = _scan_target_tokens(
+            clause,
+            start=target_start,
+            end=quoted.start() if quoted is not None else action_end,
+        )
+        target_ranks = tuple(_KIND_RANK[token.kind] for token in target_tokens)
+        if any(
+            current <= previous
+            for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+        ):
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TARGET_CHAIN_AMBIGUOUS",
+                reason=(
+                    "multiple or non-monotone target components precede the action "
+                    "marker; an exact compound enumeration is required"
+                ),
+            )
+
+    # Exact word/phrase families are checked before structural ``dodaje się``
+    # because both may occur in a single clause.
+    replacement_words = _REPLACE_WORDS_RE.search(clause)
+    quoted = _quoted_payloads(clause)
+    if replacement_words is not None and len(quoted) == 2:
+        target = _scoped_target(
+            _target_chain_before_action(
+                clause,
+                replacement_words.start(),
+                start=target_start,
+            ),
+            scope,
+        )
+        if target is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_REPLACE_TARGET_MISSING",
+                reason="exact word replacement has no typed containing target",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.REPLACE_TEXT),
+            kind=PLInstructionKind.REPLACE_TEXT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_EXACT_WORDS",
+            scope_confidence=PLScopeConfidence(
+                rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+                reason="containing target parsed from the same clause",
+            ),
+            old_text=quoted[0],
+            new_text=quoted[1],
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    insert_words = _INSERT_WORDS_RE.search(clause)
+    if insert_words is not None and len(quoted) == 2:
+        target = _scoped_target(
+            _target_chain_before_action(
+                clause,
+                insert_words.start(),
+                start=target_start,
+            ),
+            scope,
+        )
+        if target is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_INSERT_TARGET_MISSING",
+                reason="exact word insertion has no typed containing target",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.INSERT_TEXT),
+            kind=PLInstructionKind.INSERT_TEXT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.TEXT_INSERT_EXACT_WORDS",
+            scope_confidence=PLScopeConfidence(rung_id="explicit_source"),
+            old_text=quoted[0],
+            new_text=quoted[1],
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    delete_words = _DELETE_WORDS_RE.search(clause)
+    if delete_words is not None:
+        delete_list = _plain_delete_words_list(clause, delete_words.end())
+        if delete_list is not None:
+            target = _scoped_target(
+                _target_chain_before_action(
+                    clause,
+                    delete_words.start(),
+                    start=target_start,
+                ),
+                scope,
+            )
+            if target is None:
+                return _residual(
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    text=clause,
+                    span=span,
+                    rule_id="POLAND.AST.TEXT_DELETE_LIST_TARGET_MISSING",
+                    reason="exact word deletion list has no typed containing target",
+                )
+            instruction = PLAmendmentInstruction(
+                instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.DELETE_TEXT),
+                kind=PLInstructionKind.DELETE_TEXT,
+                target=target,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                source_text=clause,
+                source_span=span,
+                rule_id="POLAND.AST.TEXT_DELETE_EXACT_WORDS_LIST",
+                scope_confidence=PLScopeConfidence(
+                    rung_id="explicit_source_with_context" if scope is not None else "explicit_source"
+                ),
+                text_edits=tuple(PLTextEdit(old_text=payload) for payload in delete_list),
+            )
+            return _parsed(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                instruction=instruction,
+            )
+    if delete_words is not None and len(quoted) == 1:
+        quoted_span = quoted[0].source_span
+        if quoted_span is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_DELETE_PAYLOAD_MISSING",
+                reason="exact text deletion payload has no source span witness",
+            )
+        between = clause[delete_words.end() : quoted_span.start]
+        tail = clause[quoted_span.end :].strip(" \t,;:.")
+        if (
+            quoted_span.start <= delete_words.end()
+            or between.strip(" \t,;:")
+            or tail
+        ):
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_DELETE_PAYLOAD_NOT_ADJACENT",
+                reason=(
+                    "exact text deletion requires its sole quoted payload "
+                    "immediately after the deletion noun; a later quote belongs "
+                    "to another action or an unadmitted compound"
+                ),
+            )
+        target = _scoped_target(
+            _target_chain_before_action(
+                clause,
+                delete_words.start(),
+                start=target_start,
+            ),
+            scope,
+        )
+        if target is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_DELETE_TARGET_MISSING",
+                reason="exact word deletion has no typed containing target",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.DELETE_TEXT),
+            kind=PLInstructionKind.DELETE_TEXT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_EXACT_WORDS",
+            scope_confidence=PLScopeConfidence(rung_id="explicit_source"),
+            old_text=quoted[0],
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    if delete_words is not None and not quoted:
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.TEXT_DELETE_PAYLOAD_MISSING",
+            reason=(
+                "exact text deletion names a word/sentence/digit operand but "
+                "carries no quoted payload; structural repeal is not inferred"
+            ),
+        )
+
+    punctuation = _PUNCTUATION_RE.search(clause)
+    if punctuation is not None:
+        old_token = punctuation.group("old")
+        new_token = punctuation.group("new")
+        old_symbol = _punctuation_symbol(old_token or "")
+        new_symbol = _punctuation_symbol(new_token or "")
+        if not _punctuation_only_tail(clause, punctuation.end()):
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.FAMILY_NOT_ADMITTED",
+                reason=(
+                    "punctuation replacement is combined with another action; "
+                    "the compound clause needs an explicit multi-operation production"
+                ),
+            )
+        if old_symbol is None or new_symbol is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_REPLACE_PUNCTUATION_INVALID",
+                reason="punctuation replacement token did not map to a canonical symbol",
+            )
+        target = _scoped_target(
+            _target_chain_before_action(
+                clause,
+                punctuation.start(),
+                start=target_start,
+            ),
+            scope,
+        )
+        if target is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.TEXT_REPLACE_PUNCTUATION_TARGET_MISSING",
+                reason="punctuation replacement has no typed containing target",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(
+                source_work_id,
+                span,
+                PLInstructionKind.REPLACE_TEXT,
+            ),
+            kind=PLInstructionKind.REPLACE_TEXT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.TEXT_REPLACE_PUNCTUATION",
+            scope_confidence=PLScopeConfidence(
+                rung_id="explicit_source_with_context" if scope is not None else "explicit_source",
+                reason="punctuation operands and containing target are source-explicit",
+            ),
+            old_text=PLTextPayload(
+                text=old_symbol,
+                source_span=PLSourceSpan(punctuation.start("old"), punctuation.end("old")),
+            ),
+            new_text=PLTextPayload(
+                text=new_symbol,
+                source_span=PLSourceSpan(punctuation.start("new"), punctuation.end("new")),
+            ),
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    renumber = _REN_NUMBER_RE.search(clause)
+    if renumber is not None:
+        target = _scoped_target(
+            _target_chain_before(clause, renumber.start(), start=target_start),
+            scope,
+        )
+        label = renumber.group("label")
+        marker = renumber.group("marker")
+        if target is not None and label is not None and marker is not None:
+            try:
+                destination_kind = _marker_kind(marker)
+            except PLAmendmentParseError as exc:
+                return _residual(
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    text=clause,
+                    span=span,
+                    rule_id="POLAND.AST.RENUMBER_DESTINATION_INVALID",
+                    reason=str(exc),
+                )
+            if destination_kind is not target.kind:
+                return _residual(
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    text=clause,
+                    span=span,
+                    rule_id="POLAND.AST.RENUMBER_DESTINATION_LEVEL_MISMATCH",
+                    reason=(
+                        "singular renumber destination level differs from the source; "
+                        "an explicit compound content-wrap production is required"
+                    ),
+                )
+            destination = PLTargetRef(
+                kind=destination_kind,
+                label=label.lower(),
+                source_text=renumber.group(0),
+            )
+            instruction = PLAmendmentInstruction(
+                instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.RENUMBER_UNIT),
+                kind=PLInstructionKind.RENUMBER_UNIT,
+                target=target,
+                destination=destination,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                source_text=clause,
+                source_span=span,
+                rule_id="POLAND.AST.RENUMBER_EXPLICIT",
+                scope_confidence=PLScopeConfidence(rung_id="explicit_source"),
+            )
+            return _parsed(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                instruction=instruction,
+            )
+
+    repeal = _REPEAL_MARKER_RE.search(clause)
+    if repeal is not None and quoted == ():
+        # Admit only a complete source-explicit same-level list.  A malformed
+        # or mixed list remains the old conserved residual; the singular
+        # ``target`` carrier must never retain only its final label.
+        repeal_tokens = _scan_target_tokens(clause, start=repeal.end())
+        if len(repeal_tokens) >= 2:
+            first_kind = repeal_tokens[0].kind
+            list_tokens = [repeal_tokens[0]]
+            for left, right in zip(repeal_tokens, repeal_tokens[1:], strict=False):
+                if right.kind is not first_kind or not _target_list_connector_is_explicit(
+                    clause,
+                    start=left.end,
+                    end=right.start,
+                ):
+                    break
+                list_tokens.append(right)
+            if len(list_tokens) >= 2:
+                if len(list_tokens) != len(repeal_tokens):
+                    return _residual(
+                        source_work_id=source_work_id,
+                        target_work_id=target_work_id,
+                        text=clause,
+                        span=span,
+                        rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+                        reason=(
+                            "same-level repeal list contains an unproved trailing "
+                            "target; no target may be dropped"
+                        ),
+                    )
+                list_parent = _scoped_target(
+                    _target_chain_before(clause, repeal.start(), start=target_start),
+                    scope,
+                )
+                targets = tuple(
+                    _scoped_target(
+                        PLTargetRef(
+                            kind=token.kind,
+                            label=token.label,
+                            source_text=token.source_text,
+                        ),
+                        list_parent,
+                    )
+                    for token in list_tokens
+                )
+                if any(target is None for target in targets):
+                    return _residual(
+                        source_work_id=source_work_id,
+                        target_work_id=target_work_id,
+                        text=clause,
+                        span=span,
+                        rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+                        reason="same-level repeal list did not produce typed targets",
+                    )
+                target_members = tuple(
+                    PLTargetListMember(
+                        member_id=(
+                            f"{_instruction_id(source_work_id, span, PLInstructionKind.REPEAL_LIST)}"
+                            f":member:{index}"
+                        ),
+                        target=target,
+                        source_text=token.source_text,
+                        source_span=PLSourceSpan(token.start, token.end),
+                    )
+                    for index, (token, target) in enumerate(
+                        zip(list_tokens, targets, strict=True)
+                    )
+                    if target is not None
+                )
+                if len(target_members) != len(list_tokens):
+                    return _residual(
+                        source_work_id=source_work_id,
+                        target_work_id=target_work_id,
+                        text=clause,
+                        span=span,
+                        rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+                        reason="same-level repeal list lost a typed member",
+                    )
+                instruction_id = _instruction_id(
+                    source_work_id,
+                    span,
+                    PLInstructionKind.REPEAL_LIST,
+                )
+                instruction = PLAmendmentInstruction(
+                    instruction_id=instruction_id,
+                    kind=PLInstructionKind.REPEAL_LIST,
+                    target=None,
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    source_text=clause,
+                    source_span=span,
+                    rule_id="POLAND.AST.REPEAL_TARGET_LIST",
+                    scope_confidence=PLScopeConfidence(
+                        rung_id=(
+                            "explicit_source_with_context"
+                            if scope is not None or list_parent is not None
+                            else "explicit_source"
+                        ),
+                        reason="same-level target labels and conjunctions are source-explicit",
+                    ),
+                    target_members=target_members,
+                    group_id=instruction_id,
+                )
+                return _parsed(
+                    source_work_id=source_work_id,
+                    target_work_id=target_work_id,
+                    text=clause,
+                    instruction=instruction,
+                )
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED",
+                reason=(
+                    "same-level repeal list has multiple source targets but their "
+                    "connectors or levels are not fully proved"
+                ),
+            )
+        target = _scoped_target(
+            _target_chain_before(clause, len(clause), start=target_start),
+            scope,
+        )
+        if target is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.REPEAL_TARGET_MISSING",
+                reason="repeal marker has no typed target",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.REPEAL_UNIT),
+            kind=PLInstructionKind.REPEAL_UNIT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.REPEAL_UNIT",
+            scope_confidence=PLScopeConfidence(rung_id="explicit_source"),
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    replace = _REPLACE_MARKER_RE.search(clause)
+    if replace is not None:
+        target = _scoped_target(
+            _target_chain_before(clause, replace.start(), start=target_start),
+            scope,
+        )
+        payload = _payload_after_replacement_marker(clause, replace.end())
+        if target is None or payload is None:
+            reason = "full-unit replacement requires a typed target and non-empty payload"
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.REPLACE_UNIT_INCOMPLETE",
+                reason=reason,
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.REPLACE_UNIT),
+            kind=PLInstructionKind.REPLACE_UNIT,
+            target=target,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id="POLAND.AST.REPLACE_UNIT",
+            scope_confidence=PLScopeConfidence(
+                rung_id="explicit_source_with_context" if scope is not None else "explicit_source"
+            ),
+            payload=payload,
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    insert = _INSERT_MARKER_RE.search(clause)
+    if insert is not None:
+        before = _scan_target_tokens(
+            clause,
+            start=target_start,
+            end=insert.start(),
+            allow_positions=True,
+        )
+        # Only the lexical span between ``dodaje się`` and the payload
+        # boundary can name the inserted unit.  Scanning through a quoted
+        # payload makes a second target-like citation look like a sibling and
+        # would let the old ``after[0]`` shortcut drop it silently.
+        insertion_target_end = len(clause)
+        colon = clause.find(":", insert.end())
+        if colon >= 0:
+            insertion_target_end = min(insertion_target_end, colon)
+        quoted_after_marker = _QUOTED_RE.search(clause, insert.end())
+        if quoted_after_marker is not None:
+            insertion_target_end = min(insertion_target_end, quoted_after_marker.start())
+        after = _scan_target_tokens(
+            clause,
+            start=max(insert.end(), target_start),
+            end=insertion_target_end,
+            allow_positions=True,
+        )
+        # Tokens before the marker name an explicit parent (usually after
+        # ``w``/``po``); the first token after it names the inserted unit.
+        inserted = after[0] if after else None
+        parent = _scoped_target(_target_ref_from_tokens(before), scope)
+        if inserted is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.INSERT_TARGET_MISSING",
+                reason="insertion marker has no typed inserted target",
+            )
+        if len(after) > 1:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.INSERT_TARGET_LIST_UNADMITTED",
+                reason=(
+                    "insertion marker names multiple same-level targets; an explicit "
+                    "enumerated insertion production is required"
+                ),
+            )
+        if inserted is not None and inserted.source_text.casefold().startswith(
+            ("punkty", "podpunkty", "ustępy", "ustepy")
+        ) and _INSERT_TARGET_PLURAL_TAIL_RE.search(
+            clause, inserted.end, insertion_target_end
+        ) is not None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.INSERT_TARGET_LIST_UNADMITTED",
+                reason=(
+                    "plural insertion marker carries more than one numeric label; "
+                    "an explicit enumerated insertion production is required"
+                ),
+            )
+        # ``po X dodaje się Y`` names X as a preceding sibling anchor, while
+        # ``w X dodaje się Y`` names X as the containing parent.  Keeping that
+        # distinction here prevents lowering from accidentally nesting a new
+        # article inside its predecessor.
+        preceding_anchor = _PRECEDING_ANCHOR_RE.search(clause[: insert.start()]) is not None
+        target_parent = None if preceding_anchor else parent
+        target = PLTargetRef(
+            kind=inserted.kind,
+            label=inserted.label,
+            parent=target_parent,
+            source_text=inserted.source_text,
+        )
+        payload = _payload_after_colon(clause, insert.end())
+        if payload is None:
+            return _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=clause,
+                span=span,
+                rule_id="POLAND.AST.INSERT_PAYLOAD_MISSING",
+                reason="insertion marker has no admitted payload after a colon",
+            )
+        instruction = PLAmendmentInstruction(
+            instruction_id=_instruction_id(source_work_id, span, PLInstructionKind.INSERT_UNIT),
+            kind=PLInstructionKind.INSERT_UNIT,
+            target=target,
+            anchor=parent,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_text=clause,
+            source_span=span,
+            rule_id=(
+                "POLAND.AST.INSERT_POSITION"
+                if inserted.kind is PLTargetKind.POSITION
+                or (parent is not None and parent.kind is PLTargetKind.POSITION)
+                else "POLAND.AST.INSERT_UNIT"
+            ),
+            scope_confidence=PLScopeConfidence(
+                rung_id="explicit_source_with_context" if parent is not None else "explicit_source"
+            ),
+            payload=payload,
+        )
+        return _parsed(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            instruction=instruction,
+        )
+
+    return _residual(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        text=clause,
+        span=span,
+        rule_id="POLAND.AST.FAMILY_NOT_ADMITTED",
+        reason="family marker was present but its typed production did not validate",
+    )
+
+
+def parse_poland_amendment_program(
+    clauses: Iterable[PLSourceClause],
+    *,
+    source_work_id: str,
+    target_work_id: str,
+    source_article: str = "",
+    declared_scope: Optional[PLTargetRef] = None,
+    drafting_policy: PLDraftingPolicy | None = None,
+) -> PLAmendmentProgram:
+    """Parse ordered source clauses while conserving every input unit."""
+
+    changes: list[PLAmendmentInstruction] = []
+    residuals: list[PLParserResidual] = []
+    spans: list[PLSourceSpan] = []
+    for clause in clauses:
+        if clause.source_work_id != source_work_id:
+            raise PLAmendmentParseError(
+                "program source_work_id does not match a clause source_work_id"
+            )
+        result = parse_poland_amendment_clause(
+            clause.text,
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            source_span=clause.span,
+            scope=clause.scope or declared_scope,
+            source_article=clause.article_label or source_article,
+            source_heading=clause.source_heading,
+        )
+        if result.instruction is not None:
+            changes.append(result.instruction)
+        elif result.residual is not None:
+            residuals.append(result.residual)
+        else:
+            raise AssertionError("parser result lost its typed carrier")
+        if clause.span is not None:
+            spans.append(clause.span)
+    return PLAmendmentProgram(
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_article=source_article,
+        declared_scope=declared_scope,
+        changes=tuple(changes),
+        residuals=tuple(residuals),
+        source_spans=tuple(spans),
+        drafting_policy_id=(
+            drafting_policy.policy_id
+            if drafting_policy is not None
+            else PLDraftingPolicyId.UNSELECTED
+        ),
+    )
+
+
+__all__ = [
+    "PLAmendmentParseError",
+    "PLDeclaredScopeParseError",
+    "POLAND_AMENDMENT_PARSER_SCHEMA",
+    "parse_poland_amendment_clause",
+    "parse_poland_declared_scope",
+    "parse_poland_amendment_program",
+]

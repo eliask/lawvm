@@ -139,7 +139,7 @@ class UKApplyTerminal:
 
     @property
     def status(self) -> UKApplyTerminalStatus:
-        """Compatibility view; the terminal status is namespaced on the carrier."""
+        """Compatibility view; terminal status is namespaced on the carrier."""
         return self.terminal_status
 
     def __post_init__(self) -> None:
@@ -184,6 +184,18 @@ class UKApplyTerminalAccount:
     input_count: int
     terminals: tuple[UKApplyTerminal, ...]
     violations: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.input_count) is not int or self.input_count < 0:
+            raise ValueError("input_count must be a non-negative int")
+        if type(self.terminals) is not tuple:
+            raise TypeError("terminals must be a tuple")
+        if any(type(terminal) is not UKApplyTerminal for terminal in self.terminals):
+            raise TypeError("terminals must contain exact UKApplyTerminal values")
+        if type(self.violations) is not tuple:
+            raise TypeError("violations must be a tuple")
+        if any(type(code) is not str or not code.strip() for code in self.violations):
+            raise TypeError("violations must contain non-empty strings")
 
     @property
     def complete(self) -> bool:
@@ -236,7 +248,7 @@ class UKOperationAccountRow:
         if self.row_status is UKOperationAccountRowStatus.QUALIFIED and self.reason_codes:
             raise ValueError("a qualified row cannot carry residual reason codes")
         if self.row_status is UKOperationAccountRowStatus.QUALIFIED:
-            if self.binding.status is not UKEffectBindingStatus.BOUND:
+            if self.binding.binding_status is not UKEffectBindingStatus.BOUND:
                 raise ValueError("a qualified row requires a bound effect relation")
             if self.terminal is None:
                 raise ValueError("a qualified row requires an actual terminal")
@@ -371,7 +383,13 @@ _UK_E1_WITNESS_SPECS: tuple[_UKE1WitnessSpec, ...] = (
         terminal_status=UKApplyTerminalStatus.LANDED,
     ),
     _UKE1WitnessSpec(
-        effect_id="key-a697998400fb48632eb65388d1fd899e",
+        # The original R9a no-write candidate (key-a697...) now lands after
+        # the typed appropriate-place definition carrier was repaired.  Keep
+        # this profile's negative witness on the current production account:
+        # the independently bound omitted-child operation below remains a
+        # source-anchored, terminal NO_WRITE and therefore exercises the
+        # conserved negative lane without freezing a superseded replay result.
+        effect_id="key-b7ea0bd65f52b7891ee6f381fb46be32",
         action="text_patch",
         target=LegalAddress(
             path=(("schedule", "1"),),
@@ -661,7 +679,7 @@ def build_uk_operation_account_evidence(
             f"uk_operation_account_identity_residual:{item.code}"
             for item in identity.residuals
         )
-        if binding.status is not UKEffectBindingStatus.BOUND:
+        if binding.binding_status is not UKEffectBindingStatus.BOUND:
             reasons.append(f"uk_operation_account_binding:{binding.reason_code}")
         reasons.extend(
             _identity_anchor_mismatch(
@@ -979,7 +997,7 @@ def build_uk_apply_terminal_account(
         if index >= len(input_ops):
             continue
         operation = input_ops[index]
-        if terminal.status is UKApplyTerminalStatus.LANDED:
+        if terminal.terminal_status is UKApplyTerminalStatus.LANDED:
             receipt = terminal.write_receipt
             if receipt is None:
                 # The terminal constructor already rejects this shape; keep

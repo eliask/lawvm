@@ -25,8 +25,67 @@ Data pipeline mirrors ``lawvm uk-misses`` and ``lawvm uk-replay``:
 from __future__ import annotations
 
 import re
+import hashlib
+from dataclasses import dataclass, field, replace as dc_replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
+
+from lawvm.tools.uk_divergence_account import (
+    UKDivergenceAccount,
+    UKDivergenceNodeEvidence,
+    UKDivergenceSourceWitness,
+    build_uk_divergence_account_for_snapshots,
+)
+from lawvm.tools.uk_accepted_subset_audit import (
+    UKAcceptedOperationEvidence,
+    UKAcceptedSubsetFinding,
+    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+    UKAcceptedSubsetAudit,
+    build_uk_accepted_subset_audit,
+)
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+    UKComparisonSnapshot,
+    UKCoordinateComparison,
+    compare_snapshots,
+    compare_snapshots_at_coordinate,
+    comparison_address_text,
+    comparison_counts,
+    snapshot_from_ir,
+)
+from lawvm.core.ir import LegalOperation
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.uk_legislation.source_state import (
+    UKSourceManifestationAssessment,
+    assess_uk_source_manifestation,
+)
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+    UKCoordinateDimensionStatus,
+    UKEffectCoordinateDisposition,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
+    compare_uk_state_coordinates,
+    derive_uk_effect_coordinate_dispositions,
+)
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
+    UKEffectBindingStatus,
+    UKEffectOperationBinding,
+)
+from lawvm.uk_legislation.temporal_extent_totality_probe import (
+    derive_uk_temporal_extent_dispositions,
+)
+from lawvm.tools.uk_replay_regime import UKReplayRegime
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
@@ -37,6 +96,10 @@ _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 
 _NONWORD_RE = re.compile(r"[^\w\s]")
 _WS_RE = re.compile(r"\s+")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"\A\d{4}-\d{2}-\d{2}\Z",
+    classifier_id="uk.structural_review.iso_date",
+)
 
 
 def _normalize_text(text: str) -> str:
@@ -354,9 +417,425 @@ def _render_diff(
     return lines
 
 
+def _render_v2_diff(
+    rows: tuple[UKComparisonRow, ...],
+    *,
+    compact: bool,
+    section_filter: str | None,
+) -> list[str]:
+    """Render the rooted comparison without collapsing component differences."""
+
+    selected = rows
+    if section_filter:
+        needle = section_filter.lower()
+        selected = tuple(
+            row
+            for row in rows
+            if needle in comparison_address_text(row.key.address).lower()
+        )
+    counts = comparison_counts(selected)
+    lines = [
+        "Comparison: v2 rooted/collision-total exact source-first",
+        (
+            f"Nodes: total={len(selected)} "
+            f"only_replay={counts[UKComparisonDisposition.ONLY_REPLAY]} "
+            f"only_oracle={counts[UKComparisonDisposition.ONLY_ORACLE]} "
+            f"text_diff={counts[UKComparisonDisposition.TEXT_DIFF]} "
+            f"collision={counts[UKComparisonDisposition.COLLISION]} "
+            f"same={counts[UKComparisonDisposition.SAME]}"
+            + ("  (compact: same omitted)" if compact else "")
+        ),
+        "",
+    ]
+    visible = (
+        tuple(row for row in selected if row.disposition is not UKComparisonDisposition.SAME)
+        if compact
+        else selected
+    )
+    for row in visible:
+        address = comparison_address_text(row.key.address)
+        if row.disposition is UKComparisonDisposition.ONLY_REPLAY:
+            lines.append(f"+REPLAY  {address}")
+            if row.replay is not None:
+                lines.append(f"  replay: {_snippet(row.replay.own_text)}")
+        elif row.disposition is UKComparisonDisposition.ONLY_ORACLE:
+            lines.append(f"+ORACLE  {address}")
+            if row.oracle is not None:
+                lines.append(f"  oracle: {_snippet(row.oracle.own_text)}")
+        elif row.disposition is UKComparisonDisposition.TEXT_DIFF:
+            lines.append(f"~DIFF    {address}")
+            if row.replay is not None:
+                lines.append(f"  replay: {_snippet(row.replay.own_text)}")
+            if row.oracle is not None:
+                lines.append(f"  oracle: {_snippet(row.oracle.own_text)}")
+        elif row.disposition is UKComparisonDisposition.COLLISION:
+            lines.append(f"!COLLISION {address}")
+            if row.collision is not None:
+                lines.append(
+                    "  raw_ids: " + ", ".join(row.collision.raw_eids)
+                )
+        else:
+            lines.append(f"=SAME    {address}")
+    if len(lines) == 3:
+        lines.append("(no divergences)")
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
+
+
+def _missing_coordinate_commensurability(
+    replay_coordinate: UKLegalStateCoordinate | None,
+    oracle_coordinate: UKLegalStateCoordinate | None,
+) -> UKCheckpointCommensurability:
+    """Return a blocking coordinate result when one side was not supplied."""
+
+    return UKCheckpointCommensurability(
+        left_digest=(
+            replay_coordinate.coordinate_digest if replay_coordinate is not None else ""
+        ),
+        right_digest=(
+            oracle_coordinate.coordinate_digest if oracle_coordinate is not None else ""
+        ),
+        status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+        mismatched_dimensions=("coordinate",),
+        reason="both replay and keeper legal-state coordinates are required",
+    )
+
+
+def _coordinate_pit_date(coordinate: UKLegalStateCoordinate | None) -> str | None:
+    """Expose a PIT date only when the typed coordinate owns one."""
+
+    if coordinate is None:
+        return None
+    dimension = coordinate.legal_as_of
+    if dimension.status is not UKCoordinateDimensionStatus.RESOLVED:
+        return None
+    return dimension.value if _ISO_DATE_RE.fullmatch(dimension.value) else None
+
+
+def _keeper_pit_date(coordinate: UKLegalStateCoordinate | None) -> str | None:
+    """Return the keeper's own PIT date, never the replay date by fallback.
+
+    The keeper manifestation is a separate evidence plane.  A PIT keeper must
+    carry a valid date that agrees with the legal-state ``legal_as_of``
+    dimension; otherwise the caller must block the comparison rather than
+    fetching the replay's date and silently comparing a different snapshot.
+    """
+
+    if coordinate is None:
+        return None
+    manifestation = coordinate.keeper_manifestation
+    if manifestation.kind is not UKKeeperManifestationKind.POINT_IN_TIME:
+        return None
+    manifestation_date = manifestation.legal_as_of
+    coordinate_date = _coordinate_pit_date(coordinate)
+    if (
+        not _ISO_DATE_RE.fullmatch(manifestation_date)
+        or coordinate_date is None
+        or manifestation_date != coordinate_date
+    ):
+        return None
+    return manifestation_date
+
+
+def _block_coordinate(
+    current: UKCheckpointCommensurability,
+    *,
+    dimension: str,
+    reason: str,
+) -> UKCheckpointCommensurability:
+    """Preserve a coordinate mismatch while adding a verified source witness."""
+
+    mismatches = tuple(dict.fromkeys((*current.mismatched_dimensions, dimension)))
+    blocking_findings = tuple(
+        dict.fromkeys(
+            (
+                *current.blocking_findings,
+                "uk_state_coordinate.source_manifestation_blocked",
+            )
+        )
+    )
+    return UKCheckpointCommensurability(
+        left_digest=current.left_digest,
+        right_digest=current.right_digest,
+        status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+        mismatched_dimensions=mismatches,
+        reason=reason,
+        matched_dimensions=current.matched_dimensions,
+        blocking_findings=blocking_findings,
+    )
+
+
+def _coordinate_guarded_comparison(
+    replay_snapshot: UKComparisonSnapshot,
+    oracle_snapshot: UKComparisonSnapshot,
+    *,
+    replay_coordinate: UKLegalStateCoordinate | None,
+    oracle_coordinate: UKLegalStateCoordinate | None,
+    commensurability: UKCheckpointCommensurability | None,
+) -> UKCoordinateComparison | None:
+    """Select the assurance comparison without ever running blocked rows."""
+
+    if replay_coordinate is None and oracle_coordinate is None:
+        if commensurability is None:
+            return None
+        return UKCoordinateComparison(commensurability=commensurability, rows=())
+    if replay_coordinate is None or oracle_coordinate is None:
+        return UKCoordinateComparison(
+            commensurability=(
+                commensurability
+                or _missing_coordinate_commensurability(
+                    replay_coordinate,
+                    oracle_coordinate,
+                )
+            ),
+            rows=(),
+        )
+    if commensurability is not None and commensurability.blocking:
+        return UKCoordinateComparison(commensurability=commensurability, rows=())
+    return compare_snapshots_at_coordinate(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=replay_coordinate,
+        oracle_coordinate=oracle_coordinate,
+    )
+
+
+def _source_assessment_block_reason(
+    assessment: UKSourceManifestationAssessment,
+    *,
+    require_nonempty: bool,
+) -> str | None:
+    """Return the source-plane admission decision without an empty-tree guess."""
+
+    return assessment.replay_base_block_reason(require_nonempty=require_nonempty)
+
+
+def _source_assessment_header(
+    label: str,
+    assessment: UKSourceManifestationAssessment,
+) -> str:
+    """Render typed source evidence in the review dossier header."""
+
+    counts = assessment.root_counts
+    return (
+        f"Source {label}: quality={assessment.source_quality_tier.value} "
+        f"byte={assessment.byte_status.value} "
+        f"content={assessment.content_status.value} "
+        f"legal_tree={assessment.legal_tree_status.value} "
+        f"schema={assessment.schema_identity or 'unknown'} "
+        f"roots=body:{counts.body_structural}/{counts.body_live},"
+        f"supplements:{counts.supplements_structural}/{counts.supplements_live},"
+        f"other:{counts.other_structural}/{counts.other_live}"
+    )
+
+
+@dataclass(slots=True)
+class _CausalEvidenceBucket:
+    """Typed mutable accumulator for one rooted comparison subject."""
+
+    source_effect_ids: list[str] = field(default_factory=list)
+    operation_ids: list[str] = field(default_factory=list)
+    receipts: list[WriteReceipt] = field(default_factory=list)
+    write_audits: list[ObservedWriteAudit] = field(default_factory=list)
+    mutation_events: list[MutationEvent] = field(default_factory=list)
+    apply_terminals: list[UKApplyTerminal] = field(default_factory=list)
+    finding_ids: list[str] = field(default_factory=list)
+
+
+_CausalEvidenceValue = TypeVar("_CausalEvidenceValue")
+
+
+def _append_unique_causal_value(
+    values: list[_CausalEvidenceValue],
+    value: _CausalEvidenceValue,
+    *,
+    identity: Callable[[_CausalEvidenceValue], str] | None = None,
+) -> None:
+    """Append one typed evidence value without collapsing distinct identities."""
+
+    if identity is not None:
+        value_identity = identity(value)
+        if any(value_identity == identity(existing) for existing in values):
+            return
+    if value not in values:
+        values.append(value)
+
+
+def _build_causal_node_evidence(
+    *,
+    statute_id: str,
+    ops: tuple[LegalOperation, ...],
+    effect_bindings: tuple[UKEffectOperationBinding, ...],
+    apply_terminals: tuple[UKApplyTerminal, ...],
+    write_audits: tuple[ObservedWriteAudit, ...],
+    mutation_events: tuple[MutationEvent, ...],
+    rows: tuple[UKComparisonRow, ...],
+) -> tuple[UKDivergenceNodeEvidence, ...]:
+    """Join production binding/terminal evidence to existing comparison rows.
+
+    This is a projection-only join.  It never resolves a target or promotes a
+    binding.  Evidence is admitted to a rooted comparison subject only when
+    the already-emitted operation address is one of the comparison keys; a
+    physical receipt/event that names a different path stays a typed finding
+    instead of being forced into that subject.
+    """
+
+    comparison_keys = {row.key for row in rows}
+    if not comparison_keys:
+        return ()
+    event_rows = list(mutation_events)
+    audit_rows = list(write_audits)
+    by_key: dict[UKComparisonNodeKey, _CausalEvidenceBucket] = {}
+
+    def _bucket(key: UKComparisonNodeKey) -> _CausalEvidenceBucket:
+        return by_key.setdefault(key, _CausalEvidenceBucket())
+
+    for index, op in enumerate(ops):
+        # Comparison snapshots carry the explicit ``body`` compartment root;
+        # compiled body operations retain the historical ``root=None`` default.
+        # Canonicalize only this projection key so the evidence join is exact
+        # without changing the legal operation or replay target.
+        comparison_address = (
+            op.target
+            if op.target.root is not None
+            else dc_replace(op.target, root="body")
+        )
+        key = UKComparisonNodeKey(statute_id=statute_id, address=comparison_address)
+        if key not in comparison_keys:
+            continue
+        bucket = _bucket(key)
+        _append_unique_causal_value(bucket.operation_ids, op.op_id)
+
+        if index < len(effect_bindings):
+            binding = effect_bindings[index]
+            if binding.op_id != op.op_id:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    "uk_divergence_account_effect_binding_operation_mismatch",
+                )
+            elif (
+                binding.status is UKEffectBindingStatus.BOUND
+                and binding.effect_id
+            ):
+                _append_unique_causal_value(
+                    bucket.source_effect_ids,
+                    binding.effect_id,
+                )
+            else:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    binding.reason_code,
+                )
+        else:
+            _append_unique_causal_value(
+                bucket.finding_ids,
+                "uk_divergence_account_effect_binding_missing",
+            )
+
+        terminal: UKApplyTerminal | None = next(
+            (
+                candidate
+                for candidate in apply_terminals
+                if candidate.input_index == index and candidate.op_id == op.op_id
+            ),
+            None,
+        )
+        if terminal is None:
+            _append_unique_causal_value(
+                bucket.finding_ids,
+                "uk_divergence_account_apply_terminal_missing",
+            )
+        else:
+            _append_unique_causal_value(
+                bucket.apply_terminals,
+                terminal,
+                identity=lambda value: f"{value.input_index}:{value.op_id}",
+            )
+            if terminal.status is not UKApplyTerminalStatus.LANDED:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    terminal.reason_code,
+                )
+
+        expected_path = rooted_tree_path_from_legal_address(op.target)
+        if terminal is not None and terminal.write_receipt is not None:
+            receipt = terminal.write_receipt
+            if receipt.bound_target_path == expected_path:
+                _append_unique_causal_value(
+                    bucket.receipts,
+                    receipt,
+                    identity=lambda value: value.op_id,
+                )
+            else:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    "uk_divergence_account_receipt_physical_path_not_logical_target",
+                )
+
+        matching_audit_index = next(
+            (
+                audit_index
+                for audit_index, audit in enumerate(audit_rows)
+                if audit.op_id == op.op_id
+                and expected_path in audit.receipt_declared_paths
+            ),
+            None,
+        )
+        if matching_audit_index is not None:
+            audit = audit_rows.pop(matching_audit_index)
+            _append_unique_causal_value(
+                bucket.write_audits,
+                audit,
+                identity=lambda value: value.op_id,
+            )
+
+        matching_event_index = next(
+            (
+                event_index
+                for event_index, event in enumerate(event_rows)
+                if event.op_id == op.op_id
+                and event.resolved_target_path == expected_path
+                and event.resolved_target_ordinals == op.target.ordinals
+            ),
+            None,
+        )
+        if matching_event_index is not None:
+            event = event_rows.pop(matching_event_index)
+            _append_unique_causal_value(
+                bucket.mutation_events,
+                event,
+                identity=lambda value: value.intrinsic_operation_id or value.op_id,
+            )
+
+    evidence: list[UKDivergenceNodeEvidence] = []
+    for key in sorted(
+        by_key,
+        key=lambda item: (
+            item.root,
+            item.address.path,
+            item.address.ordinals,
+            item.address.special.value if item.address.special is not None else "",
+        ),
+    ):
+        bucket = by_key[key]
+        evidence.append(
+            UKDivergenceNodeEvidence(
+                key=key,
+                source_effect_ids=tuple(bucket.source_effect_ids),
+                operation_ids=tuple(bucket.operation_ids),
+                receipts=tuple(bucket.receipts),
+                write_audits=tuple(bucket.write_audits),
+                mutation_events=tuple(bucket.mutation_events),
+                apply_terminals=tuple(bucket.apply_terminals),
+                finding_ids=tuple(bucket.finding_ids),
+            )
+        )
+    return tuple(evidence)
+
 
 def dump_uk_statute(
     statute_id: str,
@@ -364,6 +843,11 @@ def dump_uk_statute(
     compact: bool = True,
     section_filter: str | None = None,
     db_path: Path | None = None,
+    comparison_version: str = "v2",
+    divergence_account_out: list[UKDivergenceAccount] | None = None,
+    accepted_subset_audit_out: list[UKAcceptedSubsetAudit] | None = None,
+    replay_coordinate: UKLegalStateCoordinate | None = None,
+    oracle_coordinate: UKLegalStateCoordinate | None = None,
 ) -> str:
     """Compute replay-vs-oracle EID+text diff for one UK statute.
 
@@ -375,6 +859,17 @@ def dump_uk_statute(
         compact:        if True, omit identical nodes (only show divergences)
         section_filter: optional substring filter on EIDs (case-insensitive)
         db_path:        path to uk_legislation.farchive; defaults to the repo default
+        divergence_account_out: optional evidence sink for the typed causal
+            account.  The account is projection-only and does not alter the
+            rendered legacy/v2 review output.
+        accepted_subset_audit_out: optional evidence sink for the checker-derived
+            accepted-operation certificate. A missing coordinate or source
+            linkage is retained as a blocking audit result.
+        replay_coordinate/oracle_coordinate: optional exact legal-state
+            coordinates.  Supplying both activates the coordinate-gated
+            assurance comparison; supplying only one is a blocking unknown.
+            Omitting both preserves the v2 diagnostic comparison, which is not
+            an assurance claim and remains blocked in the accepted-subset audit.
     """
     from farchive import Farchive
     from lawvm.tools.uk_replay import _archive_url_for_statute
@@ -386,6 +881,20 @@ def dump_uk_statute(
     from lawvm.uk_legislation.source_adjudication import normalize_uk_replay_compare_eids
 
     resolved_db = db_path if db_path is not None else _DEFAULT_DB
+    if comparison_version not in {"v1", "v2"}:
+        raise ValueError("comparison_version must be 'v1' or 'v2'")
+    if replay_coordinate is None and oracle_coordinate is None:
+        coordinate_commensurability: UKCheckpointCommensurability | None = None
+    elif replay_coordinate is None or oracle_coordinate is None:
+        coordinate_commensurability = _missing_coordinate_commensurability(
+            replay_coordinate,
+            oracle_coordinate,
+        )
+    else:
+        coordinate_commensurability = compare_uk_state_coordinates(
+            replay_coordinate,
+            oracle_coordinate,
+        )
     if not resolved_db.exists():
         return (
             f"=== {statute_id} — UK structural review ERROR ===\n"
@@ -396,8 +905,47 @@ def dump_uk_statute(
     effect_diagnostics: list[dict[str, Any]] = []
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
+    effect_accounts: list[UKEffectFeedAccountHead] = []
+    mutation_events: list[MutationEvent] = []
+    write_receipts: list[WriteReceipt] = []
+    write_audits: list[ObservedWriteAudit] = []
+    effect_bindings: list[UKEffectOperationBinding] = []
+    apply_terminals: list[UKApplyTerminal] = []
+    collect_operation_evidence = (
+        divergence_account_out is not None or accepted_subset_audit_out is not None
+    )
 
     with Farchive(resolved_db) as archive:
+        replay_pit_date = _coordinate_pit_date(replay_coordinate)
+        oracle_pit_date = _keeper_pit_date(oracle_coordinate)
+        if (
+            oracle_coordinate is not None
+            and oracle_coordinate.keeper_manifestation.kind
+            is UKKeeperManifestationKind.POINT_IN_TIME
+            and oracle_pit_date is None
+        ):
+            reason = (
+                "keeper PIT manifestation date is missing, invalid, or differs "
+                "from the typed legal_as_of coordinate"
+            )
+            if coordinate_commensurability is None:
+                coordinate_commensurability = UKCheckpointCommensurability(
+                    left_digest=(
+                        replay_coordinate.coordinate_digest
+                        if replay_coordinate is not None
+                        else ""
+                    ),
+                    right_digest=oracle_coordinate.coordinate_digest,
+                    status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+                    mismatched_dimensions=("keeper_manifestation.legal_as_of",),
+                    reason=reason,
+                )
+            else:
+                coordinate_commensurability = _block_coordinate(
+                    coordinate_commensurability,
+                    dimension="keeper_manifestation.legal_as_of",
+                    reason=reason,
+                )
         # 1. Load enacted base
         enacted_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=True)
         base_bytes = archive.get(enacted_url)
@@ -406,6 +954,21 @@ def dump_uk_statute(
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Enacted XML missing from archive: {enacted_url}\n"
             )
+        base_source_assessment = assess_uk_source_manifestation(
+            work_id=statute_id,
+            requested_manifestation="enacted",
+            source_locator=enacted_url,
+            blob=base_bytes,
+        )
+        base_block_reason = _source_assessment_block_reason(
+            base_source_assessment,
+            require_nonempty=True,
+        )
+        if base_block_reason is not None:
+            return (
+                f"=== {statute_id} — UK structural review SOURCE_BLOCKED ===\n"
+                f"Enacted source is not admitted as a replay base: {base_block_reason}\n"
+            )
         base_ir = parse_uk_statute_ir_bytes(
             base_bytes,
             statute_id=statute_id,
@@ -413,15 +976,70 @@ def dump_uk_statute(
             source_path=enacted_url,
         )
 
-        # 2. Load oracle and extract EID+text maps
-        oracle_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=False)
+        # 2. Load oracle and extract EID+text maps.  v1 retains this map-based
+        # diagnostic; v2 parses the oracle into the same rooted IR waist as
+        # replay and never uses a bare EID as identity.
+        oracle_url = _archive_url_for_statute(
+            statute_id,
+            pit_date=oracle_pit_date,
+            enacted=False,
+        )
         oracle_bytes = archive.get(oracle_url)
         if oracle_bytes is None:
             return (
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Oracle XML missing from archive: {oracle_url}\n"
             )
-        oracle_data = extract_eid_map_bytes(oracle_bytes, pit_date=None)
+        oracle_manifestation = (
+            f"point_in_time:{oracle_pit_date}"
+            if oracle_pit_date is not None
+            else "latest_revised"
+        )
+        oracle_source_assessment = assess_uk_source_manifestation(
+            work_id=statute_id,
+            requested_manifestation=oracle_manifestation,
+            source_locator=oracle_url,
+            blob=oracle_bytes,
+        )
+        oracle_block_reason = _source_assessment_block_reason(
+            oracle_source_assessment,
+            require_nonempty=False,
+        )
+        if oracle_block_reason is not None:
+            if coordinate_commensurability is None:
+                coordinate_commensurability = UKCheckpointCommensurability(
+                    left_digest="",
+                    right_digest="",
+                    status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+                    mismatched_dimensions=("source_manifestation",),
+                    reason=oracle_block_reason,
+                )
+            else:
+                coordinate_commensurability = _block_coordinate(
+                    coordinate_commensurability,
+                    dimension="source_manifestation",
+                    reason=oracle_block_reason,
+                )
+        if (
+            oracle_coordinate is not None
+            and coordinate_commensurability is not None
+            and coordinate_commensurability.status
+            is UKCheckpointCommensurabilityStatus.EXACT
+            and hashlib.sha256(oracle_bytes).hexdigest()
+            != oracle_coordinate.keeper_manifestation.digest
+        ):
+            coordinate_commensurability = _block_coordinate(
+                coordinate_commensurability,
+                dimension="keeper_manifestation_digest",
+                reason="keeper manifestation digest does not match the archived oracle bytes",
+            )
+        oracle_ir = parse_uk_statute_ir_bytes(
+            oracle_bytes,
+            statute_id=statute_id,
+            version_label="oracle",
+            source_path=oracle_url,
+        )
+        oracle_data = extract_eid_map_bytes(oracle_bytes, pit_date=oracle_pit_date)
         eid_map: dict[str, str] = oracle_data.get("eid_map", {})
         text_map: dict[str, str] = oracle_data.get("text_map", {})
         oracle_physical_eid_aliases: dict[str, str] = oracle_data.get(
@@ -435,18 +1053,32 @@ def dump_uk_statute(
 
         # 3. Compile ops
         pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
+        regime = (
+            UKReplayRegime.source_first()
+            if comparison_version == "v2"
+            else UKReplayRegime.legacy_diagnostic_v1()
+        )
         ops = pipeline.compile_ops_for_statute(
             statute_id,
-            pit_date=None,
+            pit_date=replay_pit_date,
             archive=archive,
-            allow_metadata_backfill=True,
-            applicability_mode="effective_date_plus_feed_applied",
-            authority_mode="current_mixed",
-            allow_metadata_only_effects=True,
+            allow_metadata_backfill=regime.allow_metadata_backfill,
+            applicability_mode=regime.applicability_mode,
+            authority_mode=regime.authority_mode,
+            allow_metadata_only_effects=regime.allow_metadata_only_effects,
             effect_feed_parse_rejections_out=effect_feed_parse_rejections,
             effect_diagnostics_out=effect_diagnostics,
             lowering_rejections_out=lowering_rejections,
             authority_rejections_out=authority_rejections,
+            effect_account_out=(
+                effect_accounts
+                if divergence_account_out is not None
+                or accepted_subset_audit_out is not None
+                or replay_coordinate is not None
+                or oracle_coordinate is not None
+                else None
+            ),
+            effect_bindings_out=(effect_bindings if collect_operation_evidence else None),
         )
 
         # 4. Apply ops
@@ -455,8 +1087,279 @@ def dump_uk_statute(
             ops,
             eid_map=eid_map,
             text_map=text_map,
-            allow_oracle_alignment=True,
+            allow_oracle_alignment=regime.allow_oracle_alignment,
+            mutation_events_out=mutation_events if collect_operation_evidence else None,
+            write_receipts_out=write_receipts if collect_operation_evidence else None,
+            write_audits_out=write_audits if collect_operation_evidence else None,
+            apply_terminals_out=(apply_terminals if collect_operation_evidence else None),
         )
+        if (
+            replay_coordinate is not None
+            and coordinate_commensurability is not None
+            and coordinate_commensurability.status
+            is UKCheckpointCommensurabilityStatus.EXACT
+            and (
+                not effect_accounts
+                or effect_accounts[0].account_root
+                != replay_coordinate.effect_checkpoint.account_root
+            )
+        ):
+            coordinate_commensurability = _block_coordinate(
+                coordinate_commensurability,
+                dimension="effect_account_root",
+                reason="replay effect account root does not match the supplied coordinate checkpoint",
+            )
+
+    replay_snapshot = snapshot_from_ir(replayed_ir)
+    oracle_snapshot = snapshot_from_ir(oracle_ir)
+    diagnostic_rows = compare_snapshots(replay_snapshot, oracle_snapshot)
+    coordinate_comparison = _coordinate_guarded_comparison(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=replay_coordinate,
+        oracle_coordinate=oracle_coordinate,
+        commensurability=coordinate_commensurability,
+    )
+    rows = (
+        coordinate_comparison.rows
+        if coordinate_comparison is not None
+        else diagnostic_rows
+    )
+    causal_node_evidence = (
+        _build_causal_node_evidence(
+            statute_id=statute_id,
+            ops=tuple(ops),
+            effect_bindings=tuple(effect_bindings),
+            apply_terminals=tuple(apply_terminals),
+            write_audits=tuple(write_audits),
+            mutation_events=tuple(mutation_events),
+            rows=diagnostic_rows,
+        )
+        if divergence_account_out is not None
+        else ()
+    )
+
+    if divergence_account_out is not None:
+        source = UKDivergenceSourceWitness.from_assessment(
+            oracle_source_assessment
+        )
+        effect_coordinate_dispositions: tuple[UKEffectCoordinateDisposition, ...] = ()
+        if effect_accounts:
+            effect_account = effect_accounts[0]
+            temporal_extent_dispositions = derive_uk_temporal_extent_dispositions(
+                effect_account.records,
+                effect_diagnostics,
+            )
+            effect_coordinate_dispositions = derive_uk_effect_coordinate_dispositions(
+                effect_account.records,
+                temporal_extent_dispositions,
+            )
+        divergence_account_out.append(
+            build_uk_divergence_account_for_snapshots(
+                replayed_ir,
+                oracle_ir,
+                source=source,
+                effect_account=effect_accounts[0] if effect_accounts else None,
+                commensurability=coordinate_commensurability,
+                effect_coordinate_dispositions=effect_coordinate_dispositions,
+                node_evidence=causal_node_evidence,
+            )
+        )
+
+    if accepted_subset_audit_out is not None:
+        account = effect_accounts[0] if effect_accounts else None
+        operation_sequence = tuple(ops)
+        receipt_bindings: list[tuple[WriteReceipt, int | None]] = []
+        terminal_positions = tuple(terminal.input_index for terminal in apply_terminals)
+        terminal_account_complete = terminal_positions == tuple(range(len(operation_sequence)))
+        if terminal_account_complete:
+            for terminal in apply_terminals:
+                if (
+                    terminal.status is UKApplyTerminalStatus.LANDED
+                    and terminal.write_receipt is not None
+                ):
+                    receipt_bindings.append((terminal.write_receipt, terminal.input_index))
+        else:
+            unused_indices_by_id: dict[str, list[int]] = {}
+            for index, op in enumerate(operation_sequence):
+                unused_indices_by_id.setdefault(op.op_id, []).append(index)
+            for receipt in write_receipts:
+                candidates = unused_indices_by_id.get(receipt.op_id, [])
+                selected_index: int | None = None
+                # Legacy compatibility fallback is retained only when the
+                # typed terminal account is absent; production collection above
+                # is positional and never assigns a receipt by op-id order.
+                for candidate_index in candidates:
+                    candidate = operation_sequence[candidate_index]
+                    if candidate.target.path == receipt.bound_target_path:
+                        selected_index = candidate_index
+                        break
+                if selected_index is None and candidates:
+                    selected_index = candidates[0]
+                if selected_index is not None:
+                    candidates.remove(selected_index)
+                receipt_bindings.append((receipt, selected_index))
+        accepted_indices = tuple(
+            sorted(
+                index
+                for _, index in receipt_bindings
+                if index is not None
+            )
+        )
+        accepted_index_set = set(accepted_indices)
+        rejected_indices = tuple(
+            index
+            for index in range(len(operation_sequence))
+            if index not in accepted_index_set
+        )
+        rejected_ids = [operation_sequence[index].op_id for index in rejected_indices]
+
+        event_queues: dict[str, list[MutationEvent]] = {}
+        for event in mutation_events:
+            event_queues.setdefault(event.op_id, []).append(event)
+        audit_queues: dict[str, list[ObservedWriteAudit]] = {}
+        for audit in write_audits:
+            audit_queues.setdefault(audit.op_id, []).append(audit)
+        side_channel_findings: list[UKAcceptedSubsetFinding] = []
+        evidence_rows: list[UKAcceptedOperationEvidence] = []
+        for receipt, operation_index in receipt_bindings:
+            # Structural review does not yet receive a legal-state coordinate;
+            # keep the accepted lane visibly blocked instead of fabricating a
+            # digest or widening the evidence carrier with an empty value.
+            if not effect_accounts or operation_index is None:
+                continue
+            op = operation_sequence[operation_index]
+            if account is None:
+                continue
+            binding = (
+                effect_bindings[operation_index]
+                if operation_index < len(effect_bindings)
+                else None
+            )
+            effect_id = (
+                binding.effect_id
+                if binding is not None
+                and binding.op_id == op.op_id
+                and binding.status is UKEffectBindingStatus.BOUND
+                and binding.effect_id
+                else None
+            )
+            if effect_id is None:
+                continue
+            occurrences = tuple(
+                occurrence
+                for occurrence in account.occurrences
+                if occurrence.effect_id == effect_id
+            )
+            matching_events = event_queues.get(receipt.op_id, [])
+            matching_audits = audit_queues.get(receipt.op_id, [])
+            event = matching_events.pop(0) if matching_events else None
+            audit = matching_audits.pop(0) if matching_audits else None
+            if len(occurrences) != 1 or event is None or audit is None:
+                continue
+            evidence_rows.append(
+                UKAcceptedOperationEvidence(
+                    operation_id=receipt.op_id,
+                    target=UKComparisonNodeKey(
+                        statute_id=statute_id,
+                        address=op.target,
+                    ),
+                    source_effect_id=effect_id,
+                    source_occurrence_id=occurrences[0].occurrence_id,
+                    source_account_root=account.account_root,
+                    coordinate_digest=(
+                        coordinate_commensurability.left_digest
+                        if coordinate_commensurability is not None
+                        and coordinate_commensurability.status
+                        is UKCheckpointCommensurabilityStatus.EXACT
+                        else ""
+                    ),
+                    receipt=receipt,
+                    write_audit=audit,
+                    mutation_event=event,
+                    operation_index=operation_index,
+                )
+            )
+        for orphan_event_rows in event_queues.values():
+            for event in orphan_event_rows:
+                side_channel_findings.append(
+                    UKAcceptedSubsetFinding(
+                        operation_id=event.op_id,
+                        rule_id=UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                        reason=(
+                            "mutation event has no one-to-one accepted receipt/evidence "
+                            "binding"
+                        ),
+                    )
+                )
+        for orphan_audit_rows in audit_queues.values():
+            for audit in orphan_audit_rows:
+                side_channel_findings.append(
+                    UKAcceptedSubsetFinding(
+                        operation_id=audit.op_id,
+                        rule_id=UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                        reason=(
+                            "independent write audit has no one-to-one accepted "
+                            "receipt/evidence binding"
+                        ),
+                    )
+                )
+        accepted_subset_audit_out.append(
+            build_uk_accepted_subset_audit(
+                tuple(op.op_id for op in operation_sequence),
+                accepted_operation_ids=tuple(receipt.op_id for receipt in write_receipts),
+                rejected_operation_ids=tuple(rejected_ids),
+                evidence=tuple(evidence_rows),
+                source_account=account,
+                commensurability=coordinate_commensurability,
+                accepted_operation_indices=accepted_indices,
+                rejected_operation_indices=rejected_indices,
+                side_channel_findings=tuple(side_channel_findings),
+            )
+        )
+
+    if comparison_version == "v2":
+        counts = comparison_counts(rows)
+        n_rejections = (
+            len(effect_feed_parse_rejections)
+            + len(lowering_rejections)
+            + len(authority_rejections)
+        )
+        lines = [
+            f"=== {statute_id} — UK structural review ===",
+            "Source-first: metadata_backfill=False oracle_alignment=False authority=source_text_only",
+            _source_assessment_header("enacted", base_source_assessment),
+            _source_assessment_header("oracle", oracle_source_assessment),
+            (
+                "Assurance coordinate: "
+                + (
+                    (
+                        f"{coordinate_comparison.commensurability.status.value} "
+                        f"({coordinate_comparison.commensurability.reason})"
+                    )
+                    if coordinate_comparison is not None
+                    else "not supplied; v2 rows are diagnostic-only"
+                )
+            ),
+            (
+                f"Compile: ops={len(ops)}  rejections={n_rejections}  "
+                f"rows={len(rows)}  collisions={counts[UKComparisonDisposition.COLLISION]}"
+            ),
+            f"Archive: {resolved_db}",
+            "",
+        ]
+        if coordinate_comparison is not None and not coordinate_comparison.comparable:
+            lines.extend(
+                [
+                    "!COORDINATE_BLOCKED",
+                    "  no rooted comparison rows emitted until legal-state coordinates are commensurate",
+                ]
+            )
+        else:
+            lines.extend(
+                _render_v2_diff(rows, compact=compact, section_filter=section_filter)
+            )
+        return "\n".join(lines) + "\n"
 
     # 5. Collect replay EID texts (raw EID -> raw text) + tree-leaf EIDs
     replay_eid_texts, replay_leaf_eids = _collect_replay_eid_texts(replayed_ir)
@@ -501,6 +1404,8 @@ def dump_uk_statute(
     # 11. Render
     lines: list[str] = [
         f"=== {statute_id} — UK structural review ===",
+        _source_assessment_header("enacted", base_source_assessment),
+        _source_assessment_header("oracle", oracle_source_assessment),
         (
             f"Similarity: {similarity:.1%}  "
             f"replay={len(replay_compare_eids)}  oracle={len(oracle_compare_eids)}  "

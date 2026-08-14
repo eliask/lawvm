@@ -38,7 +38,7 @@ import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Sequence, assert_never
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence, assert_never
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
@@ -47,7 +47,13 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID,
     USDryRunReport,
     USDryRunWindowError,
+    build_us_dry_run_partial_from_archive,
     build_us_dry_run_from_archive,
+)
+from lawvm.us_federal.source_account import (
+    USOfficialManifestationLadder,
+    USSourceAccount,
+    USSourceWindowStatus,
 )
 from lawvm.us_federal.source_tree import parse_usc_title_document
 from lawvm.us_federal.sources import (
@@ -142,6 +148,12 @@ class WindowStatus(StrEnum):
     SKIPPED = "skipped"
     """The window was skipped (see ``skip_rule_id``)."""
 
+    PARTIAL = "partial"
+    """The required editions ran, but one or more requested sources were absent."""
+
+    BLOCKED = "blocked"
+    """A required source coordinate was absent, so no comparison was run."""
+
 
 @dataclass
 class WindowResult:
@@ -175,6 +187,7 @@ class WindowResult:
     partition_shadowed_sections: tuple[str, ...] = ()
     partition_overlap_sections: tuple[str, ...] = ()
     partition_unclassified_sections: tuple[str, ...] = ()
+    source_account: USSourceAccount | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -189,7 +202,18 @@ class WindowResult:
                 payload["skip_rule_id"] = self.skip_rule_id
                 payload["derived_window_law_count"] = len(self.derived_window_laws)
                 return payload
+            case WindowStatus.BLOCKED:
+                payload["skip_rule_id"] = self.skip_rule_id
+                payload["derived_window_law_count"] = len(self.derived_window_laws)
+                payload["source_account"] = (
+                    self.source_account.to_jsonable()
+                    if self.source_account is not None
+                    else None
+                )
+                return payload
             case WindowStatus.EVALUATED:
+                pass
+            case WindowStatus.PARTIAL:
                 pass
             case _ as unreachable:
                 assert_never(unreachable)
@@ -217,6 +241,11 @@ class WindowResult:
                 "partition_overlap_sections": list(self.partition_overlap_sections),
                 "partition_unclassified_sections": list(
                     self.partition_unclassified_sections
+                ),
+                "source_account": (
+                    self.source_account.to_jsonable()
+                    if self.source_account is not None
+                    else None
                 ),
             }
         )
@@ -329,6 +358,12 @@ class BenchReport:
     def skipped(self) -> list[WindowResult]:
         return [r for r in self.results if r.window_status is WindowStatus.SKIPPED]
 
+    def partial(self) -> list[WindowResult]:
+        return [r for r in self.results if r.window_status is WindowStatus.PARTIAL]
+
+    def blocked(self) -> list[WindowResult]:
+        return [r for r in self.results if r.window_status is WindowStatus.BLOCKED]
+
     def aggregate(self) -> dict[str, Any]:
         ev = self.evaluated()
         denom = sum(r.oracle_changed for r in ev)
@@ -408,6 +443,18 @@ class BenchReport:
         return {
             "windows_evaluated": len(ev),
             "windows_skipped": len(self.skipped()),
+            "windows_partial": len(self.partial()),
+            "windows_blocked": len(self.blocked()),
+            "partial_source_requested_total": sum(
+                r.source_account.requested_count
+                for r in (*self.partial(), *self.blocked())
+                if r.source_account is not None
+            ),
+            "partial_source_unavailable_total": sum(
+                r.source_account.unavailable_count
+                for r in (*self.partial(), *self.blocked())
+                if r.source_account is not None
+            ),
             "oracle_changed_section_total": denom,
             "agreements_total": numer,
             # coverage_all: agreements / ALL oracle-changed sections (the monotone
@@ -583,53 +630,15 @@ def derive_window_law_locators(
 # ---------------------------------------------------------------------------
 
 
-def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResult:
-    """Run the dry-run kernel for one window and project it into a bench row.
-
-    A window whose editions are missing, or whose derived witness delta is empty,
-    is a typed skip — never a silently-zero "evaluated" window. A missing PL blob
-    surfaces as a :class:`USDryRunWindowError` (the kernel refuses a partial
-    window); it is recorded as the same edition-missing skip family so the bench
-    never runs a partial window.
-    """
-    locators = derive_window_law_locators(
-        archive,
-        title=window.title,
-        before_year=window.before_year,
-        after_year=window.after_year,
-    )
-    if locators is None:
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
-        )
-    if not locators:
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=US_BENCH_WINDOW_EMPTY_DELTA_RULE_ID,
-        )
-
-    try:
-        report = build_us_dry_run_from_archive(
-            archive,
-            title=window.title,
-            before_year=window.before_year,
-            after_year=window.after_year,
-            plaw_locators=locators,
-            prior_edition_years=window.prior_edition_years,
-            classification_index=_get_classification_index(),
-        )
-    except USDryRunWindowError as exc:
-        # A required source (a window PL blob) was absent: refuse the partial
-        # window loudly, recorded as a typed skip carrying the kernel's rule id.
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=exc.rule_id,
-            derived_window_laws=tuple(locators),
-        )
+def _window_result_from_report(
+    *,
+    window: BenchWindow,
+    locators: Mapping[str, str],
+    report: USDryRunReport,
+    status: WindowStatus = WindowStatus.EVALUATED,
+    source_account: USSourceAccount | None = None,
+) -> WindowResult:
+    """Project one dry-run report while retaining its source account."""
 
     summary = report.summary()
     ns = summary["north_star"]
@@ -643,7 +652,7 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
     )
     return WindowResult(
         window=window,
-        window_status=WindowStatus.EVALUATED,
+        window_status=status,
         derived_window_laws=tuple(locators),
         report=report,
         oracle_changed=ns["oracle_changed_section_count"],
@@ -672,6 +681,133 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
             sorted(partition["overlapping_row_dispositions"])
         ),
         partition_unclassified_sections=tuple(sorted(partition["unclassified"])),
+        source_account=source_account,
+    )
+
+
+def evaluate_window(
+    archive: UsArchiveReader,
+    window: BenchWindow,
+    *,
+    allow_partial_sources: bool = False,
+    manifestation_ladders: Sequence[USOfficialManifestationLadder] = (),
+) -> WindowResult:
+    """Run the dry-run kernel for one window and project it into a bench row.
+
+    A window whose editions are missing, or whose derived witness delta is empty,
+    is a typed skip — never a silently-zero "evaluated" window. A missing PL blob
+    surfaces as a :class:`USDryRunWindowError` (the kernel refuses a partial
+    window); it is recorded as the same edition-missing skip family so the bench
+    never runs a partial window.
+    """
+    locators = derive_window_law_locators(
+        archive,
+        title=window.title,
+        before_year=window.before_year,
+        after_year=window.after_year,
+    )
+    if locators is None:
+        if allow_partial_sources:
+            assembly = build_us_dry_run_partial_from_archive(
+                archive,
+                title=window.title,
+                before_year=window.before_year,
+                after_year=window.after_year,
+                plaw_locators={},
+                prior_edition_years=window.prior_edition_years,
+                classification_index=_get_classification_index(),
+                manifestation_ladders=manifestation_ladders,
+            )
+            return WindowResult(
+                window=window,
+                window_status=WindowStatus.BLOCKED,
+                skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+                source_account=assembly.source_account,
+            )
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+        )
+    if not locators:
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=US_BENCH_WINDOW_EMPTY_DELTA_RULE_ID,
+        )
+
+    if allow_partial_sources:
+        assembly = build_us_dry_run_partial_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+            classification_index=_get_classification_index(),
+            manifestation_ladders=manifestation_ladders,
+        )
+        if assembly.report is None:
+            return WindowResult(
+                window=window,
+                window_status=WindowStatus.BLOCKED,
+                skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+                derived_window_laws=tuple(locators),
+                source_account=assembly.source_account,
+            )
+        status = (
+            WindowStatus.PARTIAL
+            if assembly.status is USSourceWindowStatus.PARTIAL
+            else WindowStatus.EVALUATED
+        )
+        return _window_result_from_report(
+            window=window,
+            locators=locators,
+            report=assembly.report,
+            status=status,
+            source_account=assembly.source_account,
+        )
+
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+            classification_index=_get_classification_index(),
+        )
+    except USDryRunWindowError as exc:
+        # A required source (a window PL blob) was absent: refuse the partial
+        # window loudly, recorded as a typed skip carrying the kernel's rule id.
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=exc.rule_id,
+            derived_window_laws=tuple(locators),
+        )
+
+    return _window_result_from_report(
+        window=window,
+        locators=locators,
+        report=report,
+    )
+
+
+def evaluate_window_partial(
+    archive: UsArchiveReader,
+    window: BenchWindow,
+    *,
+    manifestation_ladders: Sequence[USOfficialManifestationLadder] = (),
+) -> WindowResult:
+    """Evaluate with source conservation enabled (partial windows explicit)."""
+
+    return evaluate_window(
+        archive,
+        window,
+        allow_partial_sources=True,
+        manifestation_ladders=manifestation_ladders,
     )
 
 
@@ -680,9 +816,22 @@ def run_bench(
     windows: Iterable[BenchWindow],
     *,
     corpus_path: str = "",
+    allow_partial_sources: bool = True,
+    manifestation_ladders_by_window: Mapping[
+        str, Sequence[USOfficialManifestationLadder]
+    ] | None = None,
 ) -> BenchReport:
-    """Evaluate every ``include=true`` window; record ``include=false`` as skips."""
+    """Evaluate every ``include=true`` window and retain source residuals.
+
+    Partial source accounting is the production default.  A missing Public Law
+    remains an unavailable manifestation on the window's source account while
+    the before/after editions and every other available law still flow through
+    the dry-run.  Callers that deliberately need the historical all-sources gate
+    may pass ``allow_partial_sources=False``; that strict lane remains explicit
+    rather than being an accidental consequence of a missing blob.
+    """
     report = BenchReport(corpus_path=corpus_path)
+    ladders = manifestation_ladders_by_window or {}
     for window in windows:
         if not window.include:
             report.results.append(
@@ -693,7 +842,14 @@ def run_bench(
                 )
             )
             continue
-        report.results.append(evaluate_window(archive, window))
+        report.results.append(
+            evaluate_window(
+                archive,
+                window,
+                allow_partial_sources=allow_partial_sources,
+                manifestation_ladders=ladders.get(window.key, ()),
+            )
+        )
     return report
 
 
@@ -720,10 +876,14 @@ def run_bench(
 #     across processes. The farchive opens ``readonly=True`` so parallel readers
 #     are safe.
 #
-# Worker results carry ``report=None``: the heavy :class:`USDryRunReport` object
-# is dropped at the process boundary (the aggregate, the table and
-# ``to_jsonable`` all read only the projected scalars, so the JSON and aggregate
-# stay byte-identical). This also bounds per-worker resident memory.
+# Strict-mode worker results carry ``report=None``: the heavy
+# :class:`USDryRunReport` object is dropped at the process boundary (the
+# aggregate, the table and ``to_jsonable`` all read only the projected scalars,
+# so the JSON and aggregate stay byte-identical). The production partial-source
+# measurement lane deliberately retains reports, because the evidence pack must
+# project every available source after the process boundary; that retention is
+# explicit in :class:`_BenchShardTask` rather than an accidental serialization
+# side effect.
 
 # Hard pool-size ceiling. Each worker holds an open farchive handle and replays a
 # window at a time, so this bounds resident memory under the local Linux environment ceiling
@@ -751,17 +911,38 @@ def _worker_init() -> None:
     _WORKER_STORE = _build_us_bench_store()
 
 
-def _worker_run_shard(
-    task: tuple[int, Sequence[tuple[int, BenchWindow]]],
-) -> tuple[int, list[tuple[int, WindowResult]]]:
-    """Evaluate one shard of ``(corpus_index, window)`` items.
+@dataclass(frozen=True, slots=True)
+class _BenchShardTask:
+    """Serializable worker task with explicit source/report semantics.
 
-    Returns ``(shard_index, [(corpus_index, WindowResult), ...])`` with the heavy
-    report object stripped from each result. ``include=false`` windows are turned
-    into the same typed skip the serial runner emits, so the parallel and serial
-    ``results`` lists are element-for-element identical.
+    The old worker tuple carried only an index and windows, which made the
+    partial-source lane fall back to serial execution: a worker could not know
+    whether it had to retain the typed ``USDryRunReport`` and manifestation
+    ladder account.  Keep those choices in a named carrier so the process
+    boundary cannot silently drop source evidence.
     """
-    shard_index, items = task
+
+    shard_index: int
+    items: tuple[tuple[int, BenchWindow], ...]
+    allow_partial_sources: bool
+    manifestation_ladders_by_window: Mapping[
+        str, tuple[USOfficialManifestationLadder, ...]
+    ]
+    retain_reports: bool
+
+
+def _worker_run_shard(
+    task: _BenchShardTask,
+) -> tuple[int, list[tuple[int, WindowResult]]]:
+    """Evaluate one explicit source/report shard.
+
+    ``retain_reports`` is true for the partial-source measurement lane because
+    the evidence pack must project every available source report after the
+    process boundary.  Strict mode may strip reports to keep the aggregate
+    worker-light.  Both choices are explicit and therefore auditable.
+    """
+    shard_index = task.shard_index
+    items = task.items
     assert _WORKER_STORE is not None, "worker store not initialized"
     out: list[tuple[int, WindowResult]] = []
     for corpus_index, window in items:
@@ -772,8 +953,15 @@ def _worker_run_shard(
                 skip_rule_id=US_BENCH_WINDOW_EMPTY_DELTA_RULE_ID,
             )
         else:
-            result = evaluate_window(_WORKER_STORE, window)
-            if result.report is not None:
+            result = evaluate_window(
+                _WORKER_STORE,
+                window,
+                allow_partial_sources=task.allow_partial_sources,
+                manifestation_ladders=task.manifestation_ladders_by_window.get(
+                    window.key, ()
+                ),
+            )
+            if result.report is not None and not task.retain_reports:
                 result = dataclasses.replace(result, report=None)
         out.append((corpus_index, result))
     return shard_index, out
@@ -809,6 +997,10 @@ def run_bench_parallel(
     *,
     workers: int,
     corpus_path: str = "",
+    allow_partial_sources: bool = True,
+    manifestation_ladders_by_window: Mapping[
+        str, Sequence[USOfficialManifestationLadder]
+    ] | None = None,
 ) -> BenchReport:
     """Parallel sibling of :func:`run_bench`, byte-identical in the aggregate.
 
@@ -816,13 +1008,19 @@ def run_bench_parallel(
     read-only farchive handle) and reassembles the per-window results in corpus
     order. ``workers <= 1`` (or a corpus of <= 1 window) falls back to the serial
     :func:`run_bench` over a single shared handle, so the parallel path is always
-    a safe superset of the serial one.
+    a safe superset of the serial one. Both strict and partial-source modes are
+    eligible for parallel execution; the latter retains reports/source accounts
+    explicitly for measurement projection.
 
     Unlike :func:`run_bench`, this opens the archive itself (one handle per
     worker) rather than taking a shared handle — a SQLite connection must never
     cross a process boundary.
     """
     window_list = list(windows)
+    if manifestation_ladders_by_window and not allow_partial_sources:
+        raise ValueError(
+            "official manifestation ladders require the source-account partial lane"
+        )
     if workers <= 0:
         workers = max(1, (os.cpu_count() or 2) - 2)
     workers = min(workers, US_BENCH_MAX_WORKERS)
@@ -831,7 +1029,13 @@ def run_bench_parallel(
     if workers <= 1 or len(window_list) <= 1:
         archive = open_us_federal_farchive(readonly=True)
         try:
-            return run_bench(archive, window_list, corpus_path=corpus_path)
+            return run_bench(
+                archive,
+                window_list,
+                corpus_path=corpus_path,
+                allow_partial_sources=allow_partial_sources,
+                manifestation_ladders_by_window=manifestation_ladders_by_window,
+            )
         finally:
             archive.close()
 
@@ -840,12 +1044,30 @@ def run_bench_parallel(
     from lawvm.tools._worker_pool import managed_executor
 
     indexed = list(enumerate(window_list))
-    shards = _make_window_shards(indexed, workers)
+    raw_shards = _make_window_shards(indexed, workers)
+    ladder_map = {
+        key: tuple(value)
+        for key, value in (manifestation_ladders_by_window or {}).items()
+    }
+    shards = [
+        _BenchShardTask(
+            shard_index=shard_index,
+            items=tuple(items),
+            allow_partial_sources=allow_partial_sources,
+            manifestation_ladders_by_window=ladder_map,
+            # Partial reports feed the evidence pack; strict mode only needs
+            # the projected window scalars and can discard the heavy report.
+            retain_reports=allow_partial_sources,
+        )
+        for shard_index, items in raw_shards
+    ]
 
     # corpus_index -> WindowResult, for stable reassembly in corpus order.
     collected: dict[int, WindowResult] = {}
     with managed_executor(workers, initializer=_worker_init, initargs=()) as pool:
-        futures = {pool.submit(_worker_run_shard, task): task[0] for task in shards}
+        futures = {
+            pool.submit(_worker_run_shard, task): task.shard_index for task in shards
+        }
         for future in as_completed(futures):
             _shard_index, pairs = future.result()
             for corpus_index, result in pairs:
@@ -910,6 +1132,26 @@ def _build_parser() -> argparse.ArgumentParser:
             "runs serially."
         ),
     )
+    source_mode = parser.add_mutually_exclusive_group()
+    source_mode.add_argument(
+        "--allow-partial-sources",
+        dest="allow_partial_sources",
+        action="store_true",
+        default=True,
+        help=(
+            "Run available Public Law sources while retaining missing-source rows "
+            "as explicit partial/blocked window accounts (default)."
+        ),
+    )
+    source_mode.add_argument(
+        "--strict-sources",
+        dest="allow_partial_sources",
+        action="store_false",
+        help=(
+            "Require every requested source and record a missing Public Law as a "
+            "typed whole-window skip."
+        ),
+    )
     return parser
 
 
@@ -925,12 +1167,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.parallel and args.parallel > 1:
         # Parallel path opens one read-only handle per worker itself.
         report = run_bench_parallel(
-            windows, workers=args.parallel, corpus_path=str(corpus_path)
+            windows,
+            workers=args.parallel,
+            corpus_path=str(corpus_path),
+            allow_partial_sources=args.allow_partial_sources,
         )
     else:
         archive = open_us_federal_farchive(readonly=True)
         try:
-            report = run_bench(archive, windows, corpus_path=str(corpus_path))
+            report = run_bench(
+                archive,
+                windows,
+                corpus_path=str(corpus_path),
+                allow_partial_sources=args.allow_partial_sources,
+            )
         finally:
             archive.close()
 

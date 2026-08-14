@@ -47,6 +47,9 @@ _RESTORE_HEADING_FOR_EXPLICIT_FACET = "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET"
 FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID = (
     "source_complete_container_replacement"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
+    "fi.timeline.source_complete_chapter_member_inventory_account.v1"
+)
 
 
 def _has_recodification_transfer_context(
@@ -269,11 +272,60 @@ def _source_complete_container_replacement_witness(
     )
     if not child_labels:
         return None
+    detail: dict[str, object] = {"source_child_labels": child_labels}
+    if target_unit_kind == "chapter":
+        direct_member_labels: dict[str, tuple[str, str]] = {}
+        duplicate_member_labels = False
+        for member in group_ops:
+            columns = member.target_cols
+            if (
+                member.op_type not in {OpType.INSERT, OpType.REPLACE}
+                or columns.target_unit_kind != "section"
+                or columns.target_paragraph is not None
+                or columns.target_item
+                or columns.target_special
+                or not columns.target_section
+            ):
+                continue
+            label = _norm_num_token(columns.target_section)
+            parent = (
+                _norm_num_token(columns.target_part or ""),
+                _norm_num_token(columns.target_chapter or ""),
+            )
+            if label in direct_member_labels and direct_member_labels[label] != parent:
+                duplicate_member_labels = True
+                break
+            direct_member_labels[label] = parent
+        if (
+            not duplicate_member_labels
+            and set(child_labels).issubset(direct_member_labels)
+        ):
+            local_labels = tuple(
+                sorted(
+                    label
+                    for label in child_labels
+                    if direct_member_labels[label]
+                    == ("", _norm_num_token(target_norm))
+                )
+            )
+            foreign_labels = tuple(
+                sorted(set(child_labels) - set(local_labels))
+            )
+            if local_labels and foreign_labels:
+                detail.update(
+                    {
+                        "source_member_inventory_rule": (
+                            FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID
+                        ),
+                        "source_member_inventory_local_labels": local_labels,
+                        "source_member_inventory_foreign_labels": foreign_labels,
+                    }
+                )
     return PayloadCompletenessWitness(
         kind="complete",
         reasons=(FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,),
         tail_policy="replace_if_target_scope_requires",
-        detail={"source_child_labels": child_labels},
+        detail=detail,
     )
 
 

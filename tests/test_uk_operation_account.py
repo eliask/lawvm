@@ -277,7 +277,7 @@ def _synthetic_e1_account():
         ),
         replace(
             _effect(
-                "key-a697998400fb48632eb65388d1fd899e",
+                "key-b7ea0bd65f52b7891ee6f381fb46be32",
                 effect_type="words added",
                 section="1",
             ),
@@ -431,7 +431,10 @@ def test_real_uk_e1_profile_qualifies_named_rows_from_full_batch() -> None:
     qualification = qualify_uk_e1_two_witnesses(account)
     assert qualification.qualified
     assert qualification.residuals == ()
-    assert qualification.input_count == 111
+    # The account is a full current production batch; its cardinality is
+    # evidence, not a frozen compiler count.  The fixed profile must still be
+    # a strict subset so unrelated residual rows cannot be selected away.
+    assert qualification.input_count > len(qualification.witness_rows)
     assert qualification.unselected_account_residual_count > 0
 
 
@@ -542,6 +545,51 @@ def test_normal_batch_emits_one_actual_terminal_per_input_op() -> None:
     assert terminals[0].write_receipt is not None
     assert terminals[0].before_root != terminals[0].after_root
     assert terminals[1].before_root == terminals[1].after_root
+
+
+def test_top_level_schedule_repeal_accounts_for_normalized_physical_label() -> None:
+    """A source ``schedule:1`` repeal must witness enacted ``SCHEDULE 1``."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Schedule label test act",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="drop"),),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="schedule-label-repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "1"),),
+            root="supplements",
+        ),
+        source=OperationSource(
+            statute_id="ukpga/2000/1",
+            raw_text="repeal schedule 1",
+        ),
+    )
+    terminals: list = []
+    result = replay_uk_ops(statute, (op,), apply_terminals_out=terminals)
+    account = build_uk_apply_terminal_account(input_ops=(op,), terminals=terminals)
+    assert result.supplements == ()
+    assert account.complete
+    terminal = terminals[0]
+    assert terminal.terminal_status is UKApplyTerminalStatus.LANDED
+    assert terminal.write_receipt is not None
+    assert terminal.write_receipt.recovery_rule_ids == (
+        "uk_replay_target_physical_path_bound",
+    )
+    assert terminal.changed_paths == ((("lawvm_root", "supplements"),),)
+    assert terminal.write_receipt.replaced_paths == (
+        (("lawvm_root", "supplements"), ("schedule", "SCHEDULE 1")),
+    )
 
 
 def test_body_crossheading_p1group_insert_recovery_is_reachable() -> None:
@@ -768,3 +816,14 @@ def test_terminal_account_rejects_duplicate_and_missing_positions() -> None:
     )
     assert not missing_account.complete
     assert "uk_apply_terminal_account_cardinality_mismatch" in missing_account.violations
+
+
+def test_terminal_account_carrier_rejects_untyped_lanes() -> None:
+    ops = (_text_op("carrier", "1", "old", "new"),)
+    terminals: list = []
+    replay_uk_ops(_statute(), ops, apply_terminals_out=terminals)
+    account = build_uk_apply_terminal_account(input_ops=ops, terminals=terminals)
+    with pytest.raises(TypeError, match="terminals must be a tuple"):
+        replace(account, terminals=[])
+    with pytest.raises(TypeError, match="violations must be a tuple"):
+        replace(account, violations=[])

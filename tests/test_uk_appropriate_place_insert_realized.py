@@ -85,6 +85,10 @@ def _registered_society_claim() -> AppropriatePlaceInsertClaim:
         statute_id=_STATUTE,
         effect_id=_EFFECT_ID,
         target_list_eid="section-276",
+        target_address=LegalAddress(
+            path=(("section", "276"),),
+            root="body",
+        ),
         entry_label=_ENTRY_LABEL,
         entry_text=_ENTRY_TEXT,
         source_snippet=_AUTHORED_SNIPPET,
@@ -177,7 +181,14 @@ def test_gate_emits_table_row_op_anchored_after_preceding_oracle_sibling():
 
 
 def test_gate_roots_schedule_table_row_claim_target() -> None:
-    claim = replace(_registered_society_claim(), target_list_eid="schedule-4")
+    claim = replace(
+        _registered_society_claim(),
+        target_list_eid="schedule-4",
+        target_address=LegalAddress(
+            path=(("schedule", "4"),),
+            root="supplements",
+        ),
+    )
 
     gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
 
@@ -186,6 +197,60 @@ def test_gate_roots_schedule_table_row_claim_target() -> None:
         path=(("schedule", "4"),),
         root="supplements",
     )
+
+
+def test_gate_preserves_table_row_target_parent_and_duplicate_ordinals() -> None:
+    claim = replace(
+        _registered_society_claim(),
+        target_address=LegalAddress(
+            path=(("part", "1"), ("section", "276")),
+            ordinals=((0, 2), (1, 3)),
+            root="body",
+        ),
+    )
+
+    gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
+
+    assert gate.emitted is True
+    assert gate.operation is not None
+    assert gate.operation.target == claim.target_address
+
+
+def test_table_row_claim_without_typed_target_is_withheld() -> None:
+    claim = replace(_registered_society_claim(), target_address=None)
+
+    validation = validate_appropriate_place_claim(
+        claim,
+        effect=_EmptyEffect(),
+        extracted_source_text=_EXTRACTED_SOURCE,
+        target_list=_ORACLE_TARGET_LIST,
+    )
+    assert validation.validated is False
+    assert validation.rule_id == "uk_appropriate_place_claim_rejected_target_carrier"
+
+    gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
+    assert gate.emitted is False
+    assert gate.operation is None
+    assert gate.rule_id == "uk_appropriate_place_insert_withheld_target_carrier"
+
+
+def test_table_row_claim_rejects_target_eid_scope_mismatch() -> None:
+    claim = replace(
+        _registered_society_claim(),
+        target_address=LegalAddress(
+            path=(("section", "999"),),
+            root="body",
+        ),
+    )
+
+    validation = validate_appropriate_place_claim(
+        claim,
+        effect=_EmptyEffect(),
+        extracted_source_text=_EXTRACTED_SOURCE,
+        target_list=_ORACLE_TARGET_LIST,
+    )
+    assert validation.validated is False
+    assert validation.rule_id == "uk_appropriate_place_claim_rejected_target_carrier"
 
 
 def test_unvalidated_gate_withholds_no_op():

@@ -41,6 +41,23 @@ class UKEffectAccounting:
     violations: tuple[str, ...] = ()
     operation_bindings: tuple[UKEffectOperationBinding, ...] = ()
 
+    def __post_init__(self) -> None:
+        if type(self.ledger) is not EffectLedger:
+            raise TypeError("UK effect accounting ledger must be EffectLedger")
+        if type(self.violations) is not tuple:
+            raise TypeError("UK effect accounting violations must be a tuple")
+        if any(type(violation) is not str or not violation.strip() for violation in self.violations):
+            raise ValueError("UK effect accounting violations must contain non-empty text")
+        if type(self.operation_bindings) is not tuple:
+            raise TypeError("UK effect accounting operation_bindings must be a tuple")
+        if any(
+            type(binding) is not UKEffectOperationBinding
+            for binding in self.operation_bindings
+        ):
+            raise TypeError(
+                "UK effect accounting operation_bindings must contain UKEffectOperationBinding values"
+            )
+
     @property
     def clean(self) -> bool:
         return not self.violations

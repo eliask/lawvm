@@ -10,6 +10,46 @@ from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 
 
+@dataclass(frozen=True, slots=True)
+class UKBeforeEdgeCycle:
+    """A cycle witness over the existing replay before-edge identity lane."""
+
+    operation_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.operation_ids) < 2:
+            raise ValueError("before-edge cycle requires at least two operation ids")
+        if len(set(self.operation_ids)) != len(self.operation_ids):
+            raise ValueError("before-edge cycle operation ids must be unique")
+
+
+class UKBeforeEdgeOrderingError(ValueError):
+    """Typed failure when before-edge ordering cannot produce a total order."""
+
+    def __init__(
+        self,
+        *,
+        cycles: tuple[UKBeforeEdgeCycle, ...],
+        operation_ids: tuple[str, ...],
+        reason: str,
+    ) -> None:
+        if not reason.strip():
+            raise ValueError("before-edge ordering failure requires a reason")
+        if any(not operation_id.strip() for operation_id in operation_ids):
+            raise ValueError("before-edge ordering operation ids must be non-empty")
+        self.cycles = cycles
+        self.operation_ids = operation_ids
+        self.reason = reason
+        super().__init__(reason)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "reason": self.reason,
+            "operation_ids": list(self.operation_ids),
+            "cycles": [list(cycle.operation_ids) for cycle in self.cycles],
+        }
+
+
 def _collect_renumber_before_insert_edges(
     ops: Sequence[LegalOperation],
 ) -> dict[str, set[str]]:
@@ -46,7 +86,7 @@ def _collect_renumber_before_insert_edges(
             # target starts with that path are strictly inside the renumbered node.
             if (
                 len(target_path) > len(source_path)
-                and target_path[: len(source_path)] == source_path
+                and op.target.has_prefix(renumber_op.target)
             ):
                 edges.setdefault(renumber_op.op_id, set()).add(op.op_id)
     return edges
@@ -60,7 +100,14 @@ class UKSameSourceTextPatchOverlapClassification(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class UKTextPatchPreimageChainAmbiguity:
-    """A same-target exact text chain that has no unique legal order."""
+    """A same-target exact text chain that has no unique legal order.
+
+    The indices are positions in the operation sequence supplied to the
+    classifier.  They are deliberately positional rather than keyed by
+    ``op_id``: UK lowering can emit multiple physical operations carrying one
+    effect id, and an id-keyed rejection would silently collapse that
+    multiplicity.
+    """
 
     operation_indices: tuple[int, ...]
     reason_code: str
@@ -101,7 +148,14 @@ def _text_replace_preimage_chain_key(
 def _classify_text_patch_preimage_chains(
     ops: Sequence[LegalOperation],
 ) -> tuple[UKTextPatchPreimageChainAmbiguity, ...]:
-    """Find exact preimage groups whose ordering is ambiguous or cyclic."""
+    """Find exact preimage groups whose ordering is ambiguous or cyclic.
+
+    This is an evidence-only classifier used at the replay preparation
+    boundary.  A unique exact replacement chain is safe to order; a branching
+    or cyclic graph is not.  The caller must conserve every member of an
+    ambiguous group as a typed rejection rather than replaying the original
+    input order.
+    """
 
     grouped: dict[tuple[str, str], list[int]] = {}
     for index, op in enumerate(ops):
@@ -170,6 +224,8 @@ class _SameSourceTextPatchGroupKey(NamedTuple):
     source_effective_date: str
     target_special: str
     target_path: TreePath
+    target_root: str
+    target_ordinals: tuple[tuple[int, int], ...]
 
 
 class _LiteralTextSpan(NamedTuple):
@@ -269,6 +325,8 @@ def _classify_same_source_text_patch_overlaps(
             source_effective_date=source.effective if source else "",
             target_special=str(op.target.special or ""),
             target_path=op.target.path,
+            target_root=op.target.root or "",
+            target_ordinals=op.target.ordinals,
         )
         grouped_text_ops.setdefault(group_key, []).append(op)
 
@@ -323,6 +381,56 @@ def _order_ops_by_before_edges(
     ]
 
 
+def _find_before_edge_cycles(
+    ops: Sequence[LegalOperation],
+    before_edges: dict[str, set[str]],
+) -> tuple[UKBeforeEdgeCycle, ...]:
+    """Return deterministic cycles instead of allowing input-order fallback."""
+
+    present = {op.op_id for op in ops}
+    successors: dict[str, tuple[str, ...]] = {
+        before_id: tuple(sorted(after_id for after_id in after_ids if after_id in present))
+        for before_id, after_ids in before_edges.items()
+        if before_id in present
+    }
+    index = 0
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    indices: dict[str, int] = {}
+    lowlinks: dict[str, int] = {}
+    cycles: list[UKBeforeEdgeCycle] = []
+
+    def visit(operation_id: str) -> None:
+        nonlocal index
+        indices[operation_id] = index
+        lowlinks[operation_id] = index
+        index += 1
+        stack.append(operation_id)
+        on_stack.add(operation_id)
+        for successor in successors.get(operation_id, ()):
+            if successor not in indices:
+                visit(successor)
+                lowlinks[operation_id] = min(lowlinks[operation_id], lowlinks[successor])
+            elif successor in on_stack:
+                lowlinks[operation_id] = min(lowlinks[operation_id], indices[successor])
+        if lowlinks[operation_id] != indices[operation_id]:
+            return
+        component: list[str] = []
+        while True:
+            member = stack.pop()
+            on_stack.remove(member)
+            component.append(member)
+            if member == operation_id:
+                break
+        if len(component) > 1:
+            cycles.append(UKBeforeEdgeCycle(operation_ids=tuple(sorted(component))))
+
+    for operation_id in sorted(present):
+        if operation_id not in indices:
+            visit(operation_id)
+    return tuple(sorted(cycles, key=lambda cycle: cycle.operation_ids))
+
+
 def _order_op_indices_by_before_edges(
     ops: Sequence[LegalOperation],
     before_edges: dict[str, set[str]],
@@ -337,6 +445,13 @@ def _order_op_indices_by_before_edges(
 
     if not before_edges:
         return list(range(len(ops)))
+    cycles = _find_before_edge_cycles(ops, before_edges)
+    if cycles:
+        raise UKBeforeEdgeOrderingError(
+            cycles=cycles,
+            operation_ids=tuple(sorted(op.op_id for op in ops)),
+            reason="before-edge dependency cycle blocks deterministic ordering",
+        )
     op_indices_by_id: dict[str, list[int]] = {}
     for index, op in enumerate(ops):
         op_indices_by_id.setdefault(op.op_id, []).append(index)
@@ -368,5 +483,16 @@ def _order_op_indices_by_before_edges(
             if not predecessors[successor]:
                 ready.append(successor)
     if len(ordered_indices) != len(ops):
-        return list(range(len(ops)))
+        remaining = tuple(
+            sorted(
+                op.op_id
+                for index, op in enumerate(ops)
+                if index not in ordered_indices
+            )
+        )
+        raise UKBeforeEdgeOrderingError(
+            cycles=(),
+            operation_ids=remaining,
+            reason="before-edge dependency graph did not yield a total order",
+        )
     return ordered_indices

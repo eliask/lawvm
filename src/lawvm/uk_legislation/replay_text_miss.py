@@ -85,7 +85,14 @@ def _definition_selector_source_shape(
     selector: str,
     node: IRNode,
 ) -> str:
-    """Classify a failed definition selector without granting replay authority."""
+    """Classify a failed definition selector without granting replay authority.
+
+    The lowered selector names a definition term, but the enacted manifestation
+    may predate that term entirely.  Distinguish that chronology/source
+    preimage frontier from a live term whose prose shape is not modelled by the
+    canonical rewrite recognizer.  This is evidence only: the caller still
+    emits the blocking synthetic-selector finding and does not mutate state.
+    """
 
     prefix = next(
         (

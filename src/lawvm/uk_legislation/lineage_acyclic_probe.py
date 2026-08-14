@@ -24,6 +24,7 @@ from lawvm.core.timeline_lineage import (
     LineageAcyclicityResult,
     check_lineage_acyclic,
 )
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.probe_base import (
     ProbeSpec,
@@ -129,7 +130,7 @@ def probe_uk_lineage_acyclic(
 
 def _address_str(addr: LegalAddress) -> str:
     """Render a LegalAddress as a stable string for the cycle witness payload."""
-    return str(addr)
+    return legal_address_identity_token(addr)
 
 
 __all__ = [

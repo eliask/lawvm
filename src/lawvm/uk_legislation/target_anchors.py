@@ -223,6 +223,19 @@ def _uk_match_kind_label_cached(
 
 def uk_match_kind_label(node: Any, kind: str, label: Optional[str]) -> bool:
     """Return whether a UK IR-like node matches a target kind/label pair."""
+    if str(kind or "").lower() == "schedule_entry":
+        node_kind = _uk_kind_value(node.kind)
+        if str(node_kind or "").lower() != "schedule_entry":
+            return False
+        wanted_term = " ".join(str(label or "").split()).casefold()
+        node_term = " ".join(
+            str(node.attrs.get("definition_term") or "").split()
+        ).casefold()
+        # The definition_term field is a typed source-carried discriminator on
+        # the schedule-entry IR. Do not fall back to rendered entry text: a
+        # surface match could silently select a sibling or a non-definition
+        # schedule entry.
+        return bool(wanted_term) and bool(node_term) and wanted_term == node_term
     if str(kind or "").lower() == "p1group" and _clean_num(str(label or "")) == "notes":
         node_kind = _uk_kind_value(node.kind)
         if str(node_kind or "").lower() == "p1group":

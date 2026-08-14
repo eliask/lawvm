@@ -114,6 +114,7 @@ from lawvm.finland.scope import (
     normalize_section_host_address,
     source_descendant_scope_result_is_well_formed,
 )
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
 
@@ -146,6 +147,13 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # without teaching core how to serialize the frontend-private rider.  The
 # unscoped compatibility lane intentionally retains the detached core hash.
 # v7 (was v6): the adapter commits the neutral LegalOperation projection and
+# frontend read-set recipe.
+# v9 (was v8): core's typed ``insert_order`` lane is committed in the neutral
+# LegalOperation projection and therefore in this FI boundary read set.
+# v10 (was v9): core's typed ``range_migration`` lane is included in the
+# mutation-boundary read-set manifest; ordinary FI operations carry the exact
+# null value while Japan may populate the rider.
+# v8 (was v7): the adapter commits the neutral LegalOperation projection and
 # canonical FI materialization-wrapper recipe used by independent mutation-
 # boundary validation.  The read set grows because every core-owned
 # LegalOperation projection lane now participates in this binding.
@@ -574,20 +582,34 @@ def fi_composite_operation_projection(
         raise _block(
             "FI composite operation projection requires an exact LegalOperation"
         )
-    scope = operation.scope_confidence if scope_confidence is _dc.MISSING else scope_confidence
+    semantic_payload = (
+        strip_native_source_positional_witnesses(operation.payload)
+        if operation.payload is not None
+        else None
+    )
+    semantic_operation = (
+        operation
+        if semantic_payload is operation.payload
+        else _dc.replace(operation, payload=semantic_payload)
+    )
+    scope = (
+        semantic_operation.scope_confidence
+        if scope_confidence is _dc.MISSING
+        else scope_confidence
+    )
     if scope is not None and type(scope) is not ScopeConfidence:
         raise _block(
             "FI composite operation projection scope_confidence is not exactly "
             f"ScopeConfidence: {type(scope).__name__}"
         )
-    if operation.scope_confidence is not scope:
+    if semantic_operation.scope_confidence is not scope:
         # Dataclass equality is intentionally not used here: a caller may not
         # substitute an equal-looking rider for the LegalOperation owner.
         raise _block("LegalOperation scope_confidence owner differs from requested FI rider")
-    target = operation.target if target_address is None else target_address
+    target = semantic_operation.target if target_address is None else target_address
     target_chapter = _require_scope_target_chapter(scope, target, label="FI composite projection")
     _scope_confidence_projection(scope, "LegalOperation.scope_confidence")
-    detached = _dc.replace(operation, scope_confidence=None)
+    detached = _dc.replace(semantic_operation, scope_confidence=None)
     try:
         core_projection = closed_legal_operation_projection(detached)
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
@@ -1218,11 +1240,21 @@ def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
 
     selected_slot_ir, sparse_slot_bindings = _project_slot_assignment(rop)
 
+    def semantic_ir(node: IRNode | None) -> IRNode | None:
+        return (
+            strip_native_source_positional_witnesses(node)
+            if node is not None
+            else None
+        )
+
+    primary_ir = semantic_ir(rop.muutos_ir)
+    cross_ir = semantic_ir(rop.cross_ir)
+    assigned_subsection_ir = semantic_ir(rop.amend_sub_ir)
     return {
         "payload_materiality_kind": _payload_materiality_kind(rop, selected_slot_ir),
-        "primary_ir": closed_ir_projection(rop.muutos_ir),
-        "cross_ir": closed_ir_projection(rop.cross_ir),
-        "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
+        "primary_ir": closed_ir_projection(primary_ir),
+        "cross_ir": closed_ir_projection(cross_ir),
+        "assigned_subsection_ir": closed_ir_projection(assigned_subsection_ir),
         "selected_slot_ir": selected_slot_ir,
         "sparse_slot_bindings": sparse_slot_bindings,
         "payload_completeness": (
@@ -1302,6 +1334,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target",
         "payload",
         "anchor",
+        "insert_order",
         "destination",
         "source",
         "applicability",
@@ -1317,6 +1350,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target_version_dependency",
         "text_split",
         "parameter_update",
+        "range_migration",
     }
 )
 
@@ -2037,8 +2071,12 @@ def _project_mutation_boundary_binding(
 ) -> dict[str, JsonValue]:
     try:
         composite = fi_composite_operation_projection(operation)
-        projection = composite.core_projection
-        operation_projection_hash = composite.selected_hash
+        # The boundary read set is a fixed carrier shape.  Optional core
+        # riders are therefore represented explicitly as ``None`` in this
+        # binding even when the detached core projection omits them.
+        projection = dict(composite.core_projection)
+        projection.setdefault("range_migration", None)
+        operation_projection_hash = canonical_json_hash(projection)
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
         raise _block(
             "LegalOperation cannot be projected into the closed mutation-boundary "
@@ -2094,9 +2132,18 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
 
     resolved_destination = rop.resolved_destination_address
 
+    # The intrinsic operation id is a source-local semantic discriminator.  It
+    # must use the same source-witness projection as the closed payload and
+    # composite operation hash; otherwise parser-order evidence changes the
+    # member identity even though the executable operation is unchanged.
+    semantic_lo = lo
+    if lo.payload is not None:
+        semantic_payload = strip_native_source_positional_witnesses(lo.payload)
+        if semantic_payload is not lo.payload:
+            semantic_lo = _dc.replace(lo, payload=semantic_payload)
     try:
         intrinsic_operation_id = intrinsic_operation_id_v1(
-            lo,
+            semantic_lo,
             source_statute=rop.resolved_source_statute,
         )
     except (AttributeError, RecursionError, TypeError, ValueError) as error:

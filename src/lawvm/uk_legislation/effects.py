@@ -6,7 +6,7 @@ import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
@@ -23,6 +23,9 @@ from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionState,
     classify_uk_statute_xml_acquisition,
 )
+
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _USER_AGENT = LAWVM_USER_AGENT
@@ -164,9 +167,13 @@ class UKSourceTableColumnRecovery:
     live_column: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.source_column, bool) or self.source_column < 1:
+        if type(self.source_column) is not int:
+            raise TypeError("source_column must be an integer")
+        if self.source_column < 1:
             raise ValueError("source_column must be a positive integer")
-        if isinstance(self.live_column, bool) or self.live_column < 1:
+        if type(self.live_column) is not int:
+            raise TypeError("live_column must be an integer")
+        if self.live_column < 1:
             raise ValueError("live_column must be a positive integer")
 
     def to_dict(self) -> dict[str, int]:
@@ -211,6 +218,27 @@ class UKEffectsFeedAcquisitionFailure:
     rule_id: str
     reason_code: str
     source_preview: str
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("statute_id", self.statute_id),
+            ("url", self.url),
+            ("rule_id", self.rule_id),
+            ("reason_code", self.reason_code),
+            ("source_preview", self.source_preview),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"effect-feed acquisition {field_name} must be text")
+        if not self.statute_id.strip():
+            raise ValueError("effect-feed acquisition requires statute_id")
+        if not self.url.strip():
+            raise ValueError("effect-feed acquisition requires url")
+        if not self.rule_id.strip() or not self.reason_code.strip():
+            raise ValueError("effect-feed acquisition requires rule and reason")
+        if type(self.page) is not int:
+            raise TypeError("effect-feed acquisition page must be an integer")
+        if self.page < 1:
+            raise ValueError("effect-feed acquisition page must be positive")
 
     def to_dict(self) -> dict[str, str | int]:
         return {
@@ -257,6 +285,54 @@ class UKEffectFeedGenerationCertificate:
     page_one_payload_valid: bool
     invalid_payload_source_preview: str
 
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("effect generation certificate requires statute_id")
+        if self.page_one_locator is not None and (
+            type(self.page_one_locator) is not str or not self.page_one_locator.strip()
+        ):
+            raise ValueError("effect generation certificate page-one locator must be text")
+        if self.declared_page_count is not None and (
+            type(self.declared_page_count) is not int or self.declared_page_count < 0
+        ):
+            raise ValueError("effect generation certificate page count must be non-negative")
+        if type(self.page_one_payload_valid) is not bool:
+            raise TypeError("effect generation certificate payload flag must be bool")
+        if type(self.invalid_payload_source_preview) is not str:
+            raise TypeError("effect generation certificate source preview must be text")
+        for field_name in (
+            "observed_pages",
+            "missing_pages",
+            "duplicate_pages",
+            "invalid_locators",
+            "missing_payload_pages",
+            "invalid_payload_locators",
+            "conflicting_page_count_locators",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple:
+                raise TypeError(
+                    f"effect generation certificate {field_name} must be a tuple"
+                )
+            if field_name in {
+                "observed_pages",
+                "missing_pages",
+                "duplicate_pages",
+                "missing_payload_pages",
+            }:
+                if any(type(value) is not int or value < 1 for value in values):
+                    raise ValueError(
+                        f"effect generation certificate {field_name} must contain positive pages"
+                    )
+                if values != tuple(sorted(set(values))):
+                    raise ValueError(
+                        f"effect generation certificate {field_name} must be sorted and unique"
+                    )
+            elif any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(
+                    f"effect generation certificate {field_name} must contain text"
+                )
+
     @property
     def complete(self) -> bool:
         """Return whether every required page has one valid payload."""
@@ -279,6 +355,18 @@ class UKEffectDuplicateIdGroup:
     effect_id: str
     row_indexes: tuple[int, ...]
     variant_count: int
+
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str or not self.effect_id.strip():
+            raise ValueError("duplicate effect group requires effect_id")
+        if type(self.row_indexes) is not tuple or len(self.row_indexes) < 2:
+            raise ValueError("duplicate effect group requires at least two row indexes")
+        if any(type(index) is not int or index < 0 for index in self.row_indexes):
+            raise ValueError("duplicate effect group row indexes must be non-negative integers")
+        if self.row_indexes != tuple(sorted(set(self.row_indexes))):
+            raise ValueError("duplicate effect group row indexes must be sorted and unique")
+        if type(self.variant_count) is not int or self.variant_count < 1:
+            raise ValueError("duplicate effect group variant_count must be positive")
 
     @property
     def semantically_identical(self) -> bool:
@@ -1169,8 +1257,16 @@ def parse_effects_from_bytes(
     parse_rejections_out: Optional[list[dict[str, Any]]] = None,
     feed_locators: Optional[list[str]] = None,
     statute_id: str = "",
+    deduplicate: bool = True,
 ) -> list[UKEffectRecord]:
-    """Parse effect feed pages from raw bytes into a list of UKEffectRecord."""
+    """Parse effect feed pages into records, optionally retaining duplicate rows.
+
+    The normal parser path keeps its historical duplicate adjudication.  The
+    immutable effect-account builder may request the lossless pre-dedup row
+    stream so a separately validated, source-backed supersession witness can
+    select one exact survivor; absent that witness the account still withholds
+    competing identities.
+    """
     ns = {
         "atom": "http://www.w3.org/2005/Atom",
         "ukm": "http://www.legislation.gov.uk/namespaces/metadata",
@@ -1287,6 +1383,8 @@ def parse_effects_from_bytes(
                     ),
                 )
             )
+    if not deduplicate:
+        return records
     return _deduplicate_effect_records(
         records,
         parse_rejections_out=parse_rejections_out,
@@ -1299,8 +1397,17 @@ def load_effects_for_statute_from_archive(
     archive: Any,
     *,
     parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
 ) -> list[UKEffectRecord]:
-    """Load effects for a statute from a Farchive."""
+    """Load effects for a statute from a Farchive.
+
+    When ``account_out`` is supplied, append the immutable source-feed account
+    for the same filtered page generation.  This is an additive evidence sink:
+    it does not alter the returned records or grant replay authority.  The
+    account is emitted even when generation validation blocks replay, so a
+    partial/ambiguous source remains visible instead of collapsing into an
+    ordinary empty effect list.
+    """
     pattern = f"%/changes/affected/{statute_id}/%"
     rows = archive._conn.execute(
         "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ? ORDER BY locator",
@@ -1331,6 +1438,15 @@ def load_effects_for_statute_from_archive(
     )
 
     generation = _certify_effect_feed_generation(statute_id, feed_rows)
+
+    def _emit_account() -> None:
+        if account_out is None:
+            return
+        # Local import keeps the source parser and account adapter acyclic: the
+        # account module reuses the typed effect-feed parser owned here.
+        from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
+
+        account_out.append(build_effect_feed_account(statute_id, feed_rows))
 
     feed_bytes_list: list[bytes] = []
     feed_locators: list[str] = []
@@ -1452,8 +1568,10 @@ def load_effects_for_statute_from_archive(
     # partial page set must not leak into replay.  Malformed page one remains on
     # the parser path so its established XML/root diagnostic is preserved.
     if generation_blocking:
+        _emit_account()
         return []
 
+    _emit_account()
     return parse_effects_from_bytes(
         feed_bytes_list,
         parse_rejections_out=parse_rejections_out,

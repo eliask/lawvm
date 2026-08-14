@@ -32,7 +32,8 @@ object so a missing or surplus declared non-guarantee is detectable, not folklor
 WHAT THIS DOES **NOT** YET DO (honesty boundary — see the core module docstring):
 v0 is HAND-CURATED. It does not auto-discover assumptions from prose or scan the
 suite's ``xfail`` markers. ``expires_when`` is human-readable, not machine-evaluable.
-The root is not yet wired into the pack manifest / compile dossier, and the UK
+The root is wired into the UK typed divergence dossier/account as detached
+evidence; broader pack-manifest integration remains open. The UK
 ``notes/UK_*.md`` specs are not in
 :data:`~lawvm.core.must_trace.MUST_TRACE_IN_SCOPE_FILES` (UK specs use lowercase
 ``must`` only — —
@@ -82,16 +83,16 @@ The six entries below encode the six load-bearing UK non-guarantees:
    wrapper-placement and source temporal/extent residuals are deliberately not
    in the strict allowlist yet.
 
-5. **No fixed-term-expiry temporal model.** A statute subject to a sunset /
-   fixed-term-expiry clause has a temporal validity bound that expires the
-   whole Act at a future date unless extended. Finland has
-   :mod:`lawvm.finland.fixed_term_expiry` (which emits the
-   ``TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT`` finding at
-   ``core/observation_registry.py:959``); UK has no analogue — a UK sunset-
-   clause instrument has no compile-time-recognised expiry bound, so replay
-   will materialise it as perpetually in force past its expiry date. The
-   effects-feed date/extent ledger now records missing and prospective source
-   dates explicitly, but it is not a fixed-term validity-bound model.
+5. **UK fixed-term expiry is a narrow explicit-date model.** A UK whole-law
+   clause naming ``this Act``/``Order``/``instrument``/``regulation`` and one
+   explicit calendar date after an owned expiry marker emits a typed
+   ``StatuteValidityBound`` through
+   :mod:`lawvm.uk_legislation.fixed_term_expiry`; the provision-state seam
+   projects the inclusive last-valid day and exclusive next-day cutoff. Scoped,
+   duration, event-relative, bare ``expires on``, invalid, and conflicting
+   clauses remain typed residuals and do not receive guessed arithmetic or
+   scope. The effects-feed date/extent ledger remains separate evidence, not a
+   validity-bound authority.
 
 6. **Lineage migration is only partially emitted for repeal/reinsert cycles.**
    AGENTS.md §2.8 requires frontends to emit ``MigrationEvent`` records for
@@ -329,42 +330,35 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
         AssumptionRegister(
             kind="parser_incomplete",
             scope=(
-                "UK fixed-term-expiry (sunset-clause) temporal model is absent. "
-                "Finland has `lawvm.finland.fixed_term_expiry` which extracts "
-                "StatuteValidityBound from Finnish `voimaantulosäännös` clauses "
-                "and emits the registered "
-                "`TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT` "
-                "finding (core/observation_registry.py:959). UK has NO analogue: "
-                "no `fix_term_expiry`/`statute_validity_bound` builder, no "
-                "core/observation_registry row keyed on a UK sunset rule. A UK "
-                "instrument subject to a sunset clause expires silently past its "
-                "expiry date because the temporally-aware expiry filter has no "
-                "input row to act on — replay materialises it in force at "
-                "post-expiry PIT dates. The source-effect temporal ledger is "
-                "date/commencement accounting only; it does not infer a "
-                "whole-statute expiry bound."
+                "UK now has a narrow fixed-term-expiry owner for whole-law "
+                "clauses with one explicit calendar date: "
+                "`lawvm.uk_legislation.fixed_term_expiry` emits a "
+                "`StatuteValidityBound` and the provision-state overlay projects "
+                "expiry only for `jurisdiction=uk`. The parser deliberately does "
+                "not yet own scoped, duration, event-relative, bare `expires "
+                "on`, invalid-date, or conflicting-bound grammar; those forms "
+                "remain typed residuals rather than guessed lifecycle effects."
             ),
             effect="qualifies",
             expires_when=(
-                "a UK analogue of fixed_term_expiry lands — extracting a "
-                "StatuteValidityBound from the UK instrument's sunset-clause "
-                "provisions (per the FI pattern at "
-                "fixed_term_expiry.py:65) and emitting the cross-jurisdiction "
-                "`TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT` "
-                "finding_kind from UK replay."
+                "the remaining UK validity grammar has a named parser owner, "
+                "source witnesses, and real-corpus regressions: duration/event "
+                "arithmetic and resolution, scoped-law semantics, bare-date "
+                "inclusivity, and conflict precedence must be promoted without "
+                "turning residuals into guessed bounds."
             ),
             public_message=(
-                "LawVM does NOT guarantee fixed-term-expiry-aware temporal "
-                "filtering for UK legislation. A UK statute subject to a sunset "
-                "clause has no compile-time-recognised expiry bound; replay will "
-                "materialise it as perpetually in force past its sunset date. "
-                "The fixed_term_expiry temporal machinery is FI-only today."
+                "LawVM guarantees UK fixed-term expiry only for the narrow, "
+                "source-witnessed explicit-date whole-law grammar. Unsupported "
+                "duration, event-relative, scoped, bare-date, invalid, or "
+                "conflicting clauses remain `expiry_unverified`/diagnostic "
+                "frontiers; the engine never invents a date or scope."
             ),
-            witness_rule_id=(
-                "TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT"
-            ),
+            witness_rule_id="uk_fixed_term_expiry.explicit_date_v1",
             finding_refs=(
-                "src/lawvm/core/observation_registry.py:959",
+                "src/lawvm/uk_legislation/fixed_term_expiry.py",
+                "tests/test_uk_fixed_term_expiry.py",
+                "src/lawvm/tools/provision_state.py::_fixed_term_overlay",
                 "src/lawvm/finland/fixed_term_expiry.py:65",
                 "src/lawvm/uk_legislation/temporal_extent_totality_probe.py::"
                 "derive_uk_temporal_extent_dispositions",

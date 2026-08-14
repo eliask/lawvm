@@ -64,8 +64,14 @@ _UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_PARENTHETICAL_PARAGRAPH_RULE_ID = (
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_GROUP_ANCHOR_RULE_ID = (
     "uk_replay_schedule_list_entry_group_anchor_resolved"
 )
+_UK_REPLAY_SCHEDULE_LIST_ENTRY_NESTED_ANCHOR_RULE_ID = (
+    "uk_replay_schedule_list_entry_nested_anchor_resolved"
+)
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_ORDINAL_RULE_ID = (
     "uk_replay_schedule_list_entry_anchor_ordinal_resolved"
+)
+_UK_REPLAY_SCHEDULE_LIST_ENTRY_OFFENCE_DEFINITION_ANCHOR_RULE_ID = (
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved"
 )
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_ALPHABETICAL_POSITION_RULE_ID = (
     "uk_replay_schedule_list_entry_alphabetical_position_resolved"
@@ -105,11 +111,105 @@ class _ScheduleListEntryRow(NamedTuple):
     parent: IRNode
     index: int
     child: IRNode
+    heading_text: str = ""
 
 
 class _ScheduleListEntryAnchorMatch(NamedTuple):
     rows: list[_ScheduleListEntryRow]
     mode: str
+
+
+_OFFENCE_DEFINITION_ANCHOR_SOURCE_FORM = (
+    "entry_requiring_offence_definitions_section_22"
+)
+_OFFENCE_DEFINITION_ANCHOR_REQUIRED_TERMS = (
+    "offence",
+    "above definitions",
+    "way or ways",
+    "construed without regard",
+    "section",
+)
+_OFFENCE_DEFINITION_ANCHOR_ACT_FORMS = (
+    "criminal law act 1977",
+    "magistrates courts act 1980",
+)
+_SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS = frozenset(
+    {"crossheading", "pgroup", "p1group", "pblock"}
+)
+
+
+def _nested_schedule_list_entry_rows(carrier: IRNode) -> list[_ScheduleListEntryRow]:
+    """Return entries below source-transparent schedule heading wrappers.
+
+    UK schedules commonly carry definition entries below one or more
+    ``crossheading``/``p1group``/``pblock`` wrappers.  The source instruction
+    still names a sibling entry in the schedule list; those presentation
+    wrappers are not a new legal target.  Walk only the bounded wrapper family,
+    retain each entry's physical parent for copy-on-write mutation, and carry
+    the nearest crossheading text so a source-qualified anchor can prove which
+    group it names.  Other node kinds are deliberately opaque: a broad
+    descendant walk would turn a schedule target into an unowned search.
+    """
+    rows: list[_ScheduleListEntryRow] = []
+
+    def visit(parent: IRNode, heading_text: str) -> None:
+        for index, child in enumerate(parent.children):
+            kind = _uk_kind_value(child.kind)
+            if kind == "schedule_entry":
+                rows.append(
+                    _ScheduleListEntryRow(
+                        parent=parent,
+                        index=index,
+                        child=child,
+                        heading_text=heading_text,
+                    )
+                )
+                continue
+            if kind not in _SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS:
+                continue
+            child_heading = heading_text
+            if kind == "crossheading" and _compact_normalized_text(child.text):
+                child_heading = child.text
+            visit(child, child_heading)
+
+    for child in carrier.children:
+        if _uk_kind_value(child.kind) in _SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS:
+            child_heading = child.text if _uk_kind_value(child.kind) == "crossheading" else ""
+            visit(child, child_heading)
+    return rows
+
+
+def _offence_definition_anchor_matches(text: str) -> bool:
+    compact = _compact_normalized_text(text)
+    if not compact:
+        return False
+    if any(
+        _compact_normalized_text(term) not in compact
+        for term in _OFFENCE_DEFINITION_ANCHOR_REQUIRED_TERMS
+    ):
+        return False
+    return any(_compact_normalized_text(form) in compact for form in _OFFENCE_DEFINITION_ANCHOR_ACT_FORMS)
+
+
+def _offence_definition_anchor_rows(carrier: IRNode) -> list[_ScheduleListEntryRow]:
+    """Collect schedule entries under the source-named transparent wrappers.
+
+    The selector owns the construction family; this traversal only follows
+    the bounded schedule/crossheading/list wrappers and returns each entry's
+    physical parent so a successful insert cannot flatten or retarget a group.
+    """
+    rows: list[_ScheduleListEntryRow] = []
+
+    def visit(parent: IRNode) -> None:
+        for index, child in enumerate(parent.children):
+            kind = _uk_kind_value(child.kind)
+            if kind == "schedule_entry":
+                rows.append(_ScheduleListEntryRow(parent=parent, index=index, child=child))
+            elif kind in _SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS:
+                visit(child)
+
+    visit(carrier)
+    return rows
 
 
 class _ScheduleListEntryParentDeleteGroup(NamedTuple):
@@ -609,6 +709,69 @@ class UKReplayScheduleListApplyMixin:
             for idx, child in enumerate(carrier_node.children)
             if _uk_kind_value(child.kind) == "schedule_entry"
         ]
+        if source_anchor_form == _OFFENCE_DEFINITION_ANCHOR_SOURCE_FORM:
+            semantic_matches = [
+                row
+                for row in _offence_definition_anchor_rows(carrier_node)
+                if _offence_definition_anchor_matches(row.child.text)
+            ]
+            if len(semantic_matches) != 1:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_UNRESOLVED_RULE_ID,
+                    message=(
+                        "UK replay skipped the offence-definition schedule-entry "
+                        "insert because its typed semantic anchor did not resolve "
+                        "to exactly one live entry."
+                    ),
+                    op=op,
+                    detail=_schedule_entry_detail(
+                        op,
+                        target,
+                        selector,
+                        blocking=True,
+                        reason_code="offence_definition_semantic_anchor_not_unique",
+                        anchor_match_count=len(semantic_matches),
+                        entry_count=len(entry_rows),
+                    ),
+                )
+                return False
+            semantic_match = semantic_matches[0]
+            insert_index = semantic_match.index + 1
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_OFFENCE_DEFINITION_ANCHOR_RULE_ID,
+                message=(
+                    "UK replay resolved the source-owned offence-definition "
+                    "schedule-entry anchor and inserted into its physical parent."
+                ),
+                op=op,
+                detail=_schedule_entry_detail(
+                    op,
+                    target,
+                    selector,
+                    blocking=False,
+                    reason_code="offence_definition_semantic_anchor_unique",
+                    anchor_match_count=1,
+                    entry_count=len(entry_rows),
+                    matched_entry_preview=(semantic_match.child.text or "")[:240],
+                    matched_parent_kind=_uk_kind_value(semantic_match.parent.kind),
+                    matched_parent_label=semantic_match.parent.label or "",
+                    insert_index=insert_index,
+                ),
+            )
+            new_node = uk_with_attr_pop(new_node, "eId", "id")
+            children = list(semantic_match.parent.children)
+            children.insert(insert_index, new_node)
+            _replace_schedule_list_children_with_event(
+                self,
+                container=semantic_match.parent,
+                children=children,
+                helper="_insert_schedule_list_entry",
+                outcome="schedule_list_entry_inserted",
+                reason_code="offence_definition_semantic_anchor_unique",
+            )
+            return True
         if connector_child_insert:
             if direction != "before" or anchor_child_kind not in {"paragraph", "subparagraph", "subsection"}:
                 _append_uk_replay_adjudication(
@@ -942,10 +1105,19 @@ class UKReplayScheduleListApplyMixin:
             )
             return True
 
+        source_heading_norm = _compact_normalized_text(str(selector.get("heading_text") or ""))
+
+        def _heading_matches(row: _ScheduleListEntryRow) -> bool:
+            return not source_heading_norm or (
+                bool(row.heading_text)
+                and _compact_normalized_text(row.heading_text) == source_heading_norm
+            )
+
         matches = [
             row
             for row in entry_rows
-            if _compact_normalized_text(row.child.text) == anchor_norm
+            if _heading_matches(row)
+            and _compact_normalized_text(row.child.text) == anchor_norm
         ]
         prefix_normalized = False
         article_normalized = False
@@ -957,7 +1129,8 @@ class UKReplayScheduleListApplyMixin:
             matches = [
                 row
                 for row in entry_rows
-                if _compact_normalized_text(row.child.text).startswith(anchor_norm)
+                if _heading_matches(row)
+                and _compact_normalized_text(row.child.text).startswith(anchor_norm)
             ]
             prefix_normalized = len(matches) == 1
         if not matches:
@@ -967,7 +1140,8 @@ class UKReplayScheduleListApplyMixin:
             matches = [
                 row
                 for row in entry_rows
-                if article_anchor_norm
+                if _heading_matches(row)
+                and article_anchor_norm
                 and (
                     _compact_schedule_entry_anchor_without_article(row.child.text) == article_anchor_norm
                     or _compact_schedule_entry_anchor_without_article(row.child.text).startswith(article_anchor_norm)
@@ -984,7 +1158,8 @@ class UKReplayScheduleListApplyMixin:
                 matches = [
                     row
                     for row in entry_rows
-                    if _clean_num(row.child.label or "") == paragraph_label
+                    if _heading_matches(row)
+                    and _clean_num(row.child.label or "") == paragraph_label
                     and entry_article_norm
                     and (
                         _compact_schedule_entry_anchor_without_article(row.child.text) == entry_article_norm
@@ -1025,13 +1200,25 @@ class UKReplayScheduleListApplyMixin:
                     return [
                         row
                         for row in grouped_entry_rows
-                        if _compact_normalized_text(row.child.text) == anchor_norm
+                        if (
+                            (
+                                not source_heading_norm
+                                or _compact_normalized_text(row.group.text) == source_heading_norm
+                            )
+                            and _compact_normalized_text(row.child.text) == anchor_norm
+                        )
                     ]
                 if mode == "prefix":
                     return [
                         row
                         for row in grouped_entry_rows
-                        if _compact_normalized_text(row.child.text).startswith(anchor_norm)
+                        if (
+                            (
+                                not source_heading_norm
+                                or _compact_normalized_text(row.group.text) == source_heading_norm
+                            )
+                            and _compact_normalized_text(row.child.text).startswith(anchor_norm)
+                        )
                     ]
                 article_anchor_norm = _compact_schedule_entry_anchor_without_article(
                     str(selector.get("anchor_text") or "")
@@ -1039,7 +1226,13 @@ class UKReplayScheduleListApplyMixin:
                 return [
                     row
                     for row in grouped_entry_rows
-                    if article_anchor_norm
+                    if (
+                        (
+                            not source_heading_norm
+                            or _compact_normalized_text(row.group.text) == source_heading_norm
+                        )
+                        and article_anchor_norm
+                    )
                     and (
                         _compact_schedule_entry_anchor_without_article(row.child.text) == article_anchor_norm
                         or _compact_schedule_entry_anchor_without_article(row.child.text).startswith(article_anchor_norm)
@@ -1104,6 +1297,98 @@ class UKReplayScheduleListApplyMixin:
                 )
                 for grouped_match in grouped_matches
             ]
+        nested_entry_count = 0
+        if not matches and carrier_kind == "schedule":
+            nested_entry_rows = _nested_schedule_list_entry_rows(carrier_node)
+            nested_entry_count = len(nested_entry_rows)
+            nested_matches = [
+                row
+                for row in nested_entry_rows
+                if _heading_matches(row)
+                and _compact_normalized_text(row.child.text) == anchor_norm
+            ]
+            nested_match_mode = "exact"
+            if not nested_matches:
+                nested_matches = [
+                    row
+                    for row in nested_entry_rows
+                    if _heading_matches(row)
+                    and _compact_normalized_text(row.child.text).startswith(anchor_norm)
+                ]
+                nested_match_mode = "prefix"
+            if not nested_matches:
+                article_anchor_norm = _compact_schedule_entry_anchor_without_article(
+                    str(selector.get("anchor_text") or "")
+                )
+                nested_matches = [
+                    row
+                    for row in nested_entry_rows
+                    if _heading_matches(row)
+                    and article_anchor_norm
+                    and (
+                        _compact_schedule_entry_anchor_without_article(row.child.text)
+                        == article_anchor_norm
+                        or _compact_schedule_entry_anchor_without_article(row.child.text).startswith(
+                            article_anchor_norm
+                        )
+                    )
+                ]
+                nested_match_mode = "article"
+            raw_anchor_ordinal = selector.get("anchor_ordinal")
+            anchor_ordinal = (
+                raw_anchor_ordinal
+                if isinstance(raw_anchor_ordinal, int)
+                and not isinstance(raw_anchor_ordinal, bool)
+                else 0
+            )
+            if len(nested_matches) > 1 and anchor_ordinal > 0:
+                ordinal_index = anchor_ordinal - 1
+                if ordinal_index < len(nested_matches):
+                    nested_matches = [nested_matches[ordinal_index]]
+                    nested_match_mode = "ordinal"
+            if len(nested_matches) == 1:
+                nested_match = nested_matches[0]
+                insert_index = (
+                    nested_match.index if direction == "before" else nested_match.index + 1
+                )
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_NESTED_ANCHOR_RULE_ID,
+                    message=(
+                        "UK replay resolved a schedule-list-entry anchor below "
+                        "a bounded transparent schedule wrapper and inserted into "
+                        "the matched entry's physical parent."
+                    ),
+                    op=op,
+                    detail=_schedule_entry_detail(
+                        op,
+                        target,
+                        selector,
+                        blocking=False,
+                        reason_code="anchor_unique_in_transparent_schedule_wrapper",
+                        anchor_match_count=1,
+                        nested_entry_count=nested_entry_count,
+                        match_mode=nested_match_mode,
+                        matched_parent_kind=_uk_kind_value(nested_match.parent.kind),
+                        matched_parent_text=(nested_match.parent.text or "")[:240],
+                        matched_heading_text=nested_match.heading_text,
+                        insert_index=insert_index,
+                    ),
+                )
+                new_node = uk_with_attr_pop(new_node, "eId", "id")
+                children = list(nested_match.parent.children)
+                children.insert(insert_index, new_node)
+                _replace_schedule_list_children_with_event(
+                    self,
+                    container=nested_match.parent,
+                    children=children,
+                    helper="_insert_schedule_list_entry",
+                    outcome="schedule_list_entry_inserted",
+                    reason_code="anchor_unique_in_transparent_schedule_wrapper",
+                )
+                return True
+            if nested_matches:
+                matches = nested_matches
         if len(matches) != 1:
             _append_uk_replay_adjudication(
                 self.adjudications_out,
@@ -1122,6 +1407,7 @@ class UKReplayScheduleListApplyMixin:
                     anchor_match_count=len(matches),
                     entry_count=len(entry_rows),
                     grouped_entry_count=grouped_entry_count,
+                    nested_entry_count=nested_entry_count,
                 ),
             )
             return False
@@ -1287,6 +1573,8 @@ class UKReplayScheduleListApplyMixin:
                 for idx, child in enumerate(carrier_node.children)
                 if _uk_kind_value(child.kind) == "schedule_entry"
             ]
+            if carrier_kind == "schedule":
+                entry_rows.extend(_nested_schedule_list_entry_rows(carrier_node))
         else:
             def _collect_partition_entry_rows(parent: IRNode) -> None:
                 for idx, child in enumerate(parent.children):
@@ -1297,6 +1585,15 @@ class UKReplayScheduleListApplyMixin:
                         _collect_partition_entry_rows(child)
 
             _collect_partition_entry_rows(carrier_node)
+
+        source_heading_norm = _compact_normalized_text(str(selector.get("heading_text") or ""))
+        if source_heading_norm:
+            entry_rows = [
+                row
+                for row in entry_rows
+                if row.heading_text
+                and _compact_normalized_text(row.heading_text) == source_heading_norm
+            ]
 
         def _entry_text_norm(child: IRNode) -> str:
             if carrier_kind in {"schedule", "paragraph", "subparagraph"} or local_list_repeal_carrier:
@@ -1575,6 +1872,17 @@ class UKReplayScheduleListApplyMixin:
             for idx, child in enumerate(carrier_node.children)
             if _uk_kind_value(child.kind) == "schedule_entry"
         ]
+        if carrier_kind == "schedule":
+            entry_rows.extend(_nested_schedule_list_entry_rows(carrier_node))
+
+        source_heading_norm = _compact_normalized_text(str(selector.get("heading_text") or ""))
+        if source_heading_norm:
+            entry_rows = [
+                row
+                for row in entry_rows
+                if row.heading_text
+                and _compact_normalized_text(row.heading_text) == source_heading_norm
+            ]
 
         def _matches_for_replace_anchor(anchor: str) -> _ScheduleListEntryAnchorMatch:
             anchor_norm = _compact_normalized_text(anchor)
@@ -1672,7 +1980,8 @@ class UKReplayScheduleListApplyMixin:
             matched_rows.append(matches[0])
             match_modes[anchor] = match_mode
         matched_indices = tuple(row.index for row in matched_rows)
-        if len(set(matched_indices)) != len(matched_indices):
+        matched_locations = tuple((id(row.parent), row.index) for row in matched_rows)
+        if len(set(matched_locations)) != len(matched_locations):
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_REPLACE_UNRESOLVED_RULE_ID,
@@ -1687,6 +1996,27 @@ class UKReplayScheduleListApplyMixin:
                     selector,
                     blocking=True,
                     reason_code="anchor_collision",
+                    matched_indices=matched_indices,
+                    carrier_kind=carrier_kind,
+                ),
+            )
+            return False
+        matched_parent_ids = {id(row.parent) for row in matched_rows}
+        if len(matched_parent_ids) != 1:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay skipped schedule-list-entry replacement: plural "
+                    "entry anchors crossed transparent wrapper boundaries."
+                ),
+                op=op,
+                detail=_schedule_entry_detail(
+                    op,
+                    target,
+                    selector,
+                    blocking=True,
+                    reason_code="anchors_cross_transparent_wrapper_boundary",
                     matched_indices=matched_indices,
                     carrier_kind=carrier_kind,
                 ),
@@ -1778,7 +2108,8 @@ class UKReplayScheduleListApplyMixin:
             uk_with_attr_pop(replacement_node, "eId", "id")
             for replacement_node in replacement_nodes
         ]
-        children = list(carrier_node.children)
+        replacement_parent = matched_rows[0].parent
+        children = list(replacement_parent.children)
         children[replace_start : replace_end + 1] = list(replacement_nodes)
         if len(anchors) > 1:
             reason_code = "explicit_entry_anchors_unique_multi_replacement"
@@ -1788,7 +2119,7 @@ class UKReplayScheduleListApplyMixin:
             reason_code = "explicit_entry_anchor_unique"
         _replace_schedule_list_children_with_event(
             self,
-            container=carrier_node,
+            container=replacement_parent,
             children=children,
             helper="_replace_schedule_list_entry",
             outcome="schedule_list_entry_replaced",
@@ -1815,6 +2146,9 @@ class UKReplayScheduleListApplyMixin:
                 entry_count=len(entry_rows),
                 replacement_count=len(replacement_nodes),
                 carrier_kind=carrier_kind,
+                matched_parent_kind=_uk_kind_value(replacement_parent.kind),
+                matched_parent_text=(replacement_parent.text or "")[:240],
+                matched_heading_text=matched_rows[0].heading_text,
             ),
         )
         return True

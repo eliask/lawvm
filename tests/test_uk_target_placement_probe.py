@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.target_placement_probe import (
     UK_TARGET_PLACEMENT_LINEAGE_GAP_KIND,
+    UKInsertionPlacementWitness,
     derive_uk_insertion_placement_witnesses,
     probe_uk_target_placement,
 )
@@ -84,6 +89,24 @@ def test_derive_does_not_turn_label_or_kind_mismatch_into_placement_claim() -> N
         ),
     )
     assert derive_uk_insertion_placement_witnesses(events) == ()
+
+
+def test_placement_witness_rejects_list_paths_and_root_target() -> None:
+    witness = UKInsertionPlacementWitness(
+        op_id="op-placement",
+        source_statute="ukpga/1999/22",
+        canonical_target_path=(("section", "2a"),),
+        placed_path=(("part", "PART I"), ("section", "2A")),
+        parent_path=(("part", "PART I"),),
+        helper="_record_child_inserted",
+        outcome="inserted_node",
+    )
+    with pytest.raises(TypeError, match="placed_path must be a tuple"):
+        dataclasses.replace(witness, placed_path=[("section", "2A")])
+    with pytest.raises(ValueError, match="canonical_target_path must not"):
+        dataclasses.replace(witness, canonical_target_path=())
+    with pytest.raises(TypeError, match="exact pair of strings"):
+        dataclasses.replace(witness, parent_path=(("part", ["PART I"]),))
 
 
 def test_probe_emits_typed_observation_when_enabled(monkeypatch) -> None:

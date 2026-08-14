@@ -116,6 +116,46 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
 
 
+def _semantic_ir_equal(left: IRNode | None, right: IRNode | None) -> bool:
+    """Compare payloads without treating source-only labels as legal state."""
+
+    if left is None or right is None:
+        return left is right
+    return strip_native_source_positional_witnesses(left) == (
+        strip_native_source_positional_witnesses(right)
+    )
+
+
+def _timeline_semantic_rop(rop: "ResolvedOp") -> "ResolvedOp":
+    """Carry only semantic IR into timeline publication.
+
+    Apply/recovery keeps the source-facing IR witnesses on ``ResolvedOp`` so
+    named source-pathology rules can inspect them.  Timeline rows are legal
+    state, however, and must not make parser-order labels part of their
+    payload identity.  The apply evidence lookup is completed before this
+    projection, so the resulting copy is only used by the publication seam.
+    """
+
+    return dc_replace(
+        rop,
+        muutos_ir=(
+            strip_native_source_positional_witnesses(rop.muutos_ir)
+            if rop.muutos_ir is not None
+            else None
+        ),
+        cross_ir=(
+            strip_native_source_positional_witnesses(rop.cross_ir)
+            if rop.cross_ir is not None
+            else None
+        ),
+        amend_sub_ir=(
+            strip_native_source_positional_witnesses(rop.amend_sub_ir)
+            if rop.amend_sub_ir is not None
+            else None
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _TimelineExportFailure:
     op_id: str
@@ -4507,7 +4547,11 @@ def _fragmentary_section_shell_delta_is_proved(
         or after is None
         or before.kind is not IRNodeKind.SECTION
         or after.kind is not IRNodeKind.SECTION
-        or after != landed_payload
+        # The apply receipt retains native parser-order labels as source
+        # witnesses.  This helper is called from the semantic timeline seam;
+        # compare the landed state semantically while retaining the raw node
+        # as the returned evidence-bearing payload.
+        or not _semantic_ir_equal(after, landed_payload)
     ):
         return False
 
@@ -4547,9 +4591,18 @@ def _fragmentary_section_shell_delta_is_proved(
     source_without_markers = without_projection_markers(source_payload)
     before_without_markers = without_projection_markers(before)
     landed_without_markers = without_projection_markers(landed_payload)
+    source_semantic = strip_native_source_positional_witnesses(
+        source_without_markers
+    )
+    before_semantic = strip_native_source_positional_witnesses(
+        before_without_markers
+    )
+    landed_semantic = strip_native_source_positional_witnesses(
+        landed_without_markers
+    )
     if (
-        dc_replace(source_without_markers, children=())
-        != dc_replace(landed_without_markers, children=())
+        dc_replace(source_semantic, children=())
+        != dc_replace(landed_semantic, children=())
         or _has_unproved_semantic_projection_attrs(
             source_without_markers,
             proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
@@ -4561,8 +4614,8 @@ def _fragmentary_section_shell_delta_is_proved(
     ):
         return False
 
-    source_children = source_without_markers.children
-    landed_children = landed_without_markers.children
+    source_children = source_semantic.children
+    landed_children = landed_semantic.children
     if landed_children == source_children:
         # A fragmentary witness may be conservative when the live section has
         # no unstated descendants left to carry.  Exact equality is still a
@@ -4600,7 +4653,7 @@ def _fragmentary_section_shell_delta_is_proved(
     ):
         return False
 
-    before_children = before_without_markers.children
+    before_children = before_semantic.children
     tail_length = len(tail)
     if len(before_children) < tail_length:
         return False
@@ -4970,6 +5023,9 @@ def emit_landed_recovery_timeline_ops(
         audit = evidence.write_audit
         if receipt is None:
             continue
+        # Apply/recovery retains source-only positional witnesses on the
+        # carrier; recovery timeline publication consumes the semantic copy.
+        rop = _timeline_semantic_rop(rop)
         defer_exact_descendant = (
             defer_failed_exact_descendant
             and resolve_exact_descendant_target(rop) is not None
@@ -5899,7 +5955,12 @@ def emit_landed_recovery_timeline_ops(
                     rop,
                     recovery_kind=recovery_kind,
                     target_state=exact_source_state,
-                    reject_native_positional_witness=True,
+                    # Native parser-order labels are carried source
+                    # witnesses on the apply state.  This recovery exporter
+                    # is already on the semantic timeline seam, where those
+                    # labels are projected out rather than treated as a
+                    # blocking legal-state difference.
+                    reject_native_positional_witness=False,
                 )
                 if semantic_reason is not None:
                     reason = f"landed_recovery_{semantic_reason}"
@@ -6065,9 +6126,6 @@ def emit_landed_recovery_timeline_ops(
                 and not expression_payload_projection_proved
                 and (
                     _has_unproved_semantic_projection_attrs(state.after_node)
-                    or _has_unproved_native_positional_witness(
-                        state.after_node
-                    )
                 )
                 for state in path_states
             )
@@ -6081,22 +6139,26 @@ def emit_landed_recovery_timeline_ops(
                 or len(path_states) != 1
                 or path_states[0] is None
                 or (
-                    exact_source_payload
-                    if exact_source_state is not None
-                    else (
-                        rop.muutos_ir
-                        if event_landed_unscoped_section_insert
-                        else rop.op.lo.payload
+                    not _semantic_ir_equal(
+                        (
+                            exact_source_payload
+                            if exact_source_state is not None
+                            else (
+                                rop.muutos_ir
+                                if event_landed_unscoped_section_insert
+                                else rop.op.lo.payload
+                            )
+                        ),
+                        path_states[0].after_node,
                     )
-                )
-                != path_states[0].after_node
-                and not (
+                    and not (
                     (
                         exact_source_state is None
                         and not event_landed_unscoped_section_insert
                         and complete_payload_marker_delta_proved
                     )
                     or source_owned_payload_normalization_proved
+                    )
                 )
             )
         ):
@@ -7595,7 +7657,7 @@ def _source_complete_chapter_insert_projection(
         not source_payload.label
         or normalized_label_key(source_payload.label)
         != normalized_label_key(target_path[-1][1])
-        or template.payload != source_payload
+        or not _semantic_ir_equal(template.payload, source_payload)
     ):
         return None, "source_complete_chapter_insert_payload_invalid"
     binding_reason = _canonical_lo_binding_failure_reason(
@@ -7688,7 +7750,10 @@ def _source_complete_chapter_insert_projection(
         return None, "source_complete_chapter_insert_parent_occupancy_invalid"
     qualified_path = (*parent_path, target_path[-1])
     payload = after_matches[0]
-    if payload != source_payload or payload != template.payload:
+    if not _semantic_ir_equal(payload, source_payload) or not _semantic_ir_equal(
+        payload,
+        template.payload,
+    ):
         return None, "source_complete_chapter_insert_payload_mismatch"
     if not _proves_exact_full_tree_transition(
         evidence.full_tree_before,
@@ -7775,7 +7840,7 @@ def _source_complete_chapter_insert_base_merge_projection(
         not source_payload.label
         or normalized_label_key(source_payload.label)
         != normalized_label_key(target_path[-1][1])
-        or template.payload != source_payload
+        or not _semantic_ir_equal(template.payload, source_payload)
     ):
         return None, "source_complete_chapter_insert_base_merge_payload_invalid"
     binding_reason = _canonical_lo_binding_failure_reason(
@@ -7881,7 +7946,10 @@ def _source_complete_chapter_insert_base_merge_projection(
     if len(before_matches) != 1 or len(after_matches) != 1:
         return None, "source_complete_chapter_insert_base_merge_occupancy_invalid"
     payload = after_matches[0]
-    if payload != source_payload or payload != template.payload:
+    if not _semantic_ir_equal(payload, source_payload) or not _semantic_ir_equal(
+        payload,
+        template.payload,
+    ):
         return None, "source_complete_chapter_insert_base_merge_payload_mismatch"
     if not _proves_exact_full_tree_transition(
         evidence.full_tree_before,
@@ -8965,6 +9033,11 @@ def emit_landed_exact_timeline_ops(
         if mixed_scope_projection is not None:
             rows.append(mixed_scope_projection)
             continue
+        # Evidence has been matched against the original apply carrier.  From
+        # this point onward the timeline seam consumes a semantic-only copy;
+        # source witnesses remain available to the apply/recovery account but
+        # cannot influence legal-state payload identity.
+        rop = _timeline_semantic_rop(rop)
         receipt = evidence.write_receipt
         audit = evidence.write_audit
         if receipt is None or audit is None:
@@ -9596,7 +9669,7 @@ def emit_landed_exact_timeline_ops(
             if (
                 action in {StructuralAction.INSERT, StructuralAction.REPLACE}
                 and path_state.after_node is not None
-                and canonical_payload != path_state.after_node
+                and not _semantic_ir_equal(canonical_payload, path_state.after_node)
             ):
                 paired_source_payload_rule_id = (
                     _paired_source_payload_exact_timeline_rule_id(
@@ -9608,7 +9681,7 @@ def emit_landed_exact_timeline_ops(
             if (
                 action is StructuralAction.REPLACE
                 and path_state.after_node is not None
-                and canonical_payload != path_state.after_node
+                and not _semantic_ir_equal(canonical_payload, path_state.after_node)
             ):
                 carried_heading_proof = (
                     _complete_payload_carried_heading_delta_is_proved(
@@ -9700,7 +9773,7 @@ def emit_landed_exact_timeline_ops(
                     StructuralAction.INSERT,
                     StructuralAction.REPLACE,
                 }
-                and canonical_payload != path_state.after_node
+                and not _semantic_ir_equal(canonical_payload, path_state.after_node)
                 and not (
                     path_state.after_node is not None
                     and _complete_payload_marker_delta_is_proved(
@@ -9736,7 +9809,7 @@ def emit_landed_exact_timeline_ops(
         )
         if (
             timeline_payload is not None
-            and canonical_payload == timeline_payload
+            and _semantic_ir_equal(canonical_payload, timeline_payload)
         ):
             timeline_payload = _stamp_complete_container_payload_from_witness(
                 timeline_payload,
@@ -11276,7 +11349,7 @@ def _complete_payload_marker_delta_is_proved(
             if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         },
     )
-    if canonical_without_markers != landed_without_markers:
+    if not _semantic_ir_equal(canonical_without_markers, landed_without_markers):
         return False
     pending_nodes = [landed_without_markers]
     has_intro_list_tail_marker = False
@@ -11418,7 +11491,7 @@ def _intro_list_tail_moment_split_attrs_are_proved(
         or rop.resolved_action_type not in {"INSERT", "REPLACE"}
         or not rop.targets_whole_unit("section")
         or canonical_payload.kind is not IRNodeKind.SECTION
-        or source_payload != canonical_payload
+        or not _semantic_ir_equal(source_payload, canonical_payload)
     ):
         return False
 

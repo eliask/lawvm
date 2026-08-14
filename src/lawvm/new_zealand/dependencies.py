@@ -19,6 +19,7 @@ from typing import Any, Iterable, Mapping, Protocol, cast
 from lxml import etree
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.new_zealand.acquisition import open_farchive
@@ -382,7 +383,7 @@ def _latest_xml_locator_candidate_diagnostic(
     detail: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     local_detail = dict(detail or {})
-    diagnostic = diagnostic_detail(
+    diagnostic = dict(diagnostic_detail(
         rule_id="nz_latest_xml_locator_candidate_rejected",
         phase="acquisition",
         family="source_pathology",
@@ -415,8 +416,8 @@ def _latest_xml_locator_candidate_diagnostic(
             strict_disposition="block",
             quirks_disposition=QuirksDisposition.RECORD,
         ).to_diagnostic_detail(),
-    )
-    diagnostic["detail"] = {"reason_code": reason_code, **local_detail}
+    ))
+    diagnostic["detail"] = freeze_mapping({"reason_code": reason_code, **local_detail})
     return diagnostic
 
 

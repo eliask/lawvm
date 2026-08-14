@@ -29,6 +29,7 @@ from lawvm.uk_legislation.canonicalize import (
     uk_recursive_kind_match,
     uk_recursive_kind_match_all,
     uk_schedule_ordinal_paragraph_matches,
+    uk_schedule_partition_schedule_entry_matches,
     uk_schedule_partition_transparent_matches,
     uk_schedule_root_candidates,
 )
@@ -59,6 +60,9 @@ _UK_REPLAY_SCHEDULE_P1GROUP_PARAGRAPH_WRAPPER_RESOLVED_RULE_ID = (
 UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID = (
     "uk_replay_schedule_partition_transparent_paragraph_resolved"
 )
+UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_SCHEDULE_ENTRY_RESOLVED_RULE_ID = (
+    "uk_replay_schedule_partition_transparent_schedule_entry_resolved"
+)
 UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_resolved_by_recursive_descent"
 )
@@ -80,6 +84,33 @@ UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID = (
     "uk_replay_malformed_target_address"
 )
 _UK_REPLAY_ALLOWED_ROOTS = frozenset({"body", "supplements"})
+
+
+def uk_target_lookup_root(target: LegalAddress) -> str:
+    """Return the explicit UK forest compartment used for EID lookup.
+
+    Rootless addresses are legacy source witnesses: a schedule-shaped path is
+    normalized to the supplements compartment, while every other UK path is
+    the body compartment.  Callers must pass this result to the EID lookup
+    waist; a global index is only valid for diagnostics that have no target
+    coordinate.
+    """
+
+    if target.root is not None:
+        if target.root not in _UK_REPLAY_ALLOWED_ROOTS:
+            # Unknown compartments are not legacy rootless witnesses.  Fail
+            # before any EID lookup can turn the malformed address into a
+            # body/supplements guess.  The normal production seam emits the
+            # typed ``root_unknown_for_uk_statute`` finding; direct resolver
+            # callers get the same fail-loud contract instead of a silent
+            # cross-compartment candidate.
+            raise ValueError(
+                "UK replay target root is not an allowed forest compartment: "
+                f"{target.root!r}"
+            )
+        return target.root
+    first_kind = str(target.path[0][0]).casefold() if target.path else ""
+    return UK_SUPPLEMENTS_ROOT if first_kind == "schedule" else "body"
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,13 +203,13 @@ def _uk_target_address_shape_error(
         return UKTargetAddressShapeError(
             field="root",
             reason_code="root_path_mismatch_body_schedule",
-            raw_witness=str(target),
+            raw_witness=legal_address_identity_token(target),
         )
     if target.root == "supplements" and path and first_kind != "schedule":
         return UKTargetAddressShapeError(
             field="root",
             reason_code="root_path_mismatch_supplements_non_schedule",
-            raw_witness=str(target),
+            raw_witness=legal_address_identity_token(target),
         )
     ordinals = target.ordinals
     if not isinstance(ordinals, tuple):
@@ -972,6 +1003,7 @@ class _TargetLookupSelf(Protocol):
         eid: str,
         *,
         allow_sequence_match: bool = True,
+        root: str | None = None,
     ) -> NodeLookupResult: ...
 
     def _eid_candidate_matches_target_leaf(self, node: IRNode, target: LegalAddress) -> bool: ...
@@ -1051,6 +1083,7 @@ class UKReplayTargetLookupMixin:
             parent_candidate, _, _ = self._find_node_and_parent_statute(
                 parent_eid,
                 allow_sequence_match=False,
+                root=uk_target_lookup_root(parent_addr),
             )
             if parent_candidate is not None and (
                 not _uk_node_in_target_root(self.statute, parent_addr, parent_candidate)
@@ -1124,6 +1157,7 @@ class UKReplayTargetLookupMixin:
                 node, parent, idx = self._find_node_and_parent_statute(
                     target_eid,
                     allow_sequence_match=False,
+                    root=uk_target_lookup_root(target),
                 )
                 if node is not None and _uk_node_in_target_root(self.statute, target, node) and self._eid_candidate_matches_target_leaf(node, target):
                     result = NodeLookupResult(node=node, parent=parent, index=idx)
@@ -1218,12 +1252,27 @@ class UKReplayTargetLookupMixin:
                             next_cands.append(compound)
                 if not next_cands:
                     if container == "schedule":
-                        partition_matches = uk_schedule_partition_transparent_matches(
-                            curr_cands,
-                            p_kind=p_kind,
-                            p_label=p_label,
-                            match_kind_label=uk_match_kind_label,
-                        )
+                        if str(p_kind).lower() == "schedule_entry":
+                            partition_matches = (
+                                uk_schedule_partition_schedule_entry_matches(
+                                    curr_cands,
+                                    p_label=p_label,
+                                    match_kind_label=uk_match_kind_label,
+                                )
+                            )
+                            partition_rule_id = (
+                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_SCHEDULE_ENTRY_RESOLVED_RULE_ID
+                            )
+                        else:
+                            partition_matches = uk_schedule_partition_transparent_matches(
+                                curr_cands,
+                                p_kind=p_kind,
+                                p_label=p_label,
+                                match_kind_label=uk_match_kind_label,
+                            )
+                            partition_rule_id = (
+                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID
+                            )
                         if legal_ordinal is not None:
                             partition_matches = (
                                 [partition_matches[legal_ordinal - 1]]
@@ -1236,14 +1285,18 @@ class UKReplayTargetLookupMixin:
                                 target_resolution_op is not None
                                 and resolved_node is not None
                             ):
+                                is_schedule_entry = (
+                                    str(p_kind).lower() == "schedule_entry"
+                                )
                                 _append_uk_replay_adjudication(
                                     self.adjudications_out,
-                                    kind=UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID,
+                                    kind=partition_rule_id,
                                     message=(
-                                        "UK replay resolved an explicit schedule paragraph "
+                                        "UK replay resolved an explicit schedule "
+                                        f"{'definition entry' if is_schedule_entry else 'paragraph'} "
                                         "target by descending transparently through Part/"
                                         "crossheading partition wrappers to the single "
-                                        "matching paragraph."
+                                        f"matching {'definition entry' if is_schedule_entry else 'paragraph'}."
                                     ),
                                     op=target_resolution_op,
                                     detail=uk_replay_action_target_detail(
@@ -1251,6 +1304,9 @@ class UKReplayTargetLookupMixin:
                                         target,
                                         blocking=False,
                                         paragraph_label=str(p_label),
+                                        definition_term=(
+                                            str(p_label) if is_schedule_entry else ""
+                                        ),
                                         wrapper_kind=_uk_kind_value(resolved_parent.kind)
                                         if resolved_parent is not None
                                         else "",
@@ -1258,11 +1314,11 @@ class UKReplayTargetLookupMixin:
                                         quirks_disposition=QuirksDisposition.APPLY,
                                         target_resolution=TargetResolutionCoverage(
                                             rule_id=(
-                                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID
+                                                partition_rule_id
                                             ),
                                             phase="replay",
                                             reason=(
-                                                "explicit_schedule_paragraph_resolved_through_partition_wrappers"
+                                                "explicit_schedule_target_resolved_through_partition_wrappers"
                                             ),
                                             resolution_status=TARGET_RECOVERED,
                                             source_target=legal_address_identity_token(target),
@@ -1270,7 +1326,11 @@ class UKReplayTargetLookupMixin:
                                             candidates=(
                                                 TargetResolutionCandidate(
                                                     target=legal_address_identity_token(target),
-                                                    reason="schedule_partition_transparent_single_paragraph",
+                                                    reason=(
+                                                        "schedule_partition_transparent_single_definition_entry"
+                                                        if is_schedule_entry
+                                                        else "schedule_partition_transparent_single_paragraph"
+                                                    ),
                                                     detail={
                                                         "paragraph_label": str(p_label),
                                                         "wrapper_kind": (
@@ -1421,7 +1481,7 @@ class UKReplayTargetLookupMixin:
                                         path_resolver=self._tree_path_for_mutable_node,
                                         root_selector=target.root,
                                         source_address=target,
-                                    ) or str(target)
+                                    ) or legal_address_identity_token(target)
                                     _append_uk_replay_adjudication(
                                         self.adjudications_out,
                                         kind=UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID,
@@ -1438,7 +1498,9 @@ class UKReplayTargetLookupMixin:
                                             family="target_resolution_recovery",
                                             recovered_kind=str(res_node.kind) if res_node is not None else "",
                                             recovered_label=str(res_node.label or "") if res_node is not None else "",
-                                            original_target_path=str(target),
+                                            original_target_path=legal_address_identity_token(
+                                                target
+                                            ),
                                             recovered_path_step_kind=str(p_kind),
                                             recovered_path_step_label=str(p_label),
                                             recovered_target=recovered_target,
@@ -1537,7 +1599,9 @@ class UKReplayTargetLookupMixin:
                                             target,
                                             blocking=True,
                                             family="target_resolution_recovery",
-                                            original_target_path=str(target),
+                                            original_target_path=legal_address_identity_token(
+                                                target
+                                            ),
                                             recovered_path_step_kind=str(p_kind),
                                             recovered_path_step_label=str(p_label),
                                             candidate_count=len(all_recursive),
@@ -1642,7 +1706,7 @@ class UKReplayTargetLookupMixin:
             path_resolver=self._tree_path_for_mutable_node,
             root_selector=target.root,
             source_address=target,
-        ) or str(target)
+        ) or legal_address_identity_token(target)
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=_UK_REPLAY_SCHEDULE_ITEM_TARGET_FROM_PARENT_SUBSTITUTION_RULE_ID,

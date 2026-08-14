@@ -55,12 +55,50 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 
 
 _UK_RULE_SPECS: Dict[str, str] = {
+    "uk_fixed_term_expiry.explicit_date_v1":
+        "A UK whole-law clause that names this Act, Order, instrument, or regulation and gives exactly one explicit calendar date after an owned expiry marker emits a proof-carrying statute validity bound; scoped, duration, event-relative, bare-date, invalid, and conflicting forms remain typed residuals.",
     "uk_replay_text_patch_preimage_chain_blocked":
         "A same-target UK text-patch preimage graph with branching or a cycle is conserved as blocking evidence; replay never chooses its result from caller input order.",
     "uk_transition_graph_enactment_date_unavailable":
         "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
     "uk_transition_graph_undated_operation_withheld":
         "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
+    "uk_pdf_replay_base.provenance_override_rejected":
+        "A PDF-derived UK replay base rejects caller metadata that would overwrite its source lane, version label, or source reference, preserving lower-authority provenance instead of disguising the PDF as XML.",
+    "uk_amendment_program.typed_ordering_v1":
+        "The UK amendment-program projection retains source order, dependency edges, conflicts, and cycles as typed evidence; it never grants replay precedence by list or dictionary order.",
+    "uk_effect_feed_account.immutable_head_v1":
+        "A UK effect-feed account head hashes page witnesses, occurrences, canonical records, generation evidence, and residuals into one immutable source-account root without authorizing replay.",
+    "uk_effect_feed_account.occurrence_id_missing":
+        "An effect-feed occurrence without a stable source effect identity remains conserved but blocks a complete account rather than being matched by row position.",
+    "uk_effect_feed_account.occurrence_unparsed":
+        "An effect-feed occurrence whose identity has no canonical parsed record remains conserved and blocks account completeness rather than disappearing during semantic deduplication.",
+    "uk_effect_feed_account.record_integrity_invalid":
+        "A post-publication mutation of a mutable effect record invalidates the account root and blocks completeness instead of silently retaining source-account authority.",
+    "uk_effect_feed_account.occurrence_version_v1":
+        "Each UK effect occurrence retains a body/record digest and explicit single-source, identical, unresolved, or conflict-blocked version status; no feed order or absent chronology silently chooses supersession.",
+    "uk_effect_feed_account.supersession_with_witness_v1":
+        "A UK effect occurrence may be marked superseded only when an explicit source-history witness identifies the exact conflicting rows, retained source page digest, chronology witness, and one exact surviving row; feed order and modified timestamps never infer precedence.",
+    "uk_effect_feed_account.supersession_witness_invalid":
+        "A malformed or source-mismatched UK supersession witness remains a blocking account residual and cannot select a canonical effect record or authorize replay.",
+    "uk.second_frontend.typed_effect_owner_audit.v1":
+        "The UK second-frontend qualification report remains a read-only blocked-owner audit over typed effect rows; it cannot grant selector, legal-state, identity, occupancy, or public-claim authority.",
+    "uk_oracle_suspect_proof_validated":
+        "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, mutation-event proof, and parser-owned keeper annotation/effect-status evidence validate together.",
+    "uk_oracle_suspect_proof_rejected":
+        "An oracle-suspect claim with any missing or mismatched rooted source, coordinate, receipt, audit, mutation, or keeper annotation/effect-status proof remains explicitly rejected and cannot change replay state.",
+    "uk_replay_ordering_cycle_blocked":
+        "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
+    "uk_state_coordinate.typed_commensurability_v1":
+        "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
+    "uk_state_coordinate.manifest_v1":
+        "A UK coordinate manifest admits only a complete, schema-bound replay/keeper pair for each requested statute; malformed, missing, mismatched, or digest-inconsistent JSON remains a typed boundary error and never receives a default legal state.",
+    "uk_state_coordinate.effect_dimension_source_missing":
+        "An effect whose application, purpose, or expiry dimension has no typed owner remains source-missing and blocking; the coordinate join never silently turns an absent dimension into not-applicable.",
+    "uk_state_coordinate.dimension_mismatch":
+        "A UK legal-state comparison records the exact coordinate dimensions that disagree and remains non-commensurate; it never coerces one date, extent, purpose, savings, expiry, or source cutoff into another.",
+    "uk_state_coordinate.keeper_outstanding_unapplied_effects":
+        "A keeper comparison with unapplied affecting effects remains explicitly outstanding and non-commensurate until those effects have typed execution receipts; it never treats an incomplete fold as equivalent state.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
@@ -77,10 +115,16 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
     "uk_replay_crossheading_structural_wrapper_parent_recovered":
         "When the named section is nested under transparent UK p1group/crossheading wrappers, structural cross-heading insertion climbs only to the nearest legal ancestor and inserts before that wrapper, preserving the target identity and recording the placement witness.",
+    "uk_replay_crossheading_structural_heading_sibling_recovered":
+        "When a source-owned cross-heading rewrite targets the heading facet of a section nested under a structurally inserted cross-heading, replay follows the exact inserted sibling under the resolved parent and records the heading-sibling recovery instead of mutating the section heading.",
     "uk_effect_child_qualified_final_word_omission_target_refined":
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
     "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
         "When a source row explicitly inserts words at the end of a named definition child, lowering scopes the append to that definition term and child label and refines replay to the containing section.",
+    "uk_effect_source_parent_definition_range_to_end_text_patch":
+        "When a source parent supplies a definition term for a child range-to-end substitution, lowering carries that parent witness into one bounded text patch rather than dropping the child context.",
+    "uk_effect_schedule_entry_child_paragraph_omission_text_patch":
+        "A schedule-entry child-paragraph omission lowers to a text patch scoped to the named child paragraph, preserving sibling schedule entries.",
     "uk_effect_prospective_affecting_provision_start_date_missing":
         "When an affecting provision is prospective but its source chain supplies no authoritative commencement date, the compiler records a typed missing-date residual and does not invent a timeline boundary.",
     "uk_effect_prospective_affecting_provision_inherited_start_date_observed":
@@ -558,6 +602,34 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry row replace substitutes the addressed table row with the payload.",
     "uk_effect_table_entry_text_patch":
         "A table-entry text patch rewrites the text of the addressed table entry.",
+    "uk_effect_schedule_terminology_table_word_substitution":
+        "A source-owned Existing expression/Substituted expression table row uniquely matches the affected enactment and typed provision, then lowers its exact preimage and replacement without inferring appropriate-place placement.",
+    "uk_effect_schedule_terminology_definition_entry_target_refined":
+        "A unique source-marked Schedule definition term refines a broad terminology-table target to one typed schedule_entry carrier before replay, preserving the source row boundary.",
+    "uk_effect_source_definition_entry_target_refined":
+        "A typed source-carried definition-entry term may refine a broad supplements Schedule target only for an existing, uniquely provable entry; appropriate-place inserts and absent substitutions remain broad residuals.",
+    "uk_effect_source_definition_entry_internal_text_omission":
+        "A source clause that names one definition entry and quotes omitted words lowers to a DELETE selector scoped to that entry; it cannot repeal the containing schedule or a sibling entry.",
+    "uk_effect_source_definition_entry_internal_text_insertion":
+        "A source clause that names one definition entry and a before/after quote anchor lowers to a bounded insertion selector scoped to that entry; replay requires one live anchor preimage.",
+    "uk_effect_source_definition_entry_internal_text_substitution":
+        "A source clause that names one definition entry and quotes an old/new word pair lowers to a bounded REPLACE selector scoped to that entry; replay requires one live entry and one exact old-text preimage.",
+    "uk_effect_source_definition_entry_after_insert":
+        "A source clause that inserts a definition payload after a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule append.",
+    "uk_effect_source_definition_entry_before_insert":
+        "A source clause that inserts a definition payload before a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule prepend.",
+    "uk_effect_source_definition_entry_repeal":
+        "A source clause that omits one or more named definition entries lowers each term to a typed whole-entry text selector, preserving the schedule and unrelated definitions.",
+    "uk_effect_source_complete_section_payload_structural":
+        "A complete numbered section payload remains owned by structural replacement even when nearby source text contains definition-like means clauses; the ownership is recorded during lowering.",
+    "uk_replay_definition_entry_flat_target_recovered":
+        "When a source-named definition entry is carried as flat text under its explicit source-marked parent (including a Schedule parent), replay may recover to that parent only for a typed definition selector and must declare the recovered physical boundary.",
+    "uk_replay_definition_entry_article_normalized":
+        "A source-named definition entry may match the enacted drafting-article variant (for example, 'the filing date') only when the typed entry selector yields one unique live preimage; the recovery is recorded.",
+    "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
+        "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
+    "uk_replay_text_match_quote_shape_normalized":
+        "A terminology-table text patch admits one unique target-local preimage only when source and enacted surfaces differ in straight versus curly quote glyphs and no non-quote text differs.",
     "uk_effect_table_row_column_text_patch":
         "A table-row column patch rewrites the text of the named column in the addressed row.",
     "uk_effect_source_parent_table_column_entry_omission_text_patch":
@@ -688,6 +760,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
     "uk_replay_source_parent_flattened_child_range_recovered":
         "A source-parent flattened child-range replacement is retained as an explicit replay recovery finding.",
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied":
+        "A source-owned definition-entry insertion before a named anchor is applied only after one unique live definition entry and anchor are proved.",
     "uk_replay_physical_snapshot_path_bound":
         "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
     "uk_replay_timeline_same_effect_snapshot_composed":
@@ -754,6 +828,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A schedule list-entry anchor in parenthetical-paragraph form is normalized to the live anchor.",
     "uk_replay_schedule_list_entry_anchor_prefix_normalized":
         "A schedule list-entry anchor with a label prefix is normalized to match the live entry prefix.",
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved":
+        "A source-owned offence-definition schedule-entry anchor resolves through the live transparent schedule wrappers and inserts into that entry's physical parent.",
+    "uk_replay_schedule_list_entry_nested_anchor_resolved":
+        "A schedule-list-entry anchor resolves below only bounded transparent wrappers and mutates the physical entry parent while retaining the logical nested anchor.",
     "uk_replay_schedule_list_entry_anchor_unresolved":
         "A schedule list-entry anchor that matches no live entry is left unresolved, not force-placed.",
     "uk_replay_schedule_list_entry_beginning_position_resolved":
@@ -814,6 +892,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A non-schedule list entry that LawVM cannot lower is preserved verbatim rather than dropped.",
     "uk_schedule_list_entry_preserved":
         "A schedule list entry that LawVM cannot lower is preserved verbatim rather than dropped.",
+    "uk_schedule_post_child_tail_preserved":
+        "A schedule crossheading's source text after its labelled children is preserved as a typed unlabelled schedule entry rather than dropped.",
     "uk_p1group_title_heading_carrier":
         "An enacted P1group Title wrapping a single section-like provision is carried down onto that provision as an explicit heading child (clearing the transparent wrapper text), mirroring the inserted/rewrite heading-carrier shape so the enacted parse path no longer drops section headings.",
     "uk_effect_inserted_schedule_p1group_crossheading_wrapper_lowered":
@@ -886,6 +966,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An appropriate-place insert claim is unvalidated, so the insert is withheld and the effect stays on the manual frontier.",
     "uk_appropriate_place_insert_withheld_unsupported_container":
         "An appropriate-place claim is validated as editorial evidence but withheld because its generic list/entry container has no typed UK replay carrier yet.",
+    "uk_appropriate_place_insert_withheld_unsupported_position":
+        "A local-list appropriate-place claim is withheld because its alphabetical/index position has no exact replay carrier; named-sibling claims remain separately typed.",
     "uk_manual_frontier_table_appropriate_place_candidate":
         "An 'in the appropriate place' insert into a table needing manual placement judgement.",
     "uk_manual_frontier_repeal_table_candidate":
@@ -949,6 +1031,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An oracle_suspect claim is rejected because the oracle does NOT retain a claimed suspect eId live, so there is no publisher self-contradiction to type oracle_suspect.",
     "uk_oracle_suspect_claim_store_residual":
         "A malformed oracle_suspect compare-store root or row is retained as a bounded evidence residual with a reason code and never treated as an empty, silently accepted claim set; valid neighbouring claims remain independently loadable.",
+    "uk_oracle_suspect_claim_legacy_profile_refused":
+        "A persisted bare-EID oracle_suspect row is explicitly retained on the legacy comparison-only profile; promotion to an exact rooted proof is refused because no subject coordinate, source-account root, keeper status, or landed-write chain may be inferred, and replay_authorized remains false.",
     "uk_manual_frontier_as_if_application_modification_out_of_scope":
         "An 'as if' application/modification effect treated as out of current replay scope.",
     "uk_manual_frontier_application_modification_payload_out_of_scope":
@@ -1007,6 +1091,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition insert at a list end needing manual placement judgement.",
     "uk_manual_frontier_definition_range_to_end_source_context_insufficient":
         "A definition range-to-end effect whose source context is insufficient to lower.",
+    "uk_manual_frontier_definition_article_source_insufficient":
+        "A definitions article for an Order or Rules instrument with no canonical amendment/application owner remains source-insufficient at the manual frontier rather than inventing a mutation of the affected Act.",
     "uk_manual_frontier_definition_target_fragment_source_insufficient":
         "A definition-target fragment effect whose source is insufficient to pin the target.",
     "uk_manual_frontier_sentence_scoped_repeated_insert_candidate":
@@ -1171,6 +1257,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "divergence), not a `violation`, in core.observed_write_audit; mirrors "
         "SE's single `se_renumber_relabel` and NO's `no_section_renumber_relabel` "
         "(one id per family, the broad RENUMBER owner).",
+    "uk_write_receipt.insert_copy_on_write_parent":
+        "A top-level UK INSERT whose immutable IR diff is rooted at the containing body or supplements parent retains its semantic created target and records this named physical-parent evidence rule; only a path-related copy-on-write footprint is qualified, while unrelated paths remain a violation.",
 
     # -- Post-catalog UK source/replay hardening ------------------------------
     "uk_appropriate_place_claim_rejected_numeric_witness":
@@ -1413,6 +1501,14 @@ _UK_RULE_SPECS.update(
         # -- Table source selectors / geometry ---------------------------------
         "uk_appropriate_place_claim_rejected_numeric_witness":
             "An appropriate-place claim carrying only a numeric position witness is rejected because a number does not identify an owned sibling or source-defined insertion slot.",
+        "uk_appropriate_place_claim_rejected_target_carrier":
+            "An appropriate-place table-row claim is rejected when its typed target LegalAddress is missing, malformed, or disagrees with the source/list witness; the display EID cannot authorize replay.",
+        "uk_appropriate_place_insert_withheld_target_carrier":
+            "An appropriate-place table-row insert is withheld when the validated typed target carrier is absent or stale, preserving the claim as a conserved blocking residual.",
+        "uk_effect_trailing_repeal_typed_target_carrier_missing":
+            "A replacement's source-owned trailing repeal tail is withheld when no canonical typed target carrier reaches the tail lowerer; a path-only display reference cannot authorize replay.",
+        "uk_effect_trailing_repeal_typed_target_carrier_mismatch":
+            "A replacement's trailing repeal tail is withheld when its typed target carrier disagrees with the canonical affected target root/path/ordinal frame.",
         "uk_effect_malformed_table_geometry":
             "A table mutation with malformed row/cell geometry is refused before replay, retaining the offending geometry as a typed source residual rather than guessing a table shape.",
         "uk_effect_repeal_table_column_words_text_repeal":

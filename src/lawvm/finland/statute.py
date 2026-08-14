@@ -25,6 +25,7 @@ from lawvm.xml_ingest import _IngestSink
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
+    strip_native_source_positional_witnesses,
 )
 from lawvm.finland.projection_rows import (
     FindingProjectionRow,
@@ -297,6 +298,12 @@ class StatuteContext:
             sid,
             profile=normalization_profile,
         )
+        if normalization_profile is SourceNormalizationProfile.NATIVE_FINLEX:
+            # Native parser-order labels remain available on the raw/source
+            # carrier and ingest observations, but the StatuteContext base IR
+            # is the legal-state waist.  Do not let source-order evidence
+            # become node identity or replay-state hash input.
+            base_ir = strip_native_source_positional_witnesses(base_ir)
         # Fold the witnessed ingest observations + coverage into a metadata
         # channel mirroring IRStatute.metadata. Published only when non-empty so
         # a clean parse does not dirty the context for the common case.

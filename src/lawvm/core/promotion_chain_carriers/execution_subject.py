@@ -83,6 +83,7 @@ from lawvm.core.ir import (
     TargetVersionDependency,
     TextSelector,
 )
+from lawvm.core.range_migration import RangeMigrationSpec
 from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
@@ -480,6 +481,15 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             "source_clause_digest": parameter.source_clause_digest,
         }
 
+    range_migration: JsonValue = None
+    if operation.range_migration is not None:
+        if type(operation.range_migration) is not RangeMigrationSpec:
+            raise TypeError(
+                "LegalOperation.range_migration must be an exact "
+                "RangeMigrationSpec"
+            )
+        range_migration = cast("JsonValue", operation.range_migration.as_dict())
+
     projection = {
         "op_id": operation.op_id,
         "sequence": operation.sequence,
@@ -487,6 +497,9 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "target": closed_address_projection(operation.target),
         "payload": closed_ir_projection(operation.payload),
         "anchor": closed_address_projection(operation.anchor),
+        "insert_order": (
+            operation.insert_order.value if operation.insert_order is not None else None
+        ),
         "destination": closed_address_projection(operation.destination),
         "source": source,
         "applicability": closed_scope_predicate_projection(operation.applicability),
@@ -507,6 +520,11 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "text_split": text_split,
         "parameter_update": parameter_update,
     }
+    # The mutation-boundary read set is fixed-width.  Keep the optional rider
+    # explicit as ``None`` for ordinary operations so the FI composite hash,
+    # promotion frame, and generic boundary frame commit the same shape while
+    # Japan may populate the typed range migration.
+    projection["range_migration"] = range_migration
     return projection
 
 
@@ -723,6 +741,48 @@ def _validate_applicability(value: JsonValue) -> None:
             )
 
 
+def _validate_range_migration(value: JsonValue) -> None:
+    """Validate the optional closed projection of a range migration rider."""
+
+    if value is None:
+        return
+    mapping = _as_mapping(value, "range_migration")
+    _require_exact_keys(
+        mapping,
+        frozenset({"schema_version", "rule_id", "steps", "replay_authorized"}),
+        "range_migration",
+    )
+    if mapping["schema_version"] != "lawvm.core.range_migration.v1":
+        raise _reject(
+            _UNREPRESENTABLE,
+            "range_migration.schema_version is not the core v1 schema",
+        )
+    if mapping["rule_id"] != "core.range_migration.atomic_sibling_relabel.v1":
+        raise _reject(
+            _UNREPRESENTABLE,
+            "range_migration.rule_id is not the core atomic relabel rule",
+        )
+    if mapping["replay_authorized"] is not False:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "range_migration.replay_authorized must be false",
+        )
+    steps = mapping["steps"]
+    if type(steps) is not list or not steps:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "range_migration.steps must be a non-empty list",
+        )
+    for index, step in enumerate(cast("list[JsonValue]", steps)):
+        where = f"range_migration.steps[{index}]"
+        row = _as_mapping(step, where)
+        _require_exact_keys(row, frozenset({"source", "destination", "replay_authorized"}), where)
+        _validate_address(row["source"], f"{where}.source", nullable=False)
+        _validate_address(row["destination"], f"{where}.destination", nullable=False)
+        if row["replay_authorized"] is not False:
+            raise _reject(_UNREPRESENTABLE, f"{where}.replay_authorized must be false")
+
+
 def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     """Validate the full v3 grammar of the closed executable projection (§1.1)."""
 
@@ -735,9 +795,10 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
         ) from exc
     mapping = _as_mapping(projection, "closed_executable_operation")
     expected_top = set(_REQUIRED_CLOSED_OP_GROUPS) | set(_REQUIRED_CLOSED_OP_SCALARS)
+    optional_top = {"range_migration"}
     actual_top = set(mapping)
     missing = expected_top - actual_top
-    surplus = actual_top - expected_top
+    surplus = actual_top - expected_top - optional_top
     if missing:
         raise _reject(_UNREPRESENTABLE, f"closed_executable_operation missing keys {sorted(missing)}")
     if surplus:
@@ -748,6 +809,7 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     for group, keys in _REQUIRED_CLOSED_OP_GROUPS.items():
         sub = _as_mapping(mapping[group], f"closed_executable_operation.{group}")
         _require_exact_keys(sub, frozenset(keys), f"closed_executable_operation.{group}")
+    _validate_range_migration(mapping.get("range_migration"))
 
     # projection_schema pin (all string) — ties the frontend-local subrecords to a
     # versioned adapter grammar that validated their exact fields before construction.

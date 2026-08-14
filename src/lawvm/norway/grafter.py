@@ -2305,7 +2305,7 @@ def _append_no_parse_adjudication(
     kind: str,
     message: str,
     source_id: str,
-    detail: dict[str, object],
+    detail: Mapping[str, object],
 ) -> None:
     if adjudications_out is None:
         return

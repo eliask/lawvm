@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_AND_STRUCTURAL_REPEAL_RULE,
@@ -244,13 +245,14 @@ def _crossheading_source_parent_reference_text_patch_fragment(
         replacement = " ".join(match.group("replacement").split()).strip()
         if not original or not replacement:
             return None
+        source_parent_id = str(
+            ancestor.get("id")
+            or next((candidate.get("id") for candidate in ancestors if candidate.get("id")), "")
+        )
         return {
             "original": original,
             "replacement": replacement,
-            "source_parent_id": str(
-                ancestor.get("id")
-                or next((candidate.get("id") for candidate in ancestors if candidate.get("id")), "")
-            ),
+            "source_parent_id": source_parent_id,
             "rule_id": _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
         }
     return None
@@ -557,7 +559,7 @@ def refine_crossheading_or_heading_facet_target(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(refined_target),
+                "target": legal_address_identity_token(refined_target),
                 "replacement_text_preview": crossheading_replacement_text[:200],
             },
         )
@@ -610,7 +612,7 @@ def refine_crossheading_or_heading_facet_target(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(refined_target),
+                "target": legal_address_identity_token(refined_target),
                 "source_parent_id": str(crossheading_text_patch_fragment.get("source_parent_id") or ""),
                 "source_context": str(crossheading_text_patch_fragment.get("source_context") or ""),
                 "source_governed_paragraph_label": str(
@@ -699,7 +701,10 @@ def refine_crossheading_or_heading_facet_target(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={"target_ref": t_str, "target": str(refined_target)},
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(refined_target),
+        },
     )
     return refined_target
 
@@ -761,8 +766,8 @@ def build_crossheading_compound_heading_op(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "structural_target": str(target),
-            "heading_target": str(heading_target),
+            "structural_target": legal_address_identity_token(target),
+            "heading_target": legal_address_identity_token(heading_target),
             "replacement_text_preview": replacement_text[:200],
         },
     )

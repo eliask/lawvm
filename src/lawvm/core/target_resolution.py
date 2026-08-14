@@ -246,21 +246,18 @@ class TargetResolutionCoverage:
             )
         if self.scope_confidence:
             target_fields["scope_confidence"] = self.scope_confidence
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            diagnostic_detail(
-                rule_id=self.rule_id,
-                family=TARGET_RESOLUTION_FAMILY,
-                phase=self.phase,
-                reason=self.reason,
-                blocking=self.blocking,
-                strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
-                quirks_disposition=self.quirks_disposition,
-                # ``diagnostic_detail`` accepts the legacy keyword projection;
-                # this typed target field map remains owned by this carrier.
-                **cast(dict[str, Any], target_fields),
-                detail=self.detail,
-            ),
+        return diagnostic_detail(
+            rule_id=self.rule_id,
+            family=TARGET_RESOLUTION_FAMILY,
+            phase=self.phase,
+            reason=self.reason,
+            blocking=self.blocking,
+            strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
+            quirks_disposition=self.quirks_disposition,
+            # ``diagnostic_detail`` accepts the legacy keyword projection;
+            # this typed target field map remains owned by this carrier.
+            **cast(dict[str, Any], target_fields),
+            detail=self.detail,
         )
 
 

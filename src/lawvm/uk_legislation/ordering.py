@@ -17,6 +17,7 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import TextPatchKindEnum, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.roman import roman_to_arabic as _shared_roman_to_arabic
 from lawvm.uk_legislation.effects import STRUCTURAL_EFFECT_TYPES, UKEffectRecord
 from lawvm.uk_legislation.same_moment_precedence_claim import (
@@ -761,7 +762,11 @@ def _text_replace_preimage_chain_key(op: LegalOperation) -> Optional[tuple[str, 
     if match_text.startswith(("TEXT_", "FROM_")):
         return None
     source = op.source
-    return (str(op.target), source.effective if source else "")
+    # ``LegalAddress.__str__`` is a display form and omits sparse duplicate
+    # occurrence ordinals.  Ordering is semantic: merging two same-labelled
+    # occurrences here would allow one target's preimage chain to make the
+    # other target appear ambiguous (or leave it in the wrong order).
+    return (legal_address_identity_token(op.target), source.effective if source else "")
 
 
 def _order_uk_text_patch_preimage_chains(

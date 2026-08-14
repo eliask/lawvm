@@ -274,6 +274,31 @@ def _address_path_is_prefix(ancestor: LegalAddress, descendant: LegalAddress) ->
 
 
 def _op_depends_on(op1: LegalOperation, op2: LegalOperation) -> bool:
+    # A source-owned structural cross-heading is placed immediately before a
+    # named section/article.  When the same amendment also inserts or replaces
+    # that section, the two lowered siblings share one target address.  The
+    # cross-heading placement resolver intentionally requires the named target
+    # to exist first; preserve that typed source dependency instead of allowing
+    # stable input order to make the facet disappear as an unresolved anchor.
+    # The payload rule id is the source-owned proof boundary: an arbitrary
+    # crossheading payload must not acquire this replay-order authority.
+    if (
+        _action_name(op1.action) == "insert"
+        and op1.payload is not None
+        and op1.payload.kind is IRNodeKind.CROSSHEADING
+        and str(op1.payload.attrs.get("source_rule_id") or "")
+        == "uk_effect_crossheading_structural_insert_before_target"
+        and _same_operation_source(op1, op2)
+        and _action_name(op2.action) in {"insert", "replace"}
+        and op2.payload is not None
+        # UK represents article-like numbered provisions with the shared
+        # section carrier; retain the value guard for any future article node
+        # kind without inventing an enum member in core.
+        and str(op2.payload.kind.value) in {"section", "article"}
+        and op1.target == op2.target
+    ):
+        return True
+
     # If op2 is a renumbering operation, and its destination is a prefix of op1's target path
     if _action_name(op2.action) == "renumber" and op2.destination is not None:
         dest_path = tuple(op2.destination.path or ())

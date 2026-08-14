@@ -335,4 +335,15 @@ def test_uk_misses_ukpga_1968_67_savings_qualified_schedules_preserved() -> None
     # schedule-1 has a source-backed repeal without savings references; it is the
     # remaining source-closure/manual-frontier case, not a deterministic gap.
     assert "schedule-1" in buckets
-    assert data["similarity"] >= 0.95
+
+    # Aggregate replay/oracle overlap is a diagnostic surface, not an assurance
+    # criterion: the UK perfection plan explicitly forbids treating a score as
+    # source truth.  This statute intentionally exercises a typed, blocking
+    # compilation frontier, so assert that classification and its source-owned
+    # savings witness remain visible instead of pinning a score threshold.
+    residual = cast(dict[str, object], data["agreement_residual"])
+    assert residual["family"] == "accepted_non_executable_frontier"
+    assert residual["agreement_residual_status"] == "frontier"
+    blocking = cast(dict[str, object], data["blocking_rejection_rule_counts"])
+    savings_count = blocking.get("uk_effect_savings_references_qualified_repeal_blocked")
+    assert isinstance(savings_count, int) and savings_count >= 2

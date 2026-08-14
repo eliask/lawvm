@@ -63,6 +63,7 @@ def _apply(
     *,
     match: str,
     replacement: str,
+    provenance_tags: tuple[str, ...] = (),
 ) -> tuple[UKReplayExecutor, list[CompileAdjudication]]:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(statute, adjudications_out=adjudications)
@@ -83,6 +84,7 @@ def _apply(
                 replacement=replacement,
             ),
             source=_source(),
+            provenance_tags=provenance_tags,
         )
     )
     return executor, adjudications
@@ -133,6 +135,50 @@ def test_whitespace_elision_does_not_authorize_punctuation_change() -> None:
     assert executor.statute.body.children[0].text == "Data Protection Act 1998 c29 applies."
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_text_match_normalized_preimage_present_gap"
+    assert adjudications[0].detail["blocking"] is True
+
+
+def test_terminology_table_quote_shape_recovery_rewrites_unique_target() -> None:
+    executor, adjudications = _apply(
+        _statute(
+            '" The Communities ", " the Treaties " or " the Community Treaties " '
+            "and other expressions have the meanings prescribed by that Act."
+        ),
+        match='“ The Communities ”, “ the Treaties ” or “ the Community Treaties ”',
+        replacement='“ The EU ” or “ the EU Treaties ”',
+        provenance_tags=(
+            "text_rewrite_rule:uk_effect_schedule_terminology_table_word_substitution",
+        ),
+    )
+
+    text = executor.statute.body.children[0].text
+    assert '" The Communities "' not in text
+    assert '“ The EU ” or “ the EU Treaties ”' in text
+    assert len(adjudications) == 1
+    finding = adjudications[0]
+    assert finding.kind == "uk_replay_text_match_quote_shape_normalized"
+    assert finding.detail["blocking"] is False
+    assert finding.detail["strict_disposition"] == "record"
+    assert finding.detail["source_shape"] == "terminology_table_quote_shape_preimage"
+
+
+def test_terminology_table_quote_shape_recovery_rejects_ambiguous_target() -> None:
+    executor, adjudications = _apply(
+        _statute(
+            '" The Communities ", " the Treaties " or " the Community Treaties "; '
+            '" The Communities ", " the Treaties " or " the Community Treaties "'
+        ),
+        match='“ The Communities ”, “ the Treaties ” or “ the Community Treaties ”',
+        replacement='“ The EU ” or “ the EU Treaties ”',
+        provenance_tags=(
+            "text_rewrite_rule:uk_effect_schedule_terminology_table_word_substitution",
+        ),
+    )
+
+    text = executor.statute.body.children[0].text
+    assert text.count('" The Communities "') == 2
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_text_match_multi_fragment_selector_gap"
     assert adjudications[0].detail["blocking"] is True
 
 

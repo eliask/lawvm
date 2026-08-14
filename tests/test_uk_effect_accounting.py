@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
-from lawvm.uk_legislation.effect_accounting import build_uk_effect_accounting
+from lawvm.uk_legislation.effect_accounting import (
+    build_uk_effect_accounting,
+)
 from lawvm.uk_legislation.effects import UKEffectRecord
 
 
@@ -68,3 +74,16 @@ def test_uk_effect_accounting_surfaces_silent_effect_and_unwarranted_op() -> Non
     assert not accounting.clean
     assert any("silent_effect:effect-1" in item for item in accounting.violations)
     assert any("unwarranted_ops" in item for item in accounting.violations)
+
+
+def test_uk_effect_accounting_rejects_untyped_evidence_lanes() -> None:
+    accounting = build_uk_effect_accounting(
+        unit_id="ukpga/2000/1",
+        effects=(_effect("effect-1"),),
+        ops=(),
+        diagnostics=(),
+    )
+    with pytest.raises(TypeError, match="violations must be a tuple"):
+        dataclasses.replace(accounting, violations=[])
+    with pytest.raises(TypeError, match="operation_bindings must be a tuple"):
+        dataclasses.replace(accounting, operation_bindings=[])

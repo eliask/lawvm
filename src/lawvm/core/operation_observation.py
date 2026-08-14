@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, cast
+from typing import ClassVar
 
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.mutation_boundary import (
@@ -48,12 +48,12 @@ from lawvm.core.operation_calculus import (
     StateHeadMemo,
 )
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.state_head import StateHeadCache, canonical_state_head
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
     rooted_tree_path_from_legal_address,
 )
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 
 __all__ = [
     "OPERATION_OBSERVATION_CAPTURE_RULE_ID",
@@ -211,16 +211,18 @@ def _state_paths(
 def _state_head(
     state: IRNode | IRStatute,
     *,
-    state_head_memo: StateHeadMemo | None = None,
+    cache: StateHeadCache | StateHeadMemo | dict[int, tuple[IRNode | IRStatute, str]] | None = None,
 ) -> str:
-    if state_head_memo is not None:
-        cached = state_head_memo.lookup(state)
-        if cached is not None:
-            return cached
-    head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
-    if state_head_memo is not None:
-        state_head_memo.remember(state, head)
-    return head
+    if isinstance(cache, StateHeadCache) or isinstance(cache, StateHeadMemo):
+        return cache.head(state)
+    if type(cache) is dict:
+        cached = cache.get(id(state))
+        if cached is not None and cached[0] is state:
+            return cached[1]
+        head = canonical_state_head(state)
+        cache[id(state)] = (state, head)
+        return head
+    return canonical_state_head(state)
 
 
 def _operation_target_path(
@@ -297,7 +299,7 @@ def capture_operation_observation(
     no_op_record: NoOpRecord | None = None,
     outcome_residuals: tuple[OperationOutcomeResidual, ...] = (),
     outcome_subtype: OperationOutcomeSubtype | None = None,
-    state_head_memo: StateHeadMemo | None = None,
+    state_head_cache: StateHeadCache | StateHeadMemo | None = None,
 ) -> OperationObservationCapture:
     """Capture and independently check one tree apply transition.
 
@@ -345,16 +347,12 @@ def capture_operation_observation(
         if binding.effective_paths == observed_paths
         else "violation"
     )
+    before_head = _state_head(before_state, cache=state_head_cache)
+    after_head = _state_head(after_state, cache=state_head_cache)
     snapshot = OperationObservationSnapshot(
         observed_paths=observed_paths,
-        before_state_head=_state_head(
-            before_state,
-            state_head_memo=state_head_memo,
-        ),
-        after_state_head=_state_head(
-            after_state,
-            state_head_memo=state_head_memo,
-        ),
+        before_state_head=before_head,
+        after_state_head=after_head,
         source="tree_diff",
         complete=True,
         receipt_op_id=snapshot_receipt_id,

@@ -361,15 +361,32 @@ def _extract_crossheading_payload_from_extracted(
     if extracted_el is None or "cross-heading" not in affected_provisions.lower():
         return None
 
+    candidates: list[ET._Element] = []
     candidate = extracted_el
-    if _tag(candidate) in ("BlockAmendment", "InlineAmendment") and len(list(candidate)) == 1:
-        candidate = list(candidate)[0]
-    if _tag(candidate) != "Pblock":
-        # Some CLML cross-heading amendments omit the structural Pblock and
-        # carry one standalone FragmentTitle Context="Pblock" directly in
-        # the amendment wrapper.  Admit that shape only when the wrapper has
-        # no structural descendants, so a title attached to body payload
-        # cannot be promoted into a cross-heading insertion.
+    if _tag(candidate) == "Pblock":
+        candidates.append(candidate)
+    elif _tag(candidate) in ("BlockAmendment", "InlineAmendment"):
+        # Prefer direct Pblock children, but accept a uniquely nested Pblock
+        # when extraction selected an enclosing amendment paragraph.
+        direct_children = [child for child in candidate if _tag(child) == "Pblock"]
+        if direct_children:
+            candidates.extend(direct_children)
+        else:
+            candidates.extend(
+                child
+                for child in candidate.iter()
+                if child is not candidate and _tag(child) == "Pblock"
+            )
+    else:
+        candidates.extend(
+            child for child in candidate.iter() if _tag(child) == "Pblock"
+        )
+
+    if not candidates:
+        # A source-complete standalone heading may omit the Pblock element and
+        # carry only ``FragmentTitle Context="Pblock"`` inside the amendment
+        # wrapper. Admit it only when there is one wrapper, one title, and no
+        # structural descendants that could make the title payload ambiguous.
         amendment_wrappers = [
             element
             for element in extracted_el.iter()
@@ -391,11 +408,16 @@ def _extract_crossheading_payload_from_extracted(
         ]
         if len(fragment_titles) != 1 or structural_descendants:
             return None
-        title_elements = [child for child in fragment_titles[0] if _tag(child) == "Title"]
+        title_elements = [
+            child for child in fragment_titles[0] if _tag(child) == "Title"
+        ]
         if len(title_elements) != 1:
             return None
         title_el = title_elements[0]
     else:
+        if len(candidates) != 1:
+            return None
+        candidate = candidates[0]
         title_candidates = [
             child
             for child in candidate

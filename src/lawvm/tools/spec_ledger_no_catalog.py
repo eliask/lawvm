@@ -146,6 +146,11 @@ _NO_RULE_SPECS: Dict[str, str] = {
         "the recovered action-family is recorded as a finding so the original "
         "intent stays traceable."
     ),
+    "no_fallback_payload_unmapped_target_kind": (
+        "A Norway fallback payload named a target leaf kind that has no typed "
+        "IRNodeKind mapping; lowering fails with a source/parser contract finding "
+        "instead of smuggling the unmapped string into replay."
+    ),
     "no_parse_cross_base_structured_renumber_skipped": (
         "A Norway structured renumber crossed base-act boundaries (source or "
         "destination on a different statute); it is skipped, never applied across "
@@ -195,12 +200,6 @@ _NO_RULE_SPECS: Dict[str, str] = {
         "An unstructured Norway heading-replacement lead resolved a target but no "
         "heading payload could be extracted; recorded with target evidence, not "
         "silently dropped."
-    ),
-    "no_fallback_payload_unmapped_target_kind": (
-        "A Norway fallback payload target carried a leaf kind with no ``IRNodeKind`` "
-        "mapping; lowering rejects the payload at the typed IR boundary with a "
-        "source/parser contract finding instead of smuggling the raw kind into "
-        "replay."
     ),
     "no_parse_unstructured_renumber_arity_mismatch_skipped": (
         "An unstructured Norway repeal/renumber lead resolved unequal source and "

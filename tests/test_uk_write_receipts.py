@@ -27,8 +27,11 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.provenance import OperationSource, compute_source_anchor
-from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
@@ -42,6 +45,7 @@ from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.uk_write_receipts import (
+    UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
     emit_uk_op_receipt,
@@ -133,6 +137,24 @@ def test_replay_uk_ops_emits_one_receipt_per_applied_op() -> None:
     ]
     for r in receipts:
         assert r.divergence_explained is True
+
+
+def test_replay_uk_ops_emits_independent_write_audits_with_receipts() -> None:
+    statute = _statute(_section("1", "alpha"))
+    ops = [_text_replace_op("op-1", "1", "alpha", "ALPHA")]
+    receipts: list[WriteReceipt] = []
+    audits: list[ObservedWriteAudit] = []
+
+    replay_uk_ops(
+        statute,
+        ops,
+        write_receipts_out=receipts,
+        write_audits_out=audits,
+    )
+
+    assert [audit.op_id for audit in audits] == ["op-1"]
+    assert audits[0].audit_status == "clean"
+    assert audits[0].observed_changed_paths == audits[0].receipt_declared_paths
 
 
 def test_replay_uk_ops_is_grounding_neutral() -> None:
@@ -380,6 +402,32 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert receipt.bound_target_path[0] == ("lawvm_root", "supplements")
         assert receipt.declared_footprint
         assert receipt.pre_hashes or receipt.post_hashes
+
+
+def test_uk_insert_receipt_qualifies_related_copy_on_write_parent() -> None:
+    before = _statute(_section("1", "body"))
+    op = LegalOperation(
+        op_id="copy-on-write-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=_section("2", "inserted"),
+    )
+    receipts: list[WriteReceipt] = []
+    after = replay_uk_ops(before, [op], write_receipts_out=receipts)
+
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    assert receipt.recovery_rule_ids == (UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,)
+    assert UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID in _UK_RULE_SPECS
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+    )
+    assert audit.audit_status == "qualified"
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
 
 
 def test_direct_executor_mutation_events_use_the_forest_root_frame() -> None:

@@ -34,6 +34,7 @@ from lawvm.uk_legislation.table_sources import (
 )
 from lawvm.uk_legislation.effect_table_lowering import (
     _is_repeal_table_effect_type_candidate,
+    _uk_table_row_insert_surface_prefilter,
 )
 
 
@@ -128,6 +129,33 @@ def test_repeal_table_effect_type_prefilter_admits_only_repeal_lane() -> None:
 
     assert all(_is_repeal_table_effect_type_candidate(value) for value in admitted)
     assert not any(_is_repeal_table_effect_type_candidate(value) for value in blocked)
+
+
+def test_table_row_insert_surface_prefilter_only_routes_plausible_shapes() -> None:
+    """The hot-path guard routes candidates but never authorizes a row."""
+    target = LegalAddress(path=(("section", "98"), ("subsection", "5")))
+    assert not _uk_table_row_insert_surface_prefilter(
+        target_ref="s. 98(5)",
+        target=target,
+        extracted_text="after the words ‘x’ there shall be inserted ‘y’",
+        source_text=None,
+        extracted_el=None,
+    )
+    assert _uk_table_row_insert_surface_prefilter(
+        target_ref="s. 98(5)",
+        target=target,
+        extracted_text="after the entry in column 1 insert the following",
+        source_text=None,
+        extracted_el=None,
+    )
+    payload = ET.Element("BlockAmendment")
+    assert _uk_table_row_insert_surface_prefilter(
+        target_ref="s. 98(5)",
+        target=target,
+        extracted_text="section 246H;",
+        source_text="section 246H;",
+        extracted_el=payload,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import uk_kind_matches
@@ -781,9 +782,9 @@ class UKReplayReplaceApplyMixin:
                             op,
                             target,
                             family="target_resolution_recovery",
-                            recovery_target=str(op.target),
+                            recovery_target=legal_address_identity_token(op.target),
                             leaf_kind=leaf_kind,
-                            parent_path=str(parent_target),
+                            parent_path=legal_address_identity_token(parent_target),
                             payload_kind=str(new_node.kind),
                             payload_label=str(new_node.label or ""),
                             source_shape="missing_leaf_payload_matches_target",

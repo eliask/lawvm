@@ -5,6 +5,8 @@ from dataclasses import replace
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.heading_facets import _is_heading_only_ref
 from lawvm.uk_legislation.replay_text import _compact_normalized_text
@@ -55,6 +57,14 @@ _CONNECTOR_PRECEDING_CHILD_LIST_ENTRY_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—–-]?\s*(?P<payload>.+)$",
     re.I,
 )
+_OFFENCE_DEFINITION_ENTRY_INSERT_RE = compile_classifier_regex(
+    r"\bafter\s++(?:the\s++)?+entry\s++requiring\s++the\s++definitions\s++"
+    r"relating\s++to\s++offences\s++to\s++be\s++construed\s++without\s++"
+    r"regard\s++to\s++section\s++22\s++of\s++the\s++Magistrates[’']?+\s++"
+    r"Courts\s++Act\s++1980\s++insert\s*+(?:[—–-]\s*+)?+(?P<payload>.{1,4000}?)$",
+    re.I,
+    classifier_id="uk.schedule_list.offence_definition_entry_insert",
+)
 
 _ENTRY_ORDINALS = {
     "first": 1,
@@ -68,6 +78,15 @@ _ENTRY_ORDINALS = {
     "fifth": 5,
     "5th": 5,
 }
+
+_HEADING_QUALIFIED_ENTRY_ANCHOR_RE = compile_classifier_regex(
+    r"^(?P<anchor>.+?)\s*+\(\s*+but\s++after\s++the\s++"
+    r"(?:(?:italic|bold|underlined)\s++)?+heading\s++"
+    r"[\u201c\"'\u2018](?P<heading>[^\u201d\"']{1,240}+)"
+    r"[\u201d\"'\u2019]\s*+\)$",
+    re.I,
+    classifier_id="uk.schedule_list.heading_qualified_entry_anchor",
+)
 
 
 def _strip_schedule_entry_phrase(raw: str) -> str:
@@ -193,19 +212,28 @@ def _schedule_list_entry_selector_from_parts(
 ) -> dict[str, Any] | None:
     direction = str(direction or "").lower()
     anchor_text = _strip_schedule_entry_phrase(anchor_text)
+    heading_match = _HEADING_QUALIFIED_ENTRY_ANCHOR_RE.fullmatch(anchor_text)
+    heading_text = ""
+    if heading_match is not None:
+        anchor_text = _strip_schedule_entry_phrase(heading_match.group("anchor"))
+        heading_text = _strip_schedule_entry_phrase(heading_match.group("heading"))
     inserted_text = _strip_schedule_entry_payload(inserted_text)
     if direction not in {"before", "after", "alphabetical", "beginning"} or not inserted_text:
         return None
     if direction not in {"alphabetical", "beginning"} and not anchor_text:
         return None
-    return {
+    selector = {
         "rule_id": rule_id,
         "direction": direction,
         "anchor_text": anchor_text,
         "inserted_text": inserted_text,
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
     }
+    if heading_text:
+        selector["source_anchor_form"] = "entry_anchor_after_heading"
+        selector["heading_text"] = heading_text
+    return selector
 
 
 def _uk_schedule_list_entry_insert_selector(
@@ -246,6 +274,32 @@ def _uk_schedule_list_entry_insert_selector(
         else UK_NON_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID
     )
     entry_carrier_family = "schedule_list" if schedule_carrier_target else "non_schedule_local_list"
+
+    # This source-owned anchor is more specific than the ordinary ``entry
+    # relating to`` grammar: it names the enacted offence-definition entry by
+    # its legal construction and the section-22 qualification.  Preserve that
+    # typed production so replay can validate the live entry without rescanning
+    # the raw amendment prose or guessing from alphabetical order.
+    offence_definition_match = _OFFENCE_DEFINITION_ENTRY_INSERT_RE.search(text)
+    if offence_definition_match is not None:
+        selector = _schedule_list_entry_selector_from_parts(
+            direction="after",
+            anchor_text=(
+                "the entry requiring the definitions relating to offences to be "
+                "construed without regard to section 22 of the Magistrates' Courts Act 1980"
+            ),
+            inserted_text=offence_definition_match.group("payload"),
+            target_ref=target_ref,
+            target=target,
+            rule_id=rule_id,
+        )
+        if selector is not None:
+            selector["entry_carrier_family"] = entry_carrier_family
+            selector["source_anchor_form"] = (
+                "entry_requiring_offence_definitions_section_22"
+            )
+            selector["anchor_match_family"] = "offence_definition_section_22"
+        return selector
 
     match = re.search(
         r"\b(?P<direction>before|after)\s+(?:the\s+)?"
@@ -400,7 +454,7 @@ def _uk_connector_preceding_child_list_entry_substitution_selector(
         "inserted_text": inserted_body,
         "inserted_label": _clean_num(label_match.group("label")),
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "entry_carrier_family": "non_schedule_local_list",
         "source_anchor_form": "connector_preceding_child",
         "heading_text": _strip_schedule_entry_phrase(match.group("heading")),
@@ -555,7 +609,7 @@ def _uk_schedule_list_entry_repeal_selector(
                     "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
                     "anchors": list(anchors),
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "entry_carrier_family": "non_schedule_local_list",
                     "source_anchor_form": "type_label",
                 }
@@ -587,7 +641,7 @@ def _uk_schedule_list_entry_repeal_selector(
                     "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
                     "anchors": [anchor],
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "entry_carrier_family": "non_schedule_local_list",
                     "source_anchor_form": "local_entry_relating_to",
                 }
@@ -605,7 +659,7 @@ def _uk_schedule_list_entry_repeal_selector(
             "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
             "anchors": list(anchors),
             "target_ref": target_ref,
-            "target": str(target),
+                    "target": legal_address_identity_token(target),
             "entry_carrier_family": "non_schedule_local_list",
             "source_anchor_form": "exception_label",
         }
@@ -660,7 +714,7 @@ def _uk_schedule_list_entry_repeal_selector(
         "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
         "anchors": list(anchors),
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
     }
     if match is not None and "in schedule" in match.group(0).lower():
         selector["source_anchor_form"] = "repeal_table_schedule_entries"
@@ -753,7 +807,7 @@ def _uk_schedule_list_entry_replace_selector(
                 "replacement_text": replacement_texts[0],
                 "replacement_texts": replacement_texts,
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_anchor_form": "plural_quoted_entries_relating_to",
                 "replacement_payload_form": "index_entry_section_ref_sequence",
             }
@@ -804,6 +858,6 @@ def _uk_schedule_list_entry_replace_selector(
         "replacement_text": replacement,
         "replacement_texts": replacement_texts,
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         **({"source_anchor_form": source_anchor_form} if source_anchor_form else {}),
     }

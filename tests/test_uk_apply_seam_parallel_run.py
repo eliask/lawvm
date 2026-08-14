@@ -431,9 +431,17 @@ def test_uk_apply_seam_conserved_emit_receipts_surfaces_explained_receipts() -> 
     ]
     conserved = replay_uk_ops_conserved(_statute(), ops, emit_receipts=True)
     assert conserved.write_receipts, "conserved wrapper produced no receipts under emit_receipts"
+    assert len(conserved.write_audits) == len(conserved.write_receipts)
     for r in conserved.write_receipts:
         assert r.divergence_explained, f"receipt {r.op_id} has unexplained divergence"
         assert r.declared_footprint, f"receipt {r.op_id} has empty footprint"
+    assert [audit.op_id for audit in conserved.write_audits] == [
+        receipt.op_id for receipt in conserved.write_receipts
+    ]
+    assert {audit.audit_status for audit in conserved.write_audits} == {
+        "clean",
+        "qualified",
+    }
     # The RENUMBER receipt carries the named migration rule owning its relabel.
     renumber_receipts = [r for r in conserved.write_receipts if r.action == "renumber"]
     for r in renumber_receipts:
@@ -556,6 +564,80 @@ def test_uk_seam_does_not_trust_recovery_path_without_same_op_finding(
     )
 
 
+def test_uk_seam_does_not_trust_same_op_finding_without_typed_path_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A same-op rule name cannot authorize an unrelated recovery prefix.
+
+    The allowance validator must bind the declaration to the exact path that a
+    real UK recovery branch selected.  A forged materializer can otherwise
+    pair a catalogued rule and same-op adjudication with the body-root prefix
+    even though this ordinary existing-section replacement has no recovery.
+    """
+
+    from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+    from lawvm.uk_legislation.replay_executor import (
+        UKReplayExecutor,
+        UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID,
+        UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    )
+
+    executor = UKReplayExecutor(_statute(), adjudications_out=[])
+    op = _replace("forged-path-recovery", 1, "1")
+    forged_root = root_statute_tree_path((), root=None)
+
+    def forged_materializer(
+        before: IRStatute, _operation: LegalOperation
+    ) -> MaterializeResult[IRStatute]:
+        section = before.body.children[1]
+        changed = dc_replace(
+            before,
+            body=dc_replace(
+                before.body,
+                children=(before.body.children[0], dc_replace(section, text="forged write"), *before.body.children[2:]),
+            ),
+        )
+        executor.statute = changed
+        # The forged finding has the right op/rule but no typed physical-path
+        # witness.  The production seam must not parse its rendered detail as
+        # authority.
+        executor.adjudications_out.append(
+            CompileAdjudication(
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message="forged same-op recovery finding",
+                source_statute="ukpga/2026/99",
+                blocking=False,
+                phase="replay",
+                op_id=op.op_id,
+                detail={},
+            )
+        )
+        return MaterializeResult(
+            new_state=changed,
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(forged_root,),
+                    rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(executor, "_uk_materialize_one", forged_materializer)
+    applied = executor.seam_apply_op(op)
+
+    assert applied.applied
+    assert any(
+        finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+        for finding in applied.observations
+    )
+    assert any(
+        adjudication.kind == UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID
+        and adjudication.op_id == op.op_id
+        for adjudication in executor.adjudications_out
+    )
+
+
 def test_uk_recovery_declaration_does_not_leak_across_ops() -> None:
     """The per-op recovery carrier is reset each op: a recovery retarget from one
     op must not widen a later op's declared boundary. After the recovering "miss"
@@ -589,3 +671,15 @@ def test_uk_apply_seam_preserves_warm_eid_relabel() -> None:
     assert sec4 is not None, "section 4 missing after warm-EID replace"
     assert sec4.text == "Replaced section 4.", "warm-EID replace did not land the replacement text"
     assert sec4.attrs.get("eId") == "section-4", "warm-EID replace did not preserve the eId"
+
+
+def test_uk_apply_result_rejects_untyped_evidence_lanes() -> None:
+    result = replay_uk_ops_conserved(_statute(), ())
+    with pytest.raises(TypeError, match="write_receipts must be a tuple"):
+        dc_replace(result, write_receipts=[])
+    with pytest.raises(TypeError, match="write_audits must be a tuple"):
+        dc_replace(result, write_audits=[])
+    with pytest.raises(TypeError, match="migration_events must be a tuple"):
+        dc_replace(result, migration_events=[])
+    with pytest.raises(TypeError, match="apply_terminals must be a tuple"):
+        dc_replace(result, apply_terminals=[])
