@@ -136,7 +136,7 @@
     "src/lawvm/us_federal/table3.py": 3,
     "src/lawvm/us_federal/temporal_overlays.py": 5
   },
-  "certified_symbol_count": 111,
+  "certified_symbol_count": 102,
   "certified_symbols": [
     "CERTIFICATE_ID_MISMATCH",
     "CERTIFICATE_ROOT_DOMAIN",
@@ -163,10 +163,7 @@
     "CertifiedTreeTransitionAction",
     "CertifiedTreeTransitionCore",
     "CoverageCertificate",
-    "JPDossierCertificateLeaf",
-    "PLCertificateDisposition",
-    "PLReplayCertificate",
-    "POLAND_CERTIFICATE_SCHEMA",
+    "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "SCHEMA_CERTIFICATE",
     "TEMPORAL_CERTIFIED_UNTRIGGERED",
     "UKEffectFeedGenerationCertificate",
@@ -240,7 +237,7 @@
     "produce_certificate_for_pending_decree",
     "produce_certificates_for_activation_rules",
     "produce_unknown_certificate",
-    "recompute_certificate_root",
+    "raw_certificate",
     "render_certificate",
     "render_coverage_certificate",
     "source_membership_certificate",
@@ -252,7 +249,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 267,
+  "public_schema_count": 227,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",

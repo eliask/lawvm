@@ -428,19 +428,19 @@ class FrozenTreeResult:
 class TransactionProofReport:
     """Independent proof-check result; it carries no authorization."""
 
-    status: ProofStatus
+    proof_status: ProofStatus
     reasons: tuple[str, ...] = ()
     independent_frontier: SnapshotChangeFrontier | None = None
 
     def __post_init__(self) -> None:
-        if self.status not in {"valid", "invalid"}:
-            raise ValueError("TransactionProofReport.status is invalid")
+        if self.proof_status not in {"valid", "invalid"}:
+            raise ValueError("TransactionProofReport.proof_status is invalid")
         reasons = tuple(self.reasons)
         if not all(type(reason) is str and reason for reason in reasons):
             raise ValueError("TransactionProofReport.reasons must be non-empty strings")
-        if self.status == "valid" and reasons:
+        if self.proof_status == "valid" and reasons:
             raise ValueError("a valid transaction proof cannot carry reasons")
-        if self.status == "invalid" and not reasons:
+        if self.proof_status == "invalid" and not reasons:
             raise ValueError("an invalid transaction proof requires reasons")
         if self.independent_frontier is not None and type(
             self.independent_frontier
@@ -450,7 +450,7 @@ class TransactionProofReport:
 
     @property
     def valid(self) -> bool:
-        return self.status == "valid"
+        return self.proof_status == "valid"
 
     def require_valid(self) -> None:
         """Raise when a caller attempts to promote an invalid candidate."""
@@ -1079,7 +1079,7 @@ def check_frozen_tree_transaction(result: FrozenTreeResult) -> TransactionProofR
         )
     reasons.extend(_check_edit_semantics(result.edit, before, after))
     return TransactionProofReport(
-        status="valid" if not reasons else "invalid",
+        proof_status="valid" if not reasons else "invalid",
         reasons=tuple(dict.fromkeys(reasons)),
         independent_frontier=independent_frontier,
     )

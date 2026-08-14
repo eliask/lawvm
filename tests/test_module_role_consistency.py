@@ -1042,15 +1042,8 @@ class TestBaselineIntegrity:
             row.module
             for row in FRONTIER_OWNERSHIP
             if row.classification == "test_only_live"
-        )
-        missing_test_only = sorted(
-            module
-            for module in _STATE["test_only_live"]
-            if not any(
-                module == owner or module.startswith(owner + ".")
-                for owner in owned_test_only
-            )
-        )
+        }
+        missing_test_only = sorted(set(_state()["test_only_live"]) - owned_test_only)
         assert not missing_test_only, (
             "every test_only_live module needs an explicit, time-bounded frontier "
             "owner; missing rows: "
