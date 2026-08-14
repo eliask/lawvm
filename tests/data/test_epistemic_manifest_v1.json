@@ -27171,6 +27171,174 @@
       "proposition": "an item replace does not follow a matching descendant in a chapter whose base content no longer matches",
       "independence": "the unscoped result and absent base-descendant provenance are asserted from the named rebirth-protection rule",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_scope_overlap_code_registered_as_nonblocking_observation",
+      "phase": "timeline",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic scope-lattice finding-registry contract checks observation role and warning disposition",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scope-overlap finding remains a nonblocking observation and is not an execution permit",
+      "independence": "registry role and enforcement are asserted directly from the canonical finding registry",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_equal_rank_distinct_content_collision_fires",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks equal-rank conflict detection, typed finding detail, and conservative non-resolution",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "co-effective equal-rank versions with distinct content emit a typed scope-overlap finding",
+      "independence": "address, hashes, candidate count, and finding code are checked from the sweep contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_equal_rank_observation_evidence_is_independent_of_input_order",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "permutation metamorphic scope-lattice fixture checks order-independent conflict evidence",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "reordering equal-rank timeline versions does not change the emitted observation",
+      "independence": "forward and reverse inputs are compared through the same typed sweep and no oracle or replay result is used",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_same_rank_same_content_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks duplicate-content collapse at one rank",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-rank versions with identical content do not create a false ambiguity finding",
+      "independence": "the empty finding result is asserted directly from typed timeline content and rank semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_distinct_rank_keys_are_resolved_by_precedence_rail",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks effective-date precedence separation",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "versions at distinct effective dates are separated by the precedence rail rather than reported as co-effective ambiguity",
+      "independence": "the silent typed finding result follows the declared rank key and does not derive authority from materialized text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_distinct_source_statute_same_moment_fires",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic cross-source scope-lattice fixture checks same-moment conflict preservation",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "distinct source statutes at the same legal moment remain a typed cross-source conflict",
+      "independence": "conflict kind and source-statute ordering are asserted from the sweep result, not selected by iteration order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_later_source_local_operation_sequence_resolves_same_moment",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic same-source scope-lattice fixture checks explicit operation-sequence precedence",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a later source-local operation sequence resolves same-moment versions from one source without an ambiguity finding",
+      "independence": "the typed sequence field is the only precedence evidence and no list order or rendered text is consulted",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_disjoint_territory_predicates_admit_overlap_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks disjoint territory predicates as an explicit admissibility rail",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "co-effective distinct versions with disjoint territory predicates do not emit a scope-overlap conflict",
+      "independence": "predicate dimensions and sets are typed carriers checked directly by the scope lattice",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_overlapping_territory_predicates_still_fire",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks intersecting territory predicates remain conflicting",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "intersecting territory predicates do not falsely admit a co-effective content collision",
+      "independence": "the typed predicate intersection and emitted finding code are asserted without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_one_sided_predicate_does_not_admit_overlap",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks one-sided predicates cannot manufacture disjointness",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a universal version paired with one territory-scoped version remains a conflict",
+      "independence": "the typed applicability shape is evaluated directly by the lattice and does not rely on surface text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_single_version_timeline_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice structural fixture checks the single-version degenerate case",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a timeline with one version produces no overlap observation",
+      "independence": "the empty typed finding tuple is asserted directly from the sweep contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_no_timelines_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice structural fixture checks empty and absent timeline inputs",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing or empty timeline collections remain an explicit no-finding result",
+      "independence": "empty-input behavior is checked directly at the typed sweep boundary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_temporary_and_permanent_at_same_date_are_distinct_rails",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice rail fixture checks temporary and permanent variants remain distinct",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary and permanent versions at the same date are separated by variant rail semantics",
+      "independence": "variant_kind is read from the typed version carrier and no materialized output is used as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_sweep_is_deterministic_sorted",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "synthetic multi-address scope-lattice fixture checks deterministic finding ordering",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope-lattice findings are emitted in deterministic legal-address order",
+      "independence": "the result ordering is asserted from typed address keys and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
