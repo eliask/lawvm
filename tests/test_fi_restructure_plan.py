@@ -50,6 +50,7 @@ from lawvm.finland.body_pairing import (
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.statute import ReplayResult
@@ -208,8 +209,12 @@ class TestDetectRestructureSignals:
         assert RestructureSignal.CHAPTER_INSERT in signals
         assert RestructureSignal.HIGH_UNCOVERED_BODY not in signals
 
-    def test_chapter_insert_and_high_uncovered(self) -> None:
+    def test_chapter_insert_and_high_uncovered(self, monkeypatch) -> None:
         ops = [_make_op(OpType.INSERT, TargetKind.CHAPTER, "3")]
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("restructure signals must not read target_cols")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
         signals = detect_restructure_signals(ops=ops, uncov_ratio=0.7, total_units=20)
         assert RestructureSignal.CHAPTER_INSERT in signals
         assert RestructureSignal.HIGH_UNCOVERED_BODY in signals
@@ -266,12 +271,16 @@ class TestBuildRestructurePlan:
         )
         assert plan is None
 
-    def test_builds_plan_on_chapter_insert_high_uncovered(self) -> None:
+    def test_builds_plan_on_chapter_insert_high_uncovered(self, monkeypatch) -> None:
         ops = [
             _make_op(OpType.INSERT, TargetKind.CHAPTER, "3"),
             _make_op(OpType.REPLACE, TargetKind.SECTION, "20", chapter="3"),
             _make_op(OpType.REPEAL, TargetKind.SECTION, "5"),
         ]
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("restructure plan must not read target_cols")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
         plan = _build_plan(
             "1994/1280",
             "2000/172",

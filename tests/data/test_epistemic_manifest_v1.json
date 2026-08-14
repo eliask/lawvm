@@ -31567,6 +31567,16 @@
       "proposition": "event subsection, item, and raw-facet path suffixes derive from the stored TargetSelector without reading target_cols",
       "independence": "the pure event-path projection is checked against the typed selector witness, not replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_restructure_plan.py::TestBuildRestructurePlan::test_builds_plan_on_chapter_insert_high_uncovered",
+      "phase": "lowering",
+      "categories": ["production_path_liveness"],
+      "basis": "restructure signal and plan construction are exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter/part/section target kind, scope, descendants, and raw facet used by restructure planning derive from the stored TargetSelector without reading target_cols",
+      "independence": "the production plan retains its chapter-insert and uncovered-body signals from typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

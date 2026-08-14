@@ -56,6 +56,47 @@ _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
     "fi.coordinated_same_label_section_move"
 )
 
+
+@dataclass(frozen=True, slots=True)
+class _RestructureTargetView:
+    """Typed target fields used by restructure-signal and plan construction."""
+
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _restructure_target_view(op: AmendmentOp) -> _RestructureTargetView:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    for segment in selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+    return _RestructureTargetView(
+        target_unit_kind=focus.kind,
+        target_section=focus.label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
+
 OwnedRelabelSignature = tuple[
     tuple[tuple[str, str], ...],
     tuple[tuple[str, str], ...],
@@ -271,8 +312,8 @@ def detect_restructure_signals(
     """
     signals: list[RestructureSignal] = []
 
-    has_chapter_insert = any(op.target_cols.target_unit_kind == "chapter" and op.op_type == OpType.INSERT for op in ops)
-    has_part_insert = any(op.target_cols.target_unit_kind == "part" and op.op_type == OpType.INSERT for op in ops)
+    has_chapter_insert = any(_restructure_target_view(op).target_unit_kind == "chapter" and op.op_type == OpType.INSERT for op in ops)
+    has_part_insert = any(_restructure_target_view(op).target_unit_kind == "part" and op.op_type == OpType.INSERT for op in ops)
     has_renumber = any(op.op_type == OpType.RENUMBER for op in ops)
 
     if has_chapter_insert:
@@ -342,10 +383,11 @@ def build_restructure_plan(
         op_type = op.op_type
         source_op_id = op.op_id or (op.lo.op_id if op.lo is not None else "")
         source_sequence = op.lo.sequence if op.lo is not None else 0
-        target_unit_kind = op.target_cols.target_unit_kind
-        target_section = _normalize_label("section", str(op.target_cols.target_section or ""))
-        target_chapter = _normalize_label("chapter", str(op.target_cols.target_chapter or ""))
-        target_part = _normalize_label("part", str(op.target_cols.target_part or ""))
+        view = _restructure_target_view(op)
+        target_unit_kind = view.target_unit_kind
+        target_section = _normalize_label("section", str(view.target_section or ""))
+        target_chapter = _normalize_label("chapter", str(view.target_chapter or ""))
+        target_part = _normalize_label("part", str(view.target_part or ""))
 
         is_chapter = target_unit_kind == "chapter"
         is_part = target_unit_kind == "part"
@@ -370,9 +412,9 @@ def build_restructure_plan(
                 ):
                     continue
                 is_root_relabel = (
-                    op.target_cols.target_paragraph is None
-                    and not op.target_cols.target_item
-                    and not op.target_cols.target_special
+                    view.target_paragraph is None
+                    and not view.target_item
+                    and not view.target_special
                 )
                 if not is_root_relabel:
                     continue
