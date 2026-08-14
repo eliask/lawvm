@@ -69,7 +69,10 @@ def _effective_target_chapter(op: AmendmentOp) -> str | None:
         and witness.resolved_chapter
     ):
         return _norm_num_token(witness.resolved_chapter)
-    target_chapter = op.target_cols.target_chapter
+    target_chapter = next(
+        (segment.label for segment in op.target_selector.scope.path if segment.kind == "chapter"),
+        None,
+    )
     return _norm_num_token(target_chapter) if target_chapter else None
 
 
@@ -85,17 +88,26 @@ def build_standalone_section_targets(
     """
     standalone_targets: set[StandaloneSectionTarget] = set()
     for op in ops:
-        cols = op.target_cols
-        if cols.target_unit_kind != "section" or not cols.target_section:
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        if focus.kind != "section" or not focus.label:
             continue
-        if cols.target_paragraph is not None or cols.target_item or cols.target_special:
+        if len(selector.relative_path) != 1 or selector.special_raw:
             continue
-        if cols.target_chapter in (None, "") and op.op_type != OpType.INSERT:
+        chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
+        if chapter in (None, "") and op.op_type != OpType.INSERT:
             continue
-        norm_label = _norm_num_token(cols.target_section)
+        part = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        )
+        norm_label = _norm_num_token(focus.label)
         standalone_targets.add(
             StandaloneSectionTarget(
-                part=_norm_num_token(cols.target_part) if cols.target_part else None,
+                part=_norm_num_token(part) if part else None,
                 chapter=_effective_target_chapter(op),
                 label=norm_label,
             )
@@ -108,7 +120,7 @@ def build_standalone_section_targets(
             orig_chapter = tag.split(":", 1)[1]
             standalone_targets.add(
                 StandaloneSectionTarget(
-                    part=_norm_num_token(cols.target_part) if cols.target_part else None,
+                    part=_norm_num_token(part) if part else None,
                     chapter=_norm_num_token(orig_chapter),
                     label=norm_label,
                 )

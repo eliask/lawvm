@@ -31399,6 +31399,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_apply.py::test_build_standalone_section_targets_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the standalone whole-section ownership collector is driven while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "standalone section ownership derives focus, part scope, and chapter scope from the stored TargetSelector without reading target_cols",
+      "independence": "the production collector is exercised on a part- and chapter-scoped section INSERT and the ownership carrier follows typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
       "test_id": "tests/test_fi_apply.py::test_subsection_apply_view_uses_typed_selector_without_legacy_projection",
       "phase": "apply",
       "categories": ["production_path_liveness"],
