@@ -1,0 +1,149 @@
+"""Guard-liveness and parity tests for the shadow P3 transaction workspace."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.proof_transaction import (
+    InsertTreeEdit,
+    RemoveTreeEdit,
+    ReplaceTreeEdit,
+    TreeTransactionWorkspace,
+    check_frozen_tree_transaction,
+)
+from lawvm.core.semantic_types import IRNodeKind
+
+
+def _root() -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="2", text="first"),
+                    IRNode(kind=IRNodeKind.SECTION, label="2", text="second"),
+                    IRNode(kind=IRNodeKind.SECTION, label="3", text="third"),
+                ),
+            ),
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="outside"),
+        ),
+    )
+
+
+def _section(label: str, text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+
+def test_replace_workspace_handles_exact_unique_target_and_checker() -> None:
+    before_root = _root()
+    before = IndexedTreeSnapshot.build(before_root)
+    target = LegalAddress(path=(("section", "9"),))
+    edit = ReplaceTreeEdit(target=target, content=_section("9", "changed"))
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(edit)
+    frozen = workspace.freeze()
+    report = check_frozen_tree_transaction(frozen)
+
+    report.require_valid()
+    assert frozen.after_snapshot.root.children[0] is before_root.children[0]
+    assert frozen.after_snapshot.lookup(target).entry.node.text == "changed"
+    assert report.independent_frontier is not None
+
+
+def test_duplicate_target_requires_ordinal_and_preserves_sibling_identity() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    ambiguous = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    exact_second = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+        ordinals=((1, 2),),
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    with pytest.raises(ValueError, match="ambiguous"):
+        workspace.apply(
+            ReplaceTreeEdit(target=ambiguous, content=_section("2", "bad"))
+        )
+
+    workspace.apply(
+        ReplaceTreeEdit(target=exact_second, content=_section("2", "second-new"))
+    )
+    frozen = workspace.freeze()
+    check_frozen_tree_transaction(frozen).require_valid()
+    chapter = frozen.after_snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry
+    assert chapter.node.children[0].text == "first"
+    assert chapter.node.children[1].text == "second-new"
+
+
+def test_remove_and_insert_have_exact_child_vector_proofs() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    chapter = LegalAddress(path=(("chapter", "1"),))
+    second = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+        ordinals=((1, 2),),
+    )
+
+    remove_workspace = TreeTransactionWorkspace(before)
+    remove_workspace.apply(RemoveTreeEdit(target=second))
+    removed = remove_workspace.freeze()
+    check_frozen_tree_transaction(removed).require_valid()
+    assert len(removed.after_snapshot.lookup(chapter).entry.node.children) == 2
+
+    insert_workspace = TreeTransactionWorkspace(before)
+    insert_workspace.apply(
+        InsertTreeEdit(
+            parent=chapter,
+            child_index=1,
+            content=_section("2a", "inserted"),
+        )
+    )
+    inserted = insert_workspace.freeze()
+    check_frozen_tree_transaction(inserted).require_valid()
+    children = inserted.after_snapshot.lookup(chapter).entry.node.children
+    assert [child.label for child in children] == ["2", "2a", "2", "3"]
+
+
+def test_workspace_is_one_operation_and_freeze_once() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        ReplaceTreeEdit(
+            target=LegalAddress(path=(("section", "9"),)),
+            content=_section("9", "changed"),
+        )
+    )
+    with pytest.raises(RuntimeError, match="exactly one operation"):
+        workspace.apply(
+            ReplaceTreeEdit(
+                target=LegalAddress(path=(("section", "9"),)),
+                content=_section("9", "changed-again"),
+            )
+        )
+    workspace.freeze()
+    with pytest.raises(RuntimeError, match="frozen"):
+        workspace.freeze()
+
+
+def test_checker_rejects_a_lying_candidate_frontier() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        ReplaceTreeEdit(
+            target=LegalAddress(path=(("section", "9"),)),
+            content=_section("9", "changed"),
+        )
+    )
+    frozen = workspace.freeze()
+    forged_frontier = replace(frozen.candidate_frontier, reused_subtree_roots=())
+    forged = replace(frozen, candidate_frontier=forged_frontier)
+
+    report = check_frozen_tree_transaction(forged)
+
+    assert not report.valid
+    assert any("candidate frontier" in reason for reason in report.reasons)

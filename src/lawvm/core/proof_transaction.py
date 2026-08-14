@@ -1,0 +1,442 @@
+"""Shadow-only one-operation transaction workspace and proof checker.
+
+This is the P3 mechanical experiment from the persistent-IR plan.  The
+workspace performs one exact structural edit over an immutable
+``IndexedTreeSnapshot`` using copy-on-write parent vectors.  It records a
+candidate frontier, then freezes to ordinary ``IRNode`` plus rebuilt indexes.
+
+The independent checker deliberately reconstructs both snapshots and the
+frontier from public roots; it does not replay the workspace edit script.  A
+valid report is evidence for later promotion, never an execution permit or an
+operation/receipt owner.  FI apply/replay and all legal action-family,
+precedence, migration, and authorization semantics remain outside this
+module.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal, TypeAlias
+
+from lawvm.core.indexed_tree_snapshot import (
+    IndexedTreeSnapshot,
+    SnapshotChangeFrontier,
+    SnapshotEntry,
+)
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.tree_ops import with_children
+
+
+EditKind: TypeAlias = Literal["replace", "remove", "insert"]
+ProofStatus: TypeAlias = Literal["valid", "invalid"]
+
+
+def _require_operation_id(value: str) -> str:
+    if type(value) is not str or not value.strip():
+        raise ValueError("transaction edit operation_id must be non-empty text")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceTreeEdit:
+    """One exact structural replacement candidate."""
+
+    target: LegalAddress
+    content: IRNode
+    operation_id: str = "tree.replace"
+    kind: EditKind = "replace"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("ReplaceTreeEdit.target must be LegalAddress")
+        if type(self.content) is not IRNode:
+            raise TypeError("ReplaceTreeEdit.content must be IRNode")
+        _require_operation_id(self.operation_id)
+        if self.kind != "replace":
+            raise ValueError("ReplaceTreeEdit.kind must be 'replace'")
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveTreeEdit:
+    """One exact structural removal candidate."""
+
+    target: LegalAddress
+    operation_id: str = "tree.remove"
+    kind: EditKind = "remove"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("RemoveTreeEdit.target must be LegalAddress")
+        _require_operation_id(self.operation_id)
+        if self.kind != "remove":
+            raise ValueError("RemoveTreeEdit.kind must be 'remove'")
+
+
+@dataclass(frozen=True, slots=True)
+class InsertTreeEdit:
+    """One exact child-vector insertion candidate.
+
+    ``child_index`` is a mechanical position, not a legal ordering rule.  A
+    frontend may propose it only after its typed operation/ordering owner has
+    selected the destination; this workspace never infers a position from a
+    label or iteration order.
+    """
+
+    parent: LegalAddress
+    child_index: int
+    content: IRNode
+    operation_id: str = "tree.insert"
+    kind: EditKind = "insert"
+
+    def __post_init__(self) -> None:
+        if type(self.parent) is not LegalAddress:
+            raise TypeError("InsertTreeEdit.parent must be LegalAddress")
+        if type(self.child_index) is not int or self.child_index < 0:
+            raise ValueError("InsertTreeEdit.child_index must be non-negative")
+        if type(self.content) is not IRNode:
+            raise TypeError("InsertTreeEdit.content must be IRNode")
+        _require_operation_id(self.operation_id)
+        if self.kind != "insert":
+            raise ValueError("InsertTreeEdit.kind must be 'insert'")
+
+
+TreeTransactionEdit: TypeAlias = ReplaceTreeEdit | RemoveTreeEdit | InsertTreeEdit
+
+
+@dataclass(frozen=True, slots=True)
+class FrozenTreeResult:
+    """One frozen workspace result with candidate mechanical evidence."""
+
+    edit: TreeTransactionEdit
+    before_snapshot: IndexedTreeSnapshot
+    after_snapshot: IndexedTreeSnapshot
+    candidate_frontier: SnapshotChangeFrontier
+
+    def __post_init__(self) -> None:
+        if not isinstance(
+            self.edit,
+            (ReplaceTreeEdit, RemoveTreeEdit, InsertTreeEdit),
+        ):
+            raise TypeError("FrozenTreeResult.edit must be a typed tree edit")
+        if type(self.before_snapshot) is not IndexedTreeSnapshot:
+            raise TypeError("FrozenTreeResult.before_snapshot must be indexed")
+        if type(self.after_snapshot) is not IndexedTreeSnapshot:
+            raise TypeError("FrozenTreeResult.after_snapshot must be indexed")
+        if type(self.candidate_frontier) is not SnapshotChangeFrontier:
+            raise TypeError("FrozenTreeResult.candidate_frontier must be typed")
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionProofReport:
+    """Independent proof-check result; it carries no authorization."""
+
+    status: ProofStatus
+    reasons: tuple[str, ...] = ()
+    independent_frontier: SnapshotChangeFrontier | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in {"valid", "invalid"}:
+            raise ValueError("TransactionProofReport.status is invalid")
+        reasons = tuple(self.reasons)
+        if not all(type(reason) is str and reason for reason in reasons):
+            raise ValueError("TransactionProofReport.reasons must be non-empty strings")
+        if self.status == "valid" and reasons:
+            raise ValueError("a valid transaction proof cannot carry reasons")
+        if self.status == "invalid" and not reasons:
+            raise ValueError("an invalid transaction proof requires reasons")
+        if self.independent_frontier is not None and type(
+            self.independent_frontier
+        ) is not SnapshotChangeFrontier:
+            raise TypeError("TransactionProofReport.independent_frontier is malformed")
+        object.__setattr__(self, "reasons", reasons)
+
+    @property
+    def valid(self) -> bool:
+        return self.status == "valid"
+
+    def require_valid(self) -> None:
+        """Raise when a caller attempts to promote an invalid candidate."""
+
+        if not self.valid:
+            raise ValueError("transaction proof is invalid: " + "; ".join(self.reasons))
+
+
+def _entry_for(snapshot: IndexedTreeSnapshot, address: LegalAddress, role: str) -> SnapshotEntry:
+    lookup = snapshot.lookup(address)
+    if lookup.status != "unique":
+        raise ValueError(
+            f"transaction {role} address is {lookup.status}; exact unique target required"
+        )
+    return lookup.entry
+
+
+def _entry_chain(snapshot: IndexedTreeSnapshot, entry: SnapshotEntry) -> tuple[SnapshotEntry, ...]:
+    chain: list[SnapshotEntry] = [entry]
+    current = entry
+    while current.parent is not None:
+        current = _entry_for(snapshot, current.parent, "parent")
+        chain.append(current)
+    chain.reverse()
+    if not chain or chain[0].parent is not None:
+        raise ValueError("transaction entry chain does not reach the root")
+    return tuple(chain)
+
+
+def _replace_exact(
+    snapshot: IndexedTreeSnapshot,
+    entry: SnapshotEntry,
+    content: IRNode,
+) -> IRNode:
+    chain = _entry_chain(snapshot, entry)
+
+    def rebuild(current: IRNode, depth: int) -> IRNode:
+        if depth == len(chain) - 1:
+            return content
+        child_entry = chain[depth + 1]
+        index = child_entry.sibling_index
+        if current.children[index] is not child_entry.node:
+            raise ValueError("transaction replacement child edge is stale")
+        child = rebuild(current.children[index], depth + 1)
+        children = list(current.children)
+        children[index] = child
+        return with_children(current, children)
+
+    return rebuild(snapshot.root, 0)
+
+
+def _remove_exact(snapshot: IndexedTreeSnapshot, entry: SnapshotEntry) -> IRNode:
+    if entry.parent is None:
+        raise ValueError("transaction removal may not remove the root")
+    chain = _entry_chain(snapshot, entry)
+
+    def rebuild(current: IRNode, depth: int) -> IRNode:
+        child_entry = chain[depth + 1]
+        index = child_entry.sibling_index
+        if depth + 1 == len(chain) - 1:
+            if current.children[index] is not child_entry.node:
+                raise ValueError("transaction removal child edge is stale")
+            children = list(current.children)
+            del children[index]
+            return with_children(current, children)
+        if current.children[index] is not child_entry.node:
+            raise ValueError("transaction removal ancestor edge is stale")
+        child = rebuild(current.children[index], depth + 1)
+        children = list(current.children)
+        children[index] = child
+        return with_children(current, children)
+
+    return rebuild(snapshot.root, 0)
+
+
+def _insert_exact(
+    snapshot: IndexedTreeSnapshot,
+    parent: SnapshotEntry,
+    child_index: int,
+    content: IRNode,
+) -> IRNode:
+    if child_index > len(parent.node.children):
+        raise ValueError("transaction insertion index is outside the parent vector")
+    chain = _entry_chain(snapshot, parent)
+
+    def rebuild(current: IRNode, depth: int) -> IRNode:
+        if depth == len(chain) - 1:
+            children = list(current.children)
+            children.insert(child_index, content)
+            return with_children(current, children)
+        child_entry = chain[depth + 1]
+        index = child_entry.sibling_index
+        if current.children[index] is not child_entry.node:
+            raise ValueError("transaction insertion ancestor edge is stale")
+        child = rebuild(current.children[index], depth + 1)
+        children = list(current.children)
+        children[index] = child
+        return with_children(current, children)
+
+    return rebuild(snapshot.root, 0)
+
+
+class TreeTransactionWorkspace:
+    """Ephemeral one-operation copy-on-write mechanical workspace."""
+
+    def __init__(self, before: IndexedTreeSnapshot) -> None:
+        if type(before) is not IndexedTreeSnapshot:
+            raise TypeError("TreeTransactionWorkspace requires an IndexedTreeSnapshot")
+        self._before = before
+        self._current_root = before.root
+        self._edit: TreeTransactionEdit | None = None
+        self._frozen: FrozenTreeResult | None = None
+
+    @property
+    def before(self) -> IndexedTreeSnapshot:
+        return self._before
+
+    @property
+    def current_root(self) -> IRNode:
+        return self._current_root
+
+    def _ensure_open(self) -> None:
+        if self._frozen is not None:
+            raise RuntimeError("transaction workspace is already frozen")
+        if self._edit is not None:
+            raise RuntimeError("P3 workspace accepts exactly one operation")
+
+    def apply(self, edit: TreeTransactionEdit) -> None:
+        """Apply one typed mechanical edit; no legal authorization is inferred."""
+
+        self._ensure_open()
+        if type(edit) is ReplaceTreeEdit:
+            entry = _entry_for(self._before, edit.target, "replace target")
+            self._current_root = _replace_exact(self._before, entry, edit.content)
+        elif type(edit) is RemoveTreeEdit:
+            entry = _entry_for(self._before, edit.target, "remove target")
+            self._current_root = _remove_exact(self._before, entry)
+        elif type(edit) is InsertTreeEdit:
+            parent = _entry_for(self._before, edit.parent, "insert parent")
+            self._current_root = _insert_exact(
+                self._before,
+                parent,
+                edit.child_index,
+                edit.content,
+            )
+        else:
+            raise TypeError("TreeTransactionWorkspace.apply requires a typed tree edit")
+        self._edit = edit
+
+    def freeze(self) -> FrozenTreeResult:
+        """Freeze once to an ordinary root, rebuilt snapshot, and candidate frontier."""
+
+        if self._frozen is not None:
+            raise RuntimeError("transaction workspace may be frozen only once")
+        if self._edit is None:
+            raise RuntimeError("cannot freeze a transaction without one operation")
+        after = IndexedTreeSnapshot.build(
+            self._current_root,
+            root_selector=self._before.root_selector,
+        )
+        candidate = self._before.change_frontier(self._current_root)
+        self._frozen = FrozenTreeResult(
+            edit=self._edit,
+            before_snapshot=self._before,
+            after_snapshot=after,
+            candidate_frontier=candidate,
+        )
+        return self._frozen
+
+
+def _same_children_except(
+    before: tuple[IRNode, ...],
+    after: tuple[IRNode, ...],
+    index: int,
+) -> bool:
+    expected = before[:index] + before[index + 1 :]
+    return after == expected
+
+
+def _check_edit_semantics(
+    edit: TreeTransactionEdit,
+    before: IndexedTreeSnapshot,
+    after: IndexedTreeSnapshot,
+) -> tuple[str, ...]:
+    reasons: list[str] = []
+    if type(edit) is ReplaceTreeEdit:
+        try:
+            old = _entry_for(before, edit.target, "replace target")
+        except ValueError as exc:
+            return (str(exc),)
+        if old.parent is None:
+            if after.root is not edit.content:
+                reasons.append("replacement does not own the after root")
+            return tuple(reasons)
+        try:
+            before_parent = _entry_for(before, old.parent, "replacement parent before")
+            parent = _entry_for(after, old.parent, "replacement parent")
+        except ValueError as exc:
+            return (str(exc),)
+        expected = (
+            before_parent.node.children[: old.sibling_index]
+            + (edit.content,)
+            + before_parent.node.children[old.sibling_index + 1 :]
+        )
+        if parent.node.children != expected:
+            reasons.append("replacement after-child sequence disagrees with the candidate")
+    elif type(edit) is RemoveTreeEdit:
+        try:
+            old = _entry_for(before, edit.target, "remove target")
+        except ValueError as exc:
+            return (str(exc),)
+        if old.parent is None:
+            reasons.append("root removal is not a supported P3 primitive")
+            return tuple(reasons)
+        try:
+            before_parent = _entry_for(before, old.parent, "remove parent")
+            after_parent = _entry_for(after, old.parent, "remove parent after")
+        except ValueError as exc:
+            return (str(exc),)
+        if not _same_children_except(
+            before_parent.node.children,
+            after_parent.node.children,
+            old.sibling_index,
+        ):
+            reasons.append("removal after-child sequence disagrees with the candidate")
+    elif type(edit) is InsertTreeEdit:
+        try:
+            before_parent = _entry_for(before, edit.parent, "insert parent")
+            after_parent = _entry_for(after, edit.parent, "insert parent after")
+        except ValueError as exc:
+            return (str(exc),)
+        expected = (
+            before_parent.node.children[: edit.child_index]
+            + (edit.content,)
+            + before_parent.node.children[edit.child_index :]
+        )
+        if after_parent.node.children != expected:
+            reasons.append("insertion after-child sequence disagrees with the candidate")
+    else:
+        reasons.append("unknown transaction edit family")
+    return tuple(reasons)
+
+
+def check_frozen_tree_transaction(result: FrozenTreeResult) -> TransactionProofReport:
+    """Independently rebuild and check one frozen transaction candidate."""
+
+    if type(result) is not FrozenTreeResult:
+        raise TypeError("check_frozen_tree_transaction expects FrozenTreeResult")
+    reasons: list[str] = []
+    before = IndexedTreeSnapshot.build(
+        result.before_snapshot.root,
+        root_selector=result.before_snapshot.root_selector,
+    )
+    after = IndexedTreeSnapshot.build(
+        result.after_snapshot.root,
+        root_selector=result.after_snapshot.root_selector,
+    )
+    if before != result.before_snapshot:
+        reasons.append("before snapshot is not a fresh derived rebuild")
+    if after != result.after_snapshot:
+        reasons.append("after snapshot is not a fresh derived rebuild")
+
+    independent_frontier = before.change_frontier(after.root)
+    try:
+        independent_frontier.assert_complete_against(before, after)
+    except ValueError as exc:
+        reasons.append(f"independent frontier is incomplete: {exc}")
+    if result.candidate_frontier != independent_frontier:
+        reasons.append("candidate frontier disagrees with independently derived frontier")
+    reasons.extend(_check_edit_semantics(result.edit, before, after))
+    return TransactionProofReport(
+        status="valid" if not reasons else "invalid",
+        reasons=tuple(dict.fromkeys(reasons)),
+        independent_frontier=independent_frontier,
+    )
+
+
+__all__ = [
+    "FrozenTreeResult",
+    "InsertTreeEdit",
+    "RemoveTreeEdit",
+    "ReplaceTreeEdit",
+    "TransactionProofReport",
+    "TreeTransactionEdit",
+    "TreeTransactionWorkspace",
+    "check_frozen_tree_transaction",
+]

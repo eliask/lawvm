@@ -1428,6 +1428,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
+        "test_proof_transaction.py",
         "test_transition_artifact.py",
         "test_transition_artifact_compare.py",
         # Read-only CNF projection and independent expected-universe checks.
