@@ -1420,6 +1420,31 @@ def test_process_muutoslaki_observes_chapter_seed_skip(monkeypatch) -> None:
     )
 
 
+def test_chapter_seed_dropped_op_record_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    from lawvm.finland.process_structural_prepare import ChapterSeedDroppedOp
+
+    op = AmendmentOp(
+        op_id="typed_chapter_seed_drop",
+        op_type=OpType.REPLACE,
+        target_unit_kind="chapter",
+        target_section="7",
+        target_part="2",
+        source_statute="1996/1261",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("chapter-seed evidence must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    record = ChapterSeedDroppedOp.from_op(op)
+
+    assert record.target_unit_kind == "chapter"
+    assert record.target_section == "7"
+    assert record.target_chapter is None
+    assert record.target_part == "2"
+
+
 def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     ctx = StatuteContext(

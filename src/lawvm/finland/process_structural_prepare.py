@@ -41,13 +41,21 @@ class ChapterSeedDroppedOp:
 
     @classmethod
     def from_op(cls, op: AmendmentOp) -> "ChapterSeedDroppedOp":
+        selector = op.target_selector
+        focus = selector.relative_path[0]
         return cls(
             op_id=op.op_id,
             op_type=op.op_type,
-            target_unit_kind=op.target_cols.target_unit_kind,
-            target_section=op.target_cols.target_section,
-            target_chapter=op.target_cols.target_chapter,
-            target_part=op.target_cols.target_part,
+            target_unit_kind=focus.kind,
+            target_section=focus.label,
+            target_chapter=next(
+                (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+                None,
+            ),
+            target_part=next(
+                (segment.label for segment in selector.scope.path if segment.kind == "part"),
+                None,
+            ),
             description=op.description(),
             source_statute=op.source_statute,
             witness_rule_id=op.witness_rule_id,

@@ -31399,6 +31399,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_chapter_seed_dropped_op_record_uses_typed_selector_without_legacy_projection",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the chapter-seed rejected-op evidence carrier is formed while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter-seed dropped-operation evidence derives focus kind, focus label, and typed scope from the stored TargetSelector without reading target_cols",
+      "independence": "the process-stage evidence carrier is exercised on a chapter-scoped operation and its fields follow typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
       "test_id": "tests/test_fi_apply.py::test_build_standalone_section_targets_uses_typed_selector_without_legacy_projection",
       "phase": "apply",
       "categories": ["production_path_liveness"],
