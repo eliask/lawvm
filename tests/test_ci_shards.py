@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -579,6 +580,31 @@ def test_memory_derived_worker_cap_is_conservative_and_fail_closed() -> None:
         )
 
 
+def test_peak_rss_observer_is_root_free_and_typed() -> None:
+    module = _load_test_shard_module()
+
+    observed = module._process_tree_rss_bytes(os.getpid())
+    if observed is None:
+        pytest.skip("procfs RSS is unavailable in this environment")
+    assert observed > 0
+
+    sampler = module._start_peak_rss_sampler(os.getpid())
+    time.sleep(0.06)
+    peak = module._finish_peak_rss_sampler(sampler)
+    assert peak is not None
+    assert peak >= observed
+
+    disposition = module.disposition_for_exit_code(
+        work_id="pytest-shard:test",
+        output_ordinal=0,
+        elapsed_seconds=1.0,
+        exit_code=0,
+        peak_rss_bytes=peak,
+    )
+    assert disposition.peak_rss_bytes == peak
+    assert disposition.to_wire()["peak_rss_bytes"] == peak
+
+
 def test_parallel_result_exposes_complete_oom_disposition() -> None:
     module = _load_test_shard_module()
 
@@ -589,6 +615,7 @@ def test_parallel_result_exposes_complete_oom_disposition() -> None:
         exit_code=137,
         output="",
         output_ordinal=4,
+        peak_rss_bytes=7 * 1024**2,
     )
     disposition = result.disposition
     assert disposition.work_id == "pytest-shard:finland_replay_compile"
@@ -596,6 +623,7 @@ def test_parallel_result_exposes_complete_oom_disposition() -> None:
     assert disposition.status == "oom"
     assert disposition.diagnostic == "child exited 137 (likely cgroup OOM)"
     assert disposition.exit_code == 137
+    assert disposition.peak_rss_bytes == 7 * 1024**2
     record = module.shard_timing_record(
         shard=result.shard,
         file_count=result.file_count,
@@ -945,6 +973,9 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
     class _FakeProcess:
         def __init__(self, command: list[str]) -> None:
             self.command = command
+            # The production sampler observes Popen.pid; use the test process
+            # as a stable procfs witness for this in-memory child double.
+            self.pid = os.getpid()
             self.returncode = 0
 
         def communicate(self) -> tuple[str, None]:

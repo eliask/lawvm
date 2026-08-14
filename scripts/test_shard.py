@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,12 +189,130 @@ class WorkDisposition:
         }
 
 
+@dataclass(slots=True)
+class _PeakRssState:
+    """Mutable observation cell owned by one short-lived sampler thread."""
+
+    peak_bytes: int = 0
+
+
+def _proc_children(pid: int) -> tuple[int, ...]:
+    """Return direct Linux children for ``pid`` when procfs exposes them.
+
+    Missing processes are normal at process exit, so the observation degrades
+    to an empty tuple.  This helper is performance telemetry only; it never
+    influences test selection or legal execution order.
+    """
+
+    children_path = Path(f"/proc/{pid}/task/{pid}/children")
+    try:
+        raw = children_path.read_text(encoding="ascii").strip()
+    except (FileNotFoundError, PermissionError, OSError):
+        return ()
+    if not raw:
+        return ()
+    children: list[int] = []
+    for token in raw.split():
+        try:
+            child = int(token)
+        except ValueError:
+            # A malformed proc entry is an unavailable measurement, not a
+            # reason to fail an otherwise valid test shard.
+            continue
+        if child > 0:
+            children.append(child)
+    return tuple(children)
+
+
+def _proc_rss_bytes(pid: int) -> int | None:
+    """Read one process' current resident set from procfs, if available."""
+
+    status_path = Path(f"/proc/{pid}/status")
+    try:
+        lines = status_path.read_text(encoding="ascii").splitlines()
+    except (FileNotFoundError, PermissionError, OSError):
+        return None
+    for line in lines:
+        if not (line.startswith("VmRSS:") or line.startswith("VmHWM:")):
+            continue
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        try:
+            value_kib = int(fields[1])
+        except ValueError:
+            continue
+        if value_kib >= 0:
+            return value_kib * 1024
+    return None
+
+
+def _process_tree_rss_bytes(pid: int) -> int | None:
+    """Conservatively sum RSS for a process and its visible descendants."""
+
+    pending = [pid]
+    seen: set[int] = set()
+    total = 0
+    measured = False
+    while pending:
+        current = pending.pop()
+        if current in seen or current <= 0:
+            continue
+        seen.add(current)
+        value = _proc_rss_bytes(current)
+        if value is not None:
+            total += value
+            measured = True
+        pending.extend(_proc_children(current))
+    return total if measured else None
+
+
+def _start_peak_rss_sampler(
+    pid: int,
+) -> tuple[threading.Event, threading.Thread, _PeakRssState]:
+    """Start a bounded sampler for one child process tree."""
+
+    stop = threading.Event()
+    state = _PeakRssState()
+
+    def sample() -> None:
+        while True:
+            observed = _process_tree_rss_bytes(pid)
+            if observed is not None:
+                state.peak_bytes = max(state.peak_bytes, observed)
+            if stop.wait(0.05):
+                observed = _process_tree_rss_bytes(pid)
+                if observed is not None:
+                    state.peak_bytes = max(state.peak_bytes, observed)
+                return
+
+    thread = threading.Thread(
+        target=sample,
+        name=f"lawvm-rss-{pid}",
+        daemon=True,
+    )
+    thread.start()
+    return stop, thread, state
+
+
+def _finish_peak_rss_sampler(
+    sampler: tuple[threading.Event, threading.Thread, _PeakRssState],
+) -> int | None:
+    """Stop one sampler and return ``None`` when procfs gave no measurement."""
+
+    stop, thread, state = sampler
+    stop.set()
+    thread.join(timeout=1.0)
+    return state.peak_bytes or None
+
+
 def disposition_for_exit_code(
     *,
     work_id: str,
     output_ordinal: int,
     elapsed_seconds: float,
     exit_code: int,
+    peak_rss_bytes: int | None = None,
 ) -> WorkDisposition:
     """Map a child exit into a typed, diagnostic-bearing disposition."""
 
@@ -217,6 +336,7 @@ def disposition_for_exit_code(
         output_ordinal=output_ordinal,
         status=status,
         elapsed_seconds=float(elapsed_seconds),
+        peak_rss_bytes=peak_rss_bytes,
         diagnostic=diagnostic,
         exit_code=exit_code,
     )
@@ -3803,11 +3923,16 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         flush=True,
     )
     started = time.perf_counter()
-    exit_code = subprocess.call(
+    process = subprocess.Popen(
         effective_cmd,
         cwd=REPO_ROOT,
         env=_native_thread_env(),
     )
+    sampler = _start_peak_rss_sampler(process.pid)
+    try:
+        exit_code = process.wait()
+    finally:
+        peak_rss_bytes = _finish_peak_rss_sampler(sampler)
     elapsed = time.perf_counter() - started
     if memcap and effective_cmd is not cmd and exit_code in (143, 137):
         _report_memcap_oom(shard, exit_code)
@@ -3816,6 +3941,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         output_ordinal=0,
         elapsed_seconds=elapsed,
         exit_code=exit_code,
+        peak_rss_bytes=peak_rss_bytes,
     )
     record = shard_timing_record(
         shard=shard,
@@ -3844,6 +3970,7 @@ class ParallelShardResult:
     exit_code: int
     output: str
     output_ordinal: int = 0
+    peak_rss_bytes: int | None = None
 
     @property
     def status(self) -> str:
@@ -3857,6 +3984,7 @@ class ParallelShardResult:
             output_ordinal=self.output_ordinal,
             elapsed_seconds=float(self.elapsed_seconds),
             exit_code=self.exit_code,
+            peak_rss_bytes=self.peak_rss_bytes,
         )
 
 
@@ -3929,7 +4057,14 @@ def run_shard_batch(
     child_script = Path(__file__).resolve()
 
     for batch in batches:
-        processes: list[tuple[str, subprocess.Popen[str], float]] = []
+        processes: list[
+            tuple[
+                str,
+                subprocess.Popen[str],
+                float,
+                tuple[threading.Event, threading.Thread, _PeakRssState],
+            ]
+        ] = []
         try:
             for shard in batch:
                 command = [sys.executable, str(child_script), "run", shard]
@@ -3942,19 +4077,30 @@ def run_shard_batch(
                     stderr=subprocess.STDOUT,
                     text=True,
                 )
-                processes.append((shard, process, started))
+                sampler = _start_peak_rss_sampler(process.pid)
+                processes.append((shard, process, started, sampler))
         except OSError:
-            for _, process, _ in processes:
+            for _, process, _, sampler in processes:
+                sampler[0].set()
                 process.terminate()
-            for _, process, _ in processes:
+            for _, process, _, sampler in processes:
                 process.communicate()
+                sampler[1].join(timeout=1.0)
             raise
 
         def collect_process(
-            process_entry: tuple[str, subprocess.Popen[str], float],
+            process_entry: tuple[
+                str,
+                subprocess.Popen[str],
+                float,
+                tuple[threading.Event, threading.Thread, _PeakRssState],
+            ],
         ) -> ParallelShardResult:
-            shard, process, started = process_entry
-            output, _ = process.communicate()
+            shard, process, started, sampler = process_entry
+            try:
+                output, _ = process.communicate()
+            finally:
+                peak_rss_bytes = _finish_peak_rss_sampler(sampler)
             exit_code = process.returncode
             if exit_code is None:
                 raise RuntimeError(
@@ -3971,6 +4117,7 @@ def run_shard_batch(
                 exit_code=exit_code,
                 output=output,
                 output_ordinal=canonical_ordinals[shard],
+                peak_rss_bytes=peak_rss_bytes,
             )
 
         with ThreadPoolExecutor(max_workers=len(processes)) as executor:
