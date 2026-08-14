@@ -26751,6 +26751,306 @@
       "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
       "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_operation_storage_boundary_prefixes_move_covers_source_and_destination_parents",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation storage prefixes, diff pairing, and changed-path partitioning remain conservative and total for move operations",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_partitions_accepted_and_skipped",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_content_identical_noop_is_rejected_not_accepted",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_genuine_write_still_accepted",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_does_not_treat_recovery_as_skip",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_statute_identical_to_bare_variant",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_forwards_adjudications_out_when_passed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_does_not_silently_accept_empty_op_id_skip",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_rejects_duplicate_op_ids",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_forwarded_strict_flags_to_bare_variant",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_replay_no_to_pit_routes_apply_through_conserved_wrapper",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the Norway replay-to-PIT production route is driven through the conserved apply wrapper",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "replay-to-PIT preserves the conserved apply receipt and never bypasses the accepted/rejected operation partition",
+      "independence": "liveness evidence only; it drives the production seam and does not independently interpret legal text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_propagates_recovery_adjudication_on_raise",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_json_classifies_touched_vs_untouched",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_text_prints_summary",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_treats_descendant_paths_under_chapter_wrappers_as_touched",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_treats_last_item_anchor_as_touching_concrete_final_item",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_json_filters_sources_and_ops",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_text_prints_bounded_summary",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_uses_exact_index_member_witness",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_source_anchors_are_real_and_reverifiable",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_source_anchor_is_grounding_neutral",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_unanchorable_ops_are_honest_none_not_fabricated",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_auto_current_json",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_explicit_original_text",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_auto_amendment_bounded_hits",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
