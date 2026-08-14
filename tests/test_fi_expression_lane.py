@@ -20,6 +20,7 @@ from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
     FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID,
     FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID,
+    FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID,
     FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID,
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
@@ -2873,6 +2874,56 @@ def test_operation_structure_projection_keeps_finlex_abbreviation_inside_sentenc
     assert witness.subsection_structure_projection_labels == ("7",)
 
 
+def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -> None:
+    """A proved FI eId prefix may admit empty shells for a missing SV tail."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>1 §</num>
+          <subsection eId="sec_1__subsec_1"><content><p>FI one.</p></content></subsection>
+          <subsection eId="sec_1__subsec_2"><content><p>FI two.</p></content></subsection>
+          <subsection eId="sec_1__subsec_3"><content><p>FI three.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = etree.fromstring(
+        """
+        <akomaNtoso><act><body><section><num>1 §</num>
+          <subsection eId="sec_1__subsec_1"><content><p>Ett.</p></content></subsection>
+          <subsection eId="sec_1__subsec_2"><content><p>Två.</p></content></subsection>
+        </section></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    section = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+    )
+    subsections = [
+        child for child in section if etree.QName(child).localname == "subsection"
+    ]
+    assert [subsection.get("eId") for subsection in subsections] == [
+        "sec_1__subsec_1",
+        "sec_1__subsec_2",
+        "sec_1__subsec_3",
+    ]
+    assert "".join(subsections[-1].itertext()).strip() == ""
+    assert witness.missing_payload_subsection_shell_labels == ("1",)
+    assert witness.missing_payload_subsection_shell_eids == ("sec_1__subsec_3",)
+    assert witness.as_detail()["missing_payload_subsection_shell_rule_id"] == (
+        FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID
+    )
+
+
 def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
     """The real flattened Swedish base keeps FI's two subsection identities."""
 
@@ -2913,6 +2964,51 @@ def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
         ]
         assert "3 mom." in " ".join("".join(subsections[1].itertext()).split())
         assert witness.subsection_structure_projection_labels == ("7",)
+    finally:
+        store.close()
+
+
+def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> None:
+    """The real SV base's missing tail remains addressable for later FI ops."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1997/199")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1997/199 expression pair")
+        payload = lane.normalized_payload_tree(pair.payload_bytes)
+        projected, witness = lane.project_operation_structure_onto_payload(
+            operation_bytes=pair.operation_bytes,
+            payload_tree=payload,
+        )
+        section = next(
+            element
+            for element in projected.iter()
+            if etree.QName(element).localname == "section"
+            and any(
+                " ".join("".join(child.itertext()).split()) == "1 §"
+                for child in element
+                if etree.QName(child).localname == "num"
+            )
+        )
+        subsections = [
+            child for child in section if etree.QName(child).localname == "subsection"
+        ]
+        assert [subsection.get("eId") for subsection in subsections] == [
+            "sec_1__subsec_1",
+            "sec_1__subsec_2",
+            "sec_1__subsec_3",
+        ]
+        assert "".join(subsections[-1].itertext()).strip() == ""
+        assert witness.missing_payload_subsection_shell_labels == ("1",)
     finally:
         store.close()
 
