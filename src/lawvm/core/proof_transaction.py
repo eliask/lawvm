@@ -38,6 +38,7 @@ EditKind: TypeAlias = Literal[
     "replace_fields",
     "replace_same_kind_label",
     "relabel",
+    "move",
     "remove",
     "insert",
     "insert_no_collision",
@@ -191,6 +192,90 @@ class RelabelTreeEdit:
 
 
 @dataclass(frozen=True, slots=True)
+class MoveTreeEdit:
+    """Move one exact, collision-free subtree to an explicit parent/index.
+
+    This is a conservative P4 mechanical primitive.  The moved node keeps its
+    kind, label, text, attrs, and ordered descendants; the caller supplies a
+    typed ``MigrationEvent(kind="move")`` whose destination names the exact
+    new parent/leaf coordinate.  The destination key must be free after the
+    source edge is removed.  Duplicate-label and rebirth moves need a
+    jurisdiction-owned primitive and are intentionally rejected by the
+    independent checker rather than inferred here.
+    """
+
+    target: LegalAddress
+    destination_parent: LegalAddress
+    child_index: int
+    migration_event: MigrationEvent
+    operation_id: str = "tree.move"
+    kind: EditKind = "move"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("MoveTreeEdit.target must be LegalAddress")
+        if not self.target.path:
+            raise ValueError("MoveTreeEdit.target must name a non-root node")
+        if type(self.destination_parent) is not LegalAddress:
+            raise TypeError(
+                "MoveTreeEdit.destination_parent must be LegalAddress"
+            )
+        if type(self.child_index) is not int or self.child_index < 0:
+            raise ValueError("MoveTreeEdit.child_index must be non-negative")
+        if type(self.migration_event) is not MigrationEvent:
+            raise TypeError("MoveTreeEdit.migration_event must be MigrationEvent")
+        if self.migration_event.kind != "move":
+            raise ValueError("MoveTreeEdit requires a move migration event")
+        if self.migration_event.from_address != self.target:
+            raise ValueError(
+                "MoveTreeEdit migration event must start at the target address"
+            )
+        if self.target.ordinal_at(len(self.target.path) - 1) is not None:
+            raise ValueError(
+                "MoveTreeEdit target leaf must not use an ordinal disambiguator"
+            )
+        if self.destination_parent.root != self.target.root:
+            raise ValueError("MoveTreeEdit destination must stay in the same root")
+        if self.destination_parent.special != self.target.special:
+            raise ValueError(
+                "MoveTreeEdit destination must preserve the address facet"
+            )
+        source_parent = self.target.parent() or LegalAddress(
+            path=(),
+            root=self.target.root,
+            special=self.target.special,
+        )
+        if self.destination_parent == source_parent:
+            raise ValueError(
+                "MoveTreeEdit does not model same-parent reordering"
+            )
+        if self.destination_parent == self.target or self.destination_parent.has_prefix(
+            self.target
+        ):
+            raise ValueError("MoveTreeEdit destination parent may not be inside target")
+        destination = self.migration_event.to_address
+        if destination.parent() != self.destination_parent:
+            raise ValueError(
+                "MoveTreeEdit migration destination must use destination_parent"
+            )
+        if destination.leaf_kind() != self.target.leaf_kind():
+            raise ValueError("MoveTreeEdit migration destination must preserve kind")
+        if destination.leaf_label() != self.target.leaf_label():
+            raise ValueError("MoveTreeEdit migration destination must preserve label")
+        if destination.root != self.target.root or destination.special != self.target.special:
+            raise ValueError(
+                "MoveTreeEdit migration destination must preserve address facets"
+            )
+        if destination.ordinal_at(len(destination.path) - 1) is not None:
+            raise ValueError(
+                "MoveTreeEdit migration destination leaf must not be ordinal"
+            )
+        _require_operation_id(self.operation_id)
+        if self.kind != "move":
+            raise ValueError("MoveTreeEdit.kind must be 'move'")
+
+
+@dataclass(frozen=True, slots=True)
 class RemoveTreeEdit:
     """One exact structural removal candidate."""
 
@@ -268,6 +353,7 @@ TreeTransactionEdit: TypeAlias = (
     | ReplaceNodeFieldsEdit
     | ReplaceSameKindLabelEdit
     | RelabelTreeEdit
+    | MoveTreeEdit
     | RemoveTreeEdit
     | InsertTreeEdit
     | InsertNoCollisionEdit
@@ -294,6 +380,12 @@ def _is_relabel_edit(edit: TreeTransactionEdit) -> TypeGuard[RelabelTreeEdit]:
     return type(edit) is RelabelTreeEdit
 
 
+def _is_move_edit(edit: TreeTransactionEdit) -> TypeGuard[MoveTreeEdit]:
+    """Narrow the exact explicit-migration move family."""
+
+    return type(edit) is MoveTreeEdit
+
+
 def _is_insert_edit(edit: TreeTransactionEdit) -> TypeGuard[InsertTreeEditLike]:
     """Narrow the closed insertion family without accepting subclasses."""
 
@@ -317,6 +409,7 @@ class FrozenTreeResult:
                 ReplaceNodeFieldsEdit,
                 ReplaceSameKindLabelEdit,
                 RelabelTreeEdit,
+                MoveTreeEdit,
                 RemoveTreeEdit,
                 InsertTreeEdit,
                 InsertNoCollisionEdit,
@@ -427,6 +520,41 @@ def _relabel_exact(
     return _replace_exact(snapshot, entry, content)
 
 
+def _move_exact(
+    snapshot: IndexedTreeSnapshot,
+    entry: SnapshotEntry,
+    destination_parent: SnapshotEntry,
+    child_index: int,
+) -> IRNode:
+    """Move one immutable node, rebuilding only affected ancestor paths."""
+
+    if entry.parent is None:
+        raise ValueError("transaction move may not move the root")
+    source_parent = _entry_for(snapshot, entry.parent, "move source parent")
+    source_index = entry.sibling_index
+    if source_parent.address == destination_parent.address:
+        children = list(source_parent.node.children)
+        if source_index >= len(children) or children[source_index] is not entry.node:
+            raise ValueError("transaction move source edge is stale")
+        del children[source_index]
+        if child_index > len(children):
+            raise ValueError("transaction move index is outside the destination vector")
+        children.insert(child_index, entry.node)
+        return _replace_exact(snapshot, source_parent, with_children(source_parent.node, children))
+
+    intermediate_root = _remove_exact(snapshot, entry)
+    intermediate = IndexedTreeSnapshot.build(
+        intermediate_root,
+        root_selector=snapshot.root_selector,
+    )
+    destination = _entry_for(
+        intermediate,
+        destination_parent.address,
+        "move destination parent",
+    )
+    return _insert_exact(intermediate, destination, child_index, entry.node)
+
+
 def _remove_exact(snapshot: IndexedTreeSnapshot, entry: SnapshotEntry) -> IRNode:
     if entry.parent is None:
         raise ValueError("transaction removal may not remove the root")
@@ -517,6 +645,19 @@ class TreeTransactionWorkspace:
                 entry,
                 edit.new_label,
             )
+        elif _is_move_edit(edit):
+            entry = _entry_for(self._before, edit.target, "move target")
+            destination_parent = _entry_for(
+                self._before,
+                edit.destination_parent,
+                "move destination parent",
+            )
+            self._current_root = _move_exact(
+                self._before,
+                entry,
+                destination_parent,
+                edit.child_index,
+            )
         elif type(edit) is RemoveTreeEdit:
             entry = _entry_for(self._before, edit.target, "remove target")
             self._current_root = _remove_exact(self._before, entry)
@@ -562,6 +703,18 @@ def _same_children_except(
     return after == expected
 
 
+def _same_node_sequence(
+    before: tuple[IRNode, ...],
+    after: tuple[IRNode, ...],
+) -> bool:
+    """Compare an ordered edge vector by immutable node identity."""
+
+    return len(before) == len(after) and all(
+        before_node is after_node
+        for before_node, after_node in zip(before, after, strict=True)
+    )
+
+
 def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[str, str], ...], ...]:
     """Return the conservative mechanical footprint for one typed edit.
 
@@ -588,6 +741,17 @@ def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[
             (tree_path_from_legal_address(parent),)
             if parent is not None
             else ((),)
+        )
+    if _is_move_edit(edit):
+        source_parent = edit.target.parent()
+        source_path = (
+            tree_path_from_legal_address(source_parent)
+            if source_parent is not None
+            else ()
+        )
+        return (
+            source_path,
+            tree_path_from_legal_address(edit.destination_parent),
         )
     if type(edit) is RemoveTreeEdit:
         parent = edit.target.parent()
@@ -703,6 +867,135 @@ def _check_edit_semantics(
             if index != old.sibling_index and before_child is not after_child:
                 reasons.append("relabel changes an unrelated sibling")
                 break
+    elif _is_move_edit(edit):
+        try:
+            old = _entry_for(before, edit.target, "move target")
+        except ValueError as exc:
+            return (str(exc),)
+        if old.parent is None:
+            reasons.append("root move is not a supported P4 primitive")
+            return tuple(reasons)
+        try:
+            source_parent = _entry_for(before, old.parent, "move source parent")
+            destination_parent = _entry_for(
+                before,
+                edit.destination_parent,
+                "move destination parent",
+            )
+            after_source_parent = _entry_for(
+                after,
+                source_parent.address,
+                "move source parent after",
+            )
+            after_destination_parent = _entry_for(
+                after,
+                destination_parent.address,
+                "move destination parent after",
+            )
+            destination_chain_before = _entry_chain(before, destination_parent)
+            destination_chain_after = _entry_chain(after, after_destination_parent)
+        except ValueError as exc:
+            return (str(exc),)
+        expected_destination = LegalAddress(
+            path=(
+                *edit.destination_parent.path,
+                (_kind_str(old.node.kind), old.node.label or ""),
+            ),
+            ordinals=edit.destination_parent.ordinals,
+            root=edit.target.root,
+            special=edit.target.special,
+        )
+        if edit.migration_event.from_address != edit.target:
+            reasons.append("move migration event source disagrees with target")
+        if edit.migration_event.to_address != expected_destination:
+            reasons.append("move migration event destination disagrees with target")
+        if source_parent.address == destination_parent.address:
+            reasons.append("same-parent move is not a supported P4 primitive")
+            return tuple(reasons)
+        source_children = source_parent.node.children
+        if old.sibling_index >= len(source_children) or source_children[old.sibling_index] is not old.node:
+            reasons.append("move source child edge disagrees with the candidate")
+
+        # If the destination is nested below the source parent, the destination
+        # ancestor is itself copy-on-write rebuilt.  Compare that one edge to
+        # the corresponding after-chain node rather than requiring the stale
+        # before ancestor identity.  Every other surviving source edge must be
+        # the exact immutable node from the before snapshot.
+        source_chain_index = next(
+            (
+                index
+                for index, chain_entry in enumerate(destination_chain_before)
+                if chain_entry.address == source_parent.address
+            ),
+            None,
+        )
+        destination_child_before: SnapshotEntry | None = None
+        destination_child_after: SnapshotEntry | None = None
+        if source_chain_index is not None:
+            if source_chain_index + 1 >= len(destination_chain_before):
+                reasons.append("move destination chain does not descend from source parent")
+            elif source_chain_index + 1 >= len(destination_chain_after):
+                reasons.append("move destination after-chain lost its source-parent edge")
+            else:
+                destination_child_before = destination_chain_before[source_chain_index + 1]
+                destination_child_after = destination_chain_after[source_chain_index + 1]
+                if destination_chain_after[source_chain_index].address != after_source_parent.address:
+                    reasons.append("move destination after-chain disagrees with source parent")
+
+        expected_source_children: list[IRNode] = []
+        for index, child in enumerate(source_children):
+            if index == old.sibling_index:
+                continue
+            if destination_child_before is not None and child is destination_child_before.node:
+                if destination_child_after is not None:
+                    expected_source_children.append(destination_child_after.node)
+            else:
+                expected_source_children.append(child)
+        if not _same_node_sequence(
+            tuple(expected_source_children),
+            after_source_parent.node.children,
+        ):
+            reasons.append("move source-parent child sequence disagrees with the candidate")
+        destination_children = destination_parent.node.children
+        if (
+            after_destination_parent.node.kind != destination_parent.node.kind
+            or after_destination_parent.node.label != destination_parent.node.label
+            or after_destination_parent.node.text != destination_parent.node.text
+            or after_destination_parent.node.attrs != destination_parent.node.attrs
+        ):
+            reasons.append("move changes destination-parent fields")
+        destination_key = (
+            _kind_str(old.node.kind),
+            normalized_label_key(old.node.label or ""),
+        )
+        if any(
+            (_kind_str(child.kind), normalized_label_key(child.label or ""))
+            == destination_key
+            for child in destination_children
+        ):
+            reasons.append("move destination reuses an occupied kind/label key")
+        if edit.child_index > len(destination_children):
+            reasons.append("move destination index is outside the parent vector")
+        else:
+            expected_destination_children = (
+                destination_children[: edit.child_index]
+                + (old.node,)
+                + destination_children[edit.child_index :]
+            )
+            if not _same_node_sequence(
+                expected_destination_children,
+                after_destination_parent.node.children,
+            ):
+                reasons.append(
+                    "move destination-parent child sequence disagrees with the candidate"
+                )
+        moved = after.lookup(expected_destination)
+        if moved.status != "unique":
+            reasons.append("move destination is not uniquely addressable after the edit")
+        elif moved.entry.node is not old.node:
+            reasons.append("move does not preserve moved subtree identity")
+        if after.lookup(edit.target).status != "missing":
+            reasons.append("move leaves the source address occupied")
     elif type(edit) is RemoveTreeEdit:
         try:
             old = _entry_for(before, edit.target, "remove target")
@@ -796,6 +1089,7 @@ __all__ = [
     "FrozenTreeResult",
     "InsertNoCollisionEdit",
     "InsertTreeEdit",
+    "MoveTreeEdit",
     "RelabelTreeEdit",
     "RemoveTreeEdit",
     "ReplaceNodeFieldsEdit",

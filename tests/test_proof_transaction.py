@@ -12,6 +12,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.proof_transaction import (
     InsertNoCollisionEdit,
     InsertTreeEdit,
+    MoveTreeEdit,
     RelabelTreeEdit,
     RemoveTreeEdit,
     ReplaceNodeFieldsEdit,
@@ -206,6 +207,130 @@ def test_relabel_constructor_rejects_cross_parent_event() -> None:
 
     with pytest.raises(ValueError, match="same-parent|target parent"):
         RelabelTreeEdit(target=target, new_label="10", migration_event=event)
+
+
+def test_move_workspace_preserves_subtree_and_requires_migration_event() -> None:
+    before_root = _root()
+    before = IndexedTreeSnapshot.build(before_root)
+    target = LegalAddress(path=(('section', '9'),))
+    destination_parent = LegalAddress(path=(('chapter', '1'),))
+    destination = LegalAddress(path=(('chapter', '1'), ('section', '9')))
+    event = MigrationEvent(
+        event_id="test:move:section-9-into-chapter-1",
+        kind="move",
+        from_address=target,
+        to_address=destination,
+        source_statute="synthetic",
+    )
+
+    moved_node = before.lookup(target).entry.node
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        MoveTreeEdit(
+            target=target,
+            destination_parent=destination_parent,
+            child_index=0,
+            migration_event=event,
+        )
+    )
+    frozen = workspace.freeze()
+    report = check_frozen_tree_transaction(frozen)
+
+    report.require_valid()
+    assert frozen.after_snapshot.lookup(target).status == "missing"
+    assert frozen.after_snapshot.lookup(destination).status == "unique"
+    assert frozen.after_snapshot.lookup(destination).entry.node is moved_node
+    assert [child.label for child in frozen.after_snapshot.root.children] == ["1"]
+    assert [
+        child.label
+        for child in frozen.after_snapshot.root.children[0].children
+    ] == ["9", "2", "2", "3"]
+    assert before_root.children[0].children[0] is frozen.after_snapshot.root.children[0].children[1]
+
+
+def test_move_checker_rejects_destination_collision() -> None:
+    before_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="9", text="occupied"),),
+            ),
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="moved"),
+        ),
+    )
+    before = IndexedTreeSnapshot.build(before_root)
+    target = LegalAddress(path=(('section', '9'),))
+    destination_parent = LegalAddress(path=(('chapter', '1'),))
+    destination = LegalAddress(path=(('chapter', '1'), ('section', '9')))
+    event = MigrationEvent(
+        event_id="test:move:collision",
+        kind="move",
+        from_address=target,
+        to_address=destination,
+        source_statute="synthetic",
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        MoveTreeEdit(
+            target=target,
+            destination_parent=destination_parent,
+            child_index=1,
+            migration_event=event,
+        )
+    )
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    assert not report.valid
+    assert any("occupied" in reason or "uniquely" in reason for reason in report.reasons)
+
+
+def test_move_constructor_rejects_descendant_destination() -> None:
+    target = LegalAddress(path=(('chapter', '1'),))
+    destination_parent = LegalAddress(
+        path=(('chapter', '1'), ('section', '2')),
+    )
+    destination = LegalAddress(
+        path=(('chapter', '1'), ('section', '2'), ('chapter', '1')),
+    )
+    event = MigrationEvent(
+        event_id="test:move:cycle",
+        kind="move",
+        from_address=target,
+        to_address=destination,
+        source_statute="synthetic",
+    )
+
+    with pytest.raises(ValueError, match="inside target"):
+        MoveTreeEdit(
+            target=target,
+            destination_parent=destination_parent,
+            child_index=0,
+            migration_event=event,
+        )
+
+
+def test_move_constructor_rejects_same_parent_reordering() -> None:
+    target = LegalAddress(path=(('chapter', '1'), ('section', '3')))
+    destination_parent = LegalAddress(path=(('chapter', '1'),))
+    destination = LegalAddress(path=(('chapter', '1'), ('section', '3')))
+    event = MigrationEvent(
+        event_id="test:move:reorder",
+        kind="move",
+        from_address=target,
+        to_address=destination,
+        source_statute="synthetic",
+    )
+
+    with pytest.raises(ValueError, match="same-parent"):
+        MoveTreeEdit(
+            target=target,
+            destination_parent=destination_parent,
+            child_index=0,
+            migration_event=event,
+        )
 
 
 def test_no_collision_insert_accepts_free_kind_label_key() -> None:
