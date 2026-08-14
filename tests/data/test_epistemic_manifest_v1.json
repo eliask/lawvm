@@ -15567,6 +15567,146 @@
       "proposition": "blocking rows cannot carry a non-blocking strict disposition without a named validation residual",
       "independence": "the validator result follows the shared diagnostic contract and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_observations_projection_returns_tuple",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the PhaseResult observation projection is checked for tuple ownership and role filtering",
+      "source_or_reviewer": "Python-audit L4 phase-result projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "observation findings remain an immutable typed projection rather than a mutable or position-dependent side channel",
+      "independence": "the result follows the PhaseResult contract and does not derive authority from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_observations_projection_preserves_order_after_merge",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "observation findings are merged from two PhaseResult values and their declared order is inspected",
+      "source_or_reviewer": "Python-audit L4 phase-result projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "finding merge preserves explicit source order without set or dict iteration deciding legal evidence order",
+      "independence": "the expected order follows the merge contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_violations_projection_returns_tuple",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the PhaseResult violation projection is checked for tuple ownership and violation-role filtering",
+      "source_or_reviewer": "Python-audit L4 phase-result projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "blocking violation findings remain an immutable typed projection at the phase waist",
+      "independence": "the result follows the PhaseResult contract and does not derive authority from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_violations_projection_preserves_order_after_merge",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "blocking violations are merged from two PhaseResult values and their source order is inspected",
+      "source_or_reviewer": "Python-audit L4 phase-result projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "violation merge preserves explicit order and does not collapse competing blocking evidence by collection accident",
+      "independence": "the expected order follows the merge contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_migration_events_preserve_order_after_merge",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "renumber and move MigrationEvent carriers are merged and their lineage order is inspected",
+      "source_or_reviewer": "Python-audit L4 timeline-side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "migration lineage remains an ordered typed side channel rather than being rekeyed or inferred from position",
+      "independence": "the expected event tuple follows the PhaseResult merge contract and does not use rendered or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_effect_lifecycle_side_channels_preserve_order_after_merge",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "source effects, relations, and lifecycle events from two phase results are merged",
+      "source_or_reviewer": "Python-audit L4 effect-lifecycle side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "effect graph side channels preserve typed order and remain separate from finding and legal-state projections",
+      "independence": "the expected tuples follow the effect graph merge contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_rejects_untyped_effect_side_channel_values",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "untyped strings are supplied to source-effect, relation, and lifecycle side channels",
+      "source_or_reviewer": "Python-audit L4 effect-lifecycle side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "effect graph side channels reject arbitrary values before they cross the typed phase waist",
+      "independence": "the typed rejection follows the PhaseResult contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_rejects_untyped_temporal_and_migration_side_channel_values",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "untyped values are supplied to temporal and migration event side channels",
+      "source_or_reviewer": "Python-audit L4 timeline-side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal and migration authority carriers reject arbitrary values before replay can consume them",
+      "independence": "the typed rejection follows the PhaseResult contract and does not use rendered or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_rejects_duplicate_effect_graph_ids",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "duplicate effect, relation, and lifecycle identifiers are supplied to the PhaseResult graph",
+      "source_or_reviewer": "Python-audit L4 effect-lifecycle side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "effect graph identity collisions fail loudly instead of being resolved by last-one-wins collection order",
+      "independence": "the duplicate-id diagnostics follow the graph contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_merge_dedupes_identical_effect_graph_ids",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "identical effect graph carriers are merged from two phase results",
+      "source_or_reviewer": "Python-audit L4 effect-lifecycle side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "identical effect identity is conserved once without inventing a second graph node",
+      "independence": "the deduplication follows the typed graph contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_merge_rejects_conflicting_effect_graph_ids",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "same effect identity with conflicting target addresses is merged",
+      "source_or_reviewer": "Python-audit L4 effect-lifecycle side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "conflicting effect identity remains an explicit error rather than being chosen by merge order",
+      "independence": "the conflict diagnostic follows the typed graph contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_builder_rejects_untyped_effect_side_channel_values",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "PhaseBuilder effect-side-channel methods are driven with untyped values through the production builder seam",
+      "source_or_reviewer": "Python-audit L4 builder guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production builder rejects untyped effect carriers rather than trusting caller-carried values",
+      "independence": "the guard is exercised through PhaseBuilder and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_builder_rejects_untyped_temporal_and_migration_side_channel_values",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "PhaseBuilder temporal and migration methods are driven with untyped values through the production builder seam",
+      "source_or_reviewer": "Python-audit L4 builder guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production builder enforces typed temporal and migration carriers before a phase result is emitted",
+      "independence": "the guard is exercised through PhaseBuilder and does not use rendered or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_phase_result_helpers.py::test_phase_result_summary_accessors_project_derived_kinds",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "migration and temporal side channels are projected through the PhaseResult summary accessors",
+      "source_or_reviewer": "Python-audit L4 timeline-side-channel review inspected by complexity-reduction/test-evidence",
+      "proposition": "summary views derive from owned typed events and preserve activation/source accounting without rescanning raw text",
+      "independence": "the counts and kind tuples follow the PhaseResult event contract and do not use oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
