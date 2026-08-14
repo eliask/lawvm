@@ -13183,6 +13183,168 @@
       "proposition": "the closed corrigendum surface vocabulary retains upstream, retry, source-defect, and oracle-override lanes",
       "independence": "registry membership is checked directly and does not authorize source mutation or rely on an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_strict_report_evidence_projector_empty_payload",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "an empty strict-report payload is projected through the typed evidence surface",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an empty strict report retains its report kind and explicitly states that it makes no replay claim",
+      "independence": "the expected projection fields follow the evidence-plane contract and do not derive legal state from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_agreement_residual_projector_editorial_witness_confirmed",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an editorial-witness confirmation row is projected into the typed agreement-residual surface",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a confirmed editorial witness remains an agreeing agreement residual with its family and slot identity preserved",
+      "independence": "expected row fields follow the named projector contract and do not use oracle overlap or replay output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_strict_report_proof_projector_emits_four_candidate_sets",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "static_implementation_pin"
+      ],
+      "basis": "a minimal strict-report payload drives the candidate-set proof projector",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the strict-report proof surface emits all four registered candidate-set kinds without dropping a proof lane",
+      "independence": "the expected cardinality and registered kind follow the projector contract directly and do not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_sparse_slot_certificate_projector_binding_row",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a sparse-slot finding is projected into one candidate-set coverage row",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the sparse-slot projector preserves its rule id and marks incomplete candidate coverage as partial",
+      "independence": "expected row fields follow the typed proof-surface contract and do not use replay or oracle output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_uncovered_recovery_pipeline_registry_observation",
+      "phase": "elaboration",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "every uncovered-body recovery pipeline stage is checked against the canonical elaboration registry",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the recovery pipeline exposes only registered elaboration rule ids",
+      "independence": "registry membership is checked directly and does not authorize a recovery operation or depend on an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_elaboration_registry_stage_observation_is_registered",
+      "phase": "elaboration",
+      "categories": [
+        "production_path_liveness",
+        "public_contract"
+      ],
+      "basis": "the elaboration stage observation emitter is driven with a registered recovery rule",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the emitter records a registered ELAB.REGISTRY_STAGE finding with the supplied rule and source identity",
+      "independence": "this is a production-path observation witness; it does not claim legal-state mutation or oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_build_merge_invariant_findings_emits_observation",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic merge invariant violation is converted into a nonblocking typed finding",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "merge invariant evidence is emitted as an observation and cannot silently become an apply blocker",
+      "independence": "expected finding role and blocking polarity follow the merge-evidence contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_invariant_surface_matrix_declares_product_surfaces",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the invariant surface matrix is inspected for its registered replay and materialized product surfaces",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the surface matrix retains both replay-fold and materialized-tree identities and their warning profile",
+      "independence": "surface declarations are checked directly and do not authorize replay or derive meaning from rendered output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_invariant_surface_matrix_projects_all_warning_families",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the invariant warning projection is driven across every registered replay-fold warning family",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "warning-family projection reaches the supplied findings channel without dropping a registered family",
+      "independence": "this is a production-path liveness witness for evidence emission, not a legal-state or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_evidence_projector_dedups_meta_rows",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the evidence meta-row projector receives the same keyed row twice",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "evidence projection deduplicates repeated rows by the declared key without deleting distinct evidence",
+      "independence": "expected row cardinality follows the explicit projector contract and does not depend on replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_project_evidence_unified_pass_projects_meta_findings_and_proof_rows",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "one typed finding, one deduplicated meta projection, and one proof row pass through the unified evidence projector",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the unified evidence pass accounts for finding, metadata, and proof-row channels together without collapsing them into legal-state authority",
+      "independence": "expected counts and keys follow the projection request contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_audit_warnings_channel_spec",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "the audit warnings channel and its redaction normalizer are exercised on a statute/section message",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "warnings retain their named channel and normalize statute and section identifiers without exposing raw identifiers in the redacted message",
+      "independence": "the expected wire contract is checked directly and does not derive legal meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_export_multi_projection_tail_writes_jsonl",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the multi-table persistence tail writes two typed projection tables through its JSONL path",
+      "source_or_reviewer": "E1 FI evidence-projection slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "each requested projection table is accounted with one JSONL artifact and an exact row count",
+      "independence": "expected files and counts follow the persistence projection contract and do not become a source of legal-state truth",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
