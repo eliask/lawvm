@@ -181,8 +181,10 @@ def test_pack_projects_typed_source_occurrence_without_raw_rescan() -> None:
     assert detail["source_artifact_id"] == "PLAW-99-2.xml"
     assert detail["source_span"] == "PLAW-99-2.xml#byte:12:47"
     assert detail["source_span_status"] == "proved"
-    assert detail["source_occurrences"][0]["byte_span"] == (12, 47)
-    assert detail["source_occurrences"][0]["operation_ids"] == (row.op_id,)
+    # The evidence-row wire projection is JSON-shaped (tuples become lists),
+    # while the typed occurrence carrier remains tuple-valued in memory.
+    assert tuple(detail["source_occurrences"][0]["byte_span"]) == (12, 47)
+    assert tuple(detail["source_occurrences"][0]["operation_ids"]) == (row.op_id,)
     assert detail["normalized_surface"] == (
         "Section 10 is amended by striking and inserting"
     )
