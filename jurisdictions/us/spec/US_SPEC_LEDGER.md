@@ -23,7 +23,7 @@ no uncataloged blind spots). Read-only; never authorizes replay.
   hypotheses for that section; a residual row contradicts them with a side-of-the-gap
   disposition. Refusals fire but never contradict — they are the coverage frontier.
 
-Corpus: `us/bench/us_bench_corpus.csv` (13 windows evaluated, 0 skipped here; 2 marked
+Corpus: `jurisdictions/us/bench/us_bench_corpus.csv` (13 windows evaluated, 0 skipped here; 2 marked
 empty-delta upstream). Numbers below are a snapshot — they move as lowering improves.
 
 ## Ranked rules (contradicted desc, then divergences)

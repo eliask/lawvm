@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Largely-current, some stale refs. Descriptive (living orientation map). Already self-flags §1/§4 as pre-johtolause-refactor (correct: peg3.py + grafter.py are gone). Additional uncaught drift: §5 cites dead COMPILER_WARNING_AND_INVARIANT_FRONTIER.md (now COMPILER_OBSERVATION_STREAM.md); §6 tree says 'uk/' but the dir is 'uk_legislation/'.
+> **Status (2026-06-22):** Largely-current, some stale refs. Descriptive (living orientation map). Already self-flags §1/§4 as pre-johtolause-refactor (correct: peg3.py + grafter.py are gone). Additional uncaught drift: §5 cites dead COMPILER_WARNING_AND_INVARIANT_FRONTIER.md (now COMPILER_OBSERVATION_STREAM.md); §6 tree says 'uk/' but the frontend package is 'uk_legislation/'. Tracked source-system support surfaces now live under `jurisdictions/<code>/`; this map describes code packages separately from those assets.
 
 # LawVM Stack Map
 
@@ -140,8 +140,11 @@ core/           — shared IR, tree_ops, timeline, compile
 finland/        — FI-specific parser (johtolause/), compile/apply, scope, constraints
 estonia/        — EE pipeline (fetch, parse, compile, replay)
 uk_legislation/ — UK pipeline (parse, amendment replay)
-norway/, sweden/, eu/  — early-stage pipelines
+norway/, sweden/, eu/  — early-stage pipelines (under `src/lawvm/`)
 tools/          — CLI commands, evidence, rendering
+
+jurisdictions/<code>/ — tracked source-system manifests, schemas, bench inputs,
+                        and bounded evidence fixtures (not Python packages)
 ```
 
 Each jurisdiction has its own parser and compile/apply stages. Core provides IRNode,

@@ -38,7 +38,7 @@ Locator namespaces
   This release-point namespace is documented for a future oracle only:
   ``uscode.house.gov`` (OLRC) is geo-blocked, and the USLM-USC release points are
   OLRC-only. See ``reserved_usc_release_point_locator`` below and
-  ``us/spec/SOURCE_STRATEGY.md``.
+  ``jurisdictions/us/spec/SOURCE_STRATEGY.md``.
 
 Content identity is the SHA-256 of the stored bytes (see :func:`content_digest`).
 """

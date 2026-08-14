@@ -12,7 +12,7 @@
       "label": "U.S. Code Title 7 XML at release point 119-18",
       "official_host": "uscode.house.gov",
       "reference_url": "https://uscode.house.gov/download/releasepoints/us/pl/119/18/usc-rp@119-18.htm",
-      "intended_artifact": "us/data/raw/uscode/title7/xml_usc07@119-18.zip"
+      "intended_artifact": "jurisdictions/us/data/raw/uscode/title7/xml_usc07@119-18.zip"
     },
     {
       "id": "classification_tables_index",
@@ -20,7 +20,7 @@
       "label": "OLRC classification tables index",
       "official_host": "uscode.house.gov",
       "reference_url": "https://uscode.house.gov/classification/tables.shtml",
-      "intended_artifact": "us/data/raw/classification/tables_index.html"
+      "intended_artifact": "jurisdictions/us/data/raw/classification/tables_index.html"
     },
     {
       "id": "govinfo_comps_10294",
@@ -28,7 +28,7 @@
       "label": "Research Facilities Act statute compilation",
       "official_host": "govinfo.gov",
       "reference_url": "https://www.govinfo.gov/app/details/COMPS-10294",
-      "intended_artifact": "us/data/raw/comps/COMPS-10294"
+      "intended_artifact": "jurisdictions/us/data/raw/comps/COMPS-10294"
     }
   ]
 }

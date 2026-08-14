@@ -25,7 +25,7 @@ the oracle side). Those are reported as distinct typed partitions.
 Runnable without the global CLI::
 
     python -m lawvm.us_federal.bench
-    python -m lawvm.us_federal.bench --corpus us/bench/us_bench_corpus.csv --json
+    python -m lawvm.us_federal.bench --corpus jurisdictions/us/bench/us_bench_corpus.csv --json
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ from lawvm.us_federal.sources import (
 from lawvm.us_federal.usc_witness import extract_title_witnesses
 
 # Default committed corpus (relative to the repo root).
-DEFAULT_CORPUS_PATH = Path("us/bench/us_bench_corpus.csv")
+DEFAULT_CORPUS_PATH = Path("jurisdictions/us/bench/us_bench_corpus.csv")
 
 # Lazy-loaded classification index (PL§→USC§ mapping from OLRC tables via Wayback).
 # Set LAWVM_US_CLASSIFICATION_INDEX env var to the path of the serialized JSON index.

@@ -24,7 +24,7 @@ also `python scripts/us_bench.py`. Requires the canonical `us_federal.farchive`
 
 ## Bench corpus
 
-`us/bench/us_bench_corpus.csv` — adjacent USC-edition windows. The window's
+`jurisdictions/us/bench/us_bench_corpus.csv` — adjacent USC-edition windows. The window's
 amending laws are NOT stored in the corpus; they are **derived at run time** from
 the witness delta (public laws whose `source-credit` first appears in the after
 edition), so the corpus cannot drift from the editions. Empty-delta windows are

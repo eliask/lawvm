@@ -21,7 +21,7 @@ real replay window with an oracle to diff, and a commensurable same-dimension to
 surface — so US is anchor-gatable, and this module builds that gate.
 
     THE REPLAY WINDOW (dated, content-pinned, offline). The US bench corpus
-    (``us/bench/us_bench_corpus.csv``) enumerates, per USC title, adjacent-edition
+    (``jurisdictions/us/bench/us_bench_corpus.csv``) enumerates, per USC title, adjacent-edition
     windows ``(title, before_year, after_year)`` — a genuine dated point-in-time
     chain of OLRC-published US Code annual editions (2006 … 2024). For each window,
     :func:`us_federal.bench.evaluate_window` derives the window's Public Laws from the
@@ -384,7 +384,7 @@ REAL_ANCHOR_US_JURISDICTION = "us_federal"
 
 # The frozen, content-pinned US adjacent-edition window corpus (sorted, explicit —
 # membership is part of the frozen input). Each is a real
-# ``title{N}:{before}->{after}`` window from ``us/bench/us_bench_corpus.csv`` whose
+# ``title{N}:{before}->{after}`` window from ``jurisdictions/us/bench/us_bench_corpus.csv`` whose
 # offline dry-run replay materializes every oracle-changed section it lowers in
 # agreement, with ZERO ``lawvm_wrong`` (no billable replay bug), annotated with the
 # non-billable disposition families it contributes at freeze time so the coverage is

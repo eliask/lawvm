@@ -1971,7 +1971,7 @@ def build_acquisition_manifest(
 
     sources = []
     for act_id, info in sorted(acts_seen.items()):
-        rel_path = f"uk/data/raw/affecting_acts/{act_id.replace('/', '_')}/data.xml"
+        rel_path = f"jurisdictions/uk/data/raw/affecting_acts/{act_id.replace('/', '_')}/data.xml"
         dest = repo_root / rel_path
         url = f"{_LEG_BASE}/{act_id}/data.xml"
         sources.append(

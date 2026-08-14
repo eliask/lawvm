@@ -42,7 +42,7 @@ def parse_metadata_effects(xml_path: str) -> list[dict[str, object]]:
 
 if __name__ == "__main__":
     repo_root = Path(__file__).resolve().parents[1]
-    path = sys.argv[1] if len(sys.argv) > 1 else str(repo_root / "uk/data/raw/ukpga/1998/29/current/data.xml")
+    path = sys.argv[1] if len(sys.argv) > 1 else str(repo_root / "jurisdictions/uk/data/raw/ukpga/1998/29/current/data.xml")
     effects = parse_metadata_effects(path)
 
     # Filter for 2018/12 (the candidate repeal)

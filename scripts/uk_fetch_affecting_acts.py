@@ -17,7 +17,7 @@ def main():
     statute_id = sys.argv[1]
     dry_run = "--dry-run" in sys.argv
     repo_root = REPO_ROOT
-    raw_dir = repo_root / 'uk/data/raw/effects/affected'
+    raw_dir = repo_root / 'jurisdictions/uk/data/raw/effects/affected'
 
     if not (raw_dir / statute_id).exists():
         print(f"Error: No effects data found at {raw_dir / statute_id}")

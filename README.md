@@ -223,6 +223,10 @@ proved.
 - [notes/](notes/) — tracked architecture and semantic specifications.
 - [docs/](docs/) — public setup, jurisdiction, benchmark, history, and security
   documentation.
+- [jurisdictions/](jurisdictions/) — tracked source-system manifests, API
+  descriptions, bench inputs, and bounded jurisdiction evidence fixtures.
+- [data/](data/) — committed corpus indexes/evidence and the local archive
+  boundary for large source material.
 - [jurisdiction_starter/](jurisdiction_starter/) — fail-closed skeleton for a
   new frontend.
 

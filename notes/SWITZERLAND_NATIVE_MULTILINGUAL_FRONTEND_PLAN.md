@@ -366,7 +366,7 @@ still non-complete and therefore zero source-complete transition bundles; a
 deliberately targeted OC/CC cohort is now banked as one source-complete
 transition: `data/switzerland/epochs/20260812-oc-2025-178-cohort-final/manifests/`
 contains the exact bundle pinned by
-`switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json` (21
+`jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json` (21
 impact witnesses, six unique OC XML/rendered publication witnesses, and
 before/after classified XML in all three required languages).  This closes
 the acquisition/source-completeness witness for the first slice, not the
@@ -1463,7 +1463,7 @@ data/switzerland/
   epochs/<epoch>/                  # proposed versioned derived manifests
   evidence/                        # rebuildable projections
 
-switzerland/fixtures/
+jurisdictions/switzerland/fixtures/
   <fixture-manifest>.json           # tracked locators/hashes/status expectations
 ```
 

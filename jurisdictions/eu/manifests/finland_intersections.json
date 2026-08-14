@@ -12,19 +12,19 @@
       "artifacts": [
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/XML/?uri=CELEX:32023L0977",
-          "path": "eu/data/raw/celex/32023L0977/notice_en.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32023L0977/notice_en.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/XML/?uri=CELEX:32023L0977",
-          "path": "eu/data/raw/celex/32023L0977/notice_fi.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32023L0977/notice_fi.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32023L0977",
-          "path": "eu/data/raw/celex/32023L0977/text_en.html"
+          "path": "jurisdictions/eu/data/raw/celex/32023L0977/text_en.html"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/HTML/?uri=CELEX:32023L0977",
-          "path": "eu/data/raw/celex/32023L0977/text_fi.html"
+          "path": "jurisdictions/eu/data/raw/celex/32023L0977/text_fi.html"
         }
       ]
     },
@@ -35,19 +35,19 @@
       "artifacts": [
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/XML/?uri=CELEX:32016R0679",
-          "path": "eu/data/raw/celex/32016R0679/notice_en.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32016R0679/notice_en.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/XML/?uri=CELEX:32016R0679",
-          "path": "eu/data/raw/celex/32016R0679/notice_fi.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32016R0679/notice_fi.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R0679",
-          "path": "eu/data/raw/celex/32016R0679/text_en.html"
+          "path": "jurisdictions/eu/data/raw/celex/32016R0679/text_en.html"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/HTML/?uri=CELEX:32016R0679",
-          "path": "eu/data/raw/celex/32016R0679/text_fi.html"
+          "path": "jurisdictions/eu/data/raw/celex/32016R0679/text_fi.html"
         }
       ]
     },
@@ -58,19 +58,19 @@
       "artifacts": [
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/XML/?uri=CELEX:32016L0680",
-          "path": "eu/data/raw/celex/32016L0680/notice_en.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32016L0680/notice_en.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/XML/?uri=CELEX:32016L0680",
-          "path": "eu/data/raw/celex/32016L0680/notice_fi.xml"
+          "path": "jurisdictions/eu/data/raw/celex/32016L0680/notice_fi.xml"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016L0680",
-          "path": "eu/data/raw/celex/32016L0680/text_en.html"
+          "path": "jurisdictions/eu/data/raw/celex/32016L0680/text_en.html"
         },
         {
           "url": "https://eur-lex.europa.eu/legal-content/FI/TXT/HTML/?uri=CELEX:32016L0680",
-          "path": "eu/data/raw/celex/32016L0680/text_fi.html"
+          "path": "jurisdictions/eu/data/raw/celex/32016L0680/text_fi.html"
         }
       ]
     },
@@ -81,7 +81,7 @@
       "artifacts": [
         {
           "url": "https://eur-lex.europa.eu/content/tools/Retrieval_machine-readable_formats.pdf",
-          "path": "eu/data/raw/guides/eurlex_retrieval_machine_readable_formats.pdf"
+          "path": "jurisdictions/eu/data/raw/guides/eurlex_retrieval_machine_readable_formats.pdf"
         }
       ]
     }

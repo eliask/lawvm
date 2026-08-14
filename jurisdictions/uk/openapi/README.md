@@ -15,4 +15,4 @@ Use the bootstrap command below to normalize them:
 uv run --project . lawvm-uk-bootstrap normalize-openapi
 ```
 
-Normalized outputs are written to `uk/openapi/normalized/`.
+Normalized outputs are written to `jurisdictions/uk/openapi/normalized/`.

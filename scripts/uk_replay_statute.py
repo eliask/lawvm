@@ -33,7 +33,7 @@ def main():
     repo_root = REPO_ROOT
 
     # 1. Load Base IR (Enacted)
-    base_xml = repo_root / f"uk/data/raw/{statute_id}/enacted/data.xml"
+    base_xml = repo_root / f"jurisdictions/uk/data/raw/{statute_id}/enacted/data.xml"
     if not base_xml.exists():
         print(f"Error: Base XML not found at {base_xml}")
         sys.exit(1)
@@ -58,7 +58,7 @@ def main():
                 print(f"Error fetching PIT Oracle: {e}")
                 sys.exit(1)
     else:
-        current_xml = repo_root / f"uk/data/raw/{statute_id}/current/data.xml"
+        current_xml = repo_root / f"jurisdictions/uk/data/raw/{statute_id}/current/data.xml"
 
     eid_map = {}
     text_map = {}
@@ -116,7 +116,7 @@ def main():
     # Final check: does it match oracle?
     # (current_xml is already set appropriately above)
     if not pit_date and not args.enacted_only:
-        current_xml = repo_root / f"uk/data/raw/{statute_id}/current/data.xml"
+        current_xml = repo_root / f"jurisdictions/uk/data/raw/{statute_id}/current/data.xml"
 
     if current_xml.exists():
         current_ir = parse_uk_statute_ir(current_xml, statute_id, pit_date=pit_date)

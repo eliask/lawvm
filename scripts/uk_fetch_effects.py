@@ -19,7 +19,7 @@ def main():
 
     statute_id = sys.argv[1]
     repo_root = REPO_ROOT
-    dest_dir = repo_root / f"uk/data/raw/effects/affected/{statute_id}"
+    dest_dir = repo_root / f"jurisdictions/uk/data/raw/effects/affected/{statute_id}"
 
     print(f"--- Fetching Effects Feed: {statute_id} ---")
     try:

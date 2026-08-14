@@ -23,7 +23,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/asc/2025/3/data.xml",
-          "path": "uk/data/raw/affecting_acts/asc_2025_3/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/asc_2025_3/data.xml"
         }
       ],
       "already_fetched": false
@@ -48,7 +48,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/northernirelandact/2015/9/data.xml",
-          "path": "uk/data/raw/affecting_acts/northernirelandact_2015_9/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/northernirelandact_2015_9/data.xml"
         }
       ],
       "already_fetched": false
@@ -73,7 +73,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1994/19/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_1994_19/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_1994_19/data.xml"
         }
       ],
       "already_fetched": false
@@ -98,7 +98,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1995/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_1995_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_1995_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -123,7 +123,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2002/26/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2002_26/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2002_26/data.xml"
         }
       ],
       "already_fetched": false
@@ -148,7 +148,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2003/1/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2003_1/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2003_1/data.xml"
         }
       ],
       "already_fetched": false
@@ -184,7 +184,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2003/44/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2003_44/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2003_44/data.xml"
         }
       ],
       "already_fetched": false
@@ -209,7 +209,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2004/33/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2004_33/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2004_33/data.xml"
         }
       ],
       "already_fetched": false
@@ -245,7 +245,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2005/11/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2005_11/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2005_11/data.xml"
         }
       ],
       "already_fetched": false
@@ -281,7 +281,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2005/4/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2005_4/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2005_4/data.xml"
         }
       ],
       "already_fetched": false
@@ -306,7 +306,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/13/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_13/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_13/data.xml"
         }
       ],
       "already_fetched": false
@@ -331,7 +331,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/32/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_32/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_32/data.xml"
         }
       ],
       "already_fetched": false
@@ -356,7 +356,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/50/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_50/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_50/data.xml"
         }
       ],
       "already_fetched": false
@@ -425,7 +425,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/51/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_51/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_51/data.xml"
         }
       ],
       "already_fetched": false
@@ -450,7 +450,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/21/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_21/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_21/data.xml"
         }
       ],
       "already_fetched": false
@@ -475,7 +475,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/28/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_28/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_28/data.xml"
         }
       ],
       "already_fetched": false
@@ -500,7 +500,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/30/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_30/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_30/data.xml"
         }
       ],
       "already_fetched": false
@@ -525,7 +525,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2008/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2008_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2008_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -572,7 +572,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2008/7/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2008_7/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2008_7/data.xml"
         }
       ],
       "already_fetched": false
@@ -630,7 +630,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/13/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_13/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_13/data.xml"
         }
       ],
       "already_fetched": false
@@ -655,7 +655,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/25/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_25/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_25/data.xml"
         }
       ],
       "already_fetched": false
@@ -680,7 +680,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/4/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_4/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_4/data.xml"
         }
       ],
       "already_fetched": false
@@ -705,7 +705,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2013/22/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2013_22/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2013_22/data.xml"
         }
       ],
       "already_fetched": false
@@ -741,7 +741,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2013/24/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2013_24/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2013_24/data.xml"
         }
       ],
       "already_fetched": false
@@ -777,7 +777,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2015/7/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2015_7/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2015_7/data.xml"
         }
       ],
       "already_fetched": false
@@ -923,7 +923,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2018_16/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2018_16/data.xml"
         }
       ],
       "already_fetched": false
@@ -1025,7 +1025,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/1/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_1/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_1/data.xml"
         }
       ],
       "already_fetched": false
@@ -1061,7 +1061,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -1086,7 +1086,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/2/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_2/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_2/data.xml"
         }
       ],
       "already_fetched": false
@@ -1122,7 +1122,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/22/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_22/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_22/data.xml"
         }
       ],
       "already_fetched": false
@@ -1147,7 +1147,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2022/35/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2022_35/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2022_35/data.xml"
         }
       ],
       "already_fetched": false
@@ -1293,7 +1293,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2023/28/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2023_28/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2023_28/data.xml"
         }
       ],
       "already_fetched": false
@@ -1318,7 +1318,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2002/3135/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2002_3135/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2002_3135/data.xml"
         }
       ],
       "already_fetched": false
@@ -1343,7 +1343,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2004/1771/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2004_1771/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2004_1771/data.xml"
         }
       ],
       "already_fetched": false
@@ -1368,7 +1368,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2010/844/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2010_844/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2010_844/data.xml"
         }
       ],
       "already_fetched": false
@@ -1426,7 +1426,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2013/602/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2013_602/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2013_602/data.xml"
         }
       ],
       "already_fetched": false
@@ -1451,7 +1451,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2015/700/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2015_700/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2015_700/data.xml"
         }
       ],
       "already_fetched": false
@@ -1476,7 +1476,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2018/838/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2018_838/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2018_838/data.xml"
         }
       ],
       "already_fetched": false
@@ -1501,7 +1501,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2019/1458/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2019_1458/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2019_1458/data.xml"
         }
       ],
       "already_fetched": false
@@ -1537,7 +1537,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2019/628/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2019_628/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2019_628/data.xml"
         }
       ],
       "already_fetched": false
@@ -1661,7 +1661,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2020/1447/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2020_1447/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2020_1447/data.xml"
         }
       ],
       "already_fetched": false
@@ -1719,7 +1719,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2020/463/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2020_463/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2020_463/data.xml"
         }
       ],
       "already_fetched": false
@@ -1766,7 +1766,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/welshstatutoryinstrument/2019/1333/data.xml",
-          "path": "uk/data/raw/affecting_acts/welshstatutoryinstrument_2019_1333/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/welshstatutoryinstrument_2019_1333/data.xml"
         }
       ],
       "already_fetched": false
@@ -1793,7 +1793,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/asc/2025/3/data.xml",
-          "path": "uk/data/raw/affecting_acts/asc_2025_3/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/asc_2025_3/data.xml"
         }
       ],
       "already_fetched": false
@@ -1818,7 +1818,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/northernirelandact/2015/9/data.xml",
-          "path": "uk/data/raw/affecting_acts/northernirelandact_2015_9/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/northernirelandact_2015_9/data.xml"
         }
       ],
       "already_fetched": false
@@ -1843,7 +1843,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1994/19/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_1994_19/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_1994_19/data.xml"
         }
       ],
       "already_fetched": false
@@ -1868,7 +1868,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1995/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_1995_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_1995_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -1893,7 +1893,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2002/26/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2002_26/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2002_26/data.xml"
         }
       ],
       "already_fetched": false
@@ -1918,7 +1918,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2003/1/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2003_1/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2003_1/data.xml"
         }
       ],
       "already_fetched": false
@@ -1954,7 +1954,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2003/44/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2003_44/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2003_44/data.xml"
         }
       ],
       "already_fetched": false
@@ -1979,7 +1979,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2004/33/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2004_33/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2004_33/data.xml"
         }
       ],
       "already_fetched": false
@@ -2015,7 +2015,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2005/11/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2005_11/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2005_11/data.xml"
         }
       ],
       "already_fetched": false
@@ -2051,7 +2051,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2005/4/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2005_4/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2005_4/data.xml"
         }
       ],
       "already_fetched": false
@@ -2076,7 +2076,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/13/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_13/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_13/data.xml"
         }
       ],
       "already_fetched": false
@@ -2101,7 +2101,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/32/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_32/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_32/data.xml"
         }
       ],
       "already_fetched": false
@@ -2126,7 +2126,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/50/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_50/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_50/data.xml"
         }
       ],
       "already_fetched": false
@@ -2195,7 +2195,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2006/51/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2006_51/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2006_51/data.xml"
         }
       ],
       "already_fetched": false
@@ -2220,7 +2220,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/21/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_21/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_21/data.xml"
         }
       ],
       "already_fetched": false
@@ -2245,7 +2245,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/28/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_28/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_28/data.xml"
         }
       ],
       "already_fetched": false
@@ -2270,7 +2270,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2007/30/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2007_30/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2007_30/data.xml"
         }
       ],
       "already_fetched": false
@@ -2295,7 +2295,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2008/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2008_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2008_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -2342,7 +2342,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2008/7/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2008_7/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2008_7/data.xml"
         }
       ],
       "already_fetched": false
@@ -2400,7 +2400,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/13/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_13/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_13/data.xml"
         }
       ],
       "already_fetched": false
@@ -2425,7 +2425,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/25/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_25/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_25/data.xml"
         }
       ],
       "already_fetched": false
@@ -2450,7 +2450,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2011/4/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2011_4/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2011_4/data.xml"
         }
       ],
       "already_fetched": false
@@ -2475,7 +2475,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2013/22/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2013_22/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2013_22/data.xml"
         }
       ],
       "already_fetched": false
@@ -2511,7 +2511,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2013/24/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2013_24/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2013_24/data.xml"
         }
       ],
       "already_fetched": false
@@ -2547,7 +2547,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2015/7/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2015_7/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2015_7/data.xml"
         }
       ],
       "already_fetched": false
@@ -2693,7 +2693,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2018_16/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2018_16/data.xml"
         }
       ],
       "already_fetched": false
@@ -2795,7 +2795,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/1/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_1/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_1/data.xml"
         }
       ],
       "already_fetched": false
@@ -2831,7 +2831,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/17/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_17/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_17/data.xml"
         }
       ],
       "already_fetched": false
@@ -2856,7 +2856,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/2/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_2/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_2/data.xml"
         }
       ],
       "already_fetched": false
@@ -2892,7 +2892,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2020/22/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2020_22/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2020_22/data.xml"
         }
       ],
       "already_fetched": false
@@ -2917,7 +2917,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2022/35/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2022_35/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2022_35/data.xml"
         }
       ],
       "already_fetched": false
@@ -3063,7 +3063,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2023/28/data.xml",
-          "path": "uk/data/raw/affecting_acts/ukpga_2023_28/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/ukpga_2023_28/data.xml"
         }
       ],
       "already_fetched": false
@@ -3088,7 +3088,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2002/3135/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2002_3135/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2002_3135/data.xml"
         }
       ],
       "already_fetched": false
@@ -3113,7 +3113,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2004/1771/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2004_1771/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2004_1771/data.xml"
         }
       ],
       "already_fetched": false
@@ -3138,7 +3138,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2010/844/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2010_844/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2010_844/data.xml"
         }
       ],
       "already_fetched": false
@@ -3196,7 +3196,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2013/602/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2013_602/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2013_602/data.xml"
         }
       ],
       "already_fetched": false
@@ -3221,7 +3221,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2015/700/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2015_700/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2015_700/data.xml"
         }
       ],
       "already_fetched": false
@@ -3246,7 +3246,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2018/838/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2018_838/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2018_838/data.xml"
         }
       ],
       "already_fetched": false
@@ -3271,7 +3271,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2019/1458/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2019_1458/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2019_1458/data.xml"
         }
       ],
       "already_fetched": false
@@ -3307,7 +3307,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2019/628/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2019_628/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2019_628/data.xml"
         }
       ],
       "already_fetched": false
@@ -3431,7 +3431,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2020/1447/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2020_1447/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2020_1447/data.xml"
         }
       ],
       "already_fetched": false
@@ -3489,7 +3489,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/uksi/2020/463/data.xml",
-          "path": "uk/data/raw/affecting_acts/uksi_2020_463/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/uksi_2020_463/data.xml"
         }
       ],
       "already_fetched": false
@@ -3536,7 +3536,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/welshstatutoryinstrument/2019/1333/data.xml",
-          "path": "uk/data/raw/affecting_acts/welshstatutoryinstrument_2019_1333/data.xml"
+          "path": "jurisdictions/uk/data/raw/affecting_acts/welshstatutoryinstrument_2019_1333/data.xml"
         }
       ],
       "already_fetched": false

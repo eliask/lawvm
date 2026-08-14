@@ -2601,6 +2601,14 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/estonia/", ("estonia",)),
     ("src/lawvm/eu/", ("eu",)),
     ("tests/eu/fixtures/", ("eu",)),
+    # Tracked source-system support surfaces sit under ``jurisdictions/``;
+    # manifests and API/bench inputs must exercise the same bounded frontend
+    # shard as the code that consumes them.
+    ("jurisdictions/eu/manifests/", ("eu",)),
+    ("jurisdictions/uk/manifests/", ("uk",)),
+    ("jurisdictions/uk/openapi/", ("uk",)),
+    ("jurisdictions/us/bench/", ("us_federal",)),
+    ("jurisdictions/us/manifests/", ("us_federal",)),
     # FI conformance fixtures are test-support inputs owned by the same bounded
     # source/extraction shard as the tests that consume them.  Keep this prefix
     # explicit so an affected run cannot silently ignore fixture-only changes.
@@ -2631,7 +2639,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/norway/", ("norway",)),
     ("src/lawvm/open_law/", ("starter",)),
     ("src/lawvm/switzerland/", ("starter",)),
-    ("switzerland/fixtures/", ("starter",)),
+    ("jurisdictions/switzerland/fixtures/", ("starter",)),
     ("src/lawvm/sweden/", ("sweden",)),
     ("src/lawvm/uk_legislation/", ("uk",)),
     ("src/lawvm/us_federal/", ("us_federal",)),
@@ -3333,7 +3341,12 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/cross_jurisdiction_parity.py": ("core_tree_apply",),
 }
 GLOBAL_CHANGE_PATHS = frozenset({"pyproject.toml", "uv.lock"})
-DOCUMENTATION_PREFIXES = ("docs/", "notes/", "us/spec/", "switzerland/spec/")
+DOCUMENTATION_PREFIXES = (
+    "docs/",
+    "notes/",
+    "jurisdictions/us/spec/",
+    "jurisdictions/switzerland/spec/",
+)
 # Process-isolated subprojects (own pyproject + heavy deps main CI never
 # installs; e.g. subprojects/nemotron_parse). Their tests run in their own
 # env (`uv run --project subprojects/<name> pytest`), so a change there has
@@ -3346,6 +3359,11 @@ TOP_LEVEL_DOCUMENTATION_PATHS = frozenset({
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
+    "jurisdictions/README.md",
+    "jurisdictions/eu/README.md",
+    "jurisdictions/uk/README.md",
+    "jurisdictions/us/README.md",
+    "jurisdictions/uk/openapi/README.md",
     "RELEASE_V0_1.md",
     "ROADMAP.md",
     "ROADMAP_V0_1.md",

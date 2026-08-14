@@ -1704,7 +1704,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         dest="us_corpus",
         default="",
         metavar="CSV",
-        help="[-j us] committed US bench corpus CSV (default: us/bench/us_bench_corpus.csv)",
+        help="[-j us] committed US bench corpus CSV (default: jurisdictions/us/bench/us_bench_corpus.csv)",
     )
 
     # --- snapshot-debug ---
@@ -8512,7 +8512,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         metavar="PATH",
         help=(
             "verified source-complete fixture (default: "
-            "switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json)"
+            "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json)"
         ),
     )
     ch_replay_audit_p.add_argument(
@@ -15797,7 +15797,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--corpus",
         metavar="PATH",
         default=None,
-        help="bench corpus CSV (default: us/bench/us_bench_corpus.csv)",
+        help="bench corpus CSV (default: jurisdictions/us/bench/us_bench_corpus.csv)",
     )
     us_bench_p.add_argument(
         "--json",
@@ -15881,7 +15881,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--corpus",
         metavar="PATH",
         default=None,
-        help="bench corpus CSV (default: us/bench/us_bench_corpus.csv)",
+        help="bench corpus CSV (default: jurisdictions/us/bench/us_bench_corpus.csv)",
     )
     us_spec_ledger_p.add_argument(
         "--json", action="store_true", help="emit the ledger JSON instead of the table"
@@ -15958,7 +15958,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--corpus",
         metavar="PATH",
         default=None,
-        help="bench corpus CSV for --bench (default: us/bench/us_bench_corpus.csv)",
+        help="bench corpus CSV for --bench (default: jurisdictions/us/bench/us_bench_corpus.csv)",
     )
     us_evidence_pack_p.add_argument(
         "--title",
@@ -16273,7 +16273,7 @@ def _main_impl() -> None:
             # point (``python -m lawvm.us_federal.bench``). Reuse it verbatim by
             # translating the unified-CLI Namespace into its argv. It honours a
             # subset of the FI flags — corpus / parallel / json — and uses its
-            # own default corpus (us/bench/us_bench_corpus.csv) when --corpus is
+            # own default corpus (jurisdictions/us/bench/us_bench_corpus.csv) when --corpus is
             # omitted. FI-only replay flags are not applicable and are ignored.
             from lawvm.us_federal.bench import main as us_bench_main
 

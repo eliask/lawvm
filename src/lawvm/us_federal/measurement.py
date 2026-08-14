@@ -1263,7 +1263,7 @@ def write_measurement_artifacts(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Build a typed U.S. bench measurement account")
-    parser.add_argument("--corpus", type=Path, default=Path("us/bench/us_bench_corpus.csv"))
+    parser.add_argument("--corpus", type=Path, default=Path("jurisdictions/us/bench/us_bench_corpus.csv"))
     parser.add_argument("--commit", default="")
     parser.add_argument("--command", default="python -m lawvm.us_federal.measurement")
     parser.add_argument("--workers", type=int, default=1)

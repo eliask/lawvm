@@ -30,7 +30,7 @@ IMPORTS the us_federal bench/dry-run modules.
 Run:  python -m lawvm.us_federal.spec_ledger_adapter
       lawvm spec-ledger -j us --corpus-bench
       python -m lawvm.us_federal.spec_ledger_adapter --json
-      python -m lawvm.us_federal.spec_ledger_adapter --corpus us/bench/us_bench_corpus.csv
+      python -m lawvm.us_federal.spec_ledger_adapter --corpus jurisdictions/us/bench/us_bench_corpus.csv
 """
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ from lawvm.us_federal.dry_run import (
 from lawvm.us_federal.sources import UsArchiveReader
 
 # Default committed corpus (relative to the repo root), mirroring bench.DEFAULT_CORPUS_PATH.
-DEFAULT_CORPUS_PATH = Path("us/bench/us_bench_corpus.csv")
+DEFAULT_CORPUS_PATH = Path("jurisdictions/us/bench/us_bench_corpus.csv")
 
 # A loud sentinel for a fired US rule_id with no catalog entry. Mirrors the
 # spec_ledger / NZ discipline: absence of a believed-spec is a visible state, never a

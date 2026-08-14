@@ -422,7 +422,7 @@ def _replay_audit(args: Namespace) -> None:
 
     fixture_value = getattr(args, "ch_replay_audit_fixture", None)
     fixture_path = Path(fixture_value) if isinstance(fixture_value, str) and fixture_value else Path(
-        "switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"
+        "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"
     )
     db_value = getattr(args, "ch_replay_audit_db", None)
     db_path = Path(db_value) if isinstance(db_value, str) and db_value else Path("data/switzerland.farchive")

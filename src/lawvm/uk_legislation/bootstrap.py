@@ -113,7 +113,7 @@ def _openapi_server_urls(servers: Any, *, source: Path) -> list[str]:
 
 def normalize_openapi() -> None:
     repo = _repo_root()
-    openapi_dir = repo / "uk" / "openapi"
+    openapi_dir = repo / "jurisdictions" / "uk" / "openapi"
     normalized_dir = openapi_dir / "normalized"
     normalized_dir.mkdir(parents=True, exist_ok=True)
 
@@ -135,7 +135,7 @@ def normalize_openapi() -> None:
         )
 
     index = {
-        "generated_from": "uk/openapi/*.yaml",
+        "generated_from": "jurisdictions/uk/openapi/*.yaml",
         "specs": [summary.to_dict() for summary in summaries],
     }
     (normalized_dir / "index.json").write_text(
@@ -389,7 +389,7 @@ def fetch_manifest(
 
 
 def _manifest_default() -> Path:
-    return _repo_root() / "uk" / "manifests" / "pilot_sources.json"
+    return _repo_root() / "jurisdictions" / "uk" / "manifests" / "pilot_sources.json"
 
 
 def summarize_versions(paths: list[Path]) -> int:

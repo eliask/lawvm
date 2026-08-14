@@ -12,19 +12,19 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml",
-          "path": "uk/data/raw/ukpga/1978/30/enacted/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/1978/30/enacted/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.akn",
-          "path": "uk/data/raw/ukpga/1978/30/enacted/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/1978/30/enacted/data.akn"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1978/30/data.xml",
-          "path": "uk/data/raw/ukpga/1978/30/current/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/1978/30/current/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1978/30/data.akn",
-          "path": "uk/data/raw/ukpga/1978/30/current/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/1978/30/current/data.akn"
         }
       ]
     },
@@ -35,19 +35,19 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/1998/29/enacted/data.xml",
-          "path": "uk/data/raw/ukpga/1998/29/enacted/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/1998/29/enacted/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1998/29/enacted/data.akn",
-          "path": "uk/data/raw/ukpga/1998/29/enacted/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/1998/29/enacted/data.akn"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1998/29/data.xml",
-          "path": "uk/data/raw/ukpga/1998/29/current/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/1998/29/current/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/1998/29/data.akn",
-          "path": "uk/data/raw/ukpga/1998/29/current/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/1998/29/current/data.akn"
         }
       ]
     },
@@ -58,19 +58,19 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/enacted/data.xml",
-          "path": "uk/data/raw/ukpga/2018/16/enacted/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/2018/16/enacted/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/enacted/data.akn",
-          "path": "uk/data/raw/ukpga/2018/16/enacted/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/2018/16/enacted/data.akn"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/data.xml",
-          "path": "uk/data/raw/ukpga/2018/16/current/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/2018/16/current/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2018/16/data.akn",
-          "path": "uk/data/raw/ukpga/2018/16/current/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/2018/16/current/data.akn"
         }
       ]
     },
@@ -81,19 +81,19 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/18/enacted/data.xml",
-          "path": "uk/data/raw/ukpga/2025/18/enacted/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/2025/18/enacted/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/18/enacted/data.akn",
-          "path": "uk/data/raw/ukpga/2025/18/enacted/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/2025/18/enacted/data.akn"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/18/data.xml",
-          "path": "uk/data/raw/ukpga/2025/18/current/data.xml"
+          "path": "jurisdictions/uk/data/raw/ukpga/2025/18/current/data.xml"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/18/data.akn",
-          "path": "uk/data/raw/ukpga/2025/18/current/data.akn"
+          "path": "jurisdictions/uk/data/raw/ukpga/2025/18/current/data.akn"
         }
       ]
     },
@@ -104,11 +104,11 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/data.feed",
-          "path": "uk/data/raw/discovery/ukpga/2025/data.feed"
+          "path": "jurisdictions/uk/data/raw/discovery/ukpga/2025/data.feed"
         },
         {
           "url": "https://www.legislation.gov.uk/ukpga/2025/data.csv",
-          "path": "uk/data/raw/discovery/ukpga/2025/data.csv"
+          "path": "jurisdictions/uk/data/raw/discovery/ukpga/2025/data.csv"
         }
       ]
     }

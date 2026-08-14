@@ -14,13 +14,13 @@
           "format": "xml",
           "notice": "object",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32023L0977/object_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32023L0977/object_eng.xml"
         },
         {
           "format": "xml",
           "notice": "tree",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32023L0977/tree_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32023L0977/tree_eng.xml"
         }
       ]
     },
@@ -33,13 +33,13 @@
           "format": "xml",
           "notice": "object",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32016R0679/object_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32016R0679/object_eng.xml"
         },
         {
           "format": "xml",
           "notice": "tree",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32016R0679/tree_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32016R0679/tree_eng.xml"
         }
       ]
     },
@@ -52,13 +52,13 @@
           "format": "xml",
           "notice": "object",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32016L0680/object_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32016L0680/object_eng.xml"
         },
         {
           "format": "xml",
           "notice": "tree",
           "language": "eng",
-          "path": "eu/data/raw/cellar/celex/32016L0680/tree_eng.xml"
+          "path": "jurisdictions/eu/data/raw/cellar/celex/32016L0680/tree_eng.xml"
         }
       ]
     }

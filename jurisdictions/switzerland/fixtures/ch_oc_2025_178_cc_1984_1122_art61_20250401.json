@@ -1,0 +1,112 @@
+{
+  "schema": "lawvm.ch.switzerland.fixture_manifest.v1",
+  "fixture_id": "ch.oc.2025.178.cc.1984.1122.20250401.source-complete.v1",
+  "source_manifest_dir": "data/switzerland/epochs/20260812-oc-2025-178-cohort-final/manifests",
+  "bundle_id": "sha256:cc6e096ebe0769fe025596da4de80592470e8c6c8047eb584d3f9912f21e057c",
+  "transition_id": "sha256:f5f202ba7e9516c84d1b376007bec23fc2883da63e9083c857928b38d3cfdfda",
+  "expected_source_complete": true,
+  "expected_impact_count": 21,
+  "expected_publication_count": 6,
+  "required_languages": ["de", "fr", "it"],
+  "required_artifact_roles": ["official_xml", "official_rendered", "classified_xml"],
+  "authorizes_mutation": false,
+  "replay_authorized": false,
+  "artifacts": [
+    {
+      "artifact_id": "sha256:085783b47fa4273dffdf431e0547e6ea7cea04936f7b9bd8014926c722ef47eb",
+      "archive_locator": "farchive://ch/artifact/79eac9818a3a3b5310963db200e5452463d00b978503d96fcdea53e03ea6a9e3",
+      "sha256": "sha256:6cdb517e4005813309d74af836259337efc7ff164d0d6cf4b12ea6d72658c4a2",
+      "byte_length": 44394,
+      "language": "de",
+      "artifact_role": "official_xml"
+    },
+    {
+      "artifact_id": "sha256:66f6db2b39274d64d1cf558d01bdffb71e12781cb9c57a31fa7a76cdd8ef3a91",
+      "archive_locator": "farchive://ch/artifact/864d4089123835e10342a1a18266eef1c26d7baf6ebba623e93735aa9b10beb7",
+      "sha256": "sha256:338d95b7c8d3cada180e06ea034116ca529198b9273cef8ffa264613f7831c21",
+      "byte_length": 39432,
+      "language": "de",
+      "artifact_role": "official_rendered"
+    },
+    {
+      "artifact_id": "sha256:b0c937cec606b6d89319784b9a59eef0c450cc0f0c2d2db4f6fbe7a6f2b6f1e4",
+      "archive_locator": "farchive://ch/artifact/7beec1a9e2a631fbbd1c2355adf4c804a7f46baa98cd6e582d33ef135ad34bb8",
+      "sha256": "sha256:9718fdef97b4445b0fadce6583bc35a4f291ddf45a6b93e02872b15f94398204",
+      "byte_length": 47007,
+      "language": "fr",
+      "artifact_role": "official_xml"
+    },
+    {
+      "artifact_id": "sha256:0659fcbf448e82487657166cc06f183a469d84469692203f75eb042f97f6c5bf",
+      "archive_locator": "farchive://ch/artifact/53f72a99f35fe8f3bf023ac7833515c308835b69aabe7527fa2f7c4408cda9f5",
+      "sha256": "sha256:21e780c3c30a1302b62540258dd5e489f69787b8e732884c8d195b1a7f0863ca",
+      "byte_length": 42932,
+      "language": "fr",
+      "artifact_role": "official_rendered"
+    },
+    {
+      "artifact_id": "sha256:8463ad6cee8b38e1a95219ecde0b000320805254612fded9cb77b509dfd31007",
+      "archive_locator": "farchive://ch/artifact/dbad9aa4a985715b031bbab6bb970e0b3939dc63248ef5018c734f76e8fc5915",
+      "sha256": "sha256:feb813e60ddba515e0c72fa11ede8398cbef0f284d5ccd74985eec721a52d02d",
+      "byte_length": 46043,
+      "language": "it",
+      "artifact_role": "official_xml"
+    },
+    {
+      "artifact_id": "sha256:22daf4261eec6a1fdc0e58bdd8492d47c0a289a3c5009966e0cc0a9078831395",
+      "archive_locator": "farchive://ch/artifact/0be933f8a40b4499b14fcd94f669f0321474b39096e98fb79b39833f2838fb1d",
+      "sha256": "sha256:1574129cf4d95df1eeaeffb1ec279d4f718862e063189af03d1decfcde90084a",
+      "byte_length": 41342,
+      "language": "it",
+      "artifact_role": "official_rendered"
+    },
+    {
+      "artifact_id": "sha256:167a70cf62366bee1a8ba62054fbd93954ede83c4be7160b61485420dca6db3b",
+      "archive_locator": "farchive://ch/artifact/579897575d2fcae3ad7c66054dc08cfed65ffce421afc94b8488070e94757814",
+      "sha256": "sha256:a5ccad35d653599b087066622b19d43208190ddccc3905f1552e63ce758599ab",
+      "byte_length": 276647,
+      "language": "de",
+      "artifact_role": "classified_xml"
+    },
+    {
+      "artifact_id": "sha256:db02bc9e3a7bedfcfb04acb2da6a15b8463182c67a93d903d705306f9bab160e",
+      "archive_locator": "farchive://ch/artifact/81b22a07fae917049f5d30e655c05fdc67dc1670b1731ec8a1bd52c0fbdde9d6",
+      "sha256": "sha256:368459f98a35fd827dd1cb844f4afe1a256d66f79df8509fededdc97d5827fb7",
+      "byte_length": 308844,
+      "language": "fr",
+      "artifact_role": "classified_xml"
+    },
+    {
+      "artifact_id": "sha256:512779c25ce4e96b2091fe296b6d82c357a4fd7d329a7f0f90dd07fd5b0196f8",
+      "archive_locator": "farchive://ch/artifact/b365a7b9dd6c1bae82c8efa4ade194c952061540a24060a88b2a6627e0f65686",
+      "sha256": "sha256:0457620f28922213b20083e234fd58aef37d1e1f3b03041fb4224b874dea7fe6",
+      "byte_length": 287008,
+      "language": "it",
+      "artifact_role": "classified_xml"
+    },
+    {
+      "artifact_id": "sha256:5657c60b661ed28a7101321590c2eeb96c8a8cfbfe142b5f1d56a3f9060a53ef",
+      "archive_locator": "farchive://ch/artifact/af62b3011d95d8e4937c49472da8ea22ac55a420ee5683bd2fdc7c0225802a01",
+      "sha256": "sha256:77443cea3a21977feda7245c8981f5fa4f86c906bc668a06a5b75ca4bf8005c0",
+      "byte_length": 332880,
+      "language": "de",
+      "artifact_role": "classified_xml"
+    },
+    {
+      "artifact_id": "sha256:93258d5b6d69faa384e643daf5fde665c55e3accfd70dbf8191ce5dac83bab8e",
+      "archive_locator": "farchive://ch/artifact/a65c3b30fa67a5ec358f02c0df0093c1513954092951d32117e05660dc8bb7e3",
+      "sha256": "sha256:3f4cb772af6ff174d4664980e7e700f704df386f64bc6a203287373ee8fec5b6",
+      "byte_length": 365730,
+      "language": "fr",
+      "artifact_role": "classified_xml"
+    },
+    {
+      "artifact_id": "sha256:e3a37e0992a5ecb32224d43b262ff288aacf6bc922dada0ee90527bfc2d52a98",
+      "archive_locator": "farchive://ch/artifact/ad23e32c7ef2883d449be5eedd50c52a8f21f3c44b8cd0ba121b446a113d086a",
+      "sha256": "sha256:56777e3ad183f992b97b61ac44e9e3e6217f2bd77aeb7767a5d4a8dffac8384f",
+      "byte_length": 344558,
+      "language": "it",
+      "artifact_role": "classified_xml"
+    }
+  ]
+}

@@ -12,7 +12,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/changes/affected/ukpga/1978/30/data.feed",
-          "path": "uk/data/raw/effects/affected/ukpga/1978/30/data.feed"
+          "path": "jurisdictions/uk/data/raw/effects/affected/ukpga/1978/30/data.feed"
         }
       ]
     },
@@ -23,7 +23,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/changes/affected/ukpga/1998/29/data.feed",
-          "path": "uk/data/raw/effects/affected/ukpga/1998/29/data.feed"
+          "path": "jurisdictions/uk/data/raw/effects/affected/ukpga/1998/29/data.feed"
         }
       ]
     },
@@ -34,7 +34,7 @@
       "artifacts": [
         {
           "url": "https://www.legislation.gov.uk/changes/affected/ukpga/2018/16/data.feed",
-          "path": "uk/data/raw/effects/affected/ukpga/2018/16/data.feed"
+          "path": "jurisdictions/uk/data/raw/effects/affected/ukpga/2018/16/data.feed"
         }
       ]
     }

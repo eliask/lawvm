@@ -5,7 +5,7 @@ Equivalent to ``python -m lawvm.us_federal.bench``; provided so the bench is
 discoverable under ``scripts/`` alongside the other corpus tools::
 
     python scripts/us_bench.py
-    python scripts/us_bench.py --corpus us/bench/us_bench_corpus.csv --json
+    python scripts/us_bench.py --corpus jurisdictions/us/bench/us_bench_corpus.csv --json
 """
 
 from __future__ import annotations

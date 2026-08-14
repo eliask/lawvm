@@ -1126,7 +1126,7 @@ def measure_nonpositive_resolve_rate(
 
     Scans every Public Law in ``congress_window``, resolves each amendment unit
     targeting ``title``, and aggregates resolved-vs-unmapped counts. This is the
-    feasibility number for ``us/spec/US_NONPOSITIVE_TITLES.md``.
+    feasibility number for ``jurisdictions/us/spec/US_NONPOSITIVE_TITLES.md``.
     """
     window = tuple(sorted({int(c) for c in congress_window}))
     status_counts: Counter[str] = Counter()

@@ -70,7 +70,7 @@ from lawvm.us_federal.spec_ledger_adapter import (
 
 US_DIR = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "us_federal"
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORPUS = REPO_ROOT / "us" / "bench" / "us_bench_corpus.csv"
+DEFAULT_CORPUS = REPO_ROOT / "jurisdictions" / "us" / "bench" / "us_bench_corpus.csv"
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 
 

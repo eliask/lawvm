@@ -416,7 +416,7 @@ def project_us_self_consistency(
 # ---------------------------------------------------------------------------
 
 _ROOT = Path(__file__).resolve().parents[3]
-_DEFAULT_CORPUS = _ROOT / "us" / "bench" / "us_bench_corpus.csv"
+_DEFAULT_CORPUS = _ROOT / "jurisdictions" / "us" / "bench" / "us_bench_corpus.csv"
 
 
 def resolve_us_locators(args, store: Any) -> List[str]:
