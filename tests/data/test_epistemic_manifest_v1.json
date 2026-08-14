@@ -29314,6 +29314,189 @@
       "proposition": "all six unscoped suffix sections land in chapter 8 rather than the body-level wrapper on the canonical source path",
       "independence": "the assertion inspects typed materialized chapter ownership from replay_xml and does not compare or rewrite an oracle projection",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_real_two_member_witness_closes_sequential_nonatomic_account",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the pinned 2023/127 FI corpus replay drives the real two-member ordinary-operation account through the production apply path",
+      "source_or_reviewer": "Python-audit FI A6 account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the bounded account closes with ordered members, one continuity handoff, complete coverage, and explicit non-authorizing status",
+      "independence": "real source and production-path witness; it is not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_account_sink_is_noninterfering_with_ordinary_replay",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the real FI replay is run with and without the observation account sink and compares the ordinary replay products",
+      "source_or_reviewer": "Python-audit FI A6 sink review inspected by complexity-reduction/test-evidence",
+      "proposition": "attaching the observation-only account sink does not mutate ordinary state, timelines, findings, migration events, or write receipts",
+      "independence": "production-path liveness and noninterference evidence only; both runs use the canonical replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_occurrence_sink_requests_a5_observation_without_dossier_sink",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the real 2023/127 replay is driven with the occurrence sink alone and emits typed A5 observation occurrences",
+      "source_or_reviewer": "Python-audit FI A5/A6 sink review inspected by complexity-reduction/test-evidence",
+      "proposition": "the occurrence sink is reachable through the production replay path and retains typed subject crosswalks without requiring a dossier sink",
+      "independence": "liveness evidence only; it does not claim independent legal interpretation or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_missing_member_is_retained_as_incomplete_terminal",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed A6 account with one of the declared members omitted exercises the incomplete terminal result",
+      "source_or_reviewer": "Python-audit FI A6 account review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing member remains a named incomplete residual and cannot be silently treated as a closed account",
+      "independence": "the expected disposition and non-authorizing flags follow the account contract directly, without oracle text or a rival account builder",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_duplicate_member_is_rejected_instead_of_deduplicated",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed account input repeats one member and exercises duplicate preservation as a rejection",
+      "source_or_reviewer": "Python-audit FI A6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate members are rejected with their member identity retained rather than deduplicated by container behavior",
+      "independence": "the rejection code and retained member id are asserted from the typed account contract, not a second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_closed_batch_rejects_a_tampered_ordered_handoff",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed continuity row is tampered with after a closed account is built and must fail its ordered handoff invariant",
+      "source_or_reviewer": "Python-audit FI A6 continuity review inspected by complexity-reduction/test-evidence",
+      "proposition": "a closed account cannot carry a successor-before root detached from the predecessor-after state",
+      "independence": "the failure is asserted from the frozen continuity carrier invariant and does not use rendered output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_landed_write_evidence_rejects_detached_audit_and_path_state",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed landed-write evidence is tampered in both its receipt footprint and path-state node and must fail closed",
+      "source_or_reviewer": "Python-audit FI write-receipt evidence review inspected by complexity-reduction/test-evidence",
+      "proposition": "write evidence cannot detach its declared receipt footprint or before-node state from the observed write",
+      "independence": "the exact binding failures are checked directly on typed evidence carriers without re-running text semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_landed_write_evidence_links_full_tree_to_occurrence_state",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed full-tree after-state evidence is detached from the occurrence state to exercise the cross-carrier binding guard",
+      "source_or_reviewer": "Python-audit FI write-receipt evidence review inspected by complexity-reduction/test-evidence",
+      "proposition": "landed full-tree evidence must remain byte/state-consistent with the occurrence after-state",
+      "independence": "the expected rejection follows the typed occurrence/evidence contract and does not derive meaning from a projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_nearby_statute_without_the_declared_dossier_is_rejected",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the real 2021/978 FI statute is replayed without the declared 2023/127 dossier and must retain a typed dossier-invalid result",
+      "source_or_reviewer": "Python-audit FI A6 negative-corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "a nearby statute cannot be admitted to the bounded ordinary-operation account merely because its replay path is available",
+      "independence": "real negative corpus witness and production-path liveness; the result is a typed refusal rather than oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_crosswalk_rejection_is_retained_as_a_batch_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic crosswalk rejection is supplied alongside an empty occurrence set to exercise total residual accounting",
+      "source_or_reviewer": "Python-audit FI A6 residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "a crosswalk rejection remains visible together with the missing-member terminal and cannot be dropped during account construction",
+      "independence": "the residual tuple and non-authorizing status are asserted from the typed account contract, not a parser or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_rc2_private_bundle_consumes_real_replay_and_is_reference_closed",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the real 2023/127 replay and closed A6 account are consumed by the private RC2 bundle preflight through its reference-closure path",
+      "source_or_reviewer": "Python-audit RC2 A6 frontier review inspected by complexity-reduction/test-evidence",
+      "proposition": "the private bundle retains content-addressed references, nonclaims, and non-authorizing status when built from real replay evidence",
+      "independence": "real source and production-path evidence for a private preflight; it does not promote the bundle into a claim or replay permit",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_rc2_private_bundle_retains_missing_a6_as_typed_refusal",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the RC2 builder receives real replay evidence but no A6 account and exercises the typed reference-closure refusal",
+      "source_or_reviewer": "Python-audit RC2 refusal review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing A6 evidence remains a typed private refusal and cannot produce a partial candidate bundle",
+      "independence": "the refusal code and non-authorizing flags are checked directly from the RC2 carrier contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_rc2_private_bundle_rejects_receipt_set_mismatch",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the RC2 builder receives a truncated receipt set to exercise exact receipt-root parity refusal",
+      "source_or_reviewer": "Python-audit RC2 receipt-parity review inspected by complexity-reduction/test-evidence",
+      "proposition": "a receipt-set mismatch is retained as a typed refusal with its input root rather than repaired or ignored",
+      "independence": "the refusal follows the content-addressed receipt contract and does not derive authority from a projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_rc2_private_bundle_rejects_rerooted_reference_graph",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a candidate reference edge is rerooted to an unrelated content hash and exercises the reference-closure validator",
+      "source_or_reviewer": "Python-audit RC2 reference-closure review inspected by complexity-reduction/test-evidence",
+      "proposition": "a detached reference graph is rejected rather than accepted as a convenient private bundle",
+      "independence": "the validator failure is asserted from the typed root-binding contract without re-parsing source text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_ordinary_operation_account.py::test_rc2_private_bundle_write_failure_is_typed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the private bundle writer is pointed at an occupied file path and must emit a typed output-write refusal",
+      "source_or_reviewer": "Python-audit RC2 write-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a private evidence write failure remains an explicit refusal and cannot be swallowed as successful publication",
+      "independence": "the refusal code is checked from the writer boundary contract and has no legal-state or oracle dependency",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
