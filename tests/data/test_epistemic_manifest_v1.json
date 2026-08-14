@@ -26324,6 +26324,133 @@
       "proposition": "the live Finland five-bucket census is a closed, total partition under the shared core conservation primitive",
       "independence": "historical source witness plus production-path liveness; the census is not an independent consolidation oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_replay_twice_is_byte_identical",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_f_replay_determinism_audit_fires_clean_over_corpus",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_certificate_root_discriminates_between_statutes",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_same_pit_materialization_hash_stable_across_processes",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_repeated_pit_rematerialization_does_not_drift",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_repeated_pit_loop_catches_transient_drift",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "acceptance fire-drill perturbs the real replay fingerprint spine and proves the determinism gate catches drift",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay-determinism gate turns red on a transient or injected materialization drift rather than passing vacuously",
+      "independence": "production-path guard liveness evidence; the perturbation is synthetic and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_perturbation_makes_the_gate_go_red",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "acceptance fire-drill perturbs the real replay fingerprint spine and proves the determinism gate catches drift",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay-determinism gate turns red on a transient or injected materialization drift rather than passing vacuously",
+      "independence": "production-path guard liveness evidence; the perturbation is synthetic and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_disjoint_operations_commute",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_unrelated_subtree_locality",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_failed_insert_is_a_noop",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
