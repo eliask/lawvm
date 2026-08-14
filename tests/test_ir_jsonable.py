@@ -55,6 +55,29 @@ def test_jsonable_value_keeps_builtin_container_subclass_compatibility() -> None
     }
 
 
+def test_jsonable_value_bypasses_container_subclass_iteration_overrides() -> None:
+    class DictSubclass(dict[str, object]):
+        def items(self):
+            raise AssertionError("projection must use the built-in dict view")
+
+    class ListSubclass(list[object]):
+        def __iter__(self):
+            raise AssertionError("projection must use the built-in list iterator")
+
+    class SetSubclass(set[str]):
+        def __iter__(self):
+            raise AssertionError("projection must use the built-in set iterator")
+
+    value = DictSubclass(
+        items=ListSubclass([1]),
+        tags=SetSubclass({"b", "a"}),
+    )
+    assert _jsonable_value(value, path="root") == {
+        "items": [1],
+        "tags": ["a", "b"],
+    }
+
+
 def test_irnode_freezes_nested_attrs_recursively() -> None:
     nested_list = ["a", {"inner": ["b", "c"]}]
     nested_set = {"x", "y"}

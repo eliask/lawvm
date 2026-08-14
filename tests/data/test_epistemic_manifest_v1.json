@@ -29497,6 +29497,32 @@
       "proposition": "a private evidence write failure remains an explicit refusal and cannot be swallowed as successful publication",
       "independence": "the refusal code is checked from the writer boundary contract and has no legal-state or oracle dependency",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_jsonable_value_keeps_builtin_container_subclass_compatibility",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "benign dict, list, and set subclasses are projected through the canonical IR JSON surface",
+      "source_or_reviewer": "Python-audit L3 frozen-value compatibility review inspected by complexity-reduction/test-evidence",
+      "proposition": "the IR JSON projection preserves built-in container-subclass compatibility without treating subclass identity as semantic authority",
+      "independence": "the expected wire shape follows the frozen-value projection contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_jsonable_value_bypasses_container_subclass_iteration_overrides",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "container subclasses override items and iteration with assertion traps while the projection uses built-in descriptors",
+      "source_or_reviewer": "Python-audit L3 adversarial wire-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "container-subclass compatibility cannot execute custom iteration behavior or smuggle semantics across the IR JSON boundary",
+      "independence": "the guard is exercised against a hostile synthetic shape and its expected output follows the exact projection contract",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

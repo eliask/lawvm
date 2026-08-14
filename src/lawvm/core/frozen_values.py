@@ -177,13 +177,13 @@ def freeze_mapping(values: Mapping[str, Any]) -> FrozenDict:
 def _jsonable_value(value: Any, *, path: str) -> Any:
     """Validate and convert one IR value into a JSON-safe projection.
 
-    The projection accepts only exact built-in containers and scalars (plus
-    declared string enums).  This is deliberately stricter than
-    ``_freeze_value``: a frozen in-memory value is not automatically a wire
-    value, and a subclass must not get to execute custom ``items``/``repr``
-    behavior at this boundary.  Set membership is projected as an array, but
-    its order is derived from the normalized JSON bytes rather than ambient
-    iteration or ``repr``.
+    The projection accepts built-in containers (including their benign
+    subclasses) and exact scalars (plus declared string enums).  This is
+    deliberately stricter than ``_freeze_value``: a frozen in-memory value is
+    not automatically a wire value, and a container subclass must not get to
+    execute custom iteration or ``repr`` behavior at this boundary.  Set
+    membership is projected as an array, but its order is derived from the
+    normalized JSON bytes rather than ambient iteration or ``repr``.
     """
     value_type = type(value)
     if value is None or value_type in (str, int, float, bool):
@@ -201,9 +201,11 @@ def _jsonable_value(value: Any, *, path: str) -> Any:
                 f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
             )
         return enum_value
-    if value_type in (dict, FrozenDict):
+    if isinstance(value, dict):
         out: Dict[str, Any] = {}
-        for key, inner in value.items():
+        # Call the built-in descriptor directly so a container subclass cannot
+        # smuggle semantic behavior through an overridden ``items`` method.
+        for key, inner in dict.items(value):
             if type(key) is not str:
                 raise TypeError(
                     f"Non-string key at {path}: type {type(key).__name__}; "
@@ -211,10 +213,26 @@ def _jsonable_value(value: Any, *, path: str) -> Any:
                 )
             out[key] = _jsonable_value(inner, path=f"{path}.{key}")
         return out
-    if value_type in (list, tuple):
-        return [_jsonable_value(inner, path=f"{path}[{idx}]") for idx, inner in enumerate(value)]
-    if value_type in (set, frozenset):
-        normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
+    if isinstance(value, list):
+        return [
+            _jsonable_value(inner, path=f"{path}[{idx}]")
+            for idx, inner in enumerate(list.__iter__(value))
+        ]
+    if isinstance(value, tuple):
+        return [
+            _jsonable_value(inner, path=f"{path}[{idx}]")
+            for idx, inner in enumerate(tuple.__iter__(value))
+        ]
+    if isinstance(value, (set, frozenset)):
+        member_iterator = (
+            set.__iter__(value)
+            if isinstance(value, set)
+            else frozenset.__iter__(value)
+        )
+        normalized = [
+            _jsonable_value(inner, path=f"{path}[]")
+            for inner in member_iterator
+        ]
         try:
             return sorted(
                 normalized,
