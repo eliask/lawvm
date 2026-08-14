@@ -31297,6 +31297,16 @@
       "proposition": "part-insert context derives its normalized part label from the stored TargetSelector focus without the legacy target_cols projection",
       "independence": "the context builder is exercised at its production recovery seam and the expected label follows the typed selector, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_uncovered_recovery_context_records_relabel_destinations",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the same-wave relabel context builder receives a typed renumber operation while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "relabel destination context derives source chapter/part scope from the stored TargetSelector and preserves the destination ownership key",
+      "independence": "the context builder is exercised at its production recovery seam and the expected ownership key follows typed source/destination addresses, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

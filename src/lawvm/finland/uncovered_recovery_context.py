@@ -110,13 +110,17 @@ def build_uncovered_recovery_context(
     owned_chapter_labels: set[str] = set(new_chapter_labels or ())
 
     for op in ops:
-        cols = op.target_cols
+        if op.op_type != OpType.RENUMBER:
+            continue
+        selector = op.target_selector
+        focus = selector.relative_path[0]
         if (
-            op.op_type != OpType.RENUMBER
-            or cols.target_unit_kind != "section"
-            or cols.target_paragraph is not None
-            or cols.target_item
-            or cols.target_special
+            focus.kind != "section"
+            or any(
+                segment.kind in {"subsection", "item"}
+                for segment in selector.relative_path[1:]
+            )
+            or selector.special_raw is not None
             or op.lo is None
             or op.lo.destination is None
             or not op.lo.destination.path
@@ -128,8 +132,16 @@ def build_uncovered_recovery_context(
             if label
         }
         dest_section = dest_map.get("section")
-        dest_chapter = dest_map.get("chapter") or _norm_num_token(cols.target_chapter or "")
-        dest_part = dest_map.get("part") or _norm_num_token(cols.target_part or "")
+        scope_chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
+        scope_part = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        )
+        dest_chapter = dest_map.get("chapter") or _norm_num_token(scope_chapter or "")
+        dest_part = dest_map.get("part") or _norm_num_token(scope_part or "")
         if dest_part:
             dest_part_arabic = _roman_label_to_arabic(dest_part)
             if dest_part_arabic is not None:

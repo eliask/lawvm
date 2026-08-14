@@ -6,7 +6,6 @@ constructing a full ReplayState.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -323,24 +322,44 @@ def test_part_label_from_path_none_when_absent() -> None:
     assert _part_label_from_path(None) is None
 
 
-def test_uncovered_recovery_context_records_relabel_destinations() -> None:
-    op = SimpleNamespace(
+def test_uncovered_recovery_context_records_relabel_destinations(
+    monkeypatch: Any,
+) -> None:
+    op = AmendmentOp(
+        op_id="renumber_5_to_5a",
         op_type=OpType.RENUMBER,
-        target_cols=_op_cols(
-            target_unit_kind="section",
-            target_section="",
-            target_chapter="3",
-            target_part="II",
-        ),
-        lo=SimpleNamespace(
-            destination=SimpleNamespace(
-                path=(("part", "II"), ("chapter", "7"), ("section", "5a")),
+        lo=LegalOperation(
+            op_id="renumber_5_to_5a",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(
+                path=(
+                    ("part", "II"),
+                    ("chapter", "3"),
+                    ("section", "5"),
+                )
+            ),
+            destination=LegalAddress(
+                path=(
+                    ("part", "II"),
+                    ("chapter", "7"),
+                    ("section", "5a"),
+                )
             ),
         ),
     )
+
+    def _forbidden_projection(_selector: Any) -> Any:
+        raise AssertionError("relabel context must not project target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
     context = build_uncovered_recovery_context(
         preamble_text="",
-        ops=[cast(Any, op)],
+        ops=[op],
         new_chapter_labels={"4"},
     )
 
