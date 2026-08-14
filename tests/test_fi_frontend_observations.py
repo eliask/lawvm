@@ -31,6 +31,7 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
 )
 from lawvm.finland.target_kind import TargetKind
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 
 
 OBSERVATION_CODES = set(finding_codes_by_role("observation"))
@@ -67,8 +68,13 @@ def _make_op(
 # ---------------------------------------------------------------------------
 
 
-def test_duplicate_target_returns_finding_instances() -> None:
+def test_duplicate_target_returns_finding_instances(monkeypatch) -> None:
     ops = [_make_op(OpType.REPLACE, "5"), _make_op(OpType.REPLACE, "5")]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("duplicate observation must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
     result = _duplicate_frontend_target_observations(ops, "2020/123")
     assert len(result) == 1
     obs = result[0]

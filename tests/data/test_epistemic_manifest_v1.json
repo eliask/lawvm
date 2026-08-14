@@ -31237,6 +31237,16 @@
       "proposition": "a descendant repeal does not falsely count as repeal of the section family base",
       "independence": "the negative result is determined from typed relative-path granularity, without oracle or replay evidence",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_frontend_observations.py::test_duplicate_target_returns_finding_instances",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the duplicate-target finding builder receives typed AmendmentOps while the legacy target codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate target observations derive their target key and detail from the stored TargetSelector without changing the evidence-only finding",
+      "independence": "the finding is asserted at the frontend observation seam and does not use replay output or oracle text as authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

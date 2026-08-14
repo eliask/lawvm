@@ -56,20 +56,55 @@ def _target_detail_for_op(
     target_norm: Optional[str] = None,
     target_chapter: Optional[str] = None,
 ) -> dict[str, object]:
-    cols = op.target_cols
-    target_unit_kind = cols.target_unit_kind
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_unit_kind = selector.major_kind
+    scoped_chapter = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+        "",
+    )
     return _target_detail_for_unit_kind(
         target_unit_kind,
         target_norm=(
             target_norm
             if target_norm is not None
-            else (_norm_num_token(cols.target_section) if cols.target_section else "")
+            else (_norm_num_token(focus.label) if focus.label else "")
         ),
         target_chapter=(
             target_chapter
             if target_chapter is not None
-            else (_norm_num_token(cols.target_chapter) if cols.target_chapter else "")
+            else (_norm_num_token(scoped_chapter) if scoped_chapter else "")
         ),
+    )
+
+
+def _selector_duplicate_key(
+    op: AmendmentOp,
+) -> tuple[str, str, str, Optional[int], Optional[str], Optional[str], Optional[str]]:
+    """Return the duplicate-observation key from the stored target selector."""
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    paragraph_label = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "subsection"),
+        None,
+    )
+    paragraph = int(paragraph_label) if paragraph_label is not None else None
+    item = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "item"),
+        None,
+    )
+    chapter = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+        None,
+    )
+    return (
+        op.op_type,
+        selector.major_kind,
+        _norm_num_token(focus.label) if focus.label else "",
+        paragraph,
+        item,
+        selector.special_raw,
+        _norm_num_token(chapter) if chapter else None,
     )
 
 
@@ -90,17 +125,7 @@ def _duplicate_frontend_target_observations(
         List[AmendmentOp],
     ] = {}
     for op in ops:
-        cols = op.target_cols
-        target_unit_kind = cols.target_unit_kind
-        key = (
-            op.op_type,
-            target_unit_kind,
-            _norm_num_token(cols.target_section) if cols.target_section else "",
-            cols.target_paragraph,
-            cols.target_item,
-            cols.target_special,
-            _norm_num_token(cols.target_chapter) if cols.target_chapter else None,
-        )
+        key = _selector_duplicate_key(op)
         grouped.setdefault(key, []).append(op)
 
     findings: List[Finding] = []
