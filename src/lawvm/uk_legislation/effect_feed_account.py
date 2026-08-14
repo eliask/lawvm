@@ -19,6 +19,7 @@ from typing import Protocol
 
 from lxml import etree as ET
 
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.effects import (
     UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
     UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID,
@@ -786,7 +787,7 @@ def _occurrences_from_payload(
     data: bytes,
 ) -> tuple[UKEffectOccurrence, ...]:
     try:
-        root = ET.fromstring(data)
+        root = parse_corpus_xml(data)
     except ET.XMLSyntaxError:
         return ()
     digest = _body_digest(data)
