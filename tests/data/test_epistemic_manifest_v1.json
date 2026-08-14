@@ -27927,6 +27927,67 @@
       "proposition": "the robust invariant profile emits no title-facet or timeline-without-IR false positives for the pinned corpus replay",
       "independence": "typed findings and metadata from production replay are checked directly without official-oracle comparison",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_fold_timeline_audit.py::test_pilot_fold_residual_scope_is_fail_closed_and_target_specific",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fold-residual selection fixture checks target-specific admission and fail-closed malformed addresses",
+      "source_or_reviewer": "Python-audit timeline-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "only residuals related to the exact target wrapper or explicitly malformed target are retained; disjoint residuals are excluded",
+      "independence": "typed LegalAddress and residual carriers are compared directly without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_fold_timeline_audit.py::test_fold_backfill_reuses_preview_for_same_active_migration_set",
+      "phase": "timeline",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic migration-preview fixture checks cache reuse for an unchanged active migration set",
+      "source_or_reviewer": "Python-audit timeline-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "fold timeline backfill reuses one preview for equivalent as-of dates while preserving the residual account",
+      "independence": "the injected preview call count pins cache invalidation behavior and does not authorize replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_fold_timeline_audit.py::test_fold_audit_reports_stale_migrated_timeline_without_mutating_it",
+      "phase": "timeline",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic stale-migration fixture drives the production fold audit and checks typed residual emission",
+      "source_or_reviewer": "Python-audit timeline-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "a stale migrated timeline disagreement becomes an explicit residual while the preview timeline remains unmutated",
+      "independence": "residual reason, source, effective date, and unchanged typed content are asserted directly at the audit seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_fold_timeline_audit.py::test_fold_audit_reports_child_overlay_when_parent_also_has_stale_siblings",
+      "phase": "timeline",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic parent/child overlay fixture drives the fold audit through stale-parent and active-descendant accounting",
+      "source_or_reviewer": "Python-audit timeline-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "a stale parent hiding an active child remains a typed residual even when a child overlay operation exists",
+      "independence": "the residual address and reason code are checked from the production audit result without collapsing parent and child authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_fold_timeline_audit.py::test_fold_audit_quarantines_same_group_ambiguous_exact_selector",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic temporal-selector fixture drives same-group ambiguity through the fold audit",
+      "source_or_reviewer": "Python-audit timeline-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "an ambiguous exact temporal selector emits a quarantine issue and withholds both candidate addresses from raw timelines",
+      "independence": "the typed issue and withheld address set are asserted directly; iteration order cannot choose a winner",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
