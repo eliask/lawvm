@@ -31017,6 +31017,36 @@
       "proposition": "preparation carries a self-consistent non-authorizing resolution and rejects a forged resolution mismatch",
       "independence": "the inert preparation and fail-loud mismatch follow the typed apply seam without replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_containers.py::test_container_byte_identical_to_old",
+      "phase": "normalization",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "parameterized container clauses are parsed by the incumbent surface parser and the container recognizer/emitter driver",
+      "source_or_reviewer": "E1 FI container-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "container-family recognition preserves the incumbent canonical surface model byte-for-byte for each supported clause",
+      "independence": "the comparison uses the separate incumbent parser as an observation-only reference and exercises the typed recognizer/emitter through its local production-shaped driver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_containers.py::test_bare_section_clause_declined",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a bare section clause enters the container-family driver, which must decline the section family explicitly",
+      "source_or_reviewer": "E1 FI container-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "container recognition does not consume a bare section target owned by the section grammar and fails closed at the family boundary",
+      "independence": "the out-of-scope refusal follows the recognizer-family contract and is checked without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_containers.py::test_section_with_subref_declined",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a section-with-subreference clause enters the container-family driver and must remain outside its ownership",
+      "source_or_reviewer": "E1 FI container-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "container recognition does not widen into subsection or momentti targets and emits an explicit out-of-scope refusal",
+      "independence": "the family-boundary refusal follows the typed target-granularity contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
