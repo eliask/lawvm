@@ -142,7 +142,14 @@ from lawvm.core.source_unit_coverage import (
 from lawvm.core.token_tape import AnnotatedTokenView, TokenAnnotation, TokenLexeme, TokenTape
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.ir import IRNode
-from lawvm.core.replay_contracts import ReplayAmendmentStep, ReplayCheckpoint, ReplaySummary, ReplayTextView
+from lawvm.core.replay_contracts import (
+    ReplayAmendmentStep,
+    ReplayCheckpoint,
+    ReplayCheckpointSignalOffsets,
+    ReplaySignalRange,
+    ReplaySummary,
+    ReplayTextView,
+)
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.verification_contracts import (
     CoverageAttribution,
@@ -4562,6 +4569,29 @@ def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
             as_of="2026-01-01",
             error=cast(Any, 1),
         )
+
+
+def test_replay_checkpoint_signal_offsets_are_typed_half_open_ranges() -> None:
+    offsets = ReplayCheckpointSignalOffsets(
+        findings=ReplaySignalRange(start=3, end=5),
+        temporal_events=ReplaySignalRange(start=8, end=9),
+    )
+    checkpoint = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+        signal_offsets=offsets,
+    )
+
+    assert checkpoint.signal_offsets is offsets
+    assert offsets.findings.length == 2
+    assert offsets.temporal_events.length == 1
+    with pytest.raises(ValueError, match="end must be >= start"):
+        ReplaySignalRange(start=2, end=1)
+    with pytest.raises(TypeError, match="exact ReplaySignalRange"):
+        ReplayCheckpointSignalOffsets(findings=cast(Any, (0, 1)))
 
 
 def test_replay_contracts_reject_untyped_detail_keys() -> None:

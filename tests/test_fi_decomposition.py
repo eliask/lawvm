@@ -252,7 +252,13 @@ def test_call_replay_xml_prefers_typed_surface() -> None:
 
 def test_resolve_replay_xml_preserves_canonical_stage_sink_identity() -> None:
     canonical_stages: list[StageResult[list[ResolvedOp]]] = []
-    sinks = ReplayXmlSinks(canonical_op_stages_out=canonical_stages)
+    checkpoint_findings: list[Any] = []
+    write_receipts: list[Any] = []
+    sinks = ReplayXmlSinks(
+        canonical_op_stages_out=canonical_stages,
+        checkpoint_findings_out=checkpoint_findings,
+        write_receipts_out=write_receipts,
+    )
 
     resolved = resolve_replay_xml_request(
         request=ReplayXmlRequest(parent_id="2023/127"),
@@ -260,6 +266,8 @@ def test_resolve_replay_xml_preserves_canonical_stage_sink_identity() -> None:
     )
 
     assert resolved.canonical_op_stages_out is canonical_stages
+    assert resolved.checkpoint_findings_out is checkpoint_findings
+    assert resolved.write_receipts_out is write_receipts
 
 
 def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:

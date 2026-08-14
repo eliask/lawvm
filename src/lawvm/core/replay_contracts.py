@@ -162,6 +162,75 @@ class ReplaySummary:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class ReplaySignalRange:
+    """Half-open offsets into one typed replay signal stream."""
+
+    start: int = 0
+    end: int = 0
+
+    def __post_init__(self) -> None:
+        for field_name, value in (("start", self.start), ("end", self.end)):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"ReplaySignalRange.{field_name} must be a non-negative integer"
+                )
+        if self.end < self.start:
+            raise ValueError("ReplaySignalRange.end must be >= start")
+
+    @property
+    def length(self) -> int:
+        return self.end - self.start
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayCheckpointSignalOffsets:
+    """Typed per-step ranges for the replay streams exposed at a checkpoint.
+
+    The ranges are evidence coordinates only: they let a checkpoint consumer
+    take exact per-amendment slices from caller-owned immutable-after-callback
+    sinks without guessing list boundaries.  They do not assert that omitted
+    streams are empty and never grant replay authority.
+    """
+
+    compiled_ops: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    legal_operations: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    failed_ops: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    canonical_op_stages: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    findings: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    source_pathologies: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    write_audits: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    write_receipts: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    migration_events: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    temporal_events: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    source_effects: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    effect_relations: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+    effect_lifecycle_events: ReplaySignalRange = field(default_factory=ReplaySignalRange)
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "compiled_ops",
+            "legal_operations",
+            "failed_ops",
+            "canonical_op_stages",
+            "findings",
+            "source_pathologies",
+            "write_audits",
+            "write_receipts",
+            "migration_events",
+            "temporal_events",
+            "source_effects",
+            "effect_relations",
+            "effect_lifecycle_events",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not ReplaySignalRange:
+                raise TypeError(
+                    "ReplayCheckpointSignalOffsets."
+                    f"{field_name} must be an exact ReplaySignalRange"
+                )
+
+
 @dataclass(frozen=True)
 class ReplayCheckpoint:
     """Snapshot emitted at the complete boundary of each amendment step.
@@ -188,6 +257,10 @@ class ReplayCheckpoint:
     of re-deriving it from a lightweight fold.  It is a callable for the same
     laziness reason as ``serialize_text``; consumers that only need text or
     progress can ignore it.
+
+    ``signal_offsets`` (when supplied) is the exact half-open range of each
+    exposed stream produced by this amendment.  It is an evidence coordinate,
+    not a completeness or authority claim.
     """
 
     parent_id: str
@@ -196,6 +269,7 @@ class ReplayCheckpoint:
     total_steps: int
     serialize_text: Callable[[], str]
     ir_snapshot: Callable[[], IRNode] | None = None
+    signal_offsets: ReplayCheckpointSignalOffsets | None = None
 
     def __post_init__(self) -> None:
         _require_non_empty(self.parent_id, "ReplayCheckpoint.parent_id")
@@ -216,6 +290,11 @@ class ReplayCheckpoint:
             raise ValueError("ReplayCheckpoint.serialize_text must be callable")
         if self.ir_snapshot is not None and not callable(self.ir_snapshot):
             raise ValueError("ReplayCheckpoint.ir_snapshot must be callable or None")
+        if self.signal_offsets is not None and type(self.signal_offsets) is not ReplayCheckpointSignalOffsets:
+            raise TypeError(
+                "ReplayCheckpoint.signal_offsets must be an exact "
+                "ReplayCheckpointSignalOffsets or None"
+            )
 
     def require_ir_snapshot(self) -> IRNode:
         """Return the authoritative IR snapshot, validating the lazy result.

@@ -129,12 +129,14 @@ def replay_xml(
     build_full_products = replay_call.build_full_products
     include_attachment_supplements = replay_call.include_attachment_supplements
     temporal_events_out = replay_call.temporal_events_out
+    write_receipts_out = replay_call.write_receipts_out
     checkpoint_callback = replay_call.checkpoint_callback
     as_of = replay_call.as_of
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
     expression_lane = replay_call.expression_lane
     source_pathologies_out = replay_call.source_pathologies_out
+    checkpoint_findings_out = replay_call.checkpoint_findings_out
     canonical_op_stages_out = replay_call.canonical_op_stages_out
     source_group_binding_results_out = (
         replay_call.source_group_binding_results_out
@@ -217,12 +219,14 @@ def replay_xml(
             )
         )
         signals = ReplaySignalBuffers.from_legacy_sinks(
+            findings_out=checkpoint_findings_out,
             migration_events_out=replay_call.migration_ledger,
             # Preserve caller-requested mutation/write evidence through the
             # typed entrypoint.  These lists are evidence sinks only; binding
             # them here does not grant replay authority or alter the fold.
             mutation_events_out=replay_call.mutation_events_out,
             write_audits_out=replay_call.write_audits_out,
+            write_receipts_out=write_receipts_out,
             source_witness_projections_out=(
                 replay_call.source_witness_projections_out
             ),

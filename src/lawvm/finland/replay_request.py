@@ -9,7 +9,9 @@ from inspect import Parameter, signature
 from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
 
 if TYPE_CHECKING:
+    from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
+    from lawvm.core.write_receipt import WriteReceipt
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -110,8 +112,14 @@ class ReplayXmlSinks:
     restructure_plans_out: Optional[list[Any]] = None
     observations_out: Optional[list[Any]] = None
     findings_out: Optional[list[Any]] = None
+    # Live, pre-final-filter signal stream for checkpoint-account observers.
+    # This is deliberately separate from ``findings_out`` (the terminal product
+    # sink) so a callback cannot confuse a pre-projection prefix with the final
+    # replay finding ledger.
+    checkpoint_findings_out: Optional[list["Finding"]] = None
     observed_touch_results_out: Optional[list[Any]] = None
     write_audits_out: Optional[list[Any]] = None
+    write_receipts_out: Optional[list["WriteReceipt"]] = None
     # Exact per-amendment canonical-op stage accounts produced at WAIST #6.
     # This exposes the existing typed owner; it is not reconstructed from
     # compiled-op or LegalOperation projections and carries neutral authority.
@@ -183,8 +191,10 @@ class ResolvedReplayXmlCall:
     restructure_plans_out: Optional[list[Any]]
     observations_out: Optional[list[Any]]
     findings_out: Optional[list[Any]]
+    checkpoint_findings_out: Optional[list["Finding"]]
     observed_touch_results_out: Optional[list[Any]]
     write_audits_out: Optional[list[Any]]
+    write_receipts_out: Optional[list["WriteReceipt"]]
     canonical_op_stages_out: Optional[
         list["StageResult[list[ResolvedOp]]"]
     ]
@@ -327,10 +337,14 @@ def _call_replay_xml_unsuppressed(
         legacy_kwargs["observations_out"] = sinks.observations_out
     if sinks.findings_out is not None:
         legacy_kwargs["findings_out"] = sinks.findings_out
+    if sinks.checkpoint_findings_out is not None:
+        legacy_kwargs["checkpoint_findings_out"] = sinks.checkpoint_findings_out
     if sinks.observed_touch_results_out is not None:
         legacy_kwargs["observed_touch_results_out"] = sinks.observed_touch_results_out
     if sinks.write_audits_out is not None:
         legacy_kwargs["write_audits_out"] = sinks.write_audits_out
+    if sinks.write_receipts_out is not None:
+        legacy_kwargs["write_receipts_out"] = sinks.write_receipts_out
 
     return replay_xml_func(
         request.parent_id,
@@ -372,8 +386,10 @@ def resolve_replay_xml_request(
         restructure_plans_out=sinks.restructure_plans_out,
         observations_out=sinks.observations_out,
         findings_out=sinks.findings_out,
+        checkpoint_findings_out=sinks.checkpoint_findings_out,
         observed_touch_results_out=sinks.observed_touch_results_out,
         write_audits_out=sinks.write_audits_out,
+        write_receipts_out=sinks.write_receipts_out,
         canonical_op_stages_out=sinks.canonical_op_stages_out,
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out

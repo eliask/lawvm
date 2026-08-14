@@ -44,7 +44,12 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE, PhaseResult
-from lawvm.core.replay_contracts import ReplayCheckpoint, ReplayCheckpointCallback
+from lawvm.core.replay_contracts import (
+    ReplayCheckpoint,
+    ReplayCheckpointCallback,
+    ReplayCheckpointSignalOffsets,
+    ReplaySignalRange,
+)
 from lawvm.core.tree_ops import resort_children as _resort_children
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
@@ -424,6 +429,102 @@ class ReplaySignalBuffers:
                 else self.promotion_apply_terminal_residuals
             ),
         )
+
+
+def _checkpoint_signal_counts(
+    signals: ReplaySignalBuffers,
+    *,
+    compiled_ops_out: Optional[List[dict[str, object]]],
+    lo_ops_out: Optional[List[Any]],
+    failed_ops_out: Optional[List[Any]],
+) -> ReplayCheckpointSignalOffsets:
+    """Snapshot current stream lengths for a typed checkpoint boundary."""
+
+    return ReplayCheckpointSignalOffsets(
+        compiled_ops=ReplaySignalRange(
+            end=len(compiled_ops_out) if compiled_ops_out is not None else 0
+        ),
+        legal_operations=ReplaySignalRange(
+            end=len(lo_ops_out) if lo_ops_out is not None else 0
+        ),
+        failed_ops=ReplaySignalRange(
+            end=len(failed_ops_out) if failed_ops_out is not None else 0
+        ),
+        canonical_op_stages=ReplaySignalRange(end=len(signals.canonical_op_stages)),
+        findings=ReplaySignalRange(end=len(signals.findings)),
+        source_pathologies=ReplaySignalRange(end=len(signals.source_pathologies)),
+        write_audits=ReplaySignalRange(end=len(signals.write_audits)),
+        write_receipts=ReplaySignalRange(end=len(signals.write_receipts)),
+        migration_events=ReplaySignalRange(end=len(signals.migration_events)),
+        temporal_events=ReplaySignalRange(end=len(signals.temporal_events)),
+        source_effects=ReplaySignalRange(end=len(signals.source_effects)),
+        effect_relations=ReplaySignalRange(end=len(signals.effect_relations)),
+        effect_lifecycle_events=ReplaySignalRange(
+            end=len(signals.effect_lifecycle_events)
+        ),
+    )
+
+
+def _checkpoint_signal_ranges(
+    before: ReplayCheckpointSignalOffsets,
+    after: ReplayCheckpointSignalOffsets,
+) -> ReplayCheckpointSignalOffsets:
+    """Convert two cumulative count snapshots into exact half-open ranges."""
+
+    return ReplayCheckpointSignalOffsets(
+        compiled_ops=ReplaySignalRange(
+            start=before.compiled_ops.end,
+            end=after.compiled_ops.end,
+        ),
+        legal_operations=ReplaySignalRange(
+            start=before.legal_operations.end,
+            end=after.legal_operations.end,
+        ),
+        failed_ops=ReplaySignalRange(
+            start=before.failed_ops.end,
+            end=after.failed_ops.end,
+        ),
+        canonical_op_stages=ReplaySignalRange(
+            start=before.canonical_op_stages.end,
+            end=after.canonical_op_stages.end,
+        ),
+        findings=ReplaySignalRange(
+            start=before.findings.end,
+            end=after.findings.end,
+        ),
+        source_pathologies=ReplaySignalRange(
+            start=before.source_pathologies.end,
+            end=after.source_pathologies.end,
+        ),
+        write_audits=ReplaySignalRange(
+            start=before.write_audits.end,
+            end=after.write_audits.end,
+        ),
+        write_receipts=ReplaySignalRange(
+            start=before.write_receipts.end,
+            end=after.write_receipts.end,
+        ),
+        migration_events=ReplaySignalRange(
+            start=before.migration_events.end,
+            end=after.migration_events.end,
+        ),
+        temporal_events=ReplaySignalRange(
+            start=before.temporal_events.end,
+            end=after.temporal_events.end,
+        ),
+        source_effects=ReplaySignalRange(
+            start=before.source_effects.end,
+            end=after.source_effects.end,
+        ),
+        effect_relations=ReplaySignalRange(
+            start=before.effect_relations.end,
+            end=after.effect_relations.end,
+        ),
+        effect_lifecycle_events=ReplaySignalRange(
+            start=before.effect_lifecycle_events.end,
+            end=after.effect_lifecycle_events.end,
+        ),
+    )
 
 
 def _normalize_stop_before(stop_before: str) -> str:
@@ -1214,6 +1315,14 @@ def execute_replay_plan(
             and mid == FI_PILOT_AMENDING_WORK_ID
         )
         lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
+        signal_counts_before: ReplayCheckpointSignalOffsets | None = None
+        if checkpoint_callback is not None:
+            signal_counts_before = _checkpoint_signal_counts(
+                signals,
+                compiled_ops_out=compiled_ops_out,
+                lo_ops_out=lo_ops_out,
+                failed_ops_out=failed_ops_out,
+            )
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
         expression_source_pair = None
         if plan.expression_lane is not None:
@@ -1430,6 +1539,16 @@ def execute_replay_plan(
         # caller-owned typed signal sinks without racing a late append.
         if checkpoint_callback is not None:
             _cp_state = state  # capture for lazy closure
+            if signal_counts_before is None:
+                raise RuntimeError(
+                    "checkpoint signal counts were not captured before the amendment"
+                )
+            signal_counts_after = _checkpoint_signal_counts(
+                signals,
+                compiled_ops_out=compiled_ops_out,
+                lo_ops_out=lo_ops_out,
+                failed_ops_out=failed_ops_out,
+            )
             checkpoint_callback(ReplayCheckpoint(
                 parent_id=plan.parent_id,
                 amendment_id=mid,
@@ -1437,6 +1556,10 @@ def execute_replay_plan(
                 total_steps=len(plan.amendment_ids),
                 serialize_text=lambda _s=_cp_state: _serialize_text(_s.ir),
                 ir_snapshot=lambda _s=_cp_state: _s.ir,
+                signal_offsets=_checkpoint_signal_ranges(
+                    signal_counts_before,
+                    signal_counts_after,
+                ),
             ))
 
     state = state.with_ir(post_process_tree(state.ir, plan.replay_profile.normalize_replay_text))
