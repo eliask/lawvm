@@ -1598,15 +1598,28 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
             for status in statuses
         )
     )
+    mixed_applied_terminal = (
+        len(statuses) > 1
+        and statuses <= {
+            "APPLIED_WITH_EXACT_SV_PAYLOAD",
+            "APPLIED_PAYLOAD_FREE",
+            "DECLARED_NOOP",
+        }
+        and "APPLIED_PAYLOAD_FREE" in statuses
+    )
     if len(statuses) != 1:
         # A mixed applied/blocked history is normally real residual evidence,
         # but no single row owns the event.  The one safe exception is a
         # source-missing blocker mixed only with applied/no-op rows: the
         # missing source is an explicit comparison cause, while the applied
         # rows document the unaffected part of the same section.
-        if not mixed_source_missing:
+        if not mixed_source_missing and not mixed_applied_terminal:
             return {}
-        status = "MIXED_BLOCKED_SV_SOURCE_MISSING"
+        status = (
+            "MIXED_BLOCKED_SV_SOURCE_MISSING"
+            if mixed_source_missing
+            else "MIXED_APPLIED_TERMINAL_HISTORY"
+        )
     else:
         status = next(iter(statuses))
     evidence = {
@@ -1838,6 +1851,37 @@ def _comparison_section_path(section_key: str) -> tuple[tuple[str, str], ...]:
     return _comparison_event_full_path(
         {"semantic_path": tuple(part for part in section_key.split("/") if part)}
     )
+
+
+def _typed_section_key_compatible(left: str, right: str) -> bool:
+    """Return whether two typed section owners can be joined conservatively.
+
+    A source effect can retain a chapter wrapper that the comparison
+    projection omitted or renumbered.  The section label remains a required
+    discriminator; differing part owners remain incompatible, and callers
+    must still reject an ambiguous set of compatible keys.  This is a typed
+    path comparison, never a rendered-label fallback.
+    """
+
+    if not left or not right:
+        return False
+    if left == right or left.endswith("/" + right) or right.endswith("/" + left):
+        return True
+    left_path = _comparison_section_path(left)
+    right_path = _comparison_section_path(right)
+    if not left_path or not right_path:
+        return False
+    left_section = next(
+        (label for kind, label in left_path if kind == "section"), None
+    )
+    right_section = next(
+        (label for kind, label in right_path if kind == "section"), None
+    )
+    if left_section is None or left_section != right_section:
+        return False
+    left_part = next((label for kind, label in left_path if kind == "part"), None)
+    right_part = next((label for kind, label in right_path if kind == "part"), None)
+    return left_part is None or right_part is None or left_part == right_part
 
 
 def _source_pathology_relative_target_path(
@@ -2538,9 +2582,7 @@ def _semantic_section_score(
         candidates = tuple(
             key
             for key in section_keys
-            if rendered == key
-            or rendered.endswith("/" + key)
-            or key.endswith("/" + rendered)
+            if _typed_section_key_compatible(rendered, key)
         )
         if len(candidates) == 1:
             terminal_section_key_by_target.setdefault(rendered, candidates[0])

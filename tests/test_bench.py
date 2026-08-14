@@ -63,6 +63,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     applied_item = SimpleNamespace(
         op_id="applied-item",
         source_statute="1988/1248",
+        action_type="replace",
         status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
         target_address=LegalAddress(
             path=(
@@ -118,6 +119,31 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         "MIXED_BLOCKED_SV_SOURCE_MISSING"
     )
     assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
+
+    payload_free_item = SimpleNamespace(
+        op_id="payload-free-item",
+        source_statute="2011/40",
+        action_type="repeal",
+        status=SimpleNamespace(value="APPLIED_PAYLOAD_FREE"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "3"),
+            )
+        ),
+    )
+    mixed_applied_evidence = bench._terminal_evidence_for_event_rows(
+        (applied_item, payload_free_item)
+    )
+    assert mixed_applied_evidence["operation_terminal_status"] == (
+        "MIXED_APPLIED_TERMINAL_HISTORY"
+    )
+    assert mixed_applied_evidence["fi_effect_occurrence_id"] == (
+        "applied-item|payload-free-item"
+    )
+    assert "operation_action_type" not in mixed_applied_evidence
 
 
 def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
@@ -2475,6 +2501,7 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     assert len(rows) == 1
     assert rows[0].attribution_causes == ("SV_TOMBSTONE_PRESENTATION",)
     assert rows[0].terminal_evidence
+    assert "op_0" in dict(rows[0].terminal_evidence)["fi_effect_occurrence_id"]
 @pytest.mark.skipif(
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
