@@ -1,275 +1,284 @@
 # LawVM
 
-LawVM compiles ordinary human-written amendment law into executable legal
-text-state.
+> **Bottom line:** LawVM compiles published legislation and amendment histories
+> into point-in-time legal text-state, together with a checkable account of how
+> each transition was derived and what the compiler could not prove.
 
-Amendment acts are programs written in legal language. They replace, repeal,
-insert, renumber, move, delay commencement, restrict scope, and otherwise
-mutate a statute tree. LawVM compiles those instructions into typed operations,
-replays them over legal text structure, materializes point-in-time law, and
-emits evidence explaining how the result was derived.
+Amendment instruments are programs written in legal language. They insert,
+replace, repeal, renumber, move, commence, suspend, revive, and expire parts of
+an evolving statute tree. LawVM turns those instructions into typed operations,
+admits only validated operations to replay, builds temporal legal state, and
+keeps uncertainty visible rather than repairing it by guesswork.
 
-The core claim is deliberately strong but bounded: the text-state layer of
-amendment-driven law is already far more executable than the usual "law must
-first be rewritten as code" assumption allows. LawVM does not compute legal
-interpretation. It compiles what provisions say at a point in time, which source
-acts changed them, and where replay cannot prove a result.
+> **Status:** LawVM is a beta-stage research compiler. Its invariant system,
+> shared core, and principal frontend workflows are mature; public Python APIs,
+> CLI output schemas, and some cross-frontend qualification surfaces still
+> evolve. LawVM is not an official consolidation, legal authority, or legal
+> advice.
 
-The v0.1 goal is a zero-to-one construction proof over a real national legal
-system. Finland is the reference proving ground. The intended handoff is that
-researchers, public institutions, legal publishers, and civic infrastructure
-teams can start from a working compiler substrate.
+## Frontends
 
-**Current release target:** LawVM `v0.1` alpha / research preview.
+LawVM has one shared legal-state core and multiple frontends for materially
+different source systems. This is the current frontend map—not a claim of equal
+coverage or complete jurisdiction support.
 
-LawVM is a research and engineering system for executable amendment replay,
-provenance, source-pathology classification, and replay-vs-witness
-adjudication. It is not an official legal consolidation or legal advice.
+| Frontend | Distinguishing source and replay shape |
+| --- | --- |
+| **Finland** | Deep reference path from amendment sources through replay, timelines, and point-in-time text-state |
+| **Estonia** | Replay as a consistency check against authoritative consolidated text |
+| **United Kingdom** | Effects, extent, commencement, and version reconstruction |
+| **New Zealand** | Official point-in-time versions, broad dry-run, and bounded actual replay |
+| **Poland** | ELI/Sejm source stack, typed amendment lowering, and conservative replay |
+| **Norway** | Structured amendment sources plus commencement evidence |
+| **Sweden** | Current text, source history, and official-act evidence lanes |
+| **European Union** | Cellar/EUR-Lex acquisition, instrument relationships, and amendment modeling |
+| **United States federal** | USLM Public Law and U.S. Code acquisition, candidate lowering, and dry-run accounts |
+| **Switzerland** | German, French, and Italian expression alignment with typed cross-language admission |
+| **Japan** | e-Gov and Diet source histories, observed state, typed lowering, and bounded replay dossiers |
+| **South Korea** | Observed source histories and bounded typed amendment-replay families |
+| **Open Law Library** | Audit of an explicit `codify:*` operation language against publication snapshots |
 
-## Why This Exists
+Finland remains the deepest reference frontend. Other frontends reach different
+compiler stages and expose different residual frontiers; none should be read as
+“done.” See the [jurisdiction status and claim-boundary
+guide](docs/jurisdictions.md) for the maturity model.
 
-Most legal text systems publish a current text surface. LawVM exists to make
-auditable legal state history available alongside current text.
+## Why LawVM Exists
 
-The lower-level question is executable: which source acts changed which legal
-units, in what order, under what temporal conditions, and with what evidence?
+Most legal-text systems publish a current or point-in-time text surface. That is
+useful, but it hides the state transition that produced the text. When a source
+is incomplete, an amendment is ambiguous, commencement is conditional, or a
+consolidation disagrees with the amendment record, the final text alone cannot
+explain what happened.
 
-The useful output includes:
+LawVM asks a lower-level, executable question:
 
-- point-in-time statute materialization;
-- typed amendment operations;
-- provision timelines and lineage;
-- source-pathology records;
-- replay-vs-oracle classifications;
-- explicit unresolved findings instead of silent repair.
+> Which published source instructed which change to which legal unit, when did
+> that change take effect, what mutation actually landed, and what evidence or
+> unresolved condition remains?
 
-## v0.1 Status
+This is the text-state layer of law. LawVM does not compute purposive
+interpretation, doctrinal consequences, compliance, policy judgment, or what a
+court should decide. Those systems may consume LawVM outputs; they are not what
+LawVM itself claims to compile.
 
-`v0.1` is an alpha research preview. The implementation already has substantial
-Finland replay coverage, but the public Python API, CLI output schemas, and
-frontend internals are not stable.
+The objective is source-faithful state, not maximum similarity to an official
+or editorial consolidation. A consolidated text is an important comparison
+witness, but it may be stale, corrected on another schedule, editorially
+normalized, or legally non-commensurable with replay. Agreement is evidence.
+Disagreement is something to classify. Neither silently rewrites the compiler.
 
-Finland is the reference frontend and the deepest end-to-end implementation.
-Estonia, the UK, Norway, Sweden, EU, and US federal lanes exist at different
-maturity levels. They are experimental unless their local docs say otherwise.
+## How It Works
 
-LawVM has already found hundreds of replay-vs-Finlex divergences. From those,
-22 high-confidence meaningful Finland divergences have been curated and
-reported to Finlex as candidate findings for external review. LawVM also
-reported one Estonian consolidation omission to Riigi Teataja; Riigi Teataja
-confirmed and corrected that omission. Unconfirmed divergences should be
-described as divergences or candidate findings unless confirmed by the
-responsible authority.
+```text
+published source artifacts + prior legal state
+                    |
+          acquire, preserve, and parse
+                    |
+        typed candidates + typed residuals
+                    |
+      validate target, payload, time, and scope
+                    |
+             admit exact operations
+                    |
+        replay + receipts + lineage events
+                    |
+       timelines + point-in-time text-state
+                    |
+      checkable dossier + consumer projections
+```
 
-The purpose of v0.1 is to establish that ordinary human-written amendment
-streams can be compiled into auditable legal text-state, bringing Finland close
-to complete text-state replay, and to make the remaining work concrete enough
-for others to continue.
+The phases are forward-only. Once a typed representation owns a fact, a later
+stage cannot quietly re-read raw prose or rendered text to invent different
+meaning. At each boundary, every relevant input must be accepted, rejected with
+a reason, retained as a typed residual, or recorded as a violation. Nothing
+load-bearing is allowed to disappear merely because the compiler cannot handle
+it yet.
 
-Release docs:
+The result is therefore not just a value. In compact form:
 
-- [RELEASE_V0_1.md](RELEASE_V0_1.md)
-- [ROADMAP.md](ROADMAP.md)
-- [CHANGELOG.md](CHANGELOG.md)
-- [docs/](docs/)
+```text
+result = value + evidence + residuals + findings + coverage + authority status
+```
 
-## Repository Map
+## What LawVM Produces
 
-- [src/lawvm/core/](src/lawvm/core/): shared kernel: IR, legal addresses, tree operations,
-  timelines, evidence contracts, replay contracts, and cross-jurisdiction
-  abstractions.
-- [src/lawvm/finland/](src/lawvm/finland/): reference replay-first frontend over Finnish amendment
-  acts and Finlex witness surfaces.
-- [src/lawvm/estonia/](src/lawvm/estonia/): authoritative-consolidation consistency frontend.
-- [src/lawvm/uk_legislation/](src/lawvm/uk_legislation/): UK effects/version-graph frontend.
-- [src/lawvm/norway/](src/lawvm/norway/): Norway structured-amendment and commencement-sidecar
-  frontend.
-- [src/lawvm/sweden/](src/lawvm/sweden/): Sweden source/current/official-act lane.
-- [src/lawvm/poland/](src/lawvm/poland/): source-first ELI/Sejm frontend with typed v1 amendment lowering and conservative replay.
-- [src/lawvm/tools/](src/lawvm/tools/): developer CLI surface.
-- [notes/](notes/): current public specs and architecture records.
-- [docs/](docs/): public getting-started, Open Law demo, benchmark,
-  jurisdiction, security/privacy, and history docs.
-- [jurisdiction_starter/](jurisdiction_starter/): contract-first starter for new frontends.
+| Artifact | What it lets you ask |
+| --- | --- |
+| Point-in-time statute tree | What did this legal text say on a declared date? |
+| Typed operation stream | Which insert, replace, repeal, move, or lifecycle instruction was compiled? |
+| Mutation receipts and transition accounts | What paths actually changed, and did they stay inside the admitted target? |
+| Provision timelines and lineage | Which amendment created this wording, and how did identity survive moves or renumbering? |
+| Findings and residual ledgers | What was ambiguous, unsupported, rejected, source-pathological, or still manual? |
+| Replay-versus-witness adjudication | Is a disagreement a deterministic compiler gap, a manual-compilation frontier, or a suspect comparison surface? |
+| Dossiers and projections | Can another tool inspect or reproduce the value and its account without treating a view as the source of truth? |
 
-The public v0.1 tree intentionally keeps only the current release-facing docs
-and current architecture notes. Historical investigation packets and noisy
-pre-release work queues are not part of the public source tree.
+## Trust Model
 
-## Start Here
+LawVM's central rule is: **do not silently delete, reroute, widen, reorder,
+invent, or repair legal state.** The practical consequences are:
 
-For release status and roadmap:
+- Generators may propose rich candidates; typed validators decide whether an
+  exact candidate is admissible.
+- Replay consumes admitted operations. It does not reinterpret legal prose or
+  turn a failed `REPLACE` into a convenient `INSERT`.
+- Evidence explains a decision but does not become execution authorization by
+  existing, by scoring highly, or by carrying a confidence field.
+- A mutation outside an operation's target needs an explicit migration,
+  recovery, or editorial-projection record—or it fails.
+- Unsupported operations, ambiguous targets, filtered lanes, and comparison
+  disagreements retain typed receipts instead of vanishing.
+- Over-retention is the conservative failure. Destroying state to make output
+  resemble a comparison source is forbidden.
 
-- [RELEASE_V0_1.md](RELEASE_V0_1.md)
-- [ROADMAP.md](ROADMAP.md)
-- [ROADMAP_V0_1.md](ROADMAP_V0_1.md)
-- [ROADMAP_V1_0.md](ROADMAP_V1_0.md)
-- [CHANGELOG.md](CHANGELOG.md)
-- [docs/getting-started.md](docs/getting-started.md)
-- [docs/open-law-demo.md](docs/open-law-demo.md)
-- [docs/benchmark-methodology.md](docs/benchmark-methodology.md)
-- [docs/jurisdictions.md](docs/jurisdictions.md)
-- [docs/security-privacy.md](docs/security-privacy.md)
+The normative semantics are in [AGENTS.md](AGENTS.md). The compact architecture
+map is [LawVM Architecture Index](notes/LAWVM_ARCHITECTURE_INDEX.md), and the
+canonical vocabulary and authority boundaries are in [LawVM Pipeline
+Contract](notes/LAWVM_PIPELINE_CONTRACT.md).
 
-For architecture:
+## A Beta Built for Agent-Driven Iteration
 
-- [notes/SPEC_INDEX.md](notes/SPEC_INDEX.md)
-- [notes/LAWVM_CONSTITUTION.md](notes/LAWVM_CONSTITUTION.md)
-- [notes/THEORY_OF_LAWVM.md](notes/THEORY_OF_LAWVM.md)
-- [notes/CROSS_JURISDICTION_ARCHITECTURE.md](notes/CROSS_JURISDICTION_ARCHITECTURE.md)
+LawVM is no longer an early parser prototype. The current repository contains
+more than ten thousand commits, following an earlier private experimental
+history. That history is context, not proof; the stronger maturity signal is
+the machinery now available to constrain change:
 
-For Finland:
+- typed phase, plane, and core/frontend boundaries;
+- immutable tree operations, mutation accounting, timelines, and lineage;
+- strict profiles, registered findings, and production fire drills;
+- synthetic, property, integration, and corpus regression tests;
+- architecture, naming, ownership, conservation, and determinism ratchets; and
+- affected-path CI plus an adversarial multi-agent review protocol.
 
-- [notes/FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md](notes/FINLAND_FRONTEND_ELABORATION_ARCHITECTURE.md)
-- [notes/FINLAND_CLAUSE_AST_SPEC.md](notes/FINLAND_CLAUSE_AST_SPEC.md)
-- [notes/FINLAND_PAYLOAD_IR_SPEC.md](notes/FINLAND_PAYLOAD_IR_SPEC.md)
-- notes/FINLAND_ELABORATION_RULES.md
+This makes much of frontend development agent-operable. Coding agents can
+inspect a new source family, propose typed syntax and residuals, implement a
+bounded frontend lane, drive it through the real core, run the relevant gates,
+and iterate without waiting for hand-written orchestration at every step.
 
-For Open Law demo work:
-
-- [docs/open-law-demo.md](docs/open-law-demo.md)
-- [notes/OPEN_LAW_FRONTEND_SPEC.md](notes/OPEN_LAW_FRONTEND_SPEC.md)
-
-For release hygiene:
-
-- [docs/security-privacy.md](docs/security-privacy.md)
-- `./scripts/release_hygiene.sh`
-- `./scripts/build_release_archive.sh` for a tracked-file source archive plus
-  checksum sidecars
-- `./scripts/verify_release_archive.sh` to verify a release archive and its
-  sidecars after handoff
+That autonomy is deliberately bounded. An agent's proposal, test result, or
+confidence does not grant legal-state mutation or legal authority. New
+authority-bearing semantics, unresolved legal-source judgments, and public
+reliance claims still require explicit proof boundaries and accountable review.
 
 ## Quick Start
 
-LawVM uses `uv`.
+LawVM requires Python 3.14+ and uses [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
 uv run lawvm --help
+uv run lawvm recipes
 ```
 
-Selected commands:
+`--help` is the live capability map; `recipes` groups commands by tasks such as
+finding related law, reading point-in-time state, and tracing amendment history.
+The top-level README intentionally does not duplicate the complete command
+catalogue.
+
+Many replay workflows require official-source archives that are too large or
+too environment-specific to ship in Git. LawVM looks in the checkout's local
+`data/` directory by default. If the archives live in a canonical checkout
+shared by worktrees, point LawVM at that root:
 
 ```bash
-# Finland / default frontend
-# First import the public Finlex source archives.
-uv run lawvm import-zip \
-  --statute-zip https://www.finlex.fi/api/assets/open-data/archives/statute.zip \
-  --consolidated-zip https://www.finlex.fi/api/assets/open-data/archives/statute-consolidated.zip
+export LAWVM_CANONICAL_DATA_ROOT=/path/to/canonical-lawvm-root
+```
 
-# Then replay, explain, diff, and oracle-check statutes from the local archive.
+The named root must contain the relevant `data/` artifacts. The path tells
+LawVM where to look; source receipts and digests—not the path alone—establish
+the identity of an input.
+
+A representative Finland value-plus-account workflow is:
+
+```bash
 uv run lawvm replay 2002/738 --as-of 2024-01-01
 uv run lawvm explain 2002/738
+```
+
+Comparison and diagnosis are separate operations:
+
+```bash
 uv run lawvm diff 2002/738
 uv run lawvm oracle-check 2002/738
-
-# Estonia
-uv run lawvm -j ee replay <STATUTE_ID> --as-of 2024-01-01
-uv run lawvm verify-consistency --jurisdiction ee --base <BASE_ID> --consolidated <ID>
-uv run lawvm ee-corpus current
-uv run lawvm bench -j ee --label ee_current
-uv run lawvm ee-publication-db
-
-# UK
-uv run lawvm uk-replay <STATUTE_ID> --pit-date 2024-01-01
-uv run lawvm uk-fetch-affecting <STATUTE_ID>
-
-# Norway and Sweden
-uv run lawvm no-index
-uv run lawvm sweden --help
 ```
 
-`ee-corpus current` writes the broad current/latest Estonia corpus
-(`data/estonia/current_replayable_corpus.csv`, currently 2203 comparison
-cases). That corpus is the default for Estonia bench and publication DB
-tooling; the smaller `data/estonia/bench_corpus.csv` is only a legacy
-curated slice.
+See [Getting Started](docs/getting-started.md) for source acquisition, an
+archive-free demo, package extras, and bounded smoke checks.
 
-Full Finland replay workflows require local archived sources under
-`data/*.farchive`. Use `uv run lawvm import-zip` with the public Finlex
-`statute.zip` and `statute-consolidated.zip` archives before running ordinary
-Finland replay, diff, oracle-check, or benchmark commands. Replay and
-verification should be archive-first whenever possible. The `.farchive` files
-are local, history-preserving source archives backed by
-[farchive](https://github.com/eliask/farchive), a small archive format/library
-for exact bytes observed at named locators. It keeps large legal corpora
-efficiently queryable through SQLite and compact on disk; the Finlex import is
-roughly under 5 GB after ingesting about 13 GB of ZIP input.
+## Architecture and Repository Map
 
-The repository includes small public corpus indexes and fixtures, not the full
-source archives needed for every replay workflow.
+Jurisdiction frontends own source acquisition, cleaning, local parsing,
+payload normalization, elaboration, lowering, source pathology, and comparison
+policy. The shared core owns legal addresses, canonical effects, immutable tree
+operations, temporal state, lineage, mutation accounting, evidence contracts,
+and common consumer seams. Frontends do not hide a second replay kernel, and
+the core does not absorb jurisdiction idioms before their shared shape is
+proved.
 
-## Core Model
+- [src/lawvm/core/](src/lawvm/core/) — shared legal-state and accounting kernel.
+- [src/lawvm/](src/lawvm/) — jurisdiction frontends, shared ingestion,
+  integrations, API adapters, substrate/checker code, and tools.
+- [tests/](tests/) — semantic regressions, properties, production fire drills,
+  corpus gates, and architecture ratchets.
+- [notes/](notes/) — tracked architecture and semantic specifications.
+- [docs/](docs/) — public setup, jurisdiction, benchmark, history, and security
+  documentation.
+- [jurisdiction_starter/](jurisdiction_starter/) — fail-closed skeleton for a
+  new frontend.
 
-LawVM is a phased compiler:
+For the deeper model, read [Theory of LawVM](notes/THEORY_OF_LAWVM.md). For the
+frontend/core allocation rule, read [Cross-Jurisdiction
+Architecture](notes/CROSS_JURISDICTION_ARCHITECTURE.md).
 
-1. acquire and archive source artifacts;
-2. parse the operative source surface;
-3. derive clause or effect surfaces;
-4. extract and normalize payload shape;
-5. elaborate targets against live legal state;
-6. lower to canonical typed operations/effects;
-7. replay over a statute tree;
-8. compile timelines and materialize point-in-time law;
-9. adjudicate replay against witness/oracle surfaces;
-10. emit evidence, findings, and unresolved states.
+## Developing LawVM
 
-The central discipline is simple: do not silently delete, reroute, widen,
-invent, or repair legal state. If LawVM cannot prove a mutation is valid, the
-uncertainty should remain visible.
+Read [AGENTS.md](AGENTS.md) before changing compiler semantics. It is the
+operating contract for mutation boundaries, typed carriers, total accounting,
+parser ownership, timeline identity, and required tests. Coding agents should
+also read [CLAUDE.md](CLAUDE.md), which owns worktree, review, and merge
+orchestration.
 
-## API Stability
-
-Stable enough for v0.1 discussion:
-
-- legislation as executable deltas;
-- replay as source-backed compilation;
-- witness/oracle surfaces as evidence, not automatic truth;
-- typed findings for recovery, failure, and source pathology;
-- point-in-time materialization as a temporal query.
-
-Not stable in v0.1:
-
-- Python import paths;
-- CLI JSON schemas;
-- exact finding IDs;
-- frontend internal modules;
-- serialized evidence bundle formats;
-- strict-mode policy details.
-
-## Development Notes
-
-For debugging one Finnish statute:
+The ordinary change-scoped gate is:
 
 ```bash
-uv run lawvm bisect <ID>
-uv run lawvm ops <ID> --source <AMENDMENT_ID>
-uv run lawvm dump <ID>
-uv run lawvm diff <ID>
-uv run lawvm explain <ID>
-uv run lawvm oracle-check <ID>
+./scripts/ci.sh --affected <touched paths>
 ```
 
-For structural violation diagnosis:
+Test the motivating reproduction first. A semantic change should identify its
+phase, rule family, source witness, old and new behavior, emitted finding, strict
+disposition, and negative boundary. If the compiler cannot prove a case, improve
+the typed account; do not make the final tree look plausible by guessing.
 
-```bash
-uv run lawvm invariant-bisect <ID> --detector all_tree
-uv run lawvm diagnose-phase <ID> --source <AMENDMENT_ID> --certificate
-uv run lawvm snapshot-debug <ID> --source <AMENDMENT_ID> --target section:20
-uv run lawvm product-debug <ID> --source <AMENDMENT_ID> --target section:20
-```
+## Choose Your Next Path
 
-If you change core semantics, update the relevant [notes/](notes/) spec. If you change
-a frontend, identify the phase boundary and the evidence consequence. If you
-add a jurisdiction, start from [jurisdiction_starter/](jurisdiction_starter/).
+| If you want to… | Start here |
+| --- | --- |
+| Understand the thesis | [Theory of LawVM](notes/THEORY_OF_LAWVM.md) |
+| Install and run a bounded workflow | [Getting Started](docs/getting-started.md) |
+| Assess frontend maturity and source models | [Jurisdiction Status](docs/jurisdictions.md) |
+| Learn the canonical architecture vocabulary | [Pipeline Contract](notes/LAWVM_PIPELINE_CONTRACT.md) |
+| Review the semantic safety rules | [AGENTS.md](AGENTS.md) and [Discipline Gates](notes/DISCIPLINE_GATES.md) |
+| Add a jurisdiction frontend | [Jurisdiction Starter](jurisdiction_starter/) and [Cross-Jurisdiction Architecture](notes/CROSS_JURISDICTION_ARCHITECTURE.md) |
+| Evaluate benchmark claims | [Benchmark Methodology](docs/benchmark-methodology.md) |
+| Inspect release direction | [Roadmap](ROADMAP.md) and [Changelog](CHANGELOG.md) |
+| Review security, privacy, and release artifacts | [Security and Privacy](docs/security-privacy.md) |
 
-## License and Legal Disclaimer
+## Stability, Reliance, and License
 
-LawVM output is not legal advice, not an official legal consolidation, and not a
-substitute for authoritative legal sources.
+LawVM's core concepts and internal correctness discipline are mature enough for
+beta use and sustained frontend development. Import paths, CLI JSON formats,
+finding identifiers, certificate envelopes, and strict-profile details may
+still change before a stable v1 contract.
 
-When LawVM replay agrees with an independent consolidated source, that agreement
-is strong evidence that the text-state is correct, though still not an absolute
-legal guarantee. When LawVM diverges from a witness surface, the divergence is a
-candidate for investigation unless confirmed by the responsible authority or
-another authoritative process.
+Do not use LawVM output as the sole basis for legal compliance, legal
+publication, or automated decisions affecting rights. Check the declared source
+bundle, date, profile, residual ledger, and comparison role, and consult the
+responsible official sources and qualified legal professionals where reliance
+matters.
+
+LawVM is released under the [MIT License](LICENSE).
+
+> A successful LawVM result is not merely text that looks right. It is an
+> admitted transition whose source, target, temporal effect, landed mutation,
+> lineage, and residual account can be reconstructed—and an explicit blocked
+> result when that chain cannot be completed.

@@ -26751,6 +26751,1094 @@
       "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
       "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_operation_storage_boundary_prefixes_move_covers_source_and_destination_parents",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation storage prefixes, diff pairing, and changed-path partitioning remain conservative and total for move operations",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_partitions_accepted_and_skipped",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_content_identical_noop_is_rejected_not_accepted",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_genuine_write_still_accepted",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_does_not_treat_recovery_as_skip",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_statute_identical_to_bare_variant",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_forwards_adjudications_out_when_passed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_does_not_silently_accept_empty_op_id_skip",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_rejects_duplicate_op_ids",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_forwarded_strict_flags_to_bare_variant",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_replay_no_to_pit_routes_apply_through_conserved_wrapper",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the Norway replay-to-PIT production route is driven through the conserved apply wrapper",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "replay-to-PIT preserves the conserved apply receipt and never bypasses the accepted/rejected operation partition",
+      "independence": "liveness evidence only; it drives the production seam and does not independently interpret legal text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_apply_conserved.py::test_apply_no_ops_conserved_propagates_recovery_adjudication_on_raise",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway conserved-apply fixture checks accepted/rejected partition, no-op, recovery, strict, and adjudication behavior",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "every Norway input operation is accepted or retained as a typed rejected item, with no silent skip, phantom acceptance, or recovery misclassification",
+      "independence": "typed conservation expectations are asserted directly without an oracle or rival applier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_json_classifies_touched_vs_untouched",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_text_prints_summary",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_treats_descendant_paths_under_chapter_wrappers_as_touched",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_coverage.py::test_no_coverage_treats_last_item_anchor_as_touching_concrete_final_item",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Norway coverage-report fixture checks touched versus untouched divergence classification",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage reports classify descendant and final-item paths by typed operation reachability without widening untouched drift",
+      "independence": "expected report classes follow the typed coverage contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_json_filters_sources_and_ops",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_text_prints_bounded_summary",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_op_trace.py::test_no_op_trace_uses_exact_index_member_witness",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic archive/index fixture exercises the bounded Norway operation-trace CLI projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "the operation-trace surface selects exact source members, filters requested paths, and preserves bounded JSON/text output fields",
+      "independence": "tooling projection contract is checked directly from synthetic source/index witnesses; it grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_source_anchors_are_real_and_reverifiable",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_source_anchor_is_grounding_neutral",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_anchor.py::test_no_unanchorable_ops_are_honest_none_not_fabricated",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "pinned Norway amendment archive witness checks byte-span provenance and honest unanchored residuals",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "minted SourceAnchor spans reverify against raw bytes, remain grounding-neutral, and leave ambiguous clauses explicitly unanchored",
+      "independence": "historical source witness plus production parser path; provenance does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_auto_current_json",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_explicit_original_text",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_source_excerpt.py::test_no_source_excerpt_auto_amendment_bounded_hits",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Norway source-excerpt CLI fixture checks source-lane selection and bounded hit projection",
+      "source_or_reviewer": "Python-audit conservation/provenance tooling review inspected by complexity-reduction/test-evidence",
+      "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
+      "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_insert_uses_unique_base_chapter_when_live_label_reborn",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped insert follows the unique base chapter when a live section label has been reborn elsewhere",
+      "independence": "the expected chapter path and provenance tag are asserted from the resolver contract, not from replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_uses_base_when_live_rebirths_duplicate_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped direct section replace uses the unique base chapter instead of a duplicate live rebirth",
+      "independence": "the expected chapter path and provenance tag are asserted from the resolver contract, not from replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_does_not_follow_live_rebirth_after_base_identity_gone",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when the base chapter identity is gone, an unscoped replace remains unresolved rather than following a live rebirth",
+      "independence": "the unresolved path and absence of live-unique provenance are checked directly against the named no-hijacking rule",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_uses_live_unique_scope_when_base_has_no_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a live-unique scope may be used only when the base statute has no section with the requested label",
+      "independence": "the expected live-unique path and provenance tag are asserted from the resolver contract without using rendered text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_leaves_scope_unresolved_when_base_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous base chapters do not acquire a guessed scope for an unscoped replace",
+      "independence": "the unresolved target and absent base-unique provenance are checked directly from the typed scope resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_rejects_duplicate_base_sections_in_one_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate base sections in one chapter prevent a base-unique scope from being inferred",
+      "independence": "the resolver's unchanged section-only path is asserted directly and does not rely on a second implementation or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_insert_does_not_use_live_unique_rebirth_over_base_witness",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped insert does not let a live-unique rebirth override a unique base witness",
+      "independence": "the retained unscoped path and missing live-unique tag are asserted from the precedence rule itself",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_uses_base_chapter_and_unique_live_descendant",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped item replace combines the unique base chapter with a unique live descendant under that identity",
+      "independence": "the full typed address and provenance tag are asserted directly from target-resolution semantics, not from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_stays_unresolved_when_descendant_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an ambiguous live descendant prevents an unscoped item replace from acquiring a chapter scope",
+      "independence": "the unresolved typed path and absent descendant provenance are checked directly from the resolver contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_does_not_follow_descendant_in_wrong_rebirth",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item replace does not follow a matching descendant in a chapter whose base content no longer matches",
+      "independence": "the unscoped result and absent base-descendant provenance are asserted from the named rebirth-protection rule",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_scope_overlap_code_registered_as_nonblocking_observation",
+      "phase": "timeline",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic scope-lattice finding-registry contract checks observation role and warning disposition",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scope-overlap finding remains a nonblocking observation and is not an execution permit",
+      "independence": "registry role and enforcement are asserted directly from the canonical finding registry",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_equal_rank_distinct_content_collision_fires",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks equal-rank conflict detection, typed finding detail, and conservative non-resolution",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "co-effective equal-rank versions with distinct content emit a typed scope-overlap finding",
+      "independence": "address, hashes, candidate count, and finding code are checked from the sweep contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_equal_rank_observation_evidence_is_independent_of_input_order",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "permutation metamorphic scope-lattice fixture checks order-independent conflict evidence",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "reordering equal-rank timeline versions does not change the emitted observation",
+      "independence": "forward and reverse inputs are compared through the same typed sweep and no oracle or replay result is used",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_same_rank_same_content_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks duplicate-content collapse at one rank",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-rank versions with identical content do not create a false ambiguity finding",
+      "independence": "the empty finding result is asserted directly from typed timeline content and rank semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_distinct_rank_keys_are_resolved_by_precedence_rail",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice timeline fixture checks effective-date precedence separation",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "versions at distinct effective dates are separated by the precedence rail rather than reported as co-effective ambiguity",
+      "independence": "the silent typed finding result follows the declared rank key and does not derive authority from materialized text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_distinct_source_statute_same_moment_fires",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic cross-source scope-lattice fixture checks same-moment conflict preservation",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "distinct source statutes at the same legal moment remain a typed cross-source conflict",
+      "independence": "conflict kind and source-statute ordering are asserted from the sweep result, not selected by iteration order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_later_source_local_operation_sequence_resolves_same_moment",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic same-source scope-lattice fixture checks explicit operation-sequence precedence",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a later source-local operation sequence resolves same-moment versions from one source without an ambiguity finding",
+      "independence": "the typed sequence field is the only precedence evidence and no list order or rendered text is consulted",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_disjoint_territory_predicates_admit_overlap_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks disjoint territory predicates as an explicit admissibility rail",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "co-effective distinct versions with disjoint territory predicates do not emit a scope-overlap conflict",
+      "independence": "predicate dimensions and sets are typed carriers checked directly by the scope lattice",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_overlapping_territory_predicates_still_fire",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks intersecting territory predicates remain conflicting",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "intersecting territory predicates do not falsely admit a co-effective content collision",
+      "independence": "the typed predicate intersection and emitted finding code are asserted without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_one_sided_predicate_does_not_admit_overlap",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice fixture checks one-sided predicates cannot manufacture disjointness",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a universal version paired with one territory-scoped version remains a conflict",
+      "independence": "the typed applicability shape is evaluated directly by the lattice and does not rely on surface text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_single_version_timeline_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice structural fixture checks the single-version degenerate case",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a timeline with one version produces no overlap observation",
+      "independence": "the empty typed finding tuple is asserted directly from the sweep contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_no_timelines_is_silent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice structural fixture checks empty and absent timeline inputs",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing or empty timeline collections remain an explicit no-finding result",
+      "independence": "empty-input behavior is checked directly at the typed sweep boundary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_temporary_and_permanent_at_same_date_are_distinct_rails",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope-lattice rail fixture checks temporary and permanent variants remain distinct",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary and permanent versions at the same date are separated by variant rail semantics",
+      "independence": "variant_kind is read from the typed version carrier and no materialized output is used as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_lattice_totality.py::test_sweep_is_deterministic_sorted",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "synthetic multi-address scope-lattice fixture checks deterministic finding ordering",
+      "source_or_reviewer": "Python-audit timeline-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope-lattice findings are emitted in deterministic legal-address order",
+      "independence": "the result ordering is asserted from typed address keys and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_positive_match",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope recognizer fixture checks positive section-label routing",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter chunk naming a section with the section marker is recognized by the typed scope prefilter",
+      "independence": "the boolean recognizer contract is asserted directly and cannot authorize a target or replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_positive_match_plain_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope recognizer fixture checks positive operation-to-section routing",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a plain section mention is recognized for a section-only operation target",
+      "independence": "the operation shape and boolean result are checked directly at the prefilter boundary, not used as replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_no_section_sign_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded 10 KB no-marker adversarial scope recognizer input checks the hot-path latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a long chunk with no section markers is rejected within the bounded per-call budget",
+      "independence": "wall-clock budget and negative result are measured against the named recognizer contract without changing semantic authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_adversarial_many_signs_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the hot-path latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "many nonmatching section-marker lead-ins remain bounded under the section-label recognizer",
+      "independence": "the timing ceiling is a direct performance witness and does not infer legal target scope",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_plain_adversarial_many_signs_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the plain-operation branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the plain section-operation recognizer remains bounded on a long many-marker chunk",
+      "independence": "the timing budget is measured at the production helper seam and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_subsec_item_adversarial_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the subsection-item branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection-item scope recognizer remains within the bounded adversarial-input budget",
+      "independence": "the measured ceiling is a performance property of the typed prefilter and not a semantic fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_subsec_only_adversarial_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the subsection-only branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection-only scope recognizer remains within the bounded adversarial-input budget",
+      "independence": "the measured ceiling is a direct performance witness and does not decide legal scope or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_path_normalizes_roman_part_scope_without_dropping_it",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scoped-section resolver fixture checks canonical Roman part normalization and missing-target rejection",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a Roman part alias resolves to its canonical part path while a missing section remains unresolved",
+      "independence": "the expected typed path is asserted directly from resolver semantics without replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_unique_part_path_normalizes_letter_suffixed_roman_alias",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic part-alias resolver fixture checks letter-suffixed Roman normalization through an hcontainer",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a letter-suffixed Roman part alias resolves to the unique canonical part path",
+      "independence": "path identity and alias result are checked from the typed index contract, not inferred from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_unique_part_path_preserves_canonical_alias_ambiguity",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic part-alias resolver fixture checks duplicate canonical aliases remain unresolved",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "two canonical part nodes sharing an alias do not produce a guessed unique path",
+      "independence": "the None result is asserted directly from duplicate-aware typed lookup semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_path_uses_index_for_part_scoped_lookup",
+      "phase": "target_resolution",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic indexed resolver fixture proves part-scoped lookup uses the canonical provision index and does not fall through to a scan",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "part-scoped section lookup returns the indexed path and preserves a missing target as None without invoking fallback search",
+      "independence": "the injected fail-fast fallback is an implementation seam witness; it grants no target or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scoped-section resolver fixture checks ambiguity rejection for chapterless part lookup",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "multiple chapters under one part leave a chapterless section target unresolved",
+      "independence": "the None result and fail-fast fallback are checked directly from the typed resolver contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup_without_index",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic recursive scoped-section resolver fixture checks ambiguity rejection without an index",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the no-index resolver also preserves chapterless ambiguity instead of selecting the first chapter",
+      "independence": "the unresolved result is asserted from the resolver's explicit ambiguity policy and no replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_section_candidate_paths_retains_all_part_scoped_duplicates",
+      "phase": "target_resolution",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "indexed-versus-recursive and reversed-index metamorphic fixture checks duplicate candidate conservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "candidate enumeration retains every part-scoped duplicate with stable order across equivalent index representations",
+      "independence": "indexed, recursive, and reversed-index outputs are compared as typed paths without authorizing a winner",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_replay_state_rejects_ambiguous_chapterless_part_lookup",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "production ReplayState convenience-path fire-drill checks chapterless part ambiguity is not first-match resolved",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production state lookup returns no path for an ambiguous chapterless part target",
+      "independence": "the production call is checked against the typed ambiguity contract and not against a second applier or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_chapter_scoped_section_path_uses_index_without_hijacking_ambiguity",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic indexed chapter-scoped resolver fixture checks exact chapter binding and ambiguity preservation across parts",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact chapter scope resolves only its unique part while a duplicated chapter label remains unresolved",
+      "independence": "the typed paths and fail-fast fallback are asserted directly from indexed resolution semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_chapter_scoped_section_path_canonicalizes_hcontainer_wrapper_duplicates",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hcontainer wrapper fixture checks canonical path selection across duplicate structural wrappers",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-scoped section duplicated under an hcontainer resolves to the canonical unwrapped path",
+      "independence": "the canonical typed path is asserted from resolver normalization rather than rendered or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_insert_parent_path_keeps_missing_scope_policies_explicit",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic insert-parent resolver fixture checks explicit fallback versus not-found policies for missing part/chapter scope",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "insert parent resolution follows the caller's named missing-scope policy and never broadens silently",
+      "independence": "each typed policy result is asserted directly from the resolver contract and cannot authorize an unspecified target",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_insert_parent_path_uses_provision_index_for_part_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic indexed insert-parent fixture proves part/chapter lookup uses the canonical provision index",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an indexed part/chapter insert parent is returned without invoking the fallback parent search",
+      "independence": "the fail-fast fallback witness pins implementation routing only and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_section_candidate_selectors_keep_part_and_chapter_boundaries",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic candidate-selector fixture checks root, part, and chapter boundaries plus unique-selector rejection",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "candidate selectors preserve structural part/chapter boundaries and return None when the scoped selection is not unique",
+      "independence": "all expected typed paths are asserted from the selector contract without a rival resolver or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_simple_replace_zero_losses",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks one replace action and target survive without loss",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a simple Finnish replace clause lowers to one preserved legal operation with zero recorded losses",
+      "independence": "the audit drives the real parser/lowering seam and asserts typed counts, not oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_mixed_verbs_all_preserved",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks mixed replace, repeal, and insert actions remain conserved",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed legislative verbs lower to one preserved operation per source action without silently converting or dropping a family",
+      "independence": "the real lowering audit compares typed action and target counts without a second compiler or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_subsection_level_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks subsection target granularity preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a subsection-targeting clause retains at least one typed subsection target through lowering",
+      "independence": "target preservation is asserted from the production audit result and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_item_level_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks item target granularity preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item-targeting clause retains an item-level typed target through lowering",
+      "independence": "the production audit's typed target count is checked directly without rendered-text inference",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_chapter_scoped_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks chapter scope is carried into the typed target",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-scoped clause preserves its chapter context in the lowered target",
+      "independence": "the real audit checks target preservation directly and does not use replay output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_heading_replace_facet",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks heading facet/action preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a heading clause preserves its facet and heading-replace action through lowering",
+      "independence": "the audit observes typed action preservation at the production seam and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_multiple_sections_same_verb",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks repeated section targets under one verb are all conserved",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a multi-section clause lowers to one preserved operation per section target",
+      "independence": "typed parser/lowering counts are asserted by the real audit without oracle overlap or fallback semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_match",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks matching parsed and legal addresses",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching typed target components produce no comparison mismatch",
+      "independence": "the pure comparison helper is checked directly without a second lowering implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_mismatch",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks a subsection mismatch becomes an explicit description",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a mismatched typed target returns a diagnostic description rather than silently accepting the pair",
+      "independence": "the pure comparison helper's mismatch contract is asserted directly and not inferred from final text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_special_match",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks heading facet equivalence",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching heading facets and paths produce no target mismatch",
+      "independence": "the pure typed comparison helper is exercised directly without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_audit_result_valid_when_no_losses",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic LoweringAuditResult carrier fixture checks valid/losses consistency",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fully preserved lowering audit is valid and reports zero losses",
+      "independence": "carrier properties are checked directly without a renderer, oracle, or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_audit_result_invalid_when_losses",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic LoweringAuditResult carrier fixture checks losses invalidate the result",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a lowering audit with an action loss is invalid and counts the loss explicitly",
+      "independence": "carrier validity is asserted directly from typed fields and cannot authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_corpus_statute",
+      "phase": "lowering",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "corpus-gated production lowering-audit witness runs the named historical statute when the pinned archive is available",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "the lower-audit production entrypoint executes a historical statute without an infrastructure exception",
+      "independence": "the row records the real corpus runner as evidence only; unavailable corpus remains a typed skip",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_tag_set_is_closed",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "corpus-free fallback census shape witness pins the registered heuristic tag family",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the fallback census exposes exactly the two named heuristic provenance tags",
+      "independence": "the closed tag-set assertion is a direct registry/shape check and cannot grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_pinned_baselines_well_formed",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "corpus-free fallback census shape witness pins positive per-statute counts and total reconciliation",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the load-bearing baseline maps are positive, reconcile to their totals, and retain both heuristic families",
+      "independence": "baseline structure is asserted directly as diagnostic evidence, not as a replay permit or deletion decision",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_johto_fallback_per_statute_load_bearing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "archive-gated per-statute census witness replays pinned Finnish statutes and counts typed fallback provenance",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "each pinned johtolause fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
+      "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_title_fallback_per_statute_load_bearing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "archive-gated per-statute census witness replays pinned Finnish statutes and counts typed fallback provenance",
+      "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "each pinned title fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
+      "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_five_named_sections_are_temporary_expiry_tombstones",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks expired temporary sections become typed tombstones",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "each named silently dropped expired-temporary section is represented by a temporary_expiry tombstone with temporary variant and source provenance",
+      "independence": "the production replay products and typed tombstone fields are checked directly without oracle text or alternate materializer",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_temporary_expiry_addresses_are_absent_from_materialized_state",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks a temporary-expiry tombstone corresponds to a genuine materialized disappearance",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary-expiry tombstoned addresses are absent from the materialized IR while remaining visible in the accounting plane",
+      "independence": "typed IR traversal and tombstone addresses are compared directly; absence is not inferred from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_temporary_expiry_tombstones_do_not_nest",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks one tombstone per dropped subtree root",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary-expiry tombstones remain non-nested subtree-root records rather than duplicating child disappearances",
+      "independence": "address-path nesting is checked directly on typed tombstone records and cannot authorize a mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_legitimate_repeal_tombstones_remain_permanent_repeals",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks repeal and temporary-expiry dispositions remain distinct",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "legitimate repeal tombstones remain permanent repeal records and are not reclassified as temporary expiry",
+      "independence": "typed disposition and variant fields are asserted from the production product account without an oracle comparison",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
