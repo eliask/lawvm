@@ -55,7 +55,7 @@ class StageCacheScope(StrEnum):
 
 RuntimeCacheStatus: TypeAlias = Literal["disabled", "hit", "miss", "rejected"]
 ParityStatus: TypeAlias = Literal["not_checked", "equivalent", "mismatch"]
-ServedResult: TypeAlias = Literal["reference"]
+ServedResult: TypeAlias = Literal["reference", "cache"]
 PayloadT = TypeVar("PayloadT")
 
 
@@ -650,6 +650,7 @@ class StageRunMetrics:
     parity_checks: int
     parity_status: ParityStatus
     retained_bytes: int
+    served_result: ServedResult = "reference"
 
     def __post_init__(self) -> None:
         if not isinstance(self.cache_scope, StageCacheScope):
@@ -658,6 +659,8 @@ class StageRunMetrics:
             raise ValueError("StageRunMetrics.cache_status is invalid")
         if self.parity_status not in {"not_checked", "equivalent", "mismatch"}:
             raise ValueError("StageRunMetrics.parity_status is invalid")
+        if self.served_result not in {"reference", "cache"}:
+            raise ValueError("StageRunMetrics.served_result is invalid")
         for field_name in (
             "reference_runs",
             "cache_reads",
@@ -668,8 +671,23 @@ class StageRunMetrics:
             value = getattr(self, field_name)
             if isinstance(value, bool) or type(value) is not int or value < 0:
                 raise ValueError(f"StageRunMetrics.{field_name} must be non-negative")
-        if self.reference_runs != 1:
-            raise ValueError("StageRunMetrics.reference_runs must be exactly one")
+        if self.served_result == "reference" and self.reference_runs != 1:
+            raise ValueError(
+                "reference-served StageRunMetrics.reference_runs must be exactly one"
+            )
+        if self.served_result == "cache":
+            if self.reference_runs != 0:
+                raise ValueError(
+                    "cache-served StageRunMetrics.reference_runs must be zero"
+                )
+            if self.cache_status != "hit":
+                raise ValueError("cache-served metrics require a cache hit")
+            if self.cache_reads != 1 or self.cache_writes != 0:
+                raise ValueError(
+                    "cache-served metrics require one read and no write"
+                )
+            if self.parity_status != "not_checked" or self.parity_checks:
+                raise ValueError("cache-served metrics cannot claim reference parity")
         if self.cache_status == "disabled" and self.cache_reads:
             raise ValueError("disabled cache cannot report a read")
         if self.parity_status == "not_checked" and self.parity_checks:
@@ -692,6 +710,7 @@ class StageRuntimeTotals:
     parity_checks: int
     parity_mismatches: int
     retained_bytes: int
+    cache_served: int = 0
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -705,6 +724,7 @@ class StageRuntimeTotals:
             "parity_checks",
             "parity_mismatches",
             "retained_bytes",
+            "cache_served",
         ):
             value = getattr(self, field_name)
             if isinstance(value, bool) or type(value) is not int or value < 0:
@@ -725,8 +745,12 @@ class StageRunResult:
     def __post_init__(self) -> None:
         if self.artifact.identity != self.identity:
             raise ValueError("StageRunResult artifact identity does not match result identity")
-        if self.served_result != "reference":
-            raise ValueError("StageRuntime serves only the reference result in V0")
+        if self.served_result not in {"reference", "cache"}:
+            raise ValueError("StageRunResult.served_result is invalid")
+        if self.metrics.served_result != self.served_result:
+            raise ValueError("StageRunResult served result disagrees with metrics")
+        if self.served_result == "cache" and self.comparison is not None:
+            raise ValueError("cache-served result cannot carry reference parity")
         if self.comparison is None and self.metrics.parity_status != "not_checked":
             raise ValueError("checked parity requires a comparison")
         if self.comparison is not None:
@@ -749,6 +773,7 @@ class _MutableStageRuntimeTotals:
     parity_checks: int = 0
     parity_mismatches: int = 0
     retained_bytes: int = 0
+    cache_served: int = 0
 
 
 class StageAuthorityRevalidationRequired(RuntimeError):
@@ -759,12 +784,24 @@ class StageAuthorityRevalidationError(RuntimeError):
     """Typed rejection from the current exact-subject/state admission probe."""
 
 
+class StageCacheAdmissionError(RuntimeError):
+    """Typed rejection from a phase-local exact-cache admission probe.
+
+    A serving caller must raise this error when the cached artifact is not
+    valid for the current request/state.  Other exceptions are intentionally
+    not swallowed: a broken admission probe is an implementation failure, not
+    a cache miss that may be hidden by recomputation.
+    """
+
+
 class StageRuntime(Generic[PayloadT]):
     """Reference-gated exact stage runtime.
 
-    A would-be cache hit is never served in V0.  The runtime validates it,
-    recomputes the reference stage, compares complete artifacts, and returns
-    the reference artifact.  A mismatch remains visible in ``StageRunResult``;
+    The default path validates a would-be cache hit, recomputes the reference
+    stage, compares complete artifacts, and returns the reference artifact.  A
+    caller that has a phase-local admission proof may explicitly request a
+    verified cache serve; that opt-in path is still inert and never grants
+    legal-state authority.  A mismatch remains visible in ``StageRunResult``;
     it cannot silently alter legal state.  Cache misses and rejected records
     likewise cannot alter the reference result.
     """
@@ -870,15 +907,76 @@ class StageRuntime(Generic[PayloadT]):
         reference_builder: Callable[[], StageArtifact],
         *,
         authority_revalidator: Callable[[StageArtifact], None] | None = None,
+        serve_verified_cache: bool = False,
+        cache_admitter: Callable[[StageArtifact], None] | None = None,
     ) -> StageRunResult:
-        """Run one stage and return the reference result plus parity evidence."""
+        """Run one stage and return a reference or explicitly admitted result.
+
+        ``serve_verified_cache`` is deliberately opt-in.  The caller must
+        provide a phase-local ``cache_admitter`` that checks the exact subject,
+        upstream state, policy, and any current proof required by that stage.
+        The normal reference-gated behavior is unchanged when the flag is
+        false.  A cache hit is never served merely because its envelope or
+        authority assessment decoded successfully.
+        """
 
         if not callable(reference_builder):
             raise TypeError("StageRuntime.run expects a callable reference_builder")
+        if type(serve_verified_cache) is not bool:
+            raise TypeError("StageRuntime.run serve_verified_cache must be bool")
+        if serve_verified_cache and not callable(cache_admitter):
+            raise StageCacheAdmissionError(
+                "verified cache serving requires a phase-local cache_admitter"
+            )
         cache_explanation, cached, observed = self._read_cache(authority_revalidator)
         cache_status: RuntimeCacheStatus = (
             "disabled" if cache_explanation is None else cache_explanation.status
         )
+
+        if cached is not None and serve_verified_cache:
+            assert cache_admitter is not None
+            try:
+                cache_admitter(cached)
+            except (StageCacheAdmissionError, StageAuthorityRevalidationError) as exc:
+                cache_explanation = CacheExplanation(
+                    "rejected",
+                    self.identity.digest,
+                    f"cache_admission:{type(exc).__name__}",
+                )
+                cache_status = "rejected"
+                cached = None
+            else:
+                retained_bytes = (
+                    len(cached.payload)
+                    if self.spec.cache_scope
+                    in {StageCacheScope.REQUEST, StageCacheScope.PROCESS}
+                    else 0
+                )
+                metrics = StageRunMetrics(
+                    cache_scope=self.spec.cache_scope,
+                    cache_status="hit",
+                    reference_runs=0,
+                    cache_reads=1,
+                    cache_writes=0,
+                    parity_checks=0,
+                    parity_status="not_checked",
+                    retained_bytes=retained_bytes,
+                    served_result="cache",
+                )
+                self._totals.runs += 1
+                self._totals.cache_reads += 1
+                self._totals.cache_hits += 1
+                self._totals.cache_served += 1
+                self._totals.retained_bytes += retained_bytes
+                return StageRunResult(
+                    identity=self.identity,
+                    artifact=cached,
+                    cache_explanation=cache_explanation,
+                    comparison=None,
+                    metrics=metrics,
+                    served_result="cache",
+                )
+
         reference = reference_builder()
         self._validate_artifact(reference)
         self._authority_check(reference, authority_revalidator)
@@ -912,6 +1010,7 @@ class StageRuntime(Generic[PayloadT]):
             parity_checks=0 if comparison is None else 1,
             parity_status=parity_status,
             retained_bytes=retained_bytes,
+            served_result="reference",
         )
         self._totals.runs += 1
         self._totals.reference_runs += 1
@@ -949,6 +1048,7 @@ class StageRuntime(Generic[PayloadT]):
             parity_checks=self._totals.parity_checks,
             parity_mismatches=self._totals.parity_mismatches,
             retained_bytes=self._totals.retained_bytes,
+            cache_served=self._totals.cache_served,
         )
 
 
@@ -1011,6 +1111,7 @@ __all__ = [
     "LocalStageArtifactStore",
     "ParityStatus",
     "RuntimeCacheStatus",
+    "ServedResult",
     "StageArtifact",
     "StageArtifactCache",
     "StageArtifactComparator",
@@ -1018,6 +1119,7 @@ __all__ = [
     "StageArtifactIdentity",
     "StageAuthorityRevalidationError",
     "StageAuthorityRevalidationRequired",
+    "StageCacheAdmissionError",
     "StageCacheScope",
     "StagePayloadCodec",
     "StagePlaneRoots",

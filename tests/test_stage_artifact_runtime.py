@@ -19,6 +19,7 @@ from lawvm.core.stage_artifact_store import (
     LocalStageArtifactStore,
     StageArtifact,
     StageArtifactIdentity,
+    StageCacheAdmissionError,
     StageAuthorityRevalidationRequired,
     StageCacheScope,
     StagePlaneRoots,
@@ -155,6 +156,102 @@ def test_disk_hit_is_recomputed_compared_and_reference_is_served(tmp_path: Path)
     assert second.served_result == "reference"
     assert second_runtime.totals.cache_hits == 1
     assert second_runtime.totals.parity_checks == 1
+
+
+def test_verified_cache_serve_requires_admission_and_skips_reference_builder(
+    tmp_path: Path,
+) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    first_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    first_runtime.run(lambda: _artifact(first_runtime.identity, 4))
+
+    second_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    admissions: list[int] = []
+
+    def admit(artifact: StageArtifact) -> None:
+        admissions.append(int(artifact.payload.decode("ascii")))
+
+    def must_not_build() -> StageArtifact:
+        raise AssertionError("reference builder ran despite an admitted cache hit")
+
+    result = second_runtime.run(
+        must_not_build,
+        serve_verified_cache=True,
+        cache_admitter=admit,
+    )
+    assert result.served_result == "cache"
+    assert result.metrics.served_result == "cache"
+    assert result.metrics.reference_runs == 0
+    assert result.metrics.parity_status == "not_checked"
+    assert result.cache_explanation is not None
+    assert result.cache_explanation.status == "hit"
+    assert admissions == [4]
+    assert second_runtime.totals.cache_served == 1
+    assert second_runtime.totals.reference_runs == 0
+
+
+def test_verified_cache_serve_requires_a_typed_admitter(tmp_path: Path) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    runtime.run(lambda: _artifact(runtime.identity, 4))
+
+    with pytest.raises(StageCacheAdmissionError, match="cache_admitter"):
+        runtime.run(
+            lambda: _artifact(runtime.identity, 4),
+            serve_verified_cache=True,
+        )
+
+
+def test_cache_admission_rejection_recomputes_and_repairs(tmp_path: Path) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    first_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    first_runtime.run(lambda: _artifact(first_runtime.identity, 4))
+
+    second_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    calls = 0
+
+    def reject(_: StageArtifact) -> None:
+        raise StageCacheAdmissionError("current upstream state changed")
+
+    def rebuild() -> StageArtifact:
+        nonlocal calls
+        calls += 1
+        return _artifact(second_runtime.identity, 5)
+
+    result = second_runtime.run(
+        rebuild,
+        serve_verified_cache=True,
+        cache_admitter=reject,
+    )
+    assert calls == 1
+    assert result.served_result == "reference"
+    assert result.metrics.cache_status == "rejected"
+    assert result.cache_explanation is not None
+    assert result.cache_explanation.reason == (
+        "cache_admission:StageCacheAdmissionError"
+    )
+    assert store.read(second_runtime.identity).artifact == result.artifact
+
+
+def test_cache_admission_probe_failures_are_not_silently_swallowed(tmp_path: Path) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    first_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    first_runtime.run(lambda: _artifact(first_runtime.identity, 4))
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+
+    def broken(_: StageArtifact) -> None:
+        raise RuntimeError("bug in admission probe")
+
+    with pytest.raises(RuntimeError, match="bug in admission probe"):
+        runtime.run(
+            lambda: _artifact(runtime.identity, 4),
+            serve_verified_cache=True,
+            cache_admitter=broken,
+        )
 
 
 def test_cache_parity_mismatch_is_visible_and_does_not_serve_cache(tmp_path: Path) -> None:
