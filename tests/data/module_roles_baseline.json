@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 95,
-    "live": 1404,
+    "live": 1405,
     "test_only_live": 35
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 272,
-    "in_scope": 510
+    "cold": 273,
+    "in_scope": 511
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -154,6 +154,7 @@
     "lawvm.finland.canonical_actor_registry",
     "lawvm.finland.canonical_budget_line_registry",
     "lawvm.finland.cited_scope_artifact",
+    "lawvm.finland.cited_scope_state_account",
     "lawvm.finland.claim_kinds",
     "lawvm.finland.claim_kinds.inline_statute_resolution",
     "lawvm.finland.claim_kinds.oracle_override",
@@ -512,6 +513,7 @@
     "lawvm.finland.citation_routing": true,
     "lawvm.finland.cited_scope_artifact": false,
     "lawvm.finland.cited_scope_stage": false,
+    "lawvm.finland.cited_scope_state_account": false,
     "lawvm.finland.claim_kinds": false,
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
     "lawvm.finland.claim_kinds.oracle_override": false,

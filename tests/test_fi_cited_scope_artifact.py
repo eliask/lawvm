@@ -26,6 +26,7 @@ from lawvm.finland.cited_scope_artifact import (
     cited_scope_topology_digest,
     project_cited_scope_artifact,
 )
+from lawvm.finland.cited_scope_state_account import CitedScopeStateReadAccount
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.statute import ReplayState
@@ -59,6 +60,38 @@ def _op(
         target_section=section,
         target_chapter=chapter,
     )
+
+
+def test_cited_scope_state_read_account_is_strict_and_preserves_missing_identity() -> None:
+    account = CitedScopeStateReadAccount.from_observation(
+        parent_id="1968/360",
+        cited_id="2018/575",
+        source_bytes=b"source",
+        state_root="sha256:" + "a" * 64,
+        topology_root="sha256:" + "b" * 64,
+        parse_totality_policy_key="off",
+        requested_sections=("9", "10"),
+        resolved_sections=("9",),
+        operation_count=2,
+        operation_ids=("replace-9",),
+        operation_actions=("replace",),
+        parser_lane="grammar_owned",
+        fallback_family="typed_recursive_compiler",
+        read_domains=(
+            "source_bytes",
+            "source_parser",
+            "typed_operations",
+            "source_model",
+            "live_topology",
+            "recursive_compiler",
+        ),
+        result_scope_map={"9": (None, "2")},
+    )
+
+    assert account.operation_identity_status == "incomplete"
+    assert CitedScopeStateReadAccount.from_bytes(account.canonical_bytes()) == account
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        CitedScopeStateReadAccount.from_bytes(b'{"schema":"x","schema":"y"}')
 
 
 def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:
@@ -877,6 +910,100 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
         frontend_compile._cited_scope_source_artifact_cache.clear()
 
     assert result == {"9": (None, "2")}
+
+
+def test_production_recursive_cited_scope_emits_state_read_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real fallback path must expose its typed dependency observation."""
+    from lxml import etree
+
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+        parser_lane="grammar_owned",
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+    recursive_op = _op(section="9", chapter="2")
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>9</num></section></body>"
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "get_johtolause",
+        lambda _source: "Muutetaan 9 § seuraavasti:",
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "parse_corpus_xml",
+        lambda _source: etree.fromstring(b"<body><section><num>9</num></section></body>"),
+    )
+    monkeypatch.setattr(frontend_compile, "_tree_title", lambda _tree: "")
+    monkeypatch.setattr(
+        "lawvm.finland.source_model.AmendmentSourceModel.from_tree",
+        lambda *_args, **_kwargs: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: SimpleNamespace(output=(recursive_op,)),
+    )
+
+    accounts: list[CitedScopeStateReadAccount] = []
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        with frontend_compile.cited_scope_reference_only():
+            with frontend_compile.cited_scope_state_read_account_capture(accounts):
+                result = frontend_compile._compiled_cited_section_scopes(
+                    cited_id="2018/575",
+                    amendment_id="1993/1501",
+                    parent_id="1968/360",
+                    master=_master(),
+                    required_sections=("9",),
+                )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+    assert len(accounts) == 1
+    account = accounts[0]
+    assert account.fallback_family == "typed_recursive_compiler"
+    assert account.request_scope == "exact"
+    assert account.requested_sections == ("9",)
+    assert account.resolved_sections == ("9",)
+    assert account.operation_identity_status == "complete"
+    assert set(account.read_domains) == {
+        "live_topology",
+        "recursive_compiler",
+        "source_bytes",
+        "source_model",
+        "source_parser",
+        "typed_operations",
+    }
+    assert CitedScopeStateReadAccount.from_bytes(account.canonical_bytes()) == account
 
 
 def test_production_cited_scope_lane_keeps_safe_fact_around_unsupported_section(

@@ -128,7 +128,7 @@ from lawvm.core.provenance import (
     compute_source_anchor,
     compute_source_anchor_after_unique_context,
 )
-from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.compile_result import StrictProfile
@@ -231,6 +231,10 @@ from lawvm.finland.cited_scope_artifact import (
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
     project_cited_scope_artifact,
+)
+from lawvm.finland.cited_scope_state_account import (
+    CitedScopeStateReadAccount,
+    FallbackFamily,
 )
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.references.sections import parse_body_provision_tail
@@ -2367,6 +2371,12 @@ _CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
     "lawvm_cited_scope_query_products",
     default=None,
 )
+_CITED_SCOPE_STATE_READ_ACCOUNTS: contextvars.ContextVar[
+    list[CitedScopeStateReadAccount] | None
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_state_read_accounts",
+    default=None,
+)
 _CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
     "CitedScopeQueryProductCache | None"
 ] = contextvars.ContextVar(
@@ -2412,6 +2422,27 @@ def cited_scope_query_product_capture(
         yield
     finally:
         _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
+
+
+@contextmanager
+def cited_scope_state_read_account_capture(
+    accounts_out: list[CitedScopeStateReadAccount],
+) -> Iterator[None]:
+    """Capture incumbent recursive cited-scope dependency observations.
+
+    The account is a detached observation only.  It is intentionally separate
+    from the query-product cache and cannot authorize a projection or replay
+    transition.  Callers must compare the captured account with a complete
+    incumbent dossier before considering any incremental admission.
+    """
+
+    if type(accounts_out) is not list:
+        raise TypeError("cited scope state account capture requires an exact list")
+    token = _CITED_SCOPE_STATE_READ_ACCOUNTS.set(accounts_out)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_STATE_READ_ACCOUNTS.reset(token)
 
 
 @contextmanager
@@ -4450,6 +4481,65 @@ def _compiled_cited_section_scopes(
         for section_norm, candidates in body_scopes.items():
             if len(candidates) == 1:
                 section_scopes.setdefault(section_norm, next(iter(candidates)))
+
+    # Observation-only compiler restructure seam.  The recursive result is
+    # still the incumbent authority; this detached account records exactly
+    # which source/state/policy/request/operation inputs fed it.  A missing
+    # operation id remains visible as ``operation_identity_status=incomplete``
+    # rather than being replaced by a positional identity.
+    state_read_accounts = _CITED_SCOPE_STATE_READ_ACCOUNTS.get()
+    if state_read_accounts is not None:
+        operation_pairs = tuple(
+            (cited_op.op_id, cited_op.op_type.value)
+            for cited_op in cited_phase.output
+            if cited_op.op_id
+        )
+        parser_lane = cited_parse_result.parser_lane
+        fallback_family: FallbackFamily
+        if cited_parse_result.parse_error is not None:
+            fallback_family = "parse_error"
+        elif cited_parse_result.used_legacy_fallback:
+            fallback_family = "legacy_parser"
+        elif cited_parse_result.residuals:
+            fallback_family = "parse_residual"
+        else:
+            fallback_family = "typed_recursive_compiler"
+        if topology_cache is not None:
+            topology_root = topology_cache.topology_digest_for(master).digest
+        else:
+            topology_root = cited_scope_topology_digest(master.provision_index)
+        state_read_accounts.append(
+            CitedScopeStateReadAccount.from_observation(
+                parent_id=parent_id,
+                cited_id=cited_id,
+                source_bytes=xml_bytes,
+                state_root=f"sha256:{structural_subtree_hash(master.ir)}",
+                topology_root=f"sha256:{topology_root}",
+                parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+                requested_sections=required_sections_key,
+                resolved_sections=tuple(
+                    sorted(
+                        set(section_scopes)
+                        if required_sections_key is None
+                        else set(section_scopes).intersection(required_sections_key)
+                    )
+                ),
+                operation_count=len(cited_phase.output),
+                operation_ids=tuple(pair[0] for pair in operation_pairs),
+                operation_actions=tuple(pair[1] for pair in operation_pairs),
+                parser_lane=parser_lane,
+                fallback_family=fallback_family,
+                read_domains=(
+                    "live_topology",
+                    "recursive_compiler",
+                    "source_bytes",
+                    "source_model",
+                    "source_parser",
+                    "typed_operations",
+                ),
+                result_scope_map=section_scopes,
+            )
+        )
     # Store the complete recursive map under its subject-independent key first;
     # callers with a narrower requested set receive a bounded alias below.
     if not reference_only:
