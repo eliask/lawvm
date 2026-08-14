@@ -994,6 +994,166 @@ def _is_numeric_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> b
     )
 
 
+_ROMAN_SUBITEM_LABEL_RE = re.compile(
+    r"^(?:i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv)$",
+    re.IGNORECASE,
+)
+
+
+def _is_roman_subitem_owner_projection_direction(
+    events: list[dict[str, Any]],
+    *,
+    nested_event_kind: str,
+    nested_text_field: str,
+    flat_event_kind: str,
+    flat_text_field: str,
+) -> bool:
+    """Prove a FI-nested Roman subitem run was flattened by the oracle.
+
+    The FI source language may own ``item:d/subitem:i`` while a Swedish
+    consolidated manifestation publishes the same rows as direct
+    ``item:i`` children of the subsection.  This detector is deliberately
+    comparison-only.  It requires exact label-and-text conservation for every
+    non-empty row and permits only the paired intro/facet owner displacement
+    and zero-text structural events that accompany that projection.
+    """
+
+    nested: dict[tuple[str, ...], dict[str, str]] = {}
+    flat: dict[tuple[str, ...], dict[str, str]] = {}
+    owner_prefixes: set[tuple[str, ...]] = set()
+    candidate_ids: set[int] = set()
+
+    for index, event in enumerate(events):
+        kind = event.get("kind")
+        unit_kind = event.get("unit_kind")
+        path = _semantic_path(event)
+        if kind == nested_event_kind and unit_kind == "subitem":
+            if len(path) < 4:
+                return False
+            parent = path[-2].split(":", 1)
+            label = path[-1].split(":", 1)
+            subsection = path[-3].split(":", 1)
+            if (
+                len(parent) != 2
+                or parent[0] != "item"
+                or not parent[1]
+                or len(label) != 2
+                or label[0] != "subitem"
+                or _ROMAN_SUBITEM_LABEL_RE.fullmatch(label[1]) is None
+                or len(subsection) != 2
+                or subsection[0] != "subsection"
+            ):
+                return False
+            text = _normalize_for_pres_text(str(event.get(nested_text_field) or "").strip())
+            if not text or label[1].casefold() in nested.setdefault(tuple(path[:-2]), {}):
+                return False
+            nested[tuple(path[:-2])][label[1].casefold()] = text
+            owner_prefixes.add(tuple(path[:-2]))
+            candidate_ids.add(index)
+            continue
+        if kind == flat_event_kind and unit_kind == "item":
+            if len(path) < 3:
+                return False
+            label = path[-1].split(":", 1)
+            subsection = path[-2].split(":", 1)
+            if (
+                len(label) != 2
+                or label[0] != "item"
+                or _ROMAN_SUBITEM_LABEL_RE.fullmatch(label[1]) is None
+                or len(subsection) != 2
+                or subsection[0] != "subsection"
+            ):
+                return False
+            text = _normalize_for_pres_text(str(event.get(flat_text_field) or "").strip())
+            if not text or label[1].casefold() in flat.setdefault(tuple(path[:-1]), {}):
+                return False
+            flat[tuple(path[:-1])][label[1].casefold()] = text
+            candidate_ids.add(index)
+            continue
+
+        # Empty owner/unit observations can accompany a source projection, but
+        # a non-empty unrelated unit would make this more than a relayout.
+        if kind in {"unit_missing_left", "unit_missing_right"}:
+            if _one_sided_event_text(event):
+                continue
+            if unit_kind not in {"item", "subitem"}:
+                return False
+
+    if not nested or set(nested) != set(flat):
+        return False
+    if any(nested[parent] != flat[parent] for parent in nested):
+        return False
+
+    # The owner intro may itself be represented as a wording facet on one side
+    # and an intro/facet event on the other.  Pair those texts exactly; an
+    # unmatched wording change is not a presentation proof.
+    owner_left: list[str] = []
+    owner_right: list[str] = []
+    for index, event in enumerate(events):
+        if index in candidate_ids:
+            continue
+        kind = event.get("kind")
+        if kind in {"facet_added", "facet_removed", "intro_text_changed", "wording_text_changed"}:
+            left = _normalize_for_pres_text(str(event.get("left_text") or "").strip())
+            right = _normalize_for_pres_text(str(event.get("right_text") or "").strip())
+            if not left or not right:
+                if left:
+                    owner_left.append(left)
+                elif right:
+                    owner_right.append(right)
+                else:
+                    return False
+                continue
+            return False
+        if kind in {"unit_missing_left", "unit_missing_right"}:
+            # Structural zero-text events are safe only below a proven owner.
+            path = _semantic_path(event)
+            if _one_sided_event_text(event) or not any(
+                tuple(path[: len(prefix)]) == prefix
+                for prefix in owner_prefixes
+            ):
+                return False
+            continue
+        return False
+
+    return sorted(owner_left) == sorted(owner_right)
+
+
+def _is_roman_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> bool:
+    """Detect conserved Roman subitems projected as flat oracle items.
+
+    Provenance: the bilingual base of 1992/1256 §§12 and 63.  Unlike the
+    existing numeric and lettered detectors, these source rows use Roman
+    labels and can occur in several subsection owners in one section.
+    """
+
+    if not events or any(
+        event.get("kind") not in {
+            "unit_missing_left",
+            "unit_missing_right",
+            "facet_added",
+            "facet_removed",
+            "intro_text_changed",
+            "wording_text_changed",
+        }
+        for event in events
+    ):
+        return False
+    return _is_roman_subitem_owner_projection_direction(
+        events,
+        nested_event_kind="unit_missing_right",
+        nested_text_field="left_text",
+        flat_event_kind="unit_missing_left",
+        flat_text_field="right_text",
+    ) or _is_roman_subitem_owner_projection_direction(
+        events,
+        nested_event_kind="unit_missing_left",
+        nested_text_field="right_text",
+        flat_event_kind="unit_missing_right",
+        flat_text_field="left_text",
+    )
+
+
 def _one_sided_event_text(event: dict[str, Any]) -> str:
     left = (event.get("left_text") or "").strip()
     right = (event.get("right_text") or "").strip()
@@ -1074,6 +1234,8 @@ def is_presentation_structural_diff(sd: Mapping[str, Any], events: Sequence[Mapp
     """
     sd = cast(dict[str, Any], sd)
     events = cast(list[dict[str, Any]], events)
+    if _is_roman_subitem_owner_projection_diff(events):
+        return True
     if _is_numeric_subitem_owner_projection_diff(events):
         return True
     if sd.get("label", 0):

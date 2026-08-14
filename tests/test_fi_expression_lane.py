@@ -4515,11 +4515,11 @@ def test_real_fi_sv_replay_accounts_sparse_merges_and_jolloin_scope() -> None:
 def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
     """FI subsection structure owns a flattened Swedish body realization.
 
-    ``1997/671`` §221 is encoded as one FI subsection containing an intro and
-    four lettered paragraphs, while the paired SV payload publishes five
-    sibling subsection slots.  The replay payload must therefore have one
-    subsection:3 with Swedish intro/item text, not five guessed subsection
-    replacements.
+    ``1997/671`` §221 replaces FI subsection 3 with Swedish intro/item text.
+    The paired base expressions carry FI-owned subsection slots 1–6; the
+    Swedish body does not provide prose for the tail slots 4–6, so the source
+    seam retains those identities as empty, number-only shells rather than
+    silently deleting FI structure.
     """
 
     archive_path = Path("data/finlex.farchive")
@@ -4563,8 +4563,13 @@ def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
             "1",
             "2",
             "3",
+            "4",
+            "5",
+            "6",
         ]
-        subsection_three = subsections[-1]
+        subsection_three = next(
+            subsection for subsection in subsections if subsection.label == "3"
+        )
         assert irnode_to_text(subsection_three).startswith(
             "3. Särskilt sidoskydd krävs inte"
         )
@@ -4573,6 +4578,10 @@ def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
             for marker in ("a)", "b)", "c)", "d)")
         )
         assert "Erityisiä sivusuojia" not in irnode_to_text(subsection_three)
+        assert all(
+            not subsection.children and not subsection.text
+            for subsection in subsections[3:]
+        )
         assert any(
             finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
             and finding.source_statute == "1997/671"

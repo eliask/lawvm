@@ -3914,6 +3914,79 @@ def test_is_presentation_structural_diff_numeric_subitems_flattened_to_items() -
     assert is_presentation_structural_diff(sd, reparented_events) is False
 
 
+def test_is_presentation_structural_diff_roman_subitems_flattened_to_items() -> None:
+    """A Swedish Finlex projection may flatten FI-owned Roman subitems."""
+
+    # Real-corpus witness: 2000/1106 § 1, where the Swedish oracle publishes
+    # the exact text of ``item:2/subitem:i`` as direct ``item:i``.  The
+    # comparison detector is deliberately presentation-only; it does not
+    # alter the FI-derived replay tree or authorize a payload.
+    row = (
+        "summan av ett kreditinstituts primära och supplementära kapitalbas "
+        "enligt 73 och 74 § kreditinstitutslagen (1607/1993) samt det "
+        "kapitalkrav för täckning av kreditrisker som avses i 78 § i nämnda "
+        "lag, när det är fråga om ett kreditinstitut eller finansiellt "
+        "institut eller ett värdepappersföretag."
+    )
+    events = [
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": [
+                "section:1",
+                "subsection:1",
+                "item:2",
+                "subitem:i",
+            ],
+            "left_text": row,
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:1", "subsection:1", "item:i"],
+            "left_text": None,
+            "right_text": row,
+        },
+    ]
+
+    assert is_presentation_structural_diff({"label": "1"}, events) is True
+
+    changed_events = [
+        events[0],
+        {**events[1], "right_text": row.replace("finansiellt", "offentligt")},
+    ]
+    assert is_presentation_structural_diff({"label": "1"}, changed_events) is False
+
+
+def test_is_presentation_structural_diff_roman_projection_rejects_mixed_shape() -> None:
+    """A partial Roman run remains a scored structural residual."""
+
+    events = [
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": [
+                "section:12",
+                "subsection:1",
+                "item:d",
+                "subitem:i",
+            ],
+            "left_text": "främre överhängsvinkeln är minst 25°",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:12", "subsection:1", "item:i"],
+            "left_text": None,
+            "right_text": "främre överhängsvinkeln är minst 20°",
+        },
+    ]
+
+    assert is_presentation_structural_diff({"label": "12"}, events) is False
+
+
 def test_is_presentation_structural_diff_negative_real_content_change() -> None:
     # A real wording change (not prefix, not artifact) must not be treated as presentation.
     sd = {"label": ""}
