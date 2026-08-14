@@ -7795,7 +7795,7 @@ def _source_complete_chapter_insert_base_merge_projection(
         not source_payload.label
         or normalized_label_key(source_payload.label)
         != normalized_label_key(target_path[-1][1])
-        or template.payload != source_payload
+        or not _semantic_ir_equal(template.payload, source_payload)
     ):
         return None, "source_complete_chapter_insert_base_merge_payload_invalid"
     binding_reason = _canonical_lo_binding_failure_reason(
@@ -7901,7 +7901,10 @@ def _source_complete_chapter_insert_base_merge_projection(
     if len(before_matches) != 1 or len(after_matches) != 1:
         return None, "source_complete_chapter_insert_base_merge_occupancy_invalid"
     payload = after_matches[0]
-    if payload != source_payload or payload != template.payload:
+    if not _semantic_ir_equal(payload, source_payload) or not _semantic_ir_equal(
+        payload,
+        template.payload,
+    ):
         return None, "source_complete_chapter_insert_base_merge_payload_mismatch"
     if not _proves_exact_full_tree_transition(
         evidence.full_tree_before,
