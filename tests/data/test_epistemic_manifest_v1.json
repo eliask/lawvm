@@ -29129,6 +29129,58 @@
       "proposition": "archive history remains an observed source witness and does not silently become a keeper-current revision authority",
       "independence": "the witness checks archive metadata and lifecycle fields directly; it does not derive legal state, replay precedence, or oracle truth",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_renumber_destination_payload_recovery.py::test_absent_renumber_source_uses_governed_destination_payload",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic governed renumber recovery drives apply_resolved_op_with_audit and asserts the named destination-payload recovery rule, receipts, migration event, and mutation footprint",
+      "source_or_reviewer": "Python-audit replay-authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "a governed absent-source renumber may apply its witnessed destination payload only through the named recovery rule and emits complete receipt and lineage evidence",
+      "independence": "typed ResolvedOp, audit sinks, receipts, pathologies, mutation events, and migration ledger are asserted directly without oracle text or a rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_renumber_destination_payload_recovery.py::test_absent_renumber_source_recovery_is_strict_rejected",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "strict replay of the governed absent-source renumber asserts refusal, typed failure, pathology, skipped mutation event, and empty migration ledger",
+      "source_or_reviewer": "Python-audit strict-authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects the named historical-tolerance recovery without silently mutating legal state",
+      "independence": "strict disposition and every conservation carrier are asserted from the real apply seam, not inferred from a rendered projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_renumber_destination_payload_recovery.py::test_absent_renumber_source_does_not_use_unproved_payload",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "an ungoverned destination payload is offered to the real apply seam and must remain an unapplied required-renumber failure",
+      "source_or_reviewer": "Python-audit replay-authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "payload presence cannot smuggle replay authority when the typed binding is unproved",
+      "independence": "the test asserts the unchanged tree, failed operation, skipped event, and empty migration ledger directly",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_renumber_destination_payload_recovery.py::test_absent_renumber_source_never_overwrites_occupied_destination",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the governed absent-source renumber is replayed against an occupied destination and asserts no overwrite, no receipt, no pathology, and no migration event",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "destination occupancy blocks recovery and preserves the existing sibling under the mutation-boundary invariant",
+      "independence": "the occupied destination and unchanged tree are checked at the typed IR/apply seam without relying on oracle overlap",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
