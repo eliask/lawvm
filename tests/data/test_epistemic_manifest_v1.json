@@ -30107,6 +30107,276 @@
       "proposition": "verify_bundle keeps consistency recomputation inside the clean verification branch",
       "independence": "the AST call-site pin is static implementation evidence and does not claim a corpus result or grant authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_empty_list",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "typed SurfaceMetaClause inputs exercise the activation-rule derivation boundary",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an empty meta-clause population produces no activation rule",
+      "independence": "the result follows the typed temporal-lowering contract without replay output, oracle text, or a rival parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_non_commencement_skipped",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "transition, expiry, and delegation meta-clauses exercise non-commencement filtering",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "non-commencement meta-clauses do not mint activation rules",
+      "independence": "the empty result is derived from the typed kind filter and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_non_commencement_skipped_with_findings",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "the finding-aware lowering path receives only non-commencement clauses",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "skipped non-commencement inputs remain visible through typed input-skipped findings",
+      "independence": "the finding kinds and input labels follow the typed residual contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_commencement_with_fixed_date",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a Finnish fixed-date commencement clause is lowered from a typed meta-clause",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a fixed commencement date yields one fixed-date ActivationRule with the exact ISO date",
+      "independence": "the expected rule is manually derived from the clause fixture and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_commencement_decree_set",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a decree-set commencement clause exercises contingent activation derivation",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a decree-set commencement yields pending-decree evidence rather than a guessed date",
+      "independence": "the pending-decree kind follows the typed temporal contract without replay or oracle interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_commencement_separately_enacted_by_law",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a separately enacted commencement clause exercises the unresolved-date branch",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "separate enactment remains pending-decree rather than receiving an invented effective date",
+      "independence": "the result follows the typed contingent temporal contract and not replay or oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_commencement_simultaneous_entry",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a simultaneous-entry commencement clause exercises conditional activation",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "simultaneous commencement yields pending-condition evidence carrying the named condition reference",
+      "independence": "the condition carrier is asserted from the typed clause contract without replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_commencement_immediate_no_date",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a commencement clause without a date or condition exercises the immediate default",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an unqualified commencement clause yields an immediate ActivationRule",
+      "independence": "the immediate result follows the named default contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_multiple_commencement_clauses",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "two typed commencement clauses exercise ordered multi-rule derivation",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "multiple commencement clauses retain one activation rule per clause in source order",
+      "independence": "the ordered rule kinds and date are derived from the synthetic clause list without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_mixed_meta_kinds",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "commencement is mixed with transition and expiry inputs",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "only the typed commencement member contributes an activation rule in a mixed population",
+      "independence": "the filtering and fixed-date result follow the typed temporal contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_raw_text_preserved",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a decree-set clause exercises raw source-text carriage on the typed rule",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "activation derivation preserves the source clause text as witness data",
+      "independence": "the raw-text equality is a carrier contract and does not authorize replay or rely on an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_decree_set_erikseen_pattern",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an erikseen decree-set phrase exercises a named contingent pattern",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the erikseen pattern remains pending-decree and does not fall through to immediate activation",
+      "independence": "the kind assertion follows the typed temporal recognizer contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestActivationRulesFromMetaClauses::test_simultaneous_yhta_aikaa_pattern",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "the yhtä aikaa phrase exercises a second conditional commencement spelling",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the yhtä aikaa pattern yields pending-condition evidence",
+      "independence": "the result follows the typed temporal pattern contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestDefaultActivationRule::test_returns_immediate",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "the Finnish default activation constructor is exercised directly",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the Finnish default rule is immediate with empty date and condition fields",
+      "independence": "the constructor contract is checked directly without replay, oracle text, or a rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestDefaultActivationRule::test_returns_valid_activation_rule",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "the default constructor output is checked at the typed ActivationRule boundary",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the default activation result is an ActivationRule carrier rather than an untyped fallback",
+      "independence": "the type assertion follows the typed temporal waist and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestClassifyContingent::test_immediate_is_not_contingent",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an immediate ActivationRule exercises the compatibility contingent classifier",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "immediate activation is classified as non-contingent",
+      "independence": "the boolean bridge is checked from the typed rule kind without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestClassifyContingent::test_fixed_date_is_not_contingent",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a fixed-date ActivationRule exercises the compatibility contingent classifier",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "fixed-date activation is classified as non-contingent",
+      "independence": "the classification follows the typed rule kind and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestClassifyContingent::test_pending_decree_is_contingent",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a pending-decree ActivationRule exercises the compatibility contingent classifier",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "pending-decree activation is classified as contingent",
+      "independence": "the boolean bridge follows the typed rule kind without replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestClassifyContingent::test_pending_condition_is_contingent",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a pending-condition ActivationRule exercises the compatibility contingent classifier",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "pending-condition activation is classified as contingent",
+      "independence": "the boolean bridge follows the typed rule kind without replay output or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_commencement_clause_produces_activation_rule",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production parse_clause entrypoint feeds a commencement surface into temporal lowering",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the production parse-to-lowering path preserves a fixed-date commencement when the typed meta-clause is extracted",
+      "independence": "the expected rule is derived from the synthetic source text; this is production-path evidence, not an oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_contingent_commencement_via_parse_clause",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production parse_clause entrypoint feeds a decree-set commencement surface into temporal lowering",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the production parse-to-lowering path retains pending-decree commencement instead of minting a date",
+      "independence": "the expected rule is manually derived from the source fixture; this does not claim oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_default_rule_when_no_meta_clauses",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production parse path is driven with an amendment clause lacking commencement metadata",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "absence of commencement metadata is surfaced to the typed Finnish immediate default rather than a guessed date",
+      "independence": "the expected fallback is the declared default rule contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_typed_cue_date_wins_over_incidental_structural_date",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a production clause contains an incidental historical date and a typed commencement date",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "typed commencement evidence selects the operative date instead of an incidental structural date",
+      "independence": "the expected date is derived from the source sentence and typed cue contract, not an oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_target_instrument_commencement_is_rejected_with_receipt",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a target-instrument commencement surface exercises the typed source-role refusal path",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a target instrument's commencement is rejected with a named receipt rather than used as amendment effect",
+      "independence": "the finding reason code follows the typed source-role contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_typed_phased_commencement_cannot_mint_first_date",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a phased commencement surface exercises the unresolved temporal-shape boundary",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "complex phased commencement remains a typed residual and cannot mint its first date",
+      "independence": "the residual reason and temporal shape are asserted from the typed temporal contract, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_typed_conditional_commencement_cannot_mint_date",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a conditional commencement surface exercises the unresolved temporal-shape boundary",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "conditional commencement remains unresolved and cannot mint a settled effective date",
+      "independence": "the residual reason and shape are checked from the typed temporal contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_activation.py::TestIntegrationParseClauseToActivationRules::test_meta_clauses_from_real_surface_model",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "real SurfaceMetaClause carriers exercise the typed temporal-lowering seam without raw parser reconstruction",
+      "source_or_reviewer": "E1 FI commencement slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a real surface-model commencement member lowers to one fixed-date rule while a transition member remains inert",
+      "independence": "the expected rule follows the typed surface carrier contract and does not use replay output, oracle text, or a rival parser",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
