@@ -12920,6 +12920,269 @@
       "proposition": "each curated surface produces exactly its fixture-declared operation codes, while documented known grammar gaps remain explicit xfails",
       "independence": "expected codes are authored in the curated fixture and checked directly through the production parser; no replay result, rendered oracle, or rival parser supplies authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_envelope.py::test_declared_envelopes_have_exact_registry_polarity",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness",
+        "static_implementation_pin"
+      ],
+      "basis": "the declared apply guard envelopes execute their registered production entrypoint and retain exact blocking polarity",
+      "source_or_reviewer": "E1 FI apply-guard envelope slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "each observation-only envelope names the registered per-operation apply gate and preserves its expected blocking result",
+      "independence": "the expected registry and polarity contract is checked directly; envelope execution does not grant replay authority or use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_envelope.py::test_envelope_rejects_unregistered_diagnostic",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "a forged apply envelope names a diagnostic absent from the governed registry",
+      "source_or_reviewer": "E1 FI apply-guard envelope slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the envelope validator rejects an unregistered diagnostic instead of silently widening the apply vocabulary",
+      "independence": "the expected ValueError follows the closed registry contract and does not depend on replay output or a rendered oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_envelope.py::test_envelope_manifest_is_not_a_replay_authorization",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "the observation-only envelope carrier is inspected for absence of an authority flag",
+      "source_or_reviewer": "E1 FI apply-guard envelope slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an apply guard manifest cannot self-authorize replay through a replay_authorized field",
+      "independence": "the negative carrier-shape assertion follows the plane-separation contract and does not exercise legal-state mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_envelope.py::test_manifest_rejects_retired_hand_maintained_polarity",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "a temporary manifest mutation reintroduces the retired expected_blocking field",
+      "source_or_reviewer": "E1 FI apply-guard envelope slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the closed v2 envelope schema rejects a stale hand-maintained polarity field",
+      "independence": "the expected rejection is stated from the versioned manifest schema and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_envelope.py::test_manifest_rejects_forged_authority_marker",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "a temporary manifest mutation changes the envelope authority from observation_only",
+      "source_or_reviewer": "E1 FI apply-guard envelope slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the manifest loader rejects a forged replay-authorized authority marker",
+      "independence": "the expected rejection follows the observation-plane contract and does not derive authority from replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_ir_ops.py::test_strip_standalone_subsection_item_prefixes_uses_compiled_pattern",
+      "phase": "normalization",
+      "categories": [
+        "performance_budget",
+        "static_implementation_pin"
+      ],
+      "basis": "a monkeypatched regex module proves the recursive IR cleanup uses its module-scope compiled pattern",
+      "source_or_reviewer": "E1 FI apply-IR normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hot normalization path does not rebuild or call the generic regex matcher while stripping a standalone item prefix",
+      "independence": "the expected call-path guard is a static/runtime implementation pin and does not authorize a legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_ir_ops.py::test_strip_standalone_subsection_item_prefixes_does_not_strip_lowercase",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic lowercase carried-text marker exercises the negative boundary of subsection-prefix cleanup",
+      "source_or_reviewer": "E1 FI apply-IR normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the standalone-prefix normalizer leaves a lowercase text marker untouched rather than broadening the cleanup rule",
+      "independence": "the expected identity-preserving result follows the typed normalization contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_ir_ops.py::test_expression_payload_subsection_marker_is_source_body_text",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a paired-expression IR node carries an explicit source positional witness through prefix cleanup",
+      "source_or_reviewer": "E1 FI apply-IR normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a witnessed expression payload keeps its visible ordinal instead of silently deleting source body text",
+      "independence": "the expected preservation follows the named source-witness contract and does not depend on replay or oracle rendering",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_ir_ops.py::test_strip_redundant_paragraph_label_prefixes_removes_duplicate_kohta_marker",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic paragraph whose text repeats its typed label exercises duplicate-marker normalization",
+      "source_or_reviewer": "E1 FI apply-IR normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "only the redundant paragraph marker is removed while the paragraph text remains owned by the same IR node",
+      "independence": "the expected text follows the local normalization contract and is independent of replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_ir_ops.py::test_strip_redundant_paragraph_label_prefixes_keeps_distinct_marker",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic paragraph with a distinct text marker exercises the no-coincidental-deletion boundary",
+      "source_or_reviewer": "E1 FI apply-IR normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a text marker different from the typed paragraph label is preserved and the node remains identity-stable",
+      "independence": "the expected no-op follows the mutation-boundary contract and does not use replay or a rendered oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_canonical_op_stage_value_identity_clean",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a clean synthetic resolved-op list drives the canonical-operation StageResult adapter",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clean canonical-op stage preserves value identity, observations, clean coverage, and neutral authority without inventing residuals",
+      "independence": "expected StageResult fields follow the typed lowering contract and do not come from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_canonical_op_stage_keeps_nonblocking_obligation_out_of_decline_partition",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a nonblocking obligation finding exercises the canonical-op coverage partition",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a nonblocking obligation remains an observation/finding and does not become a blocking canonical-op residual",
+      "independence": "the expected partition follows the typed StageResult contract and is independent of replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_canonical_op_stage_coverage_partition_3d_denominator",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic emitted and rejected candidate counts exercise the explicit three-dimensional coverage denominator",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical-op coverage totals emitted plus rejected candidate operations and accounts for every lane",
+      "independence": "expected counts and residual cardinality follow the coverage contract directly, without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_fire_drill_decline_rides_typed_residual_single_channel",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic blocking canonical-op finding is carried through and then severed from its typed residual",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the canonical-op decline exists only while its typed blocking residual exists, proving the residual is load-bearing rather than decorative",
+      "independence": "the sever-and-reconstruct witness follows the single-channel lowering contract and does not compare replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_compile_amendment_ops_surfaces_decline_through_live_residual",
+      "phase": "lowering",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the production compile_amendment_ops path is driven over the pinned 1995/1084 corpus amendment with a blocking residual injector",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production canonical-op return surfaces a blocking decline through its live typed residual",
+      "independence": "this is a production-path and historical amendment witness of residual routing, not an independent consolidation or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage.py::test_compile_amendment_ops_decline_dies_when_residual_severed",
+      "phase": "lowering",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the same production compile_amendment_ops path is driven with its typed residual severed at the call site",
+      "source_or_reviewer": "E1 FI canonical-op single-channel slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "severing the typed residual removes the blocking decline from the production return instead of allowing a parallel accumulator fallback",
+      "independence": "this is a production-path liveness witness of the single-channel contract and does not claim oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_closed_enum.py::test_record_misapplied_rejects_unrecognised_reason",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "the production corrigendum misapplied recorder receives an unknown reason value",
+      "source_or_reviewer": "E1 FI corrigendum closed-enum slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unrecognized corrigendum reason is recorded as a typed closed-set diagnostic instead of silently accepted",
+      "independence": "the expected diagnostic code and preserved witness follow the closed enum contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_closed_enum.py::test_record_misapplied_rejects_unrecognised_surface",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "the production corrigendum misapplied recorder receives an unknown carrier surface",
+      "source_or_reviewer": "E1 FI corrigendum closed-enum slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unrecognized corrigendum surface is recorded as a typed closed-set diagnostic rather than widened by string accident",
+      "independence": "the expected diagnostic and witness fields follow the closed surface contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_closed_enum.py::test_record_misapplied_accepts_known_reason_and_surface",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "the production corrigendum misapplied recorder receives one registered reason and surface pair",
+      "source_or_reviewer": "E1 FI corrigendum closed-enum slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a registered corrigendum reason and surface are preserved without synthetic unrecognized fields",
+      "independence": "the expected accepted record follows the closed enum contract directly and does not depend on replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_closed_enum.py::test_misapply_reasons_includes_pit_effective_date_gate",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the corrigendum reason registry is inspected for the PIT-effective-date gate",
+      "source_or_reviewer": "E1 FI corrigendum closed-enum slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the closed corrigendum reason vocabulary retains the effective-date gate needed for temporal source-pathology accounting",
+      "independence": "registry membership is checked directly and does not grant replay authority or use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_closed_enum.py::test_misapply_surfaces_includes_all_carrier_surfaces",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the corrigendum surface registry is inspected for every supported carrier lane",
+      "source_or_reviewer": "E1 FI corrigendum closed-enum slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the closed corrigendum surface vocabulary retains upstream, retry, source-defect, and oracle-override lanes",
+      "independence": "registry membership is checked directly and does not authorize source mutation or rely on an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
