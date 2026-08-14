@@ -38,6 +38,11 @@ def finland_bench_run_evidence_surface(
         and semantic_event_tally_raw
         else {}
     )
+    semantic_event_weighted_count = int(
+        payload.get("semantic_event_weighted_count")
+        or semantic_event_tally.get("weighted_event_count")
+        or 0
+    )
     summary = {
         "statute_count": int(stats.get("n") or 0),
         "error_count": int(stats.get("errors") or 0),
@@ -51,6 +56,7 @@ def finland_bench_run_evidence_surface(
         "diagnostic_summary_counts": diagnostic_counts,
         "diagnostic_summary_row_count": int(payload.get("diagnostic_summary_row_count") or 0),
         "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
+        "semantic_event_weighted_count": semantic_event_weighted_count,
         "section_score": bool(payload.get("section_score") or False),
         "levenshtein_score": bool(payload.get("levenshtein_score") or False),
     }
@@ -89,6 +95,7 @@ def finland_bench_run_evidence_surface(
             payload.get("semantic_event_sidecar_path") or ""
         ),
         "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
+        "semantic_event_weighted_count": semantic_event_weighted_count,
     }
     if semantic_event_tally:
         detail["semantic_event_tally"] = semantic_event_tally

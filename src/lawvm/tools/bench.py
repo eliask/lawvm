@@ -4932,6 +4932,7 @@ def _write_bench_evidence_surface(
     dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
     semantic_event_sidecar_path: Optional[Path] = None,
     semantic_event_row_count: int = 0,
+    semantic_event_weighted_count: int = 0,
     semantic_event_tally: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
@@ -4979,6 +4980,7 @@ def _write_bench_evidence_surface(
             else ""
         ),
         "semantic_event_row_count": semantic_event_row_count,
+        "semantic_event_weighted_count": semantic_event_weighted_count,
         "dispositions": [row.to_dict() for row in dispositions],
     }
     if semantic_event_tally is not None:
@@ -7016,6 +7018,11 @@ def main(args) -> None:
             language=lang,
             event_rows=semantic_event_rows or {},
         )
+        semantic_event_weighted_count = int(
+            semantic_event_tally.get("weighted_event_count", 0)
+            if semantic_event_tally is not None
+            else 0
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -7047,6 +7054,7 @@ def main(args) -> None:
             dispositions=dispositions,
             semantic_event_sidecar_path=semantic_events_sidecar_path,
             semantic_event_row_count=semantic_event_row_count,
+            semantic_event_weighted_count=semantic_event_weighted_count,
             semantic_event_tally=semantic_event_tally,
         )
 

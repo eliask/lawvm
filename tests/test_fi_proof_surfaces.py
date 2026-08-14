@@ -411,6 +411,7 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
     assert report["summary"]["statute_count"] == 2
     assert report["summary"]["status_counts"] == {"OK": 2}
     assert report["summary"]["semantic_event_tally"]["weighted_event_count"] == 3
+    assert report["summary"]["semantic_event_weighted_count"] == 3
     assert report["semantic_event_tally"]["language"] == "sv"
     assert report["written_paths"] == ["data/bench_runs/demo.csv", "data/benchmark_history.csv"]
     assert "bench_score_as_replay_authorization" in report["forbidden_shortcuts"]
