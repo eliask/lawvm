@@ -30377,6 +30377,206 @@
       "proposition": "a real surface-model commencement member lowers to one fixed-date rule while a transition member remains inert",
       "independence": "the expected rule follows the typed surface carrier contract and does not use replay output, oracle text, or a rival parser",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_select_active_version_rejects_empty_as_of",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the typed PIT selector receives an empty as-of query",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an empty point-in-time query is rejected instead of selecting an implicit version",
+      "independence": "the refusal follows the typed timeline precondition without replay output, oracle text, or a rival selector",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_timeline_selection_rejects_malformed_as_of_queries",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the typed PIT selector receives malformed and impossible calendar dates",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "malformed as-of dates fail loudly with date diagnostics",
+      "independence": "the exact rejection contract is checked directly without replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_select_active_version_ex_single_permanent_version_selected",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a single permanent ProvisionVersion exercises background-rail selection",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "one eligible permanent version is selected with a background certificate",
+      "independence": "the selected object and certificate fields follow the typed timeline contract without oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_select_active_version_ex_single_temporary_version_selected",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a single temporary ProvisionVersion exercises overlay-rail selection",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "one eligible temporary version is selected with an overlay certificate",
+      "independence": "the selected object and rail follow the typed PIT contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_select_active_version_ex_single_scoped_version_requires_scope",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "one scoped version is queried with missing, matching, and non-matching scope dimensions",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "missing scope remains ambiguous, matching scope selects, and non-matching scope is absent",
+      "independence": "the three-way result follows the typed scope predicate contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_select_active_version_ex_single_future_tombstone_absent_under_detached_horizon",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a future permanent tombstone is queried with a detached expiry horizon",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a future tombstone is absent under the detached horizon and retains a selection certificate",
+      "independence": "the absence result follows the typed PIT horizon contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_timeline_selection_preserves_base_date_sentinel",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the historical base-date sentinel is used as both version and query date",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the base-date sentinel remains selectable and is not normalized away",
+      "independence": "the sentinel behavior is asserted from the typed timeline contract without replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_timeline_selection_rejects_malformed_expires_horizon",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the PIT selector receives malformed detached expiry horizons",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "malformed expiry horizons fail loudly rather than changing eligibility implicitly",
+      "independence": "the diagnostic contract is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_timeline_selection_rejects_unknown_query_type",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the PIT selector receives an unsupported query-type value",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unknown query types are rejected instead of defaulting to a legal rail",
+      "independence": "the fail-loud result follows the typed query contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_eligible_rejects_unknown_query_type",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the standalone eligibility helper receives an unsupported query type",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "standalone eligibility refuses unknown query types rather than guessing a selection mode",
+      "independence": "the helper refusal follows the typed eligibility contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_eligible_rejects_malformed_dates",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "the standalone eligibility helper receives malformed as-of and expiry dates",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "standalone eligibility rejects malformed temporal inputs with typed date diagnostics",
+      "independence": "the date validation follows the helper contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_expire_event_expires_existing_section",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone expire TemporalEvent is applied to an existing section",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an explicit expiry event excludes the section after its cutoff",
+      "independence": "the PIT result follows the typed TemporalEvent contract without replay output or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_applicability_event_restricts_existing_section",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone applicability TemporalEvent restricts an existing section",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an applicability event preserves only the matching scope and does not widen the section",
+      "independence": "the scoped PIT result follows the typed event contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_revive_event_restores_expired_section",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone revive TemporalEvent follows an earlier expiry event",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a typed revive event restores expired substantive content at the permitted point in time",
+      "independence": "the restoration follows the typed event fold without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_commence_event_restores_prior_substantive_content",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone commence event is applied over prior substantive content",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a commence event restores prior substantive content only when its typed effective boundary is met",
+      "independence": "the result follows the temporal-event fold contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_standalone_commence_event_does_not_revive_same_day_expiry",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "same-day commence and expiry events exercise the temporal boundary ordering",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "same-day expiry is not silently reversed by a commence event",
+      "independence": "the boundary result follows the typed event precedence contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_compile_timelines_exact_target_applies_update",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "compile_timelines receives an exact typed target update",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an exact target update produces the expected timeline version without widening scope",
+      "independence": "the timeline shape is derived from the synthetic typed operation and does not use replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_compile_timelines_default_authority_excludes_proposal_lane",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "compile_timelines receives a proposal-lane version under default authority",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "default branch authority excludes proposal content from legal PIT materialization",
+      "independence": "the authority filter follows the typed branch contract without oracle overlap or a rival materializer",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_compile_timelines_explicit_branch_authority_overlays_proposal_lane",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "compile_timelines receives explicit branch authority for a proposal-lane version",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "explicit branch authority admits the proposal overlay while retaining the typed branch boundary",
+      "independence": "the selected version follows the typed BranchContext contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::test_compile_timelines_sparse_target_stays_base_without_exact_match",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "compile_timelines receives a sparse target that has no exact live match",
+      "source_or_reviewer": "E1 FI timeline-selection slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a sparse target remains on the base timeline instead of being globally retargeted",
+      "independence": "the preserved base result follows the typed exact-target contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
