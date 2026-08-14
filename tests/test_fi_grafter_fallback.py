@@ -246,14 +246,12 @@ from lawvm.finland.frontend_compile import (
     _build_target_version_binding_product,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
-    _build_target_version_binding_product,
     _ambiguous_unscoped_additive_fallback_insert_observation,
     _reject_overbroad_section_repeals_for_deep_targets,
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
     _renumbered_section_labels_away,
     _lift_explicit_scopes_from_cited_version_ops,
-    _renumbered_section_labels_away,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _target_version_binding_pass_is_stable,
@@ -7491,7 +7489,7 @@ def test_lo_with_path_update_repairs_stale_typed_noop_scope() -> None:
     got = _lo_with_path_update(lo, chapter="3")
 
     assert got is not lo
-    assert got.scope_confidence is not None
+    assert isinstance(got.scope_confidence, ScopeConfidence)
     assert got.scope_confidence.resolved_chapter == "3"
 
 
@@ -21107,7 +21105,7 @@ def test_attach_target_version_selectors_reuses_equivalent_frozen_dependency() -
     assert patched[0].lo.target_version_dependency == dependency
 
 
-def test_target_version_binding_stable_pass_requires_exact_typed_state() -> None:
+def test_target_version_binding_stable_pass_requires_exact_typed_state_legacy_shape() -> None:
     """The late-pass proof admits only a fully bound, provenance-consistent op."""
 
     parse_result = SimpleNamespace(
@@ -21157,7 +21155,7 @@ def test_target_version_binding_stable_pass_requires_exact_typed_state() -> None
     assert not _target_version_binding_pass_is_stable([op], product)
 
 
-def test_normalize_compile_skips_only_stable_late_target_version_passes(
+def test_normalize_compile_skips_only_stable_late_target_version_passes_legacy_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The production lane keeps the first binder and proves the two late skips."""

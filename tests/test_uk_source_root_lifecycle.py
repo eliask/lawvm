@@ -104,7 +104,6 @@ from lawvm.uk_legislation.table_sources import (
     _UK_TABLE_ROWSPAN_ROWS_CACHE,
     _source_elements_by_id,
     _uk_get_fee_table_index,
-    _uk_table_driven_fee_target_refinements,
     _uk_repeal_extent_source_tables,
     _uk_table_rows_with_rowspans,
 )

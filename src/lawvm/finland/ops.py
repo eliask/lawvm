@@ -17,7 +17,6 @@ from typing import override
 
 import copy
 import datetime as dt
-import copy
 import logging
 import re
 from dataclasses import dataclass, field
@@ -1779,62 +1778,6 @@ class AmendmentOp:
         self._target_cols_cache = projected
         self._target_cols_cache_selector = self.target_selector
         return projected
-
-    def with_source_metadata(
-        self,
-        *,
-        source_statute: str,
-        source_issue_date: Optional[dt.date],
-        source_title: str,
-        lo: Optional[_LegalOperation],
-    ) -> "AmendmentOp":
-        """Attach enrichment metadata without re-running target normalization.
-
-        ``_enrich_ops_from_amendment_tree`` has already resolved this operation's
-        typed target and scope.  Its final metadata pass changes only the source
-        fields and (when present) the ``LegalOperation.source`` witness.  The
-        generic ``dataclasses.replace`` path re-enters this compatibility shell's
-        full constructor, re-projects the target selector, and re-derives the
-        same scope/provenance carriers for every op.  That work is unnecessary,
-        but bypassing it is safe only for this exact source-only shape.
-
-        The semantic guards below are deliberately conservative.  If the new
-        ``lo`` changes anything the shell derives (target, provenance, scope, or
-        move destination), fall back to ``dataclasses.replace`` so the canonical
-        constructor remains the authority.  The fast path shallow-copies the
-        mutable compatibility shell, preserves its valid selector/cache and
-        provenance state, and replaces only the four requested fields.  It never
-        changes replay authority or drops an evidence carrier.
-        """
-
-        def _fallback() -> AmendmentOp:
-            return dc_replace(
-                self,
-                source_statute=source_statute,
-                source_issue_date=source_issue_date,
-                source_title=source_title,
-                lo=lo,
-            )
-
-        current_lo = self.lo
-        if current_lo is None or lo is None:
-            if current_lo is not lo:
-                return _fallback()
-        elif (
-            current_lo.target != lo.target
-            or current_lo.provenance_tags != lo.provenance_tags
-            or current_lo.scope_confidence != lo.scope_confidence
-            or current_lo.move_destination != lo.move_destination
-            or current_lo.witness_rule_id != lo.witness_rule_id
-        ):
-            return _fallback()
-
-        cloned = copy.copy(self)
-        cloned.source_statute = source_statute
-        cloned.source_issue_date = source_issue_date
-        cloned.source_title = source_title
-        cloned.lo = lo
-        return cloned
 
     @classmethod
     def from_lo(cls, lo: _LegalOperation, idx: int) -> List[AmendmentOp]:

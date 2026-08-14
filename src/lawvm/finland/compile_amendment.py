@@ -29,7 +29,6 @@ from lawvm.finland.group_plan import (
     GroupTargetKey,
     coalesce_same_target_mixed_scope_section_groups,
     group_ops_by_target,
-    GroupTargetKey,
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses

@@ -6,7 +6,7 @@ from lxml import etree as ET
 from functools import lru_cache
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml

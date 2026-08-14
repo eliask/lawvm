@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Any, List, cast
 
 import pytest
-from lxml import etree
 
 from lawvm.core.provenance import (
     OperationSource,
@@ -34,11 +33,11 @@ from lawvm.core.provenance import (
     compute_source_anchor,
     compute_source_anchor_after_unique_context,
 )
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland import frontend_compile
 from lawvm.finland.apply_resolved_op import (
@@ -46,15 +45,12 @@ from lawvm.finland.apply_resolved_op import (
     _collect_op_write_receipt,
 )
 from lawvm.finland.corpus import get_corpus
-import lawvm.finland.frontend_compile as frontend_compile
 from lawvm.finland.frontend_compile import (
-    _enrich_ops_from_amendment_tree,
     _source_anchor_from_parse_witness,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
-from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks

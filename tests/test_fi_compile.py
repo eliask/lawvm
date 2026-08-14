@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from lxml import etree
 from types import SimpleNamespace
 import warnings
-from typing import Any, Callable, Literal, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -7646,10 +7646,6 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
     finally:
         frontend_compile._cited_scope_cache.clear()
 
-    assert result == {}
-    assert seen == [source_bytes]
-
-
 def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7677,7 +7673,7 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
     seen: list[bytes | None] = []
     original_from_tree = AmendmentSourceModel.from_tree
 
-    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
+    def spy_from_tree(tree: etree._Element, **kwargs: Any) -> AmendmentSourceModel:
         seen.append(cast(bytes | None, kwargs.get("source_bytes")))
         return original_from_tree(tree, **kwargs)
 

@@ -13,9 +13,6 @@ from lawvm.finland.compile_group_scope_recovery import (
     resolve_compile_group_scope_recovery as _resolve_compile_group_scope_recovery,
     resolve_compile_group_scope_recovery,
 )
-from lawvm.finland.frontend_compile import (
-    _infer_flat_reinstated_section_scope_from_base,
-)
 from lawvm.finland.ops import (
     OpType,
     AmendmentOp,

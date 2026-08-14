@@ -35,6 +35,7 @@ from lawvm.finland.body_pairing import (
     build_clause_claims,
     build_clause_claims_from_ops,
     build_observed_body_inventory,
+    build_observed_body_inventory_with_wrapper_facts,
     clause_ast_from_amendment_ops,
     enforce_pairing_invariants,
     should_use_body_section,
@@ -179,7 +180,10 @@ class TestBuildObservedBodyInventory:
         assert body is not None
         supplied = etree.fromstring(etree.tostring(body))
 
-        inventory = build_observed_body_inventory(body, _body_view=supplied)
+        inventory = build_observed_body_inventory_with_wrapper_facts(
+            body,
+            _body_view=supplied,
+        ).inventory
 
         assert [unit.label for unit in inventory] == ["2"]
         assert supplied.find(".//{*}section") is not None

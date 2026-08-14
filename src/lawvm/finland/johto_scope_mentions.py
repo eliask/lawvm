@@ -233,6 +233,7 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
     from lawvm.finland.johtolause.lexer import tokenize
     from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
     from lawvm.finland.johtolause.surface_model import (
+        SurfaceNode,
         SurfaceScopeBlock,
         SurfaceTargetRef,
         TargetKind,

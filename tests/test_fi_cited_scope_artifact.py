@@ -1644,7 +1644,7 @@ def test_cited_scope_source_account_codecs_reject_noncanonical_or_unknown_wire()
         totality_status="off",
         complete=True,
     )
-    wire = cast(dict[str, object], dict(source.to_wire()))
+    wire = dict(source.to_wire())
     wire["unexpected"] = True
     with pytest.raises(ValueError, match="fields do not match schema"):
         CitedScopeSourceAccount.from_bytes(
@@ -1683,7 +1683,7 @@ def test_cited_scope_query_product_codec_rejects_unknown_wire() -> None:
         projection=projection,
         query_batch=batch,
     )
-    wire = cast(dict[str, object], dict(product.to_wire()))
+    wire = dict(product.to_wire())
     wire["unexpected"] = True
     with pytest.raises(ValueError, match="fields do not match schema"):
         CitedScopeQueryProduct.from_bytes(

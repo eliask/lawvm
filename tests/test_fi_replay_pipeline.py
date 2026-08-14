@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 
 import pytest
 
@@ -36,7 +36,6 @@ from lawvm.finland.replay_pipeline import (
     build_stop_before_replay_notice,
     execute_replay_plan,
     prepare_replay_plan,
-    _coerce_amendment_selection_resolution,
     _truncate_amendment_records_before_source,
 )
 from lawvm.finland.replay_entrypoint import replay_xml

@@ -230,7 +230,7 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     )
 
 
-def test_source_model_reuses_model_local_orphan_body_view_across_indexes(
+def test_source_model_reuses_model_local_orphan_body_view_across_indexes_with_payload_lookup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tree = etree.fromstring(
@@ -452,7 +452,7 @@ def test_source_model_body_inventory_cache_is_detached_from_root_lifetime(
     source_model_module.clear_source_model_caches()
 
 
-def test_source_model_payload_ir_cache_reuses_only_detached_content_projection() -> None:
+def test_source_model_payload_ir_cache_reuses_only_detached_content_projection_with_detached_cleanup() -> None:
     source_model_module.clear_source_model_caches()
     raw = etree.tostring(_tree())
     first = AmendmentSourceModel.from_tree(
@@ -502,7 +502,7 @@ def test_source_model_payload_ir_cache_reuses_only_detached_content_projection()
     source_model_module.clear_source_model_caches()
 
 
-def test_source_model_metadata_surface_cache_is_content_addressed() -> None:
+def test_source_model_metadata_surface_cache_is_content_addressed_with_detached_cleanup() -> None:
     source_model_module.clear_source_model_caches()
     raw = etree.tostring(_tree())
     first = AmendmentSourceModel.from_tree(

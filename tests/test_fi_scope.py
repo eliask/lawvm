@@ -75,7 +75,7 @@ def test_scope_confidence_path_scan_preserves_last_duplicate_chapter() -> None:
     assert witness is not None
     assert witness.resolved_chapter == "3"
     normalized = lo_with_scope_confidence(operation, witness)
-    assert normalized.scope_confidence is not None
+    assert isinstance(normalized.scope_confidence, ScopeConfidence)
     assert normalized.scope_confidence.resolved_chapter == "3"
 
 

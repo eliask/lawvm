@@ -7,7 +7,6 @@ import pytest
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
-from lawvm.core.timeline_addresses import _address_prefix_matches
 from lawvm.core.timeline_lineage import (
     LineageSegment,
     MaterializationLineageBridgeClassification,

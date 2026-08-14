@@ -19,7 +19,6 @@ from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
 from lawvm.uk_legislation.ordinals import _uk_ordinal_to_int
 from lawvm.uk_legislation.provision_extractor import _source_elements_by_id
 from lawvm.uk_legislation.schedule_list_selectors import _strip_schedule_entry_payload
-from lawvm.uk_legislation.table_sources import _source_elements_by_id
 from lawvm.uk_legislation.source_context import (
     _first_amendment_container,
     _source_ancestor_chain,
