@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
@@ -3688,23 +3689,30 @@ def run_shard_batch(
                 process.communicate()
             raise
 
-        results: list[ParallelShardResult] = []
-        for shard, process, started in processes:
+        def collect_process(
+            process_entry: tuple[str, subprocess.Popen[str], float],
+        ) -> ParallelShardResult:
+            shard, process, started = process_entry
             output, _ = process.communicate()
             exit_code = process.returncode
             if exit_code is None:
                 raise RuntimeError(
                     f"parallel shard {shard!r} completed without an exit code"
                 )
-            results.append(
-                ParallelShardResult(
-                    shard=shard,
-                    file_count=len(assignments[shard]),
-                    elapsed_seconds=time.perf_counter() - started,
-                    exit_code=exit_code,
-                    output=output,
-                )
+            return ParallelShardResult(
+                shard=shard,
+                file_count=len(assignments[shard]),
+                # Collection runs concurrently in one bounded worker per
+                # child.  Recording this timestamp inside the worker avoids
+                # charging a short shard for time spent waiting on an earlier
+                # lexical sibling's output.
+                elapsed_seconds=time.perf_counter() - started,
+                exit_code=exit_code,
+                output=output,
             )
+
+        with ThreadPoolExecutor(max_workers=len(processes)) as executor:
+            results = list(executor.map(collect_process, processes))
         results.sort(key=lambda result: result.shard)
 
         for result in results:
