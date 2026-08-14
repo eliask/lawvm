@@ -2251,8 +2251,13 @@ def _similarity_point(
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
     oracle_stable_index_cache: dict[str, _StableTextIndex] | None = None,
     similarity_memo: _SimilarityMemo | None = None,
+    replayed_index: _NodeTextIndex | None = None,
+    replayed_stable_index: _StableTextIndex | None = None,
 ) -> NZChainSimilarityPoint:
-    replayed_index, replayed_stable = _node_and_stable_text_indexes(replayed)
+    if replayed_index is None or replayed_stable_index is None:
+        replayed_index, replayed_stable = _node_and_stable_text_indexes(replayed)
+    else:
+        replayed_stable = replayed_stable_index
     oracle_index = (
         oracle_index_cache.get(version.version_id)
         if oracle_index_cache is not None
@@ -2789,6 +2794,15 @@ def build_chain_replay(
     # tree or relying on Python object identity.
     oracle_index_cache: dict[str, _NodeTextIndex] = {}
     oracle_stable_index_cache: dict[str, _StableTextIndex] = {}
+    # The evolving tree is immutable between transitions.  Reuse its exact
+    # lookup index (already maintained by ``_EvolvingTree``) and build the
+    # stable-path view only once per current document identity.  This avoids a
+    # second full flat-node walk for every archived version that carries the same
+    # state, while retaining the direct helper's old behavior for callers that
+    # do not provide these optional views.
+    replayed_index_document: NZSourceDocument | None = None
+    replayed_index: _NodeTextIndex | None = None
+    replayed_stable_index: _StableTextIndex | None = None
     # Per-family applied target paths (for the per-family oracle agreement check).
     applied_paths_by_family: dict[str, set[tuple[str, ...]]] = {
         family: set() for family in CHAIN_FAMILY_ORDER
@@ -2871,6 +2885,8 @@ def build_chain_replay(
                 similarity_memo=similarity_memo,
                 oracle_index_cache=oracle_index_cache,
                 oracle_stable_index_cache=oracle_stable_index_cache,
+                replayed_index=replayed_index,
+                replayed_stable_index=replayed_stable_index,
             )
         )
 
