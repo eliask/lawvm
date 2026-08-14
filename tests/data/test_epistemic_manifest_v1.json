@@ -23323,6 +23323,822 @@
       "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
       "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2017_966_sparse_intro_item_insert_uses_owned_item_payload",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2014_1194_2017_821_corrigendum_patch_keeps_late_clause_targets",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1990_848_2017_377_section_num_corrigendum_binds_section_35_payload",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2014_1194_2021_234_part_scoped_body_insert_keeps_section_1_tail_once",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2017_519_2019_979_official_johtolause_corrigendum_updates_section_15",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2011_1546_2016_1540_bare_section_insert_materializes_section_1a",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2017_277_2025_1253_alakohta_insert_appends_subitem_c",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2017_277_2021_1163_flattened_first_moment_list_preserves_all_items",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1997_142_item_repeal_preserves_surviving_definition_items",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1966_612_section_item_subsection_fold_preserves_first_moment_items",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1974_1086_intro_item_wrapper_fold_prevents_section_4_duplicate_list",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1990_1207_dotted_paragraph_rows_materialize_as_peer_moments",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2013_599_2025_854_official_johtolause_corrigendum_updates_section_5_item_17",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2012_980_2022_604_johtolause_corrigendum_repeals_subsection_3_not_2",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_2009_1672_2017_275_body_lead_lane_recovers_section_13_3_paragraph_8a",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoOmissionsInPIT::test_2013_588_section_87_no_omissions",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoOmissionsInPIT::test_2000_609_no_omissions",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_1290_unscoped_chapter_repeal_lands_under_part",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_1290_complete_chapter_insert_base_merge_lands_under_part",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1868_31_section_85_missing_chapter_is_accounted_not_materialized",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2001_1234_item_scoped_table_row_snapshot_preserves_sibling_rows",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1988_1347_sparse_descendant_scoped_section_snapshot_keeps_fold",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2007_1321_sec1_parent_filter_keeps_section_12_commencement",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1989_819_section_15_preserves_typed_amendment_payload",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2014_917_section_265_no_duplicate_subsection",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2025_89_section_154_no_duplicate_paragraphs",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2014_255_section_36_no_duplicate_subsection",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2008_878_section_40_momentti_not_duplicated",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1976_673_section_13_no_duplicate_subsection",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1979_1062_sections_no_duplicate_subsection",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_no_duplicate_sections_or_blocking_duplicate_finding",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_part_2_chapter_1_keeps_section_5",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_delayed_section_268_materializes_under_current_chapter_32",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_2018_301_keeps_new_part_5_chapters_scoped",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_2018_301_keeps_chapter_children_and_part_scoped_inserts_before_2019_371",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2009_1599_2023_152_keeps_tail_subsection_replaces_in_19_and_20_luku",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_320_2018_984_keeps_iia_scoped_replaces_and_fragmentary_chapter_before_2018_1303",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2017_519_no_root_section_10_after_jolloin_renumber_insert",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2012_746_chapter_19_stays_under_part_6",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2012_746_container_replace_updates_part_wrapped_section_1_children",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2012_746_section_6_2_keeps_insert_scoped_to_chapter_17",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2012_746_section_16_1_keeps_later_commencement_version",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2012_746_2019_511_luku_insert_chain_stays_under_chapter_8",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2016_768_section_36_keeps_replaced_fifth_subsection_after_same_wave_renumber",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1997_1339_no_duplicate_paragraphs_or_dedup_warning",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_64_section_2_no_duplicate_paragraphs_or_dedup_warning",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_1244_section_21c_no_duplicate_paragraphs_or_dedup_warning",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1997_108_sections_2_and_3_no_duplicate_paragraphs_or_dedup_warning",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_672_section_1_no_direct_paragraph_child",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2000_154_section_1_no_duplicate_subparagraphs_or_dedup_warning",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1999_589_section_7_no_normalized_duplicate_paragraphs",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1995_398_section_20_no_duplicate_5a_after_sparse_plain_plus_item_mix",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2006_624_sections_27_and_17_3_no_duplicate_7a_or_13a",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1953_317_reflected_section_original_version_extends_oracle_horizon",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1992_785_section_11_not_stripped_by_future_effective_amendment",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2015_1635_chapter_3_not_stripped_by_metadata_only_future_repeal_ref",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2000_812_sections_not_stripped_by_future_effective_amendment",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2002_1126_future_repeal_keeps_cutoff_temporary_section_replacements",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1948_404_versioned_subsection_extends_oracle_horizon",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_1995_57_misspelled_momenti_targets_section_8_subsection_3",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2016_673_chapters_20_21_in_part_4a_not_part_5",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestNoDuplicatesInPIT::test_2016_673_sparse_subitem_replace_preserves_untouched_siblings",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestSubsectionInsertChapterCarryforward::test_1984_602_no_failed_ops_from_1994_1317_and_1990_1367",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestSubsectionInsertChapterCarryforward::test_1984_602_1996_666_glued_muutetaan_group_reaches_replay",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::Test1981_555Section11Split::test_1981_555_section_11_materializes_fourth_moment",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::test_1996_1260_complete_section_insert_rebirth_does_not_rehydrate_old_8b_tail",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestFoldHcontainerOrphanSectionReconcile::test_2017_320_section_270_stays_under_hcontainer",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_materialization_invariants.py::TestFoldHcontainerOrphanSectionReconcile::test_1868_31_section_46_stays_under_hcontainer",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus regression witness for FI PIT materialization invariants",
+      "source_or_reviewer": "Python-audit FI materialization corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
+      "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
