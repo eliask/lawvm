@@ -636,19 +636,39 @@ class CitedVersionScopeArtifact:
 
         facts: list[CitedScopeFact] = []
         for operation in operations:
-            target = operation.target_cols
-            if target.target_unit_kind != "section" or not target.target_section:
+            selector = operation.target_selector
+            focus = selector.relative_path[0] if selector.relative_path else None
+            if focus is None or focus.kind != "section" or not focus.label:
                 return cls._declined(
                     cited_id=cited_id,
                     source_bytes=source_bytes,
                     facts=facts,
                     reason="non-section cited operation requires full elaboration",
                 )
+            part = next(
+                (
+                    segment.label
+                    for segment in selector.scope.path
+                    if segment.kind == "part"
+                ),
+                None,
+            )
+            chapter = next(
+                (
+                    segment.label
+                    for segment in selector.scope.path
+                    if segment.kind == "chapter"
+                ),
+                None,
+            )
+            has_descendant = any(
+                segment.kind in {"subsection", "item", "subitem"}
+                for segment in selector.relative_path[1:]
+            )
             if (
                 operation.op_type is OpType.INSERT
-                and target.target_paragraph is None
-                and not target.target_item
-                and not target.target_special
+                and not has_descendant
+                and selector.special_raw is None
             ):
                 return cls._declined(
                     cited_id=cited_id,
@@ -661,19 +681,19 @@ class CitedVersionScopeArtifact:
                 source_span = operation.lo.parse_witness.source_span
             facts.append(
                 CitedScopeFact(
-                    section=target.target_section,
-                    part=target.target_part,
-                    chapter=target.target_chapter,
+                    section=focus.label,
+                    part=part,
+                    chapter=chapter,
                     operation=operation.op_type.value,
                     dependence=(
                         "source_explicit"
-                        if target.target_chapter or target.target_part
+                        if chapter or part
                         else "state_bound_live_unique"
                     ),
                     source_span=source_span,
                     rule_id=(
                         _SOURCE_EXPLICIT_RULE_ID
-                        if target.target_chapter or target.target_part
+                        if chapter or part
                         else _LIVE_UNIQUE_RULE_ID
                     ),
                 )

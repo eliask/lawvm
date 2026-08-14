@@ -30,6 +30,8 @@ from lawvm.finland.cited_scope_state_account import CitedScopeStateReadAccount
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _master(*, chapter: str = "2", section: str = "9") -> ReplayState:
@@ -92,6 +94,52 @@ def test_cited_scope_state_read_account_is_strict_and_preserves_missing_identity
     assert CitedScopeStateReadAccount.from_bytes(account.canonical_bytes()) == account
     with pytest.raises(ValueError, match="duplicate JSON key"):
         CitedScopeStateReadAccount.from_bytes(b'{"schema":"x","schema":"y"}')
+
+
+def test_cited_scope_from_operations_uses_typed_selector_without_legacy_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The compatibility artifact owns AmendmentOp scope on TargetSelector."""
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("cited-scope artifact must not project target_cols")
+
+    descendant = AmendmentOp(
+        op_id="replace-9-item",
+        op_type=OpType.REPLACE,
+        **fi_section_target("9", chapter="2", subsection=1, item="3"),
+    )
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(descendant,),
+    )
+    assert artifact.complete
+    assert artifact.facts == (
+        CitedScopeFact(
+            section="9",
+            part=None,
+            chapter="2",
+            operation="REPLACE",
+            dependence="source_explicit",
+            source_span=None,
+            rule_id="fi_cited_scope_source_explicit",
+        ),
+    )
+
+    whole_insert = AmendmentOp(
+        op_id="insert-10",
+        op_type=OpType.INSERT,
+        **fi_section_target("10"),
+    )
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    declined = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(whole_insert,),
+    )
+    assert declined.declined_reason == "whole-section insert scope is order/container dependent"
 
 
 def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:

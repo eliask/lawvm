@@ -31337,6 +31337,16 @@
       "proposition": "VTS repeal LegalOperation targets are projected from the stored TargetSelector without a late target_cols read",
       "independence": "the helper is exercised at the production VTS target-path seam and the expected path follows the typed selector, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_cited_scope_artifact.py::test_cited_scope_from_operations_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the cited-scope compatibility artifact is built from descendant and whole-section operations while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "cited-scope facts derive section focus, explicit scope, descendant ownership, and conservative whole-section-insert decline from the stored TargetSelector",
+      "independence": "the artifact constructor is exercised at its production evidence seam and the fact/decline result follows typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
