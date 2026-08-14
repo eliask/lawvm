@@ -5223,7 +5223,9 @@ def test_real_fi_sv_mixed_explicit_targets_export_canonical_effects() -> None:
             timeline = timelines.get(address)
             assert timeline is not None
             assert any(
-                version.effective == "2020-11-25"
+                # 2020/937 was issued on 2020-11-25, but its typed
+                # commencement witness is 2021-01-01.
+                version.effective == "2021-01-01"
                 and version.source is not None
                 and version.source.statute_id == "2020/937"
                 and version.content is not None
