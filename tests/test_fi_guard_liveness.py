@@ -2581,6 +2581,68 @@ def drill_lineage_cycle_replay_products_build() -> None:
     )
 
 
+def drill_lineage_branch_ambiguity_path_hint() -> None:
+    """LINEAGE.BRANCH_AMBIGUITY reaches the production apply finding sink.
+
+    Production lane: ``refresh_group_path_hint`` is called by the typed apply
+    fold after target resolution. A migration ledger with two successors for
+    one source must retain the exact branch witness and return only the
+    already-explicit raw path; it must never choose a successor by iteration
+    order. The finding is then projected through the real strict verdict
+    barrier so the drill proves consumer-visible blocking behavior as well as
+    producer reachability.
+    """
+    from lawvm.finland.apply_group_replay import (
+        RefreshGroupPathHintRequest,
+        refresh_group_path_hint,
+    )
+    from lawvm.finland.migration_ledger import MigrationLedger
+
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="7", text="live"),),
+        )
+    )
+    source = LegalAddress(path=(("section", "7"),))
+    ledger = MigrationLedger()
+    ledger.record_renumber(
+        source,
+        LegalAddress(path=(("section", "9"),)),
+        effective="2020-01-01",
+        source_statute="guard-liveness/lineage",
+    )
+    ledger.record_renumber(
+        source,
+        LegalAddress(path=(("section", "268"),)),
+        effective="2020-01-01",
+        source_statute="guard-liveness/lineage",
+    )
+    findings: list[Finding] = []
+    hint = refresh_group_path_hint(
+        RefreshGroupPathHintRequest(
+            state=state,
+            target_unit_kind="section",
+            target_norm="7",
+            target_chapter=None,
+            target_part=None,
+            path_hint=None,
+            rop=None,
+            migration_ledger=ledger,
+            findings_out=findings,
+        )
+    )
+
+    assert hint == (("section", "7"),)
+    hits = [finding for finding in findings if finding.kind == "LINEAGE.BRANCH_AMBIGUITY"]
+    assert len(hits) == 1
+    assert hits[0].blocking is True
+    assert hits[0].detail["diagnostic_id"] == "LINEAGE.BRANCH_AMBIGUITY"
+    assert "section:9" in hits[0].detail["error"]
+    assert "section:268" in hits[0].detail["error"]
+    assert "LINEAGE.BRANCH_AMBIGUITY" in _verdict_barrier_codes_from_findings(findings=hits)
+
+
 # ---------------------------------------------------------------------------
 # SURF-04 / SURF-05 surface-totality observation drills
 # ---------------------------------------------------------------------------
@@ -5283,6 +5345,7 @@ def drill_operation_footprint_required_apply_lane() -> None:
 # state and asserts the finding reaches its consumer-visible surface.
 FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LINEAGE.CYCLE": drill_lineage_cycle_replay_products_build,
+    "LINEAGE.BRANCH_AMBIGUITY": drill_lineage_branch_ambiguity_path_hint,
     "APPLY.TREE_INVARIANT_VIOLATION": drill_tree_invariant_violation_duplicate_label,
     "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED": drill_effect_lifecycle_target_unresolved_apply_lane,
     "APPLY.FAILED_OPERATION": drill_failed_operation_apply_lane,
@@ -6713,6 +6776,7 @@ _PRODUCTION_BUILDER_CALLS = (
     # production validation guards (type checks, effect-graph closure, lineage
     # acyclicity) over the sealed ledger.
     "ReplayProducts(",
+    "refresh_group_path_hint(",
     # D7 / LS-23 COMMENCEMENT.EFFECT_TOTALITY: ``compile_timelines_ex`` is the
     # public explicit-result compile-timelines entrypoint that surfaces the
     # D7 audit's TimelineIssues; the wire lives in ``compile_timelines``

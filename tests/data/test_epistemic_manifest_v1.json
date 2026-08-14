@@ -22627,6 +22627,54 @@
       "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
       "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_guard_liveness.py::test_fire_drill_reaches_consumer_surface",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production fire-drill witness for a newly registered blocking finding",
+      "proposition": "registered blocking findings reach a consumer-visible typed surface from their production guard",
+      "independence": "production guard-liveness evidence is independent of oracle text and does not authorize replay",
+      "source_or_reviewer": "Python-audit guard-liveness closure inspected by complexity-reduction/test-evidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_guard_liveness.py::test_blocking_code_inventory_is_fully_partitioned",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed guard registry partition witness",
+      "proposition": "every blocking finding code is consciously assigned to a production fire-drill or owned debt partition",
+      "independence": "guard registry partition evidence is independent of oracle text and does not authorize replay",
+      "source_or_reviewer": "Python-audit guard-liveness closure inspected by complexity-reduction/test-evidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_guard_liveness.py::test_blocking_set_equals_fire_drills_union_allowlist",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed guard registry equality witness",
+      "proposition": "blocking finding codes equal the union of drilled and explicitly owned debt entries without silent gaps",
+      "independence": "guard registry equality evidence is independent of oracle text and does not authorize replay",
+      "source_or_reviewer": "Python-audit guard-liveness closure inspected by complexity-reduction/test-evidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_guard_liveness.py::test_every_primary_fire_drill_drives_a_production_builder",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production builder reachability witness for guard drills",
+      "proposition": "primary fire-drills invoke a production builder rather than fabricating findings at the verdict surface",
+      "independence": "production builder liveness evidence is independent of oracle text and does not authorize replay",
+      "source_or_reviewer": "Python-audit guard-liveness closure inspected by complexity-reduction/test-evidence",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
