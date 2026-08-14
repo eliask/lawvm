@@ -28755,6 +28755,284 @@
       "proposition": "worst ranking honors its explicit limit and orders typed divergence counts deterministically without dropping rows",
       "independence": "aggregate counts and selected IDs are asserted directly from typed rows",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_build_amendment_index_supplements_explicit_cross_statute_vts_edges",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic source/oracle fixture checks explicit cross-statute commencement edges supplement, rather than replace, oracle edges",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed source-VTS and oracle-amendedBy edges coexist with no diagnostics when both witnesses are valid",
+      "independence": "edge tuples and diagnostic account are asserted directly from injected source and oracle carriers",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_build_amendment_index_supplements_dated_title_cross_statute_vts_edges",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic dated-title fixture checks cross-statute VTS routing resolves the cited dated act into a typed edge",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "a dated title citation supplements the index with the canonical source-VTS parent without diagnostics",
+      "independence": "resolved edge identity is asserted directly from typed source and oracle fixtures",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_build_amendment_index_ignores_bare_citation_without_vts_effect",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic bare-citation fixture checks a citation without repeal or commencement effect does not create an amendment edge",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "mere citation is insufficient to authorize a source-VTS relationship",
+      "independence": "absence of the typed edge is asserted directly from the injected source artifact",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_oracle_edge_dropped_when_johtolause_cites_other_statute",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic oracle/johtolause fixture checks a contradicted oracle edge is rejected with a typed diagnostic",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clause naming a different parent drops only the contradicted oracle edge while retaining the correctly cited one",
+      "independence": "edge membership and rejection diagnostic fields are asserted directly without iteration-order precedence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_oracle_edge_kept_when_johtolause_is_sparse",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic sparse-johtolause fixture checks an uninformative clause does not contradict a valid oracle edge",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "absence of a cited parent is not treated as evidence to delete an oracle amendment edge",
+      "independence": "kept edge identity is asserted directly from typed index output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_oracle_edge_kept_when_cited_numbers_are_uncorroborated_provenance",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic malformed-provenance fixture checks uncorraborated prior-law numbers do not cause a legitimate oracle edge to be dropped",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "only corroborated clause targets can contradict an oracle edge; unsupported numbers remain provenance noise",
+      "independence": "kept edge identity is asserted directly without broadening citation scope",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_oracle_edges_kept_for_legitimate_multi_target_amendment",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic multi-target clause fixture checks every cited parent keeps its edge while a non-cited claim is rejected",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "legitimate multi-target amendments preserve all exact cited parent edges and no unrelated edge",
+      "independence": "edge set equality is asserted directly from typed target references",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_build_amendment_index_records_skipped_source_artifacts",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic malformed-artifact fixture checks skipped oracle and source records remain typed blocking diagnostics",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "malformed source artifacts produce no edge but retain rule, phase, family, source, and strict disposition receipts",
+      "independence": "diagnostic fields and empty edge result are asserted directly without silent continuation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_extract_explicit_cross_statute_vts_parents_records_clause_text_on_vts_extraction_failure",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "production helper guard-liveness fixture injects VTS extraction failure and checks source XML is embedded in the diagnostic",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "a caught extraction failure emits a source-witness-bearing typed diagnostic with parent and exception identity",
+      "independence": "the production helper output is asserted directly, including the short-source no-truncation negative",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_extract_explicit_cross_statute_vts_parents_clause_text_truncates_long_source_xml",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "hermetic long-source fixture pins bounded clause-text diagnostics and truncation markers",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic source witnesses are bounded while retaining an explicit truncation marker",
+      "independence": "length and marker invariants are asserted directly at the typed diagnostic seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_rebuilds_old_two_column_schema",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic legacy-cache fixture checks an old two-column CSV is migrated to the current typed header",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "cache schema migration upgrades the persisted header without retaining an incompatible shape",
+      "independence": "the emitted header is asserted directly as a public cache contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_parent_views_share_one_source_csv_read",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "hermetic cache-view fixture pins one source CSV read shared by parent mappings and child edges",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "related index views reuse one typed mapping cache while preserving both edge projections",
+      "independence": "cache hit/miss counts, ensure call count, and both view values are asserted directly",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_default_amendment_index_cache_uses_canonical_data_root",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic environment fixture pins the default amendment-index cache under the canonical data root",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "default cache location is a stable projection of the canonical data-root contract",
+      "independence": "the exact Path is asserted directly without filesystem discovery fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_default_amendment_index_cache_env_override_wins",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic environment fixture pins explicit amendment-index cache override precedence",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicit cache environment path wins over the canonical-root default",
+      "independence": "the exact override Path is asserted directly from the typed configuration seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_amendment_index_cache_writes_use_per_writer_temp_paths",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic cache-write fixture checks each replacement uses a per-writer temporary path before atomic replace",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "cache and metadata writes are atomic and do not share a hidden fixed temporary filename",
+      "independence": "observed source/destination paths are asserted directly at the write seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_adopts_current_schema_csv_when_meta_missing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "hermetic current-schema cache fixture drives ensure_amendment_index and checks metadata adoption without rebuild",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "a valid current-schema CSV is adopted and fingerprint metadata is written without invoking the builder",
+      "independence": "builder non-invocation, metadata schema, and source fingerprint are asserted at the production boundary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_rechecks_cache_after_acquiring_lock",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "hermetic lock-race fixture populates the cache before the lock yield and checks the second worker reuses it",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "cache recheck after lock acquisition prevents an unnecessary rebuild when another worker populated the index",
+      "independence": "builder non-invocation and resulting files are asserted directly through ensure_amendment_index",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_rebuilds_when_farchive_fingerprint_changes",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "hermetic archive-fingerprint fixture drives stale-cache detection and rebuild through the production ensure seam",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "changed archive identity rebuilds the index and refreshes persisted source metadata",
+      "independence": "builder invocation, new CSV row, and refreshed fingerprint are asserted directly",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_build_amendment_index_reads_oracles_via_index_locators",
+      "phase": "citation_routing",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "hermetic corpus double rejects per-statute oracle reads and pins locator-index acquisition",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "index construction consumes canonical oracle locators instead of rescanning each statute by ID",
+      "independence": "the forbidden read_oracle call and resulting edge are asserted directly at the acquisition seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_tolerates_path_representation_change",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic metadata-path fixture checks equivalent archive path representations do not force a rebuild",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonicalized source identity tolerates path spelling changes while preserving cache validity",
+      "independence": "builder non-invocation is asserted directly without widening the source identity match",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_skips_when_farchive_fingerprint_matches",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "hermetic fresh-cache fixture drives ensure_amendment_index and checks matching fingerprint skips rebuild",
+      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
+      "proposition": "a current schema and matching archive fingerprint reuse the cache without invoking the builder",
+      "independence": "builder non-invocation and empty call receipt are asserted directly at the production seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unique_live_descendant_scope_uses_direct_chapter_section_index",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live tree fixture checks descendant scope uses the direct chapter-section index rather than a mutable first occurrence",
+      "source_or_reviewer": "Python-audit scope-identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact base chapter witness resolves the unique live descendant scope even when a reborn label exists elsewhere",
+      "independence": "the resolved chapter identity is asserted directly from typed ReplayState and LegalAddress inputs",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_invariant_bisect_descendant_sibling_loss.py::test_fi_2017_646_descendant_sibling_loss_detector_stays_clean_after_fix",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2017/646 invariant-bisect witness drives the production detector over the repaired amendment sequence",
+      "source_or_reviewer": "Python-audit scope/invariant review inspected by complexity-reduction/test-evidence",
+      "proposition": "the descendant-sibling-loss detector remains clean across the witness sequence and reports no first-bad amendment",
+      "independence": "detector steps, violation counts, and first-clean identity are asserted from production replay diagnostics rather than oracle overlap",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
