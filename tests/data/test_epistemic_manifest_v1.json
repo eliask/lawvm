@@ -16807,6 +16807,166 @@
       "proposition": "the authority ratchet does not broaden into unrelated predicates or invent authority findings",
       "independence": "the negative expectation follows the AST call-name contract and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestVtsRepealPartitionConservation::test_return_type_is_conserving_carrier",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the VTS repeal extractor’s declared return is checked as the named VtsRepealPartition carrier",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the repeal filter cannot regress to a bare list that drops rejected or residual material",
+      "independence": "the return annotation and subclass contract are checked directly, not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestVtsRepealPartitionConservation::test_carrier_has_rejected_lanes",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a runtime VtsRepealPartition construction checks accepted, rejected, residual, skipped-target, and diagnostic lanes",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the conserving carrier exposes explicit rejected/residual lanes rather than hiding them in a bare value",
+      "independence": "the lane shape follows the typed PartitionResult contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestVtsRepealPartitionConservation::test_production_consumer_reads_rejected_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the source_model production adapter is inspected for draining partition.skipped_targets",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the VTS rejected lane is consumed into the production ledger and cannot silently disappear",
+      "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestCoverageClaimPartitionConservation::test_return_type_is_conserving_carrier",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the coverage-claim collector’s declared return is checked as CoverageClaimPartition",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage filtering cannot regress to a bare list that drops rejected claims",
+      "independence": "the return annotation and carrier subclass are checked directly, not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestCoverageClaimPartitionConservation::test_carrier_has_rejected_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a runtime CoverageClaimPartition construction checks accepted, rejected, residual, and rejected-claim lanes",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage claims retain a typed rejected lane rather than being silently filtered away",
+      "independence": "the lane shape follows the typed partition contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestCoverageClaimPartitionConservation::test_production_consumer_reads_rejected_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the uncovered-recovery prepare source is inspected for draining rejected_claims into its output lane",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "rejected coverage claims remain visible to the production prepare path",
+      "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestAmendmentSelectionConservation::test_filter_returns_partition_result",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the amendment candidate filter’s first return element is checked as a typed PartitionResult",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "candidate selection cannot regress to a kept-only list that loses out-of-scope material",
+      "independence": "the tuple annotation is checked directly against the carrier contract and not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestAmendmentSelectionConservation::test_out_of_scope_lane_is_typed_rejected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "ApplicableAmendmentSelection.out_of_scope is checked as a tuple of typed RejectedItem records",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "out-of-scope candidates retain typed reasons and are not collapsed into absence",
+      "independence": "the field annotation is checked directly against the rejected-lane contract and not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestAmendmentSelectionConservation::test_production_consumer_surfaces_rejected_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the amendment-selection source is inspected for assigning partition.rejected to out_of_scope",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the selection result surfaces excluded candidates instead of silently dropping them",
+      "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestInterlinkProjectionConservation::test_return_type_is_conserving_carrier",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FI interlink projector’s declared return is checked as the named InterlinkProjection partition",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "interlink projection cannot regress to a bare row list that drops residual diagnostics",
+      "independence": "the return annotation and subclass contract are checked directly, not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestInterlinkProjectionConservation::test_partition_owns_typed_preview_corpus",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the interlink partition’s corpus parameter is checked as the named _PreviewCorpus waist",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the projection filter owns a typed input corpus rather than accepting an ambient mapping",
+      "independence": "the parameter annotation is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestInterlinkProjectionConservation::test_carrier_has_residual_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "runtime InterlinkProjection constructions check rows/residuals and a typed residual round trip",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "interlink diagnostics remain in an explicit residual lane and survive carrier construction",
+      "independence": "the lane behavior follows the typed partition contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestInterlinkProjectionConservation::test_production_consumer_reads_residual_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the transition-graph consumer source is inspected for reading projection.residuals",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "interlink residual diagnostics reach the production graph consumer instead of being discarded",
+      "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestChapterSeedDropConservation::test_return_type_is_partition_result",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the seeded-chapter operation drop helper’s declared return is checked as PartitionResult",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter seed filtering cannot regress to a kept-only operation list",
+      "independence": "the return annotation is checked directly against the typed partition contract and not against replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestChapterSeedDropConservation::test_carrier_lanes_exist",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a runtime PartitionResult construction checks both rejected and residual lanes",
+      "source_or_reviewer": "Python-audit L2/L6 conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "seeded chapter drops retain typed rejected and residual records for later accounting",
+      "independence": "the lane behavior follows the typed carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_filter_conservation_ratchet.py::TestChapterSeedDropConservation::test_production_consumer_reads_rejected_lane",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the structural-prepare source is inspected for recording partition.rejected and partition.residuals",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "seeded chapter drops are preserved on the elaboration-observation ledger rather than silently removed",
+      "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
