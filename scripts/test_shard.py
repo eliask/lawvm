@@ -3058,6 +3058,16 @@ def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
     if not memcap:
         return cmd
+    # Keep direct shard invocation within the same aggregate ceiling as the
+    # canonical ``scripts/ci.sh`` entrypoint.  A direct shard is allowed to
+    # choose a lower cap, but must never turn the helper into an uncapped or
+    # 24/32 GiB escape hatch.
+    gib_text = memcap[:-1] if memcap.endswith("G") else ""
+    if not gib_text.isdigit() or not 1 <= int(gib_text) <= 16:
+        raise RuntimeError(
+            "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G "
+            f"(got {memcap})"
+        )
     if os.environ.get("LAWVM_CI_SYSTEMD_SCOPE") == memcap:
         return cmd
     if not shutil.which("systemd-run"):
@@ -3099,7 +3109,7 @@ def _report_memcap_oom(shard: str, exit_code: int) -> None:
         f"!!! SHARD KILLED: shard={shard!r} exit={signal_name}"
         f" — likely cgroup OOM under LAWVM_CI_MEMCAP={memcap}\n"
         f"!!! To inspect:  journalctl --user | grep -i oom\n"
-        f"!!! To raise cap: export LAWVM_CI_MEMCAP=32G  (current: {memcap})\n"
+        f"!!! Maximum aggregate cap: export LAWVM_CI_MEMCAP=16G  (current: {memcap})\n"
         f"!!! To disable:   unset LAWVM_CI_MEMCAP\n",
         flush=True,
     )

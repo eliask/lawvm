@@ -511,6 +511,17 @@ def test_test_shard_memcap_respects_outer_aggregate_scope(
     assert module._memcap_wrap_cmd(command) is command
 
 
+def test_test_shard_memcap_rejects_over_aggregate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "17G")
+
+    with pytest.raises(RuntimeError, match="LAWVM_CI_RESOURCE_CAP_INVALID"):
+        module._memcap_wrap_cmd(["true"])
+
+
 def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
