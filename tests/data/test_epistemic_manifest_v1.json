@@ -17587,6 +17587,216 @@
       "proposition": "ordinary forward parsing builders are not widened into hidden replay-kernel findings",
       "independence": "the negative guard witness follows function naming and body-shape scope and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_repository_observation_scope_is_explicit_and_non_authorizing",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the EV-08 inventory declares an explicit repository source scope and excludes test files from the observed production set",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "fail-loud observations are scoped to named production files and cannot silently become replay authority",
+      "independence": "the scope and non-authority assertions inspect inventory metadata only and do not derive legal state or oracle meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_repository_scope_cannot_rewrite_scoped_baseline",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the EV-08 command rejects a repository-wide baseline rewrite when the committed baseline is narrower",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "observation-scope expansion cannot mutate or authorize a historical fail-loud baseline implicitly",
+      "independence": "the CLI guard checks accounting scope and exit status only, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_repository_wide_source_scope_has_no_unowned_broad_handlers",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the repository-wide EV-08 scan pins zero unowned broad exception handlers outside the historical scoped baseline",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "new silent broad handlers cannot hide in an unscanned production package",
+      "independence": "the result is a static source scan with explicit counts and does not authorize replay or legal precedence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_estonia_replay_source_pathology_handlers_are_explicitly_owned",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Estonia replay source scan records eight named pathology handlers as explicitly waived and non-counting",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "intentional source-pathology handling remains named and visible rather than silently swallowed",
+      "independence": "the test inspects scanner records and waiver metadata only; it does not grant a replay mutation permit",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_fi_anchor_manifest_named_projection_statuses_are_live",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Finland anchor-manifest scan finds the three named projection error rules and their nine owned records",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection-source failures remain attached to named typed rules instead of disappearing through broad handlers",
+      "independence": "the source and scanner-count assertions are static evidence and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_build_and_freshness_typed_error_carriers_are_live",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the tool-source census pins named typed-error ownership across build, freshness, benchmark, evidence, and audit modules",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "known broad-handler sites remain accounted by typed carriers or explicit waivers across the tool boundary",
+      "independence": "the per-file source scan counts are structural evidence and cannot authorize legal-state mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_fi_parse_corpus_row_failure_rules_are_live",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Finland corpus parser scan pins five named row-failure rules and their explicit waivers",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "corpus-row failures remain typed and named in the source-pathology lane rather than being dropped",
+      "independence": "the test reads source and scanner records only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_no_new_silent_broad_except",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the EV-08 monotone ratchet forbids new unwaived broad exception handlers that neither re-raise nor emit named typed diagnostics",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "silent broad exception swallowing cannot grow without a visible named residual or ownership decision",
+      "independence": "the ratchet compares static counts with a reviewed baseline and does not reinterpret source text as legal authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_ratchet_only_tightens",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the EV-08 unwaived broad-handler baseline is a one-way upper bound that must be lowered when debt falls",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "fail-loud improvements remain permanently accounted and cannot be hidden by a stale baseline",
+      "independence": "the monotone comparison is static evidence only and grants no replay or oracle permission",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudRatchet::test_total_unwaived_matches_baseline_invariant",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the EV-08 baseline total is checked against per-file accounting and the live total remains upper-bounded",
+      "source_or_reviewer": "Python-audit EV-08 fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "every counted unowned broad handler remains conserved in the fail-loud ledger",
+      "independence": "the arithmetic invariant uses source-scan counts only and does not derive legal state or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_silent_swallow_is_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic broad Exception handler returning silently drives the production fail-loud scanner",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unowned broad silent swallow is visible as a counted fail-loud residual",
+      "independence": "the positive scanner witness exercises source-shape detection and does not authorize replay or legal meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_bare_except_silent_swallow_is_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare except with pass drives the production fail-loud scanner",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare silent exception handling remains a visible fail-loud residual rather than a parser blind spot",
+      "independence": "the positive scanner witness is structural and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_reraise_is_owned_not_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic broad handler that re-raises exercises the EV-08 ownership boundary",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "propagated programming failures are owned and not misclassified as silent broad swallows",
+      "independence": "the negative scanner witness follows handler control shape and does not authorize replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_named_diagnostic_emit_is_owned_not_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic broad handler emitting a named acquisition failure exercises typed diagnostic ownership",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "named typed diagnostics keep broad failures visible and outside the silent-swallow residual",
+      "independence": "the negative scanner witness checks typed emission shape only and does not grant mutation authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_typed_skip_carrier_is_owned_not_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic broad handler emitting a typed census skip carrier exercises explicit unavailable accounting",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed skip/unavailable records conserve a failure without making it a silent drop",
+      "independence": "the negative scanner witness inspects carrier emission only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_record_call_is_owned_not_counted",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic broad handler calling a record_diagnostic sink exercises named diagnostic ownership",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit diagnostic sinks keep a broad exception accountable instead of silently swallowing it",
+      "independence": "the negative scanner witness follows the named sink contract and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_waiver_on_except_line_clears_site",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an inline lawvm-failloud reason on the except line exercises explicit intentional-swallow ownership",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a named waiver makes intentional best-effort swallowing visible and non-counting",
+      "independence": "the scanner witness checks waiver syntax only and cannot authorize legal state or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_waiver_on_line_above_clears_site",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a waiver on the line immediately above the handler exercises the second explicit EV-08 ownership form",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "supported waiver placement remains visible to the production scanner and does not erase the source witness",
+      "independence": "the scanner witness checks local waiver binding only and does not derive replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_narrow_handler_is_not_a_hit",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic ValueError handler exercises the narrow-exception negative boundary",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "narrowly typed exception handling is not overclassified as a broad silent-swallow residual",
+      "independence": "the negative scanner witness follows exception-type scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_narrow_tuple_handler_is_not_a_hit",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic tuple of narrow exception types exercises the multi-type negative boundary",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a tuple of narrow handlers remains outside the broad-exception residual class",
+      "independence": "the negative scanner witness follows AST exception-type scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fail_loud_ratchet.py::TestFailLoudGuardLiveness::test_unparseable_text_yields_no_hits",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "malformed synthetic source exercises the fail-loud scanner parse-failure boundary",
+      "source_or_reviewer": "Python-audit EV-08 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unparseable source is not guessed into a broad-handler finding by a lossy fallback",
+      "independence": "the negative scanner witness checks parseability handling only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
