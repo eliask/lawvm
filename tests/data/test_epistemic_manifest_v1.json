@@ -19437,6 +19437,116 @@
       "proposition": "receiver-aware negative evidence prevents false witness ownership",
       "independence": "negative receiver evidence does not authorize replay or source semantics",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestCohortIntegrity::test_tracked_symbols_are_actually_deprecated",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the tracked deprecated-symbol cohort remains synchronized with runtime markers",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "legacy fallback retirement metadata remains explicit and cannot silently drift",
+      "independence": "deprecation metadata evidence does not authorize fallback replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestCohortIntegrity::test_baseline_total_is_consistent",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the deprecated-callsite baseline total equals its per-symbol accounting",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "legacy caller debt remains conserved in its explicit baseline",
+      "independence": "baseline arithmetic does not authorize replay or legacy semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestCohortIntegrity::test_baseline_covers_all_tracked_symbols",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the baseline covers exactly the scanner's tracked deprecated symbols",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "legacy-lane accounting has no hidden or invented symbol population",
+      "independence": "registry integrity evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestDeprecatedCallsiteRatchet::test_no_new_callsites",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live tree adds no callers to the deprecated FI fallback cohort",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "retired fallback lanes cannot acquire new semantic consumers",
+      "independence": "callsite census evidence does not authorize replay or fallback meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestDeprecatedCallsiteRatchet::test_ratchet_only_tightens",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a lower deprecated-callsite count requires a committed tighter baseline",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "legacy-lane retirement gains cannot silently disappear",
+      "independence": "monotone debt evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestDeprecatedCallsiteRatchet::test_total_is_upper_bounded_by_baseline",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the current deprecated-callsite total remains bounded by the frozen baseline",
+      "source_or_reviewer": "Python-audit deprecated-callsite review inspected by complexity-reduction/test-evidence",
+      "proposition": "legacy caller debt cannot grow without an explicit residual",
+      "independence": "aggregate static evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestRatchetGuardLiveness::test_call_site_is_detected",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic deprecated fallback call reaches the production callsite scanner",
+      "source_or_reviewer": "Python-audit deprecated-callsite guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "new legacy callers remain visible to the ratchet",
+      "independence": "guard liveness evidence does not authorize fallback replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestRatchetGuardLiveness::test_def_line_is_not_a_call_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a deprecated function definition is excluded from caller-site accounting",
+      "source_or_reviewer": "Python-audit deprecated-callsite guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "definitions cannot be mistaken for new legacy consumers",
+      "independence": "negative syntax evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestRatchetGuardLiveness::test_comment_line_is_not_a_call_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a commented deprecated-symbol mention is excluded from callsite accounting",
+      "source_or_reviewer": "Python-audit deprecated-callsite guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not legacy semantic consumers",
+      "independence": "negative syntax evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestRatchetGuardLiveness::test_bare_mention_without_call_is_not_a_call_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a bare symbol mention without invocation is excluded from caller accounting",
+      "source_or_reviewer": "Python-audit deprecated-callsite guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "data or documentation mentions cannot create a deprecated consumer",
+      "independence": "negative surface evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_deprecated_callsite_ratchet.py::TestRatchetGuardLiveness::test_async_def_line_is_not_a_call_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an async function definition is excluded from deprecated callsite detection",
+      "source_or_reviewer": "Python-audit deprecated-callsite guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "async definitions cannot evade the distinction between declaration and invocation",
+      "independence": "negative syntax evidence does not authorize fallback replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
