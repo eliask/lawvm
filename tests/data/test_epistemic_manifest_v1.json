@@ -18457,6 +18457,286 @@
       "proposition": "the production pathology registry remains connected to named emit sites",
       "independence": "the source-producer census is static evidence and does not authorize replay or findings by registry presence alone",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingRatchetException::test_record_is_owned_current_and_time_bounded",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Gate-46a naming exception is owned, current, evidence-linked, and expiry-bounded",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "reviewed naming allowances remain explicit evidence records rather than permanent schema or replay permission",
+      "independence": "the exception metadata check inspects ownership and dates only and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingRatchetException::test_record_matches_exact_live_growth",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the reviewed naming exception must equal the exact current bare-status and schema growth",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "naming debt cannot be hidden behind an overbroad or stale allowance",
+      "independence": "the live-vs-exception comparison is static inventory evidence and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestCertifiedSymbolRatchet::test_no_new_certified_symbol",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a forbids new certif-stem identifiers outside the reviewed certificate-root vocabulary",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "certified-family naming cannot regress into an ambiguous authority/schema surface",
+      "independence": "the AST identifier scan is a naming heuristic and does not authorize replay or certificate validity",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestCertifiedSymbolRatchet::test_certified_set_only_shrinks",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the certified-family identifier set is a one-way upper bound that must be lowered when symbols are removed",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "naming improvements remain accounted and cannot disappear through a stale baseline",
+      "independence": "the set comparison is static evidence and grants no replay or legal authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestCertifiedSymbolRatchet::test_certified_count_matches_set",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a checks the certified-family baseline count against its explicit symbol set",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "the certified naming ledger conserves every counted symbol",
+      "independence": "the arithmetic check uses baseline metadata only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestBareStatusRatchet::test_no_new_bare_status_surface",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a forbids new bare status keys or annotated fields/parameters beyond the exact reviewed allowance",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "public-schema status surfaces cannot grow silently under an ambiguous bare name",
+      "independence": "the AST surface proxy is explicitly heuristic and does not authorize public schema or replay meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestBareStatusRatchet::test_bare_status_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the bare-status surface baseline is a one-way upper bound that must be lowered when names are namespaced",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "status naming improvements remain permanently accounted",
+      "independence": "the static count comparison does not grant replay or schema authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestBareStatusRatchet::test_bare_status_total_matches_baseline_invariant",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a checks total bare-status accounting against per-file counts plus the exact reviewed allowance",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "every bare-status surface residual remains conserved in the naming ledger",
+      "independence": "the arithmetic invariant uses static inventory only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestPublicSchemaRatchet::test_no_new_public_schema",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a requires every new lawvm.<name>.vN schema id to be a conscious reviewed registration",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "public schema roots cannot appear silently in serialized or compatibility surfaces",
+      "independence": "the schema-id inventory is a static naming guard and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestPublicSchemaRatchet::test_public_schema_count_matches_set",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a checks public schema count against its explicit schema-id set",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public-schema naming ledger conserves every registered id",
+      "independence": "the arithmetic check uses baseline metadata only and does not authorize replay or wire compatibility",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestPublicSchemaRatchet::test_deferred_spec_is_documented",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate-46a keeps the deferred plane/seam and source-root schema declaration specification explicit rather than faking coverage",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing future schema vocabulary remains a typed residual and is not silently treated as complete",
+      "independence": "the test checks documented specification text only and does not grant schema or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_certif_class_name_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic certif-stem class name drives the production naming detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "certified-family identifier drift is visible to the naming ratchet",
+      "independence": "the positive AST witness checks identifier shape only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_certif_function_name_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic certif-stem function name drives the production naming detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "function-level certified-family drift cannot evade the naming ratchet",
+      "independence": "the positive AST witness checks identifier shape only and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_certif_in_comment_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comment containing certified exercises the naming detector prose boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not code identifiers",
+      "independence": "the negative AST witness follows syntax ownership and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_certif_in_docstring_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic docstring containing certified exercises the naming detector literal boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "docstrings cannot become certified-family code symbols",
+      "independence": "the negative AST witness checks node kinds only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_certif_in_schema_id_string_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic lawvm schema id containing certified exercises separation of code-symbol and schema-string planes",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "schema-id strings remain projection witnesses and are not misclassified as Python identifiers",
+      "independence": "the negative AST witness preserves plane separation and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_status_dict_key_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare status dictionary key drives the public-surface naming detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare serialized status surfaces remain visible as naming debt",
+      "independence": "the positive AST witness checks schema-surface shape only and does not authorize wire or replay meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_annotated_status_field_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic annotated status field drives the public-surface naming detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "annotated bare status fields remain visible to the naming ratchet",
+      "independence": "the positive AST witness checks annotation shape only and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_annotated_status_param_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic annotated status parameter drives the public-surface naming detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare status parameters cannot evade the schema-surface naming ratchet",
+      "independence": "the positive AST witness checks parameter annotation shape and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_namespaced_status_dict_key_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic provision_status key exercises the sanctioned namespaced public-surface boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "namespaced status fields are not overclassified as bare schema debt",
+      "independence": "the negative AST witness follows exact key taxonomy and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_unannotated_status_local_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic unannotated local status assignment exercises the non-schema local boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary locals are not widened into public-schema naming findings",
+      "independence": "the negative AST witness follows annotation/surface scope and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_status_in_comment_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comment containing status exercises the naming detector prose boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses and cannot create a public schema surface",
+      "independence": "the negative AST witness follows syntax ownership and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_public_schema_id_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic lawvm.my_report.v1 literal drives the public schema-id detector",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "new versioned lawvm schema roots remain visible to the naming registry ratchet",
+      "independence": "the positive literal witness checks schema syntax only and does not authorize wire or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_non_versioned_lawvm_string_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-versioned lawvm string exercises the schema-id version boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-schema lawvm strings are not widened into public schema registrations",
+      "independence": "the negative literal witness follows version grammar and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingHygieneGuardLiveness::test_arbitrary_string_is_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic unrelated versioned string exercises the public schema-id namespace boundary",
+      "source_or_reviewer": "Python-audit Gate-46a guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "arbitrary external strings cannot become lawvm schema registrations by pattern coincidence",
+      "independence": "the negative literal witness follows namespace grammar and does not authorize wire or replay behavior",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestLiveTreeMatchesBaseline::test_certified_no_new_vs_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live certified-family symbol population remains within the committed Gate-46a baseline",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "repository-wide certified naming drift cannot evade the primary ratchet through a cross-check gap",
+      "independence": "the live-tree comparison is static evidence and does not grant certificate or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestLiveTreeMatchesBaseline::test_bare_status_no_new_vs_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live bare-status surface remains within the committed baseline plus exact reviewed allowance",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "status naming drift cannot evade the primary ratchet through a cross-check gap",
+      "independence": "the live-tree comparison is a static heuristic and does not authorize wire or replay semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_naming_hygiene_ratchet.py::TestLiveTreeMatchesBaseline::test_public_schemas_no_new_vs_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live versioned lawvm schema population remains within the committed baseline plus exact reviewed allowance",
+      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
+      "proposition": "public schema growth cannot evade the primary naming registry ratchet",
+      "independence": "the live-tree comparison is static projection evidence and does not grant wire or replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
