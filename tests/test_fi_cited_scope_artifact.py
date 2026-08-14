@@ -1299,7 +1299,11 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         b"<chapter><num>2</num><section><num>9</num></section></chapter></body>"
     )
     parse_calls = 0
+    structure_calls = 0
     original_parse = frontend_compile.parse_corpus_xml
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    original_structure_index = AmendmentSourceModel.body_structure_wrapper_index
 
     def _parse(raw: bytes) -> object:
         nonlocal parse_calls
@@ -1307,6 +1311,17 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         return original_parse(raw)
 
     monkeypatch.setattr(frontend_compile, "parse_corpus_xml", _parse)
+
+    def _structure_index(self: AmendmentSourceModel) -> object:
+        nonlocal structure_calls
+        structure_calls += 1
+        return original_structure_index(self)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "body_structure_wrapper_index",
+        _structure_index,
+    )
     frontend_compile._cited_source_body_chapter_cache.clear()
     try:
         first = frontend_compile._cached_cited_source_body_chapter_facts(
@@ -1325,6 +1340,7 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         frontend_compile._cited_source_body_chapter_cache.clear()
 
     assert parse_calls == 2
+    assert structure_calls == 2
     assert first is second
     assert tuple((fact.section, fact.chapter) for fact in first) == (("9", "2"),)
     assert ambiguous == ()

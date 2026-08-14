@@ -276,6 +276,7 @@ def build_observed_body_inventory_with_wrapper_facts(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
+    include_section_source_text: bool = True,
     _body_view: etree._Element | None = None,
 ) -> ObservedBodyInventoryWithWrapperFacts:
     """Extract all operative body units from amendment XML.
@@ -283,10 +284,13 @@ def build_observed_body_inventory_with_wrapper_facts(
     Enumerates all sections and chapters in the amendment body,
     producing a typed inventory.  Similar to extract_body_coverage
     but producing ObservedBodyUnit objects with explicit chapter
-    context. Section text remains available for source-text witnesses; callers
-    that only need structural labels may disable non-section text materialization.
-    The private ``_body_view`` accepts an already-cloned orphan projection
-    owned by ``AmendmentSourceModel`` and avoids cloning it again.
+    context.  Section text is always retained because the source-model
+    section-text witness owns fixed-term payload checks.  Callers that only
+    need structural labels may set ``include_section_source_text=False``;
+    this produces a structure-only projection with no source prose.  The
+    older ``include_non_section_source_text`` switch still controls part and
+    chapter text when section text is enabled, and the defaults keep the
+    public inventory payload unchanged.
     """
     body = (
         _body_view
@@ -344,7 +348,8 @@ def build_observed_body_inventory_with_wrapper_facts(
                 source_tag=_localname(xml_element),
                 source_text=(
                     _direct_text(xml_element)
-                    if include_non_section_source_text or kind == "section"
+                    if include_section_source_text
+                    and (include_non_section_source_text or kind == "section")
                     else ""
                 ),
             )
