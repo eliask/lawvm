@@ -1067,6 +1067,11 @@ def build_dry_run_repeal(
     # Cache parsed source documents per XML locator so a work with multiple
     # repeals on the same change window does not reparse the same bytes.
     parsed_cache: dict[str, NZSourceDocument | None] = {}
+    # The parsed documents are immutable for this report.  Keep one ephemeral
+    # lookup index per document so the exact resolver and its boundary helpers
+    # do not rescan the flat node tuple for every witness.  This cache is local
+    # to the report and never crosses a persistence/replay boundary.
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] = {}
 
     for row in repeal_rows:
         operation = row.operation
@@ -1078,6 +1083,7 @@ def build_dry_run_repeal(
             operation,
             parsed_cache,
             findings,
+            document_index_cache=document_index_cache,
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -1138,6 +1144,7 @@ def _build_dry_run_text_replace(
         )
 
     parsed_cache: dict[str, NZSourceDocument | None] = {}
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] = {}
     amendment_census = _amendment_date_census(preflight.candidate_report.rows)
     proofs: list[NZMutationBoundaryProof] = []
     refusals: list[NZDryRunRefusal] = []
@@ -1145,7 +1152,14 @@ def _build_dry_run_text_replace(
         operation = row.operation
         assert operation is not None  # guaranteed by _replayable_text_replace_rows
         outcome = _dry_run_one_text_replace(
-            archive, work_id, row, operation, parsed_cache, amendment_census, findings_out
+            archive,
+            work_id,
+            row,
+            operation,
+            parsed_cache,
+            amendment_census,
+            findings_out,
+            document_index_cache=document_index_cache,
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -1399,6 +1413,8 @@ def _dry_run_one_repeal(
     operation: LegalOperation,
     parsed_cache: dict[str, NZSourceDocument | None],
     findings_out: List[Finding],
+    *,
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = operation.op_id
     target_address = str(operation.target)
@@ -1478,7 +1494,9 @@ def _dry_run_one_repeal(
             amendment_date_iso=amendment_date_iso,
         )
 
-    before_matches = _resolve_target_nodes(before_doc, source_path)
+    before_matches = _resolve_target_nodes(
+        before_doc, source_path, document_index_cache=document_index_cache
+    )
     if len(before_matches) == 0:
         return NZDryRunRefusal(
             op_id=op_id,
@@ -1520,19 +1538,28 @@ def _dry_run_one_repeal(
 
     # Mutation-boundary proof: digests + unaffected neighbours.
     parent_path = resolved_path[:-1]
-    siblings_before = _sibling_nodes(before_doc, resolved_path)
+    siblings_before = _sibling_nodes(
+        before_doc, resolved_path, document_index_cache=document_index_cache
+    )
     # In the candidate after-tree only the target changed; siblings are the same
     # immutable nodes from the before tree, so their digests are unchanged by
     # construction. We still record both sides to make the boundary explicit.
     neighbor_paths = tuple(node.path for node in siblings_before)
     neighbor_before = tuple(_node_digest(node) for node in siblings_before)
     neighbor_after = neighbor_before  # kernel only touched the target node
-    parent_before_nodes = _nodes_at_path(before_doc, parent_path) if parent_path else ()
+    parent_before_nodes = (
+        _nodes_at_path(before_doc, parent_path, document_index_cache=document_index_cache)
+        if parent_path
+        else ()
+    )
     parent_digest_before = _node_digest(parent_before_nodes[0]) if parent_before_nodes else ""
     parent_digest_after = parent_digest_before  # parent identity untouched
 
     oracle_match, oracle_rule_id, oracle_present, oracle_occupancy = _oracle_partition(
-        oracle_doc, resolved_path, target_kind=_leaf_source_kind(resolved_path)
+        oracle_doc,
+        resolved_path,
+        target_kind=_leaf_source_kind(resolved_path),
+        document_index_cache=document_index_cache,
     )
 
     return NZMutationBoundaryProof(
@@ -1569,6 +1596,8 @@ def _dry_run_one_text_replace(
     parsed_cache: dict[str, NZSourceDocument | None],
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
     findings_out: List[Finding] | None = None,
+    *,
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = operation.op_id
     target_address = str(operation.target)
@@ -1667,7 +1696,9 @@ def _dry_run_one_text_replace(
             amendment_date_iso=amendment_date_iso,
         )
 
-    before_matches = _resolve_target_nodes(before_doc, source_path)
+    before_matches = _resolve_target_nodes(
+        before_doc, source_path, document_index_cache=document_index_cache
+    )
     if len(before_matches) == 0:
         return NZDryRunRefusal(
             op_id=op_id,
@@ -1749,11 +1780,17 @@ def _dry_run_one_text_replace(
     old_occ_after = normalized_inline_occurrence_count(after_target.text, old_text)
 
     parent_path = resolved_path[:-1]
-    siblings_before = _sibling_nodes(before_doc, resolved_path)
+    siblings_before = _sibling_nodes(
+        before_doc, resolved_path, document_index_cache=document_index_cache
+    )
     neighbor_paths = tuple(node.path for node in siblings_before)
     neighbor_before = tuple(_node_digest(node) for node in siblings_before)
     neighbor_after = neighbor_before  # kernel only touched the target node text
-    parent_before_nodes = _nodes_at_path(before_doc, parent_path) if parent_path else ()
+    parent_before_nodes = (
+        _nodes_at_path(before_doc, parent_path, document_index_cache=document_index_cache)
+        if parent_path
+        else ()
+    )
     parent_digest_before = _node_digest(parent_before_nodes[0]) if parent_before_nodes else ""
     parent_digest_after = parent_digest_before  # parent identity untouched
 
@@ -1770,6 +1807,7 @@ def _dry_run_one_text_replace(
         old_text=old_text,
         new_text=new_text,
         after_old_occurrences=old_occ_after,
+        document_index_cache=document_index_cache,
     )
     text_neighbors_unchanged = (
         neighbor_before == neighbor_after and parent_digest_before == parent_digest_after
@@ -1782,6 +1820,7 @@ def _dry_run_one_text_replace(
             oracle_doc,
             resolved_path,
             candidate_after_text=after_target.text,
+            document_index_cache=document_index_cache,
         )
         divergence_fields = _divergence_proof_fields(
             oracle_match, text_neighbors_unchanged, divergence
@@ -1792,7 +1831,9 @@ def _dry_run_one_text_replace(
         # byte-identical to the before SUBTREE, so the op never landed), and
         # structural_drift (oracle subtree's node-set differs from the before
         # subtree — paragraphs only another amendment could have added/removed).
-        before_descendants = _descendant_nodes(before_doc, resolved_path)
+        before_descendants = _descendant_nodes(
+            before_doc, resolved_path, document_index_cache=document_index_cache
+        )
         before_subtree_digest = _subtree_digest(before_target, before_descendants)
         after_subtree_digest = _subtree_digest(after_target, before_descendants)
         before_structural_set = _structural_node_set(
@@ -1800,10 +1841,14 @@ def _dry_run_one_text_replace(
         )
         oracle_subtree_digest = ""
         oracle_structural_set: Counter[str] | None = None
-        oracle_matches = _resolve_target_nodes(oracle_doc, resolved_path)
+        oracle_matches = _resolve_target_nodes(
+            oracle_doc, resolved_path, document_index_cache=document_index_cache
+        )
         if oracle_matches:
             oracle_root = oracle_matches[0]
-            oracle_descendants = _descendant_nodes(oracle_doc, oracle_root.path)
+            oracle_descendants = _descendant_nodes(
+                oracle_doc, oracle_root.path, document_index_cache=document_index_cache
+            )
             oracle_subtree_digest = _subtree_digest(oracle_root, oracle_descendants)
             oracle_structural_set = _structural_node_set(
                 oracle_root, oracle_descendants, root_path=oracle_root.path
@@ -1885,6 +1930,7 @@ def _oracle_partition_text(
     old_text: str,
     new_text: str,
     after_old_occurrences: int,
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> tuple[str, str, bool, str, int, bool]:
     """Classify whether the on-or-after oracle reflects the substitution.
 
@@ -1906,7 +1952,9 @@ def _oracle_partition_text(
     - ``target_missing``: the exact target node is absent from the oracle.
     """
 
-    oracle_matches = _resolve_target_nodes(oracle_doc, source_path)
+    oracle_matches = _resolve_target_nodes(
+        oracle_doc, source_path, document_index_cache=document_index_cache
+    )
     if not oracle_matches:
         return (
             "target_missing",
@@ -2084,6 +2132,7 @@ def build_dry_run_replace(
 
     parsed_cache: dict[str, NZSourceDocument | None] = {}
     amending_root_cache: dict[str, Any] = {}
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] = {}
     amendment_census = _amendment_date_census(surface.rows)
     proofs: list[NZMutationBoundaryProof] = []
     refusals: list[NZDryRunRefusal] = []
@@ -2096,6 +2145,7 @@ def build_dry_run_replace(
             amending_root_cache,
             amendment_census,
             findings,
+            document_index_cache=document_index_cache,
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -2212,6 +2262,8 @@ def _dry_run_one_replace(
     amending_root_cache: dict[str, Any],
     amendment_census: frozenset[tuple[str, str]],
     findings_out: List[Finding],
+    *,
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = f"nz:{work_id}:{row.row_id}:replace"
     target_address = row.target_address_candidate.address or row.amended_provision
@@ -2359,7 +2411,9 @@ def _dry_run_one_replace(
             detail={"on_or_after_version_id": change_window.on_or_after.version_id},
         )
 
-    before_matches = _resolve_target_nodes(before_doc, source_path)
+    before_matches = _resolve_target_nodes(
+        before_doc, source_path, document_index_cache=document_index_cache
+    )
     if len(before_matches) == 0:
         return NZDryRunRefusal(
             op_id=op_id,
@@ -2403,11 +2457,17 @@ def _dry_run_one_replace(
         )
 
     parent_path = resolved_path[:-1]
-    siblings_before = _sibling_nodes(before_doc, resolved_path)
+    siblings_before = _sibling_nodes(
+        before_doc, resolved_path, document_index_cache=document_index_cache
+    )
     neighbor_paths = tuple(node.path for node in siblings_before)
     neighbor_before = tuple(_node_digest(node) for node in siblings_before)
     neighbor_after = neighbor_before  # kernel only swapped the target subtree
-    parent_before_nodes = _nodes_at_path(before_doc, parent_path) if parent_path else ()
+    parent_before_nodes = (
+        _nodes_at_path(before_doc, parent_path, document_index_cache=document_index_cache)
+        if parent_path
+        else ()
+    )
     parent_digest_before = _node_digest(parent_before_nodes[0]) if parent_before_nodes else ""
     parent_digest_after = parent_digest_before
 
@@ -2423,6 +2483,7 @@ def _dry_run_one_replace(
         resolved_path,
         candidate_root=replacement_root,
         candidate_descendants=replacement.descendants,
+        document_index_cache=document_index_cache,
     )
     neighbors_unchanged = (
         neighbor_before == neighbor_after and parent_digest_before == parent_digest_after
@@ -2440,6 +2501,7 @@ def _dry_run_one_replace(
             # (candidate paragraph (c) where the oracle now reads (d)) must not
             # align the wrong sibling pair.
             preserve_labels=False,
+            document_index_cache=document_index_cache,
         )
         divergence_fields = _divergence_proof_fields(oracle_match, neighbors_unchanged, divergence)
         # Whole-node replace: the snapshot-predates proof compares the oracle
@@ -2448,7 +2510,10 @@ def _dry_run_one_replace(
         # drift does not apply to a structural replace (the payload defines the
         # node's structure), so only shared_window + snapshot_predates are checked.
         before_subtree_digest = _subtree_digest(
-            before_target, _descendant_nodes(before_doc, resolved_path)
+            before_target,
+            _descendant_nodes(
+                before_doc, resolved_path, document_index_cache=document_index_cache
+            ),
         )
         window_unprovable, window_reason = _prove_temporal_window_fit(
             amendment_census=amendment_census,
@@ -2515,6 +2580,7 @@ def _oracle_partition_replace(
     *,
     candidate_root: NZSourceNode,
     candidate_descendants: tuple[NZSourceNode, ...],
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> tuple[str, str, bool, str, str]:
     """Classify whether the on-or-after oracle subtree matches the replacement.
 
@@ -2530,7 +2596,9 @@ def _oracle_partition_replace(
     - ``target_missing``: the exact target node is absent from the oracle.
     """
 
-    oracle_matches = _resolve_target_nodes(oracle_doc, source_path)
+    oracle_matches = _resolve_target_nodes(
+        oracle_doc, source_path, document_index_cache=document_index_cache
+    )
     if not oracle_matches:
         return (
             "target_missing",
@@ -2541,7 +2609,9 @@ def _oracle_partition_replace(
         )
     oracle_root = oracle_matches[0]
     oracle_occupancy = _occupancy(oracle_root)
-    oracle_descendants = _descendant_nodes(oracle_doc, oracle_root.path)
+    oracle_descendants = _descendant_nodes(
+        oracle_doc, oracle_root.path, document_index_cache=document_index_cache
+    )
     candidate_sig = _normalized_subtree_signature(candidate_root, candidate_descendants, root_path=candidate_root.path)
     oracle_sig = _normalized_subtree_signature(oracle_root, oracle_descendants, root_path=oracle_root.path)
     oracle_subtree_digest = _subtree_digest(oracle_root, oracle_descendants)
@@ -4484,6 +4554,7 @@ def _classify_oracle_text_divergence(
     source_path: tuple[str, ...],
     *,
     candidate_after_text: str,
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZTargetDivergence:
     """Classify a TEXT_REPLACE residual's single-node candidate-vs-oracle text.
 
@@ -4494,7 +4565,9 @@ def _classify_oracle_text_divergence(
     gate never fires here. Oracle target absent -> ``divergence_class = None``.
     """
 
-    oracle_matches = _resolve_target_nodes(oracle_doc, source_path)
+    oracle_matches = _resolve_target_nodes(
+        oracle_doc, source_path, document_index_cache=document_index_cache
+    )
     if not oracle_matches:
         return NZTargetDivergence(
             divergence_class=None,
@@ -4823,8 +4896,11 @@ def _oracle_partition(
     source_path: tuple[str, ...],
     *,
     target_kind: str = "",
+    document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> tuple[str, str, bool, str]:
-    oracle_matches = _resolve_target_nodes(oracle_doc, source_path)
+    oracle_matches = _resolve_target_nodes(
+        oracle_doc, source_path, document_index_cache=document_index_cache
+    )
     if target_kind == _REMOVAL_ON_REPEAL_SOURCE_KIND:
         # NZ removes a repealed definition (``def-para``) from the consolidated
         # text rather than tombstoning it. An absent node is therefore the

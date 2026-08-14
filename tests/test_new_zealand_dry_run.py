@@ -218,6 +218,38 @@ def test_dry_run_repeal_tombstones_target_and_agrees_with_oracle() -> None:
     assert proof.oracle_version_id == _AFTER_VERSION
 
 
+def test_dry_run_repeal_production_path_uses_ephemeral_document_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The measured resolver optimization is live on the repeal production path.
+
+    This is a guard-liveness test: it drives the real report builder, rather than
+    merely unit-testing the index helper.  The cache remains per-report and keyed
+    only by the two immutable parsed documents in this before/oracle window.
+    """
+
+    import lawvm.new_zealand.dry_run as dry_run_module
+
+    original = dry_run_module._dry_run_document_index
+    calls: list[tuple[int, bool]] = []
+
+    def counting_index(document, cache=None):
+        calls.append((id(document), cache is not None))
+        return original(document, cache)
+
+    monkeypatch.setattr(dry_run_module, "_dry_run_document_index", counting_index)
+    report = build_dry_run_repeal(
+        _archive_with_before_after(),
+        work_id=_WORK_ID,
+        preflight=_preflight_from_rows((_repeal_row(),)),
+    )
+
+    assert report.summary()["dry_run_oracle_agreements"] == 1
+    assert calls
+    assert all(cache_present for _document_id, cache_present in calls)
+    assert len({document_id for document_id, _cache_present in calls}) == 2
+
+
 def test_dry_run_repeal_reports_dry_run_agreement_surface_separately() -> None:
     preflight = _preflight_from_rows((_repeal_row(),))
     archive = _archive_with_before_after()
