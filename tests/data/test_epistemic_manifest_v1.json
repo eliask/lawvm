@@ -15707,6 +15707,306 @@
       "proposition": "summary views derive from owned typed events and preserve activation/source accounting without rescanning raw text",
       "independence": "the counts and kind tuples follow the PhaseResult event contract and do not use oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_issue_rejects_unknown_kind",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a TimelineIssue receives an unregistered kind",
+      "source_or_reviewer": "Python-audit L4 timeline-result review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline issue identity is registry-owned and rejects arbitrary kind strings",
+      "independence": "the typed constructor rejection follows the timeline contract and does not use oracle or rendered output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_issue_is_a_non_positional_frozen_carrier",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "TimelineIssue class shape, immutability, and positional-construction rejection are inspected",
+      "source_or_reviewer": "Python-audit L4 timeline-result carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline issue evidence is frozen, slotted, and non-positional at the semantic waist",
+      "independence": "the carrier shape follows the declared dataclass contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_issue_finding_detail_projects_the_owned_issue_wire",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "TimelineIssueFindingDetail projects a typed issue and rejects an arbitrary issue object",
+      "source_or_reviewer": "Python-audit L4 timeline-detail review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline finding detail derives from the owned issue wire and cannot smuggle an arbitrary carrier",
+      "independence": "the projection and rejection follow the timeline detail contract and do not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_result_carriers_are_slotted_keyword_only_and_non_positional",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "all timeline result carriers are inspected for slots, keyword-only construction, and absent match args",
+      "source_or_reviewer": "Python-audit L4 timeline-result carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline result carriers cannot regress into positional tuples or instance-dict semantics",
+      "independence": "the class-shape assertions follow the shared carrier policy and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_issue_normalizes_witness_iterables",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "witness iterables are normalized to deterministic unique tuples on TimelineIssue construction",
+      "source_or_reviewer": "Python-audit L4 timeline-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "witness carriers have an explicit normalized representation rather than retaining mutable or duplicate input",
+      "independence": "the normalized tuples follow the carrier contract and do not derive authority from oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_issue_rejects_scalar_witness_strings",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "scalar strings are supplied to each TimelineIssue witness iterable field",
+      "source_or_reviewer": "Python-audit L4 timeline-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "witness fields reject scalar string shape instead of iterating characters into false evidence",
+      "independence": "the typed rejection follows the timeline carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_coverage_normalizes_required_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "materialization coverage required dimensions are normalized into the owned tuple carrier",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage dimensions cross the timeline waist in a deterministic typed representation",
+      "independence": "the normalized tuple follows the materialization contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_coverage_rejects_scalar_string_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a scalar string is supplied as required materialization dimensions",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage dimensions reject scalar strings instead of splitting them into characters",
+      "independence": "the typed rejection follows the coverage contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_coverage_rejects_duplicate_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "duplicate required materialization dimensions are supplied",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage dimension identity collisions fail rather than being collapsed by collection order",
+      "independence": "the duplicate diagnostic follows the coverage contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_coverage_rejects_invalid_query_rail",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "invalid date and query-type combinations are supplied to materialization coverage",
+      "source_or_reviewer": "Python-audit L4 materialization-query review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline query rails reject malformed temporal inputs instead of defaulting to a supported rail",
+      "independence": "the typed diagnostics follow the coverage query contract and do not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_coverage_accepts_base_sentinel_query_date",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the explicit base sentinel query date is accepted by materialization coverage",
+      "source_or_reviewer": "Python-audit L4 materialization-query review inspected by complexity-reduction/test-evidence",
+      "proposition": "the supported base sentinel remains an owned temporal boundary rather than being rejected or guessed",
+      "independence": "the accepted value follows the declared coverage contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_scalar_string_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "MaterializationResult receives a scalar string for required dimensions",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "materialization results enforce typed coverage dimensions at the result boundary",
+      "independence": "the typed rejection follows the result contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_duplicate_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "MaterializationResult receives duplicate required dimensions",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "result coverage identity collisions remain explicit errors rather than last-one-wins state",
+      "independence": "the duplicate diagnostic follows the result contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_duplicate_ambiguous_addresses",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "MaterializationResult receives duplicate ambiguous legal addresses",
+      "source_or_reviewer": "Python-audit L4 materialization-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous address identity is conserved as a rejection rather than collapsed by equality or order",
+      "independence": "the duplicate-address diagnostic follows the result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_materialized_with_blocking_issue",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a materialized result is supplied with a blocking TimelineIssue",
+      "source_or_reviewer": "Python-audit L4 materialization-authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "materialized status cannot conceal a blocking timeline issue at the result boundary",
+      "independence": "the consistency rejection follows the result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_missing_scope_without_dimensions",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a degraded missing-scope result omits required dimensions",
+      "source_or_reviewer": "Python-audit L4 materialization-authority review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing-scope status carries an explicit coverage account instead of an empty-success default",
+      "independence": "the rejection follows the result contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_tombstone_record_rejects_unknown_kind",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a tombstone receives an unsupported node kind",
+      "source_or_reviewer": "Python-audit L4 tombstone-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "tombstone kind identity is registry-owned and rejects arbitrary strings",
+      "independence": "the typed rejection follows the tombstone contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_tombstone_record_requires_kind_and_label_to_match_address_leaf",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a tombstone kind and label disagree with its address leaf",
+      "source_or_reviewer": "Python-audit L4 tombstone-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "tombstone identity cannot drift from its legal address without an explicit typed failure",
+      "independence": "the mismatch diagnostic follows the tombstone contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_duplicate_tombstone_addresses",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a materialization result receives duplicate tombstone addresses",
+      "source_or_reviewer": "Python-audit L4 tombstone-contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "tombstone address identity collisions remain visible failures rather than being silently merged",
+      "independence": "the duplicate diagnostic follows the result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_empty_materialization_validates_query_boundary",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "empty timeline materialization receives malformed query rails",
+      "source_or_reviewer": "Python-audit L4 materialization-query review inspected by complexity-reduction/test-evidence",
+      "proposition": "even an empty timeline validates its query boundary instead of emitting an ungoverned certificate",
+      "independence": "the typed query diagnostics follow materialization semantics and do not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_result_rejects_certificate_count_drift",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a coverage certificate count disagrees with the result's ambiguous address rows",
+      "source_or_reviewer": "Python-audit L4 materialization-accounting review inspected by complexity-reduction/test-evidence",
+      "proposition": "materialization certificates conserve their counts and reject drift instead of masking accounting disagreement",
+      "independence": "the count diagnostic follows the typed result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_wire_artifact_preserves_tombstones",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a tombstone-bearing materialization result is projected into its wire artifact",
+      "source_or_reviewer": "Python-audit L4 materialization-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "tombstones remain present and explicitly serialized in the projection rather than being dropped",
+      "independence": "the artifact follows the owned result codec and does not derive authority from an oracle surface",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_wire_artifact_marks_missing_scope_as_partial",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a missing-scope materialization result is projected to a processing-status artifact",
+      "source_or_reviewer": "Python-audit L4 materialization-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection status preserves the missing-scope blocker instead of presenting partial output as complete",
+      "independence": "the processing status follows the result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_wire_artifact_marks_missing_certificate_as_partial",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a materialized result without coverage certificate is projected to a processing-status artifact",
+      "source_or_reviewer": "Python-audit L4 materialization-wire review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing certificate evidence remains a partial blocker in the wire projection",
+      "independence": "the processing status follows the result contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_compilation_result_freezes_timeline_mapping",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a TimelineCompilationResult detaches and freezes its timeline mapping",
+      "source_or_reviewer": "Python-audit L4 timeline-result carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline mappings cannot be mutated through caller aliases or projection access",
+      "independence": "the immutable mapping follows the carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_timeline_compilation_result_rejects_mismatched_mapping_key",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a TimelineCompilationResult mapping key disagrees with the nested timeline address",
+      "source_or_reviewer": "Python-audit L4 timeline-result identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline identity cannot be smuggled through a mismatched mapping key",
+      "independence": "the mismatch diagnostic follows the carrier contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_lineage_plan_normalizes_migration_events",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a lineage plan normalizes migration event iterables into its owned tuple",
+      "source_or_reviewer": "Python-audit L4 lineage-plan review inspected by complexity-reduction/test-evidence",
+      "proposition": "migration events remain explicit lineage inputs and are detached from mutable caller iterables",
+      "independence": "the tuple normalization follows the lineage-plan contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_lineage_plan_rejects_invalid_mode",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a lineage plan receives an unsupported materialization mode",
+      "source_or_reviewer": "Python-audit L4 lineage-plan review inspected by complexity-reduction/test-evidence",
+      "proposition": "lineage selection is an explicit mode vocabulary and cannot be chosen by an arbitrary string",
+      "independence": "the typed rejection follows the lineage-plan contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_lineage_decision_freezes_timeline_mapping",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a lineage decision detaches and freezes its timeline mapping",
+      "source_or_reviewer": "Python-audit L4 lineage-decision review inspected by complexity-reduction/test-evidence",
+      "proposition": "lineage decision state remains immutable after construction and cannot be changed through caller aliases",
+      "independence": "the carrier contract determines the frozen mapping and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_results_contracts.py::test_materialization_lineage_decision_rejects_invalid_source",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a lineage decision receives an unsupported timeline source",
+      "source_or_reviewer": "Python-audit L4 lineage-decision review inspected by complexity-reduction/test-evidence",
+      "proposition": "lineage source identity is explicit and rejects unowned source strings",
+      "independence": "the typed rejection follows the lineage-decision contract and does not use oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
