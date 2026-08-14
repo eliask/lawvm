@@ -1470,6 +1470,23 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
 def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -> None:
     module = _load_test_shard_module()
 
+    shared_plan = _without_path_expanded_shards(
+        module.affected_plan(["CLAUDE.md", "src/lawvm/corpus_store.py"])
+    )
+    assert "blocking_paths" not in shared_plan
+    assert shared_plan["paths"] == [
+        {
+            "path": "CLAUDE.md",
+            "shards": [],
+            "reason": "documentation path has no bounded pytest shard impact",
+        },
+        {
+            "path": "src/lawvm/corpus_store.py",
+            "shards": ["frontends", "modules"],
+            "reason": "known source path src/lawvm/corpus_store.py maps to frontends, modules",
+        },
+    ]
+
     # Directory selectors are valid for explicit source-support prefixes: a
     # fixture-only change should select its owning shard without requiring the
     # caller to enumerate every file below the directory.

@@ -2726,6 +2726,9 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # affected closure explicit: without this exact mapping a change to the
     # module is rejected as unknown and cannot receive a bounded CI gate.
     "src/lawvm/replay_adjudication.py": ("frontends", "modules"),
+    # Shared archive/corpus path validation is consumed by every frontend and
+    # module shard; keep its affected closure explicit for the bounded gate.
+    "src/lawvm/corpus_store.py": ("frontends", "modules"),
     # Helper modules imported wholesale by test_promotion_chain_integrity.py.
     # They intentionally do not use the test_ prefix, so affected selection
     # needs an explicit owner instead of silently treating them as unknown.
@@ -2785,6 +2788,7 @@ DOCUMENTATION_PREFIXES = ("docs/", "notes/", "us/spec/", "switzerland/spec/")
 ISOLATED_SUBPROJECT_PREFIXES = ("subprojects/",)
 TOP_LEVEL_DOCUMENTATION_PATHS = frozenset({
     "AGENTS.md",
+    "CLAUDE.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
