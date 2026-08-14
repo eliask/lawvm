@@ -306,12 +306,17 @@ def test_replay_transition_artifact_collector_requires_complete_signal_boundary(
     tree = _checkpoint_tree("state")
     artifacts: list[ReplayTransitionArtifactV0] = []
     residuals: list[FiFiReplayTransitionArtifactResidual] = []
+    provider_calls = 0
+
+    def provider(_checkpoint: ReplayCheckpoint) -> FiFiTransitionAccountRootResolution:
+        nonlocal provider_calls
+        provider_calls += 1
+        return FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
+
     collector = FiFiReplayTransitionArtifactCollector(
         parent_id="2006/395",
         initial_replay_state_root=structural_subtree_hash(tree),
-        account_root_provider=lambda _checkpoint: (
-            FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
-        ),
+        account_root_provider=provider,
         artifacts_out=artifacts,
         residuals_out=residuals,
     )
@@ -330,3 +335,79 @@ def test_replay_transition_artifact_collector_requires_complete_signal_boundary(
     assert artifacts == []
     assert len(residuals) == 1
     assert residuals[0].missing_proofs == ("checkpoint_signal_offsets",)
+    assert provider_calls == 0
+
+
+def test_replay_transition_artifact_collector_keeps_sequence_failures_loud() -> None:
+    tree = _checkpoint_tree("state")
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(tree),
+        account_root_provider=lambda _checkpoint: (
+            FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
+        ),
+        artifacts_out=[],
+        residuals_out=[],
+    )
+    checkpoint = ReplayCheckpoint(
+        parent_id="2006/395",
+        amendment_id="2007/1",
+        step_index=0,
+        total_steps=3,
+        serialize_text=lambda: "state",
+        ir_snapshot=lambda: tree,
+        signal_offsets=ReplayCheckpointSignalOffsets(),
+    )
+    collector(checkpoint)
+
+    with pytest.raises(ValueError, match="contiguous step indexes"):
+        collector(
+            ReplayCheckpoint(
+                parent_id="2006/395",
+                amendment_id="2007/2",
+                step_index=2,
+                total_steps=3,
+                serialize_text=lambda: "state",
+                ir_snapshot=lambda: tree,
+                signal_offsets=ReplayCheckpointSignalOffsets(),
+            )
+        )
+
+    with pytest.raises(ValueError, match="duplicate amendment"):
+        collector(
+            ReplayCheckpoint(
+                parent_id="2006/395",
+                amendment_id="2007/1",
+                step_index=1,
+                total_steps=3,
+                serialize_text=lambda: "state",
+                ir_snapshot=lambda: tree,
+                signal_offsets=ReplayCheckpointSignalOffsets(),
+            )
+        )
+
+
+def test_replay_transition_artifact_collector_rejects_untyped_provider_result() -> None:
+    tree = _checkpoint_tree("state")
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(tree),
+        account_root_provider=lambda _checkpoint: cast(
+            FiFiTransitionAccountRootResolution, object()
+        ),
+        artifacts_out=[],
+        residuals_out=[],
+    )
+
+    with pytest.raises(TypeError, match="must return an exact"):
+        collector(
+            ReplayCheckpoint(
+                parent_id="2006/395",
+                amendment_id="2007/1",
+                step_index=0,
+                total_steps=1,
+                serialize_text=lambda: "state",
+                ir_snapshot=lambda: tree,
+                signal_offsets=ReplayCheckpointSignalOffsets(),
+            )
+        )
