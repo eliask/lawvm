@@ -30797,6 +30797,156 @@
       "proposition": "the last valid day remains eligible while the following day is absent",
       "independence": "the inclusive/exclusive boundary follows the typed PIT contract without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_fixed_law_wide_clause_is_parser_owned_and_byte_anchored",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic law-wide fixed-date clause is qualified with a byte anchor",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "fixed-date qualification retains typed scope, activation, and source-byte ownership",
+      "independence": "the authority carrier and anchor assertions are derived from the declared parser contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_fixed_date_embedded_in_exact_enacting_action_block_is_qualified",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an exact enacting-clause block contains one fixed-date sentence",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an embedded fixed date is qualified only from the exact typed enacting-clause block and retains its source anchor",
+      "independence": "the expected rule, date, and anchor follow the synthetic source contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_embedded_formula_owns_one_canonical_precommencement_transition",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an embedded fixed-date formula carries one pre-commencement transition",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the embedded formula retains one canonical transition without allowing the adjacent prose to mint another authority",
+      "independence": "the single-transition result follows the typed formula contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_embedded_formula_rejects_unowned_typed_meta_siblings",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an embedded formula is paired with duplicate or unrelated typed meta siblings",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unowned sibling metadata makes the embedded authority unresolved instead of silently selecting one layout",
+      "independence": "the refusal follows the typed ambiguity contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_embedded_formula_shape_with_extra_sibling_cannot_authorize",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an embedded formula has an extra sibling paragraph outside the owned shape",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an extra sibling blocks authority rather than being ignored as presentation noise",
+      "independence": "the unresolved result follows the typed formula-shape contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_embedded_formula_cannot_compete_with_another_law_wide_layout",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "an embedded formula and a second law-wide layout provide competing fixed dates",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "competing law-wide layouts remain unresolved instead of being resolved by parser or container order",
+      "independence": "the ambiguity result follows the typed precedence contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_1995_1786_embedded_formula_authority_is_byte_anchored",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the real 1995/1786 source exercises embedded-formula fixed-date authority",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "the historical embedded formula keeps its qualified date and exact source-byte anchor",
+      "independence": "the expected date and anchor are inspected against the acquired corpus source, not an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_1984_404_target_formula_does_not_override_wrapper_authority",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the real 1984/404 source contains a target formula alongside wrapper authority",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "target-provision formula evidence does not override the statute-text-wrapper fixed date",
+      "independence": "the authority comparison is derived from the acquired source and typed clause scope, not oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_out_of_family_scope_date_or_population_is_explicitly_deferred",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "out-of-family target, missing date, and multi-paragraph population shapes are exercised",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unsupported scope or population remains explicitly deferred with a clause snippet",
+      "independence": "the deferred status follows the typed qualification boundary without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_explicit_retroactive_fixed_date_is_qualified",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a fixed date earlier than the source issue date is qualified as a retroactive date",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "retroactivity is represented by the typed effective date rather than rejected or silently normalized away",
+      "independence": "the date result follows the synthetic qualification contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_2021_1331_retroactive_authority_is_observed",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2021/1331 source drives the typed retroactive finding path",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "retroactive effective-date authority emits one typed finding with source locator and anchor evidence",
+      "independence": "the finding is checked from the production context and acquired source model without oracle overlap or replay authorization",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_1976_668_terminal_flat_wrapper_clause_is_qualified",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the real 1976/668 source exercises a terminal flat-wrapper fixed-date clause",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "the historical flat-wrapper clause is qualified under the named wrapper rule with its own source locator",
+      "independence": "the expected rule and date are reviewed against acquired source bytes, not oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_foreign_schedule_residual_does_not_block_own_date",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the real 2008/555 source carries a foreign schedule residual beside its own date",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "a typed foreign-schedule residual remains visible while the source's own fixed date stays qualified",
+      "independence": "the residual and authority assertions are derived from the acquired source and typed qualification record, not oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_cross_act_residual_projection_cannot_claim_replay_authority",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a projected cross-act residual is tampered with to claim replay authority",
+      "source_or_reviewer": "E1 FI fixed-date authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "restoration rejects a residual projection that attempts to carry replay authority",
+      "independence": "the fail-loud projection check follows the typed plane-separation contract without replay output or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effective_date_authority.py::test_real_historical_appendix_frame_keeps_own_date_out_of_cross_act_lane",
+      "phase": "commencement",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the real 1996/1203 appendix frame has its own fixed date without a cross-act lane",
+      "source_or_reviewer": "E1 FI fixed-date authority corpus witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "the historical appendix keeps its own qualified date and does not mint a cross-act residual",
+      "independence": "the expected authority and residual absence are reviewed from acquired source structure, not oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
