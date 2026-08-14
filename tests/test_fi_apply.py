@@ -58,6 +58,7 @@ from lawvm.finland.apply_events import (
     ApplyMutationEvent,
     ApplyMutationInvariantReport,
     DeclaredMutationAllowance,
+    _resolved_target_path_for_event,
     analyze_apply_mutation_accounting,
     build_apply_mutation_invariant_reports,
     check_apply_mutation_accounting,
@@ -230,6 +231,32 @@ def _compat_upsert_policy():
 def _make_state(body_ir: IRNode) -> ReplayState:
     """Build a minimal ReplayState with the given IRNode as its .ir."""
     return ReplayState(ir=body_ir)
+
+
+def test_resolved_target_path_for_event_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("apply event paths must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_paragraph=2,
+        target_item="3",
+        target_special="otsikko",
+    )
+
+    assert _resolved_target_path_for_event(
+        op,
+        (("hcontainer", ""), ("section", "23")),
+    ) == (
+        ("hcontainer", ""),
+        ("section", "23"),
+        ("subsection", "2"),
+        ("paragraph", "3"),
+        ("special", "otsikko"),
+    )
 
 
 @pytest.mark.parametrize(

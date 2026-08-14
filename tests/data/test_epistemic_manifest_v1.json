@@ -31557,6 +31557,16 @@
       "proposition": "shadow-pruning section kind, label, part scope, descendants, and raw facet derive from typed selector structure without reading target_cols",
       "independence": "the production predicate preserves foreign-scope filtering and receipt ownership from typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_resolved_target_path_for_event_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the FI mutation-event target-path projection is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "event subsection, item, and raw-facet path suffixes derive from the stored TargetSelector without reading target_cols",
+      "independence": "the pure event-path projection is checked against the typed selector witness, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

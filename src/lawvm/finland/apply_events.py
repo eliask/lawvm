@@ -120,12 +120,19 @@ def _resolved_target_path_for_event(
     if sec_path is None:
         return None
     resolved: TreePath = tuple(sec_path)
-    if op.target_cols.target_paragraph is not None:
-        resolved = resolved + (("subsection", str(op.target_cols.target_paragraph)),)
-    if op.target_cols.target_item is not None:
-        resolved = resolved + (("paragraph", str(op.target_cols.target_item)),)
-    if op.target_cols.target_special is not None:
-        resolved = resolved + (("special", str(op.target_cols.target_special)),)
+    paragraph_label: str | None = None
+    item_label: str | None = None
+    for segment in op.target_selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            paragraph_label = segment.label
+        elif segment.kind == "item":
+            item_label = segment.label
+    if paragraph_label is not None:
+        resolved = resolved + (("subsection", paragraph_label),)
+    if item_label is not None:
+        resolved = resolved + (("paragraph", item_label),)
+    if op.target_selector.special_raw is not None:
+        resolved = resolved + (("special", op.target_selector.special_raw),)
     return _path_to_tuple(resolved)
 
 
