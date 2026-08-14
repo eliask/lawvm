@@ -16087,6 +16087,116 @@
       "proposition": "timeline construction freezes caller input while retaining the explicit replacement seam for later changes",
       "independence": "the detached tuple follows the carrier contract and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::test_emitter_projection_constants_are_declared_pdf_mapping_only",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract", "static_implementation_pin"],
+      "basis": "the assessment emitter constants and claim-row payload are checked against the declared PDF mapping wire contract",
+      "source_or_reviewer": "Python-audit L3/L6 wire-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "the wire claim certifies payload codepoints only and cannot silently grow action or target authority",
+      "independence": "the declared constants and row shape follow the projection contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::test_golden_bundle_is_declared_mapping_payload_only",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the committed golden assessment bundle passes the declared mapping payload-only checker",
+      "source_or_reviewer": "Python-audit L3/L6 wire-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "the golden projection remains a comparison/evidence surface and does not certify operation tuples",
+      "independence": "the checker enforces the declared wire contract without deriving legal authority from the golden surface",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::test_real_he_bundle_is_declared_mapping_payload_only",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "public_contract"],
+      "basis": "the real farchive-gated HE bundle is checked for declared mapping payload-only projection",
+      "source_or_reviewer": "Python-audit L3/L6 real wire-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "a real emitted bundle preserves the declared projection boundary and does not promote source/oracle text into legal authority",
+      "independence": "the production bundle and typed checker provide the witness; comparison output remains projection-plane evidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_baseline_golden_passes",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production-shaped declared-mapping guard accepts a clean golden bundle",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the projection guard is reachable on the clean production-shaped bundle and does not reject valid evidence",
+      "independence": "the guard result follows the named wire contract and does not use oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_source_native_family_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a source-native claim-family mutation is driven through the declared-mapping guard",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the guard rejects source-native projection drift instead of silently widening the certified subject",
+      "independence": "the mutated witness and typed rejection follow the guard contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_visible_pdf_family_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a visible-PDF claim-family mutation is driven through the declared-mapping guard",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the guard rejects visible-PDF projection drift rather than confusing comparison text with declared mapping",
+      "independence": "the mutated witness and typed rejection follow the guard contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_action_target_smuggled_into_claim_value_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "action and target keys are injected into a certified claim value",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the wire guard rejects payload-value authority smuggling instead of certifying a complete operation tuple",
+      "independence": "the injected witness and typed rejection follow the projection guard and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_operation_tuple_marker_on_reference_exact_ledger_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "operation-tuple markers are injected into a reference-exact disposition row",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "reference-exact wire rows cannot smuggle action or target semantics into their declared equivalence claim",
+      "independence": "the injected witness and typed rejection follow the projection guard and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_drifted_subject_dimension_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a candidate claim subject dimension is changed to a visible-glyph dimension",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "subject-dimension drift is rejected before it can widen the certified wire meaning",
+      "independence": "the mutated witness and typed rejection follow the projection guard and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_drifted_claim_kind_fails",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a candidate claim kind is changed from codepoint sequence to operation tuple",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "claim-kind drift is rejected rather than allowing a wire row to change semantic subject silently",
+      "independence": "the mutated witness and typed rejection follow the projection guard and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_wire_projection_declared_mapping_lock.py::TestGuardLiveness::test_mutation_survives_deepcopy_independence",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "mutated and deep-copied golden bundles are checked for guard isolation and clean-bundle independence",
+      "source_or_reviewer": "Python-audit L3/L6 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection guard evidence is independent across bundles and cannot be changed by shared mutable fixture state",
+      "independence": "the fresh/deep-copied bundle witnesses follow the checker contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
