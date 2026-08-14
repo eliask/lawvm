@@ -29093,6 +29093,30 @@
       "proposition": "synthetic ClauseParseResult carriers cannot masquerade as parser-owned evidence and retain an empty input marker",
       "independence": "absence of reusable parser evidence is asserted directly, preventing semantic reach-back from a hand-built carrier",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_amendment_op_from_lo_preserves_nested_target_path_projection",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic nested LegalOperation fixture pins every typed coordinate preserved by the Finland legacy target-column projection",
+      "source_or_reviewer": "Python-audit lowering/projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "part, chapter, section, subsection, item, and subitem coordinates survive the AmendmentOp compatibility view",
+      "independence": "typed LegalAddress and target-column fields are compared directly without deriving identity from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_transport_normalization_memo_is_bounded_and_exact",
+      "phase": "normalization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic transport-glue fixture pins exact normalization output, rule tag, cache hit/miss behavior, and bounded memo size",
+      "source_or_reviewer": "Python-audit normalization/performance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the transport-only normalization is deterministic, named, and bounded to a 2048-entry memo",
+      "independence": "exact carrier output and cache_info fields are asserted directly without granting parser or replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
