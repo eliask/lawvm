@@ -138,12 +138,13 @@ def _restore_source_heading_for_explicit_heading_facet(
     if any(child.kind is IRNodeKind.HEADING for child in prepared_muutos_ir.children):
         return prepared_muutos_ir, None
 
+    target_norm_key = _norm_num_token(str(target_norm or ""))
     has_heading_op = any(
-        op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(str(op.target_cols.target_section or target_norm or ""))
-        == _norm_num_token(str(target_norm or ""))
-        and str(op.target_cols.target_special or "") == "otsikko"
+        selector.relative_path[0].kind == "section"
+        and _norm_num_token(selector.relative_path[0].label) == target_norm_key
+        and selector.special_raw == "otsikko"
         for op in group_ops
+        for selector in (op.target_selector,)
     )
     if not has_heading_op:
         return prepared_muutos_ir, None

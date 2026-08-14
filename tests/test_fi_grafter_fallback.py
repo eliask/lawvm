@@ -222,6 +222,7 @@ from lawvm.finland.compile_group_surface import (
 from lawvm.finland.compile_group_elaboration import (
     ElaborateGroupRequest as _ElaborateGroupRequest,
     _drop_payloadless_source_replace_shadowed_by_same_group_relabel,
+    _restore_source_heading_for_explicit_heading_facet,
     elaborate_group as _elaborate_group,
 )
 from lawvm.finland.compile_amendment import (
@@ -1443,6 +1444,55 @@ def test_chapter_seed_dropped_op_record_uses_typed_selector_without_legacy_proje
     assert record.target_section == "7"
     assert record.target_chapter is None
     assert record.target_part == "2"
+
+
+def test_heading_facet_restore_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    source_xml = (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<section><num>5 §</num><heading>Otsikko viisi</heading>"
+        "<subsection><num>2</num><content><p>Uusi.</p></content></subsection>"
+        "</section></body>"
+    )
+    source_model = AmendmentSourceModel.from_tree(etree.fromstring(source_xml.encode()))
+    prepared = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="5",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="5 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi."),),
+            ),
+        ),
+    )
+    heading_op = AmendmentOp(
+        op_id="heading_facet_selector",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_special="otsikko",
+        source_statute="2099/1",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("heading-facet restoration must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    restored, observation = _restore_source_heading_for_explicit_heading_facet(
+        source_model=source_model,
+        prepared_muutos_ir=prepared,
+        group_ops=[heading_op],
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_part=None,
+    )
+
+    assert observation is not None
+    assert restored is not None
+    assert any(child.kind is IRNodeKind.HEADING for child in restored.children)
 
 
 def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> None:
