@@ -1402,6 +1402,39 @@ def _qualify_descendant_path_with_group(
     return resolved
 
 
+def _vts_item_subsection_rebound_target_matches(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+    template_target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Match one typed VTS bare-item target after FI subsection recovery.
+
+    ``fi.repeal_vts_voimaantulo`` may carry ``section/item`` in the canonical
+    source operation while the FI apply recovery proves the unique live
+    ``section/subsection/paragraph`` slot.  The receipt/event proof owns the
+    rebinding; this helper only checks that the projected target differs from
+    the canonical target by exactly that one typed subsection coordinate.
+    """
+
+    template = rop.op.lo
+    parse_witness = template.parse_witness if template is not None else None
+    if (
+        parse_witness is None
+        or parse_witness.rule_id != "fi.repeal_vts_voimaantulo"
+        or len(expected_target_path) != len(template_target_path) + 1
+        or not expected_target_path
+        or not template_target_path
+        or expected_target_path[-2][0] != "subsection"
+        or expected_target_path[-1][0] != "paragraph"
+        or template_target_path[-1][0] != "paragraph"
+        or expected_target_path[:-2] != template_target_path[:-1]
+        or expected_target_path[-1] != template_target_path[-1]
+    ):
+        return False
+    return True
+
+
 def _timeline_source_for_rop(
     rop: ResolvedOp,
     group_source: OperationSource,
@@ -1432,6 +1465,7 @@ def _canonical_lo_binding_failure_reason(
     expected_template_action: StructuralAction | None = None,
     allow_declared_move_replace: bool = False,
     allow_represented_cross_verb_move_retarget: bool = False,
+    allow_vts_item_subsection_rebound: bool = False,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -1460,11 +1494,22 @@ def _canonical_lo_binding_failure_reason(
     template_target_path = _normalize_receipt_path_for_comparison(
         tuple(target.path)
     )
-    if not _scoped_path_matches(
+    target_matches = _scoped_path_matches(
         expected_target_path,
         template_target_path,
         path_hint=path_hint,
-    ) and not _root_level_descendant_fallback_target_matches(
+    )
+    if (
+        not target_matches
+        and allow_vts_item_subsection_rebound
+        and _vts_item_subsection_rebound_target_matches(
+            rop,
+            expected_target_path=expected_target_path,
+            template_target_path=template_target_path,
+        )
+    ):
+        target_matches = True
+    if not target_matches and not _root_level_descendant_fallback_target_matches(
         rop,
         expected_target_path=expected_target_path,
         template_target_path=template_target_path,
@@ -9320,6 +9365,25 @@ def emit_landed_exact_timeline_ops(
             )
             continue
         target_path = receipt.bound_target_path or resolved_path
+        vts_item_subsection_rebound = (
+            receipt.fallback_rule_ids
+            == (FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,)
+            and receipt.bound_target_path == target_path
+            and receipt.landed_primary_path == target_path
+            and receipt.consumed_paths == (target_path,)
+            and not receipt.placeholder_created_paths
+            and _vts_item_subsection_rebound_target_matches(
+                rop,
+                expected_target_path=target_path,
+                template_target_path=(
+                    _normalize_receipt_path_for_comparison(
+                        tuple(rop.op.lo.target.path)
+                    )
+                    if rop.op.lo is not None
+                    else ()
+                ),
+            )
+        )
         authorized_exact_rule_ids = (
             frozenset({FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID})
             if (
@@ -9334,6 +9398,7 @@ def emit_landed_exact_timeline_ops(
                 and receipt.landed_primary_path == target_path
                 and receipt.placeholder_created_paths == (target_path,)
             )
+            or vts_item_subsection_rebound
             else frozenset()
         )
         exact_target_contained_landing = (
@@ -9385,6 +9450,7 @@ def emit_landed_exact_timeline_ops(
                     declared_move_replace_payload is not None
                 ),
                 allow_represented_cross_verb_move_retarget=True,
+                allow_vts_item_subsection_rebound=vts_item_subsection_rebound,
             )
             if binding_reason is not None:
                 reason = f"landed_exact_{binding_reason}"
@@ -9403,10 +9469,20 @@ def emit_landed_exact_timeline_ops(
             )
             if audit_reason is not None:
                 reason = f"landed_exact_{audit_reason}"
-        if reason is None and not _scoped_path_matches(
-            target_path,
-            resolved_path,
-            path_hint=path_hint,
+        if reason is None and not (
+            _scoped_path_matches(
+                target_path,
+                resolved_path,
+                path_hint=path_hint,
+            )
+            or (
+                vts_item_subsection_rebound
+                and _vts_item_subsection_rebound_target_matches(
+                    rop,
+                    expected_target_path=target_path,
+                    template_target_path=resolved_path,
+                )
+            )
         ):
             reason = "landed_exact_resolved_target_mismatch"
         elif reason is None and (

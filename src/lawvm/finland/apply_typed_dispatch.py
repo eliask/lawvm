@@ -1579,7 +1579,27 @@ def _apply_intent_section_level(
         migration_ledger=migration_ledger,
     )
     if subsection_result is not None:
-        resolved_target_path = _resolved_target_path_for_rop_event(rop, sec_path)
+        # The subsection helper applies ``subsection_rop`` after typed target
+        # normalization.  Keep the mutation event on that same resolved
+        # coordinate: the outer ROP may still carry the source's bare
+        # ``section/item`` spelling, while the live tree write is proved at
+        # ``section/subsection/paragraph``.  This is evidence propagation, not
+        # a second target resolver; ``_normalize_subsection_dispatch_inputs``
+        # already emitted the named recovery pathology and strict mode still
+        # withholds the rebound.
+        dispatch_target_recovery_tags = tuple(
+            tag
+            for tag in subsection_rop.target_guessing_provenance_tags
+            if tag == RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value
+        )
+        event_rop = subsection_rop if dispatch_target_recovery_tags else rop
+        event_fallback_tags = tuple(
+            dict.fromkeys((*used_fallback_tags, *dispatch_target_recovery_tags))
+        )
+        resolved_target_path = _resolved_target_path_for_rop_event(
+            event_rop,
+            sec_path,
+        )
         parent_path = _parent_path(resolved_target_path)
         new_pathologies: tuple[SourcePathology, ...] = ()
         if source_pathologies_out is not None:
@@ -1866,13 +1886,13 @@ def _apply_intent_section_level(
             renumbered_paths = ()
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
-            rop=rop,
+            rop=event_rop,
             helper="_apply_deterministic_subsection_op",
             outcome="applied" if subsection_result is not state else "failed",
             resolved_target_path=resolved_target_path,
             parent_path=parent_path,
             declared_allowances=declared_allowances,
-            used_fallback_tags=used_fallback_tags,
+            used_fallback_tags=event_fallback_tags,
             consumed_paths=consumed_paths,
             created_paths=created_paths,
             replaced_paths=replaced_paths,

@@ -3869,19 +3869,22 @@ def _qualify_exact_vts_repeal_target_from_event(
     The VTS carrier intentionally keeps a section/subsection target unscoped
     when the foreign statute title does not name a chapter.  Apply nevertheless
     records the uniquely landed chapter path in its mutation event.  This seam
-    admits only that event-owned path after an exact repeal transition proof;
-    it does not broaden a failed target search or infer scope from rendered text.
+    admits only that event-owned path after an exact repeal transition proof.
+    The same proof covers the named FI recovery that inserts a unique live
+    subsection between a bare item target and its landed paragraph.  It does
+    not broaden a failed target search or infer scope from rendered text.
     """
 
     template = rop.op.lo
     parse_witness = template.parse_witness if template is not None else None
+    rebound_tag = RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value
     if (
         rop.resolved_action_type != "REPEAL"
         or template is None
         or parse_witness is None
         or parse_witness.rule_id != "fi.repeal_vts_voimaantulo"
         or not bound_path
-        or bound_path[-1][0] not in {"section", "subsection"}
+        or bound_path[-1][0] not in {"section", "subsection", "paragraph"}
     ):
         return None
     matching_events = tuple(
@@ -3906,15 +3909,31 @@ def _qualify_exact_vts_repeal_target_from_event(
         event_target_path
     )
     parent = _normalize_receipt_path_for_comparison(event_parent_path)
+    item_subsection_rebound = (
+        rebound_tag in event.used_fallback_tags
+        and bound_path[-1][0] == "paragraph"
+        and len(candidate) >= 2
+        and candidate[-1][0] == "paragraph"
+        and len(candidate) == len(bound_path) + 1
+        and candidate[-2][0] == "subsection"
+        and candidate[:-2] == bound_path[:-1]
+        and candidate[-1] == bound_path[-1]
+    )
     if (
         not candidate
         or candidate == bound_path
         or len(candidate) <= len(bound_path)
-        or candidate[-len(bound_path) :] != bound_path
+        or (
+            candidate[-len(bound_path) :] != bound_path
+            and not item_subsection_rebound
+        )
         or parent != candidate[:-1]
-        or any(
-            kind not in {"part", "chapter"}
-            for kind, _label in candidate[: -len(bound_path)]
+        or (
+            not item_subsection_rebound
+            and any(
+                kind not in {"part", "chapter"}
+                for kind, _label in candidate[: -len(bound_path)]
+            )
         )
     ):
         return None
@@ -3944,7 +3963,15 @@ def _qualify_exact_vts_repeal_target_from_event(
     )
     if (
         event.declared_allowances
-        or event.used_fallback_tags
+        or (
+            event.used_fallback_tags
+            if not item_subsection_rebound
+            else tuple(
+                tag
+                for tag in event.used_fallback_tags
+                if tag != rebound_tag
+            )
+        )
         or event.failure_reason
         or event.reason_code
         or normalized_created
@@ -3967,7 +3994,13 @@ def _qualify_exact_vts_repeal_target_from_event(
         if normalized_replaced not in {(), (candidate,)}:
             return None
     elif after_target is None:
-        if normalized_consumed != (candidate,) or normalized_replaced:
+        expected_replaced = (
+            ((), (candidate[:-1],)) if item_subsection_rebound else ((),)
+        )
+        if (
+            normalized_consumed != (candidate,)
+            or normalized_replaced not in expected_replaced
+        ):
             return None
         if normalized_placeholder_created:
             return None

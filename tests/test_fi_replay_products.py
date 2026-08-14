@@ -1271,6 +1271,66 @@ def test_1996_931_materialized_state_drops_expired_applicability_window_sections
     assert "vuosina 2004" not in section_text
 
 
+@pytest.mark.slow
+def test_1994_1540_vts_item_repeals_materialize_inside_unique_subsection() -> None:
+    """FI VTS bare-item recovery must reach PIT timelines, not only live replay."""
+    replay = replay_xml_for_test("1994/1540", mode="legal_pit", quiet=True)
+
+    section = replay.materialized_state.find_section("2")
+    assert section is not None
+    subsection = next(
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
+    )
+    paragraphs = tuple(
+        child
+        for child in subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    )
+    assert tuple(paragraph.label for paragraph in paragraphs) == ("3",)
+
+    pathology_rows = replay.source_pathology_rows()
+    rebound_rows = tuple(
+        row
+        for row in pathology_rows
+        if row.get("code") == "SUBSECTION_TARGET_REBOUND"
+        and row.get("source_statute") == "2006/1149"
+    )
+    # The source-pathology ledger coalesces the repeated member observations;
+    # the write-receipt ledger remains one row per typed operation below.
+    assert len(rebound_rows) == 1
+    assert rebound_rows[0]["target_label"] == "2 § 1 mom"
+    vts_receipts = tuple(
+        receipt
+        for receipt in replay.write_receipts
+        if receipt.op_id.startswith("vts_repeal_P_2_k")
+    )
+    assert len(vts_receipts) == 14
+    assert all(
+        receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+        for receipt in vts_receipts
+    )
+    assert not any(
+        row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and row.get("source_statute") == "2006/1149"
+        for row in pathology_rows
+    )
+
+    assert replay.timelines is not None
+    for label in ("1", "2", *[str(number) for number in range(4, 16)]):
+        address = LegalAddress(
+            path=(
+                ("section", "2"),
+                ("subsection", "1"),
+                ("paragraph", label),
+            )
+        )
+        version = select_active_version(replay.timelines[address], "2006-12-08")
+        assert version is not None
+        assert version.content is None
+
+
 def test_2018_1069_whole_section_replace_keeps_owned_body_after_temporary_overlay() -> None:
     replay = replay_xml_for_test("2018/1069", mode="official_consolidation", quiet=True)
 

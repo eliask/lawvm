@@ -43,6 +43,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import OperationSource
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.corpus_store import get_corpus_store
@@ -18722,6 +18723,89 @@ def test_vts_repeal_target_qualification_requires_exact_landed_transition() -> N
         _qualify_exact_vts_repeal_target_from_event(
             bound,
             (forged_event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        is None
+    )
+
+
+def test_vts_repeal_target_qualification_accepts_typed_item_subsection_rebound() -> None:
+    """A bare FI VTS item may land in its unique live subsection only by proof."""
+    source = OperationSource(statute_id="2006/1149")
+    parse_rule = "fi.repeal_vts_voimaantulo"
+    source_target = (("section", "7"), ("item", "2"))
+    bound = (("section", "7"), ("paragraph", "2"))
+    candidate = (
+        ("section", "7"),
+        ("subsection", "1"),
+        ("paragraph", "2"),
+    )
+    lo = LegalOperation(
+        op_id="vts-repeal-item-2",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=source_target),
+        source=source,
+        parse_witness=ParseWitness(rule_id=parse_rule, source_span=(0, 1)),
+    )
+    op = AmendmentOp(
+        op_id=lo.op_id,
+        op_type=OpType.REPEAL,
+        target_section="7",
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+        witness_rule_id=parse_rule,
+        lo=lo,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter=None,
+        target_address=LegalAddress(path=source_target),
+    )
+    before = _body(
+        _sec(
+            "7",
+            _sub("1", _para("1", "keep"), _para("2", "remove")),
+        )
+    )
+    after = _body(_sec("7", _sub("1", _para("1", "keep"))))
+    event = ApplyMutationEvent(
+        op_id=op.op_id,
+        source_statute=source.statute_id,
+        action="repeal",
+        helper="_apply_deterministic_subsection_op",
+        outcome="applied",
+        operation_parse_witness=lo.parse_witness,
+        resolved_target_path=candidate,
+        parent_path=candidate[:-1],
+        consumed_paths=(candidate,),
+        used_fallback_tags=(
+            RecoveryKind.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value,
+        ),
+    )
+
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        == candidate
+    )
+
+    unowned_event = dc_replace(event, used_fallback_tags=())
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (unowned_event,),
             before_state=ReplayState(ir=before),
             after_state=ReplayState(ir=after),
             rop=rop,
