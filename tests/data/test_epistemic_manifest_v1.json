@@ -31047,6 +31047,56 @@
       "proposition": "container recognition does not widen into subsection or momentti targets and emits an explicit out-of-scope refusal",
       "independence": "the family-boundary refusal follows the typed target-granularity contract without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_tail.py::test_exception_byte_identical",
+      "phase": "normalization",
+      "categories": ["independent_differential"],
+      "basis": "parameterized lukuun ottamatta exception clauses are compared at the helper anchor against the incumbent parser's witnessed nodes",
+      "source_or_reviewer": "E1 FI tail-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "exception-tail recognition preserves the incumbent canonical node form across explicit and carried chapter contexts",
+      "independence": "the incumbent surface parser is an observation-only reference and the comparison is made on canonical typed nodes, not replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_tail.py::test_exception_descendant_coordination_branch",
+      "phase": "normalization",
+      "categories": ["independent_differential"],
+      "basis": "a descendant-coordination exception clause is compared at the helper anchor against the incumbent parser's witnessed node",
+      "source_or_reviewer": "E1 FI tail-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "exception-tail recognition preserves descendant coordination and its base target without dropping the witness",
+      "independence": "the canonical node comparison uses the separate incumbent parser only as an observation reference and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_tail.py::test_exception_declines_non_exception",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a plain section reference reaches the exception recognizer without its family cue",
+      "source_or_reviewer": "E1 FI tail-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "the exception recognizer declines a non-exception clause instead of consuming a generic section target",
+      "independence": "the explicit None refusal follows the tail-family boundary contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_tail.py::test_postfix_insert_byte_identical",
+      "phase": "normalization",
+      "categories": ["independent_differential"],
+      "basis": "parameterized postfix-chapter insertion clauses are compared at the helper anchor against the incumbent parser's witnessed nodes",
+      "source_or_reviewer": "E1 FI tail-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "postfix-chapter recognition preserves the incumbent canonical insertion nodes for both supported arm layouts",
+      "independence": "the separate incumbent parser supplies an observation-only canonical reference; no replay or oracle projection supplies expected state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_tail.py::test_postfix_insert_declines_plain_insert",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a plain new-section insertion without a postfix chapter cue enters the postfix recognizer",
+      "source_or_reviewer": "E1 FI tail-grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "postfix-chapter recognition declines a generic insertion so the ordinary insert family retains ownership",
+      "independence": "the explicit None refusal follows the recognizer-family boundary contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
