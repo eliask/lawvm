@@ -394,15 +394,38 @@ def _timeline_bound_target_matches(
         return False
     if bound_path == expected_path:
         return True
-    if (
-        len(expected_path) != len(bound_path) + 1
-        or expected_path[0][0] != "part"
-        or not expected_path[0][1]
-        or expected_path[1:] != bound_path
-    ):
-        return False
     scope = rop.resolved_scope_confidence
-    return scope is not None and scope.rung_id != "fallback"
+    if (
+        len(expected_path) == len(bound_path) + 1
+        and expected_path[0][0] == "part"
+        and bool(expected_path[0][1])
+        and expected_path[1:] == bound_path
+        and scope is not None
+        and scope.rung_id != "fallback"
+    ):
+        return True
+
+    # A source operation may carry an explicit chapter wrapper while the
+    # timeline key is section-relative.  Consume that wrapper only when the
+    # apply receipt is exactly the source-owned target and its section suffix
+    # is the expected path.  This is the typed source-address proof for the
+    # projection; it is not a live-unique or rendered-label fallback.
+    source_address = getattr(rop, "resolved_target_address", None)
+    source_path = (
+        _normalize_receipt_path_for_comparison(tuple(source_address.path))
+        if source_address is not None and source_address.path
+        else ()
+    )
+    if source_path != bound_path:
+        return False
+    first_section = next(
+        (index for index, (kind, _label) in enumerate(bound_path) if kind == "section"),
+        None,
+    )
+    if first_section is None or bound_path[first_section:] != expected_path:
+        return False
+    wrapper = bound_path[:first_section]
+    return bool(wrapper) and all(kind == "chapter" for kind, _label in wrapper)
 
 
 def _typed_part_container_rebind_prefix(

@@ -2470,7 +2470,7 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
     reason="Finlex corpus is not available",
 )
 def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
-    """2007/508 joins the chapter-qualified 2011/40 repeal to the event."""
+    """2007/508 exports the chapter-qualified 2011/40 transition exactly."""
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
         "2007/508",
@@ -2494,14 +2494,21 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     rows = [
         row
         for row in score.event_rows
-        if row.comparison_disposition == "penalized"
+        if row.comparison_disposition == "editorial"
         and row.section_key == "chapter:7/section:48"
         and row.semantic_path[-1] == "subsection:2"
     ]
     assert len(rows) == 1
-    assert rows[0].attribution_causes == ("SV_TOMBSTONE_PRESENTATION",)
-    assert rows[0].terminal_evidence
-    assert "op_0" in dict(rows[0].terminal_evidence)["fi_effect_occurrence_id"]
+    assert rows[0].kind == "editorial_repeal_notice"
+    assert not any(
+        row.section_key == "chapter:7/section:48"
+        and row.semantic_path[-1] == "subsection:1"
+        for row in score.event_rows
+    )
+    subsection_timeline = master.timelines[
+        LegalAddress(path=(("section", "48"), ("subsection", "1")))
+    ]
+    assert "2011-01-13" in {version.effective for version in subsection_timeline.versions}
 @pytest.mark.skipif(
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,6 +114,7 @@ from lawvm.finland.replay_history_emission import (
     _receipt_proves_exact_repeal_landing,
     _exact_target_matches_unique_covering_state,
     _typed_divergence_failure_reason,
+    _timeline_bound_target_matches,
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
@@ -163,6 +165,65 @@ def test_timeline_export_plan_wire_projection_preserves_typed_fields() -> None:
         "reasons": ["typed_exact_descendant_targets"],
         "exact_descendant_targets": ["chapter:1/section:2/subsection:1"],
     }
+
+
+def test_timeline_bound_target_accepts_explicit_chapter_wrapper() -> None:
+    rop = SimpleNamespace(
+        resolved_target_address=LegalAddress(
+            path=(
+                ("chapter", "1"),
+                ("section", "48"),
+                ("subsection", "1"),
+            )
+        ),
+        resolved_scope_confidence=None,
+    )
+    assert _timeline_bound_target_matches(
+        rop,
+        bound_path=(
+            ("chapter", "1"),
+            ("section", "48"),
+            ("subsection", "1"),
+        ),
+        expected_path=(
+            ("section", "48"),
+            ("subsection", "1"),
+        ),
+    )
+    assert not _timeline_bound_target_matches(
+        rop,
+        bound_path=(
+            ("chapter", "1"),
+            ("section", "49"),
+            ("subsection", "1"),
+        ),
+        expected_path=(
+            ("section", "48"),
+            ("subsection", "1"),
+        ),
+    )
+    part_wrapped = SimpleNamespace(
+        resolved_target_address=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("section", "48"),
+                ("subsection", "1"),
+            )
+        ),
+        resolved_scope_confidence=None,
+    )
+    assert not _timeline_bound_target_matches(
+        part_wrapped,
+        bound_path=(
+            ("part", "1"),
+            ("section", "48"),
+            ("subsection", "1"),
+        ),
+        expected_path=(
+            ("section", "48"),
+            ("subsection", "1"),
+        ),
+    )
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
     FiMutationBoundaryDisposition.CLEAR
