@@ -20767,6 +20767,642 @@
       "proposition": "IR text projection preserves owned text and child ordering without semantic reach-back",
       "independence": "direct core regression evidence is independent of oracle text and does not authorize replay",
       "reviewed_on": "2026-08-14"
-    }
+    },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_timeline_invariant_violation_freezes_detail_recursively",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_no_overlap_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_overlap_detected",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_identical_permanent_rows_downgraded_to_duplicate_kind",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_same_effective_different_enacted_is_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_same_moment_distinct_operation_sequence_is_ordered_not_ambiguous",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_operation_sequence_does_not_order_different_source_statutes",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_temporary_overlay_valid",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_temporary_no_expires",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_temporary_expires_before_effective",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_typed_temporary_bad_interval_is_not_overlap",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_temporary_overlap",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_temporary_non_overlapping_is_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_expiry_chain_monotonic_is_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_expiry_chain_non_monotonic",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_expiry_chain_empty_new_expires",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_expiry_chain_skipped_when_no_chain_field",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_ir_without_timeline",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_insert_payload_descendant_is_accounted_as_ancestor_owned",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_insert_payload_descendant_through_transparent_carrier_is_ancestor_owned",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_insert_payload_descendant_ownership_stays_unresolved_when_carrier_is_ambiguous",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_insert_payload_descendant_ownership_requires_structural_equality",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_timeline_without_ir",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_tombstone_not_flagged",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_flags_nested_section_content_mismatch",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_flags_same_source_descendant_shadow",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_same_source_shadow_ignores_newer_rooted_schedule_child_overlay",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_flags_active_descendant_negative_space",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_repealed_parent_masks_historical_descendant_negative_space",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_repealed_parent_does_not_mask_newer_descendant",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_parent_snapshot_owns_absent_older_descendant",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_materialization_routes_transparent_carrier_descendant_without_duplication",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_transparent_carrier_candidate_index_matches_full_active_scan",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_parent_snapshot_does_not_mask_newer_descendant",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_parent_snapshot_does_not_mask_equal_date_other_source_child",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_parent_snapshot_checker_matches_materialized_projection",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_definition_parent_snapshot_masks_equal_date_child",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_complete_definition_parent_snapshot_does_not_mask_equal_date_other_source",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_lower_parent_snapshot_masks_older_descendant_like_materializer",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_lower_parent_snapshot_does_not_mask_newer_descendant",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_accepts_composed_active_descendant_text",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_allows_different_source_descendant_overlay",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_understands_supplement_roots",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_consistency_preserves_ambiguous_scope_note",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_all_invariants_clean",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_all_invariants_catches_multiple_issues",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_typed_invariants_classify_without_string_prefix_guessing",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_skips_statute_title_facet_carrier",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_robust_profile_filters_negative_space_materialization_variants",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_accepts_path_resolved_subsection_without_address_index",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_replay_timeline_ignores_parent_snapshot_mismatch_from_newer_child_overlay",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      },
+    {
+        "test_id": "tests/test_timeline_invariants.py::test_typed_violation_from_address_uses_typed_section_helper",
+        "phase": "timeline",
+        "categories": [
+          "independent_semantic"
+        ],
+        "basis": "targeted regression witness banked from synthetic timeline-invariant analysis",
+        "source_or_reviewer": "Python-audit timeline-invariant review inspected by complexity-reduction/test-evidence",
+        "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
+        "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+        "reviewed_on": "2026-08-14"
+      }
   ]
 }
