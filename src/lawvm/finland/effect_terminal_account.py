@@ -107,6 +107,10 @@ class FiSvEffectTerminalCoverage:
     missing_source_keys: tuple[str, ...]
     complete: bool
     rule_id: str = FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID
+    # A closed partition of the terminal rows.  Keeping this alongside the
+    # aggregate count prevents a run from looking complete while one status
+    # family was accidentally omitted from the persisted evidence.
+    status_counts: tuple[tuple[FiSvEffectTerminalStatus, int], ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -126,6 +130,17 @@ class FiSvEffectTerminalCoverage:
             raise TypeError("complete must be bool")
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError("rule_id must be non-empty text")
+        previous_status = ""
+        for status, count in self.status_counts:
+            if type(status) is not FiSvEffectTerminalStatus:
+                raise TypeError(
+                    "status_counts keys must be FiSvEffectTerminalStatus values"
+                )
+            if type(count) is not int or count <= 0:
+                raise ValueError("status_counts values must be positive integers")
+            if status.value <= previous_status:
+                raise ValueError("status_counts must be sorted and unique")
+            previous_status = status.value
 
     def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
         """Project the proof into the evidence observation plane."""
@@ -148,6 +163,9 @@ class FiSvEffectTerminalCoverage:
                     "duplicate_terminal_keys": self.duplicate_terminal_keys,
                     "missing_source_keys": self.missing_source_keys,
                     "complete": self.complete,
+                    "status_counts": {
+                        status.value: count for status, count in self.status_counts
+                    },
                 },
             },
             path="FiSvEffectTerminalCoverage.to_observation",
@@ -1129,6 +1147,18 @@ def assess_fi_sv_effect_terminal_coverage(
     closed_status_count = sum(
         1 for row in terminals if type(row.status) is FiSvEffectTerminalStatus
     )
+    status_counts = tuple(
+        sorted(
+            (
+                (status, count)
+                for status, count in Counter(
+                    row.status for row in terminals
+                ).items()
+                if type(status) is FiSvEffectTerminalStatus
+            ),
+            key=lambda pair: pair[0].value,
+        )
+    )
     expected_occurrence_count = (
         len(source_keys) + rejected_occurrence_count + orphan_audit_count
     )
@@ -1138,6 +1168,7 @@ def assess_fi_sv_effect_terminal_coverage(
         and rejected_terminal_count == rejected_occurrence_count
         and orphan_terminal_count == orphan_audit_count
         and closed_status_count == len(terminals)
+        and sum(count for _, count in status_counts) == len(terminals)
         and not duplicate_source_keys
         and not duplicate_terminal_keys
         and not missing_source_keys
@@ -1155,6 +1186,7 @@ def assess_fi_sv_effect_terminal_coverage(
         duplicate_terminal_keys=duplicate_terminal_keys,
         missing_source_keys=missing_source_keys,
         complete=complete,
+        status_counts=status_counts,
     )
 
 

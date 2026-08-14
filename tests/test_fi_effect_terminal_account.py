@@ -131,6 +131,17 @@ def test_fi_sv_effect_terminal_coverage_proves_each_source_occurrence_once() -> 
     assert coverage.source_occurrence_count == 2
     assert coverage.closed_status_count == 2
     assert coverage.missing_source_keys == ()
+    assert coverage.status_counts == (
+        (FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE, 1),
+        (FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD, 1),
+    )
+    observation = coverage.to_observation(source_statute="2020/1")
+    detail = observation["detail"]
+    assert isinstance(detail, dict)
+    assert detail["status_counts"] == {
+        "APPLIED_PAYLOAD_FREE": 1,
+        "APPLIED_WITH_EXACT_SV_PAYLOAD": 1,
+    }
 
 
 def test_fi_sv_effect_terminal_coverage_rejects_duplicate_identity() -> None:
