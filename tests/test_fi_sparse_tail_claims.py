@@ -13,6 +13,7 @@ from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.sparse_tail_claims import (
     SPARSE_OMISSION_TAIL_CLAIM_RULE,
     SPARSE_OMISSION_TAIL_PRUNE_RULE,
@@ -21,7 +22,12 @@ from lawvm.finland.sparse_tail_claims import (
 )
 
 
-def test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload() -> None:
+def test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload(monkeypatch) -> None:
+    def _forbidden(_selector):
+        raise AssertionError("sparse-tail claims must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden)
+
     tree = etree.fromstring(
         b"""
         <akomaNtoso>
@@ -62,6 +68,7 @@ def test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload() -> 
     )
 
     claims = build_sparse_omission_tail_claims([carrier, descendant], model)
+    monkeypatch.undo()
 
     assert len(claims) == 1
     claim = claims[0]

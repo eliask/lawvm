@@ -60,6 +60,48 @@ class SparseOmissionTailClaim:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class _SparseTargetView:
+    """Typed target fields used by sparse-tail candidate accounting."""
+
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _sparse_target_view(op: AmendmentOp) -> _SparseTargetView:
+    """Read sparse-tail target facts from the typed selector owner."""
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    for segment in selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+    return _SparseTargetView(
+        target_unit_kind=focus.kind,
+        target_section=focus.label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
+
+
 def _norm_opt(value: str | None) -> str | None:
     return _norm_num_token(value or "") if value else None
 
@@ -115,30 +157,32 @@ def build_sparse_omission_tail_claims(
     source_model: AmendmentSourceModel,
 ) -> tuple[SparseOmissionTailClaim, ...]:
     """Find unique source-body omission tails claimed by explicit descendant ops."""
-    descendant_ops = [
-        op
-        for op in ops
-        if op.op_type in {OpType.REPLACE, OpType.INSERT}
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph is not None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        and source_model.lookup_payload_ir("section", op.target_cols.target_section, None, None).lookup_status
-        == "missing"
-    ]
-    carrier_ops = [
-        op
-        for op in ops
-        if op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-    ]
+    descendant_ops: list[AmendmentOp] = []
+    carrier_ops: list[AmendmentOp] = []
+    for op in ops:
+        view = _sparse_target_view(op)
+        if (
+            op.op_type in {OpType.REPLACE, OpType.INSERT}
+            and view.target_unit_kind == "section"
+            and view.target_paragraph is not None
+            and not view.target_item
+            and not view.target_special
+            and source_model.lookup_payload_ir("section", view.target_section, None, None).lookup_status
+            == "missing"
+        ):
+            descendant_ops.append(op)
+        if (
+            op.op_type == OpType.REPLACE
+            and view.target_unit_kind == "section"
+            and view.target_paragraph is None
+            and not view.target_item
+            and not view.target_special
+        ):
+            carrier_ops.append(op)
 
     candidates: list[SparseOmissionTailClaim] = []
     for carrier_op in carrier_ops:
-        carrier_cols = carrier_op.target_cols
+        carrier_cols = _sparse_target_view(carrier_op)
         carrier_payload = source_model.lookup_payload_ir(
             "section",
             carrier_cols.target_section,
@@ -162,7 +206,7 @@ def build_sparse_omission_tail_claims(
         body_scope = source_model.body_section_scope(carrier_cols.target_section)
         carrier_source_part, carrier_source_chapter = body_scope if body_scope is not None else (None, None)
         for desc_op in descendant_ops:
-            desc_cols = desc_op.target_cols
+            desc_cols = _sparse_target_view(desc_op)
             if desc_op is carrier_op or desc_cols.target_paragraph is None:
                 continue
             matching_slots = [
