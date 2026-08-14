@@ -3546,6 +3546,7 @@ def _direct_cited_section_scopes_from_parse_result(
     *,
     legal_ops: Sequence[LegalOperation] | None = None,
     master: "ReplayState | None" = None,
+    required_sections: Sequence[str] | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project an unambiguous explicit section scope without recursive replay.
 
@@ -3553,15 +3554,30 @@ def _direct_cited_section_scopes_from_parse_result(
     chapter/part-scoped section operations already owns the exact scope fact
     needed by the parent selector.  Re-running the whole FI compiler for that
     fact only repeats source-model enrichment and cited-version recursion.  The
-    fast path is deliberately narrow: parse errors, fallback/residual parses,
-    non-section operations, missing scope, and conflicting duplicate labels all
-    return ``None`` so the ordinary compiler remains the authority.
+    fast path is deliberately narrow.  A legacy/fallback parse or residual
+    parse may use this lane only for an exact caller-supplied subject set, and
+    only when every requested label has one explicit typed scope.  Unrelated
+    section operations may be skipped; a broad operation or any operation that
+    touches a requested label declines the projection.  The ordinary compiler
+    remains the authority for every incomplete or ambiguous envelope.
     """
 
+    if parse_result.parse_error is not None:
+        return None
+    required = (
+        None
+        if required_sections is None
+        else {
+            _norm_num_token(section)
+            for section in required_sections
+            if _norm_num_token(section)
+        }
+    )
+    if required is not None and not required:
+        return None
     if (
-        parse_result.parse_error is not None
-        or parse_result.used_legacy_fallback
-        or parse_result.residuals
+        (parse_result.used_legacy_fallback or parse_result.residuals)
+        and required is None
     ):
         return None
     typed_legal_ops = (
@@ -3587,6 +3603,16 @@ def _direct_cited_section_scopes_from_parse_result(
         # AmendmentOp shell.  Unknown actions decline to the incumbent
         # conversion path, where the exhaustive action map remains authoritative.
         if legal_op.action not in supported_actions:
+            if required is not None:
+                unsupported_sections = {
+                    _norm_num_token(section)
+                    for kind, label in legal_op.target.path
+                    if kind == "section"
+                    for section in _expand_section_range(label)
+                    if _norm_num_token(section)
+                }
+                if unsupported_sections and unsupported_sections.isdisjoint(required):
+                    continue
             return None
         validate_fi_repeal_payload(legal_op)
         if classify_legal_operation_conversion_skip(legal_op) is not None:
@@ -3595,12 +3621,42 @@ def _direct_cited_section_scopes_from_parse_result(
         for kind, label in legal_op.target.path:
             by_kind.setdefault(kind, []).append(label)
         sections = tuple(by_kind.get("section", ()))
+        expanded_sections = {
+            _norm_num_token(section)
+            for section in sections
+            for section in _expand_section_range(section)
+            if _norm_num_token(section)
+        }
+        if required is not None and (
+            not sections
+            or expanded_sections.isdisjoint(required)
+        ):
+            if (
+                not sections
+                and legal_op.action is StructuralAction.HEADING_REPLACE
+            ):
+                # A chapter-heading edit carries no section-scope fact.  It
+                # cannot change the explicit subject's chapter/part binding;
+                # keep it in the parser's enclosing evidence ledger while
+                # allowing this read-only exact-subject projection.
+                continue
+            # An unrelated section operation cannot change the chapter/part
+            # scope of an exact requested subject.  Keep it out of this
+            # read-only projection; the source parser's residual/operation
+            # accounting remains attached to the enclosing compile result.
+            if sections:
+                continue
+            # A chapter/part/container operation has an unknown envelope and
+            # may affect any requested section.  Never guess around it.
+            return None
         if (
             len(sections) != 1
             or not sections[0]
             or any(len(values) > 1 for values in by_kind.values())
             or not (by_kind.get("chapter") or by_kind.get("part"))
         ):
+            if required is not None and expanded_sections.isdisjoint(required):
+                continue
             return None
         path_kinds = tuple(kind for kind, _label in legal_op.target.path)
         section_index = path_kinds.index("section")
@@ -3628,18 +3684,24 @@ def _direct_cited_section_scopes_from_parse_result(
             section_norm = _norm_num_token(section)
             if not section_norm:
                 return None
+            if required is not None and section_norm not in required:
+                continue
             previous = section_scopes.get(section_norm)
             if previous is not None and previous != scope:
                 return None
             section_scopes[section_norm] = scope
-    if not section_scopes:
+    if not section_scopes or (required is not None and not required.issubset(section_scopes)):
         return None
     if master is not None:
         # The source-owned direct scope is only a candidate until the exact
         # live path agrees.  This rejects numeric/roman part aliases and
         # missing chapter facets instead of silently inventing a canonical
         # address or letting the direct lane outrun the incumbent resolver.
-        for section, (source_part, source_chapter) in section_scopes.items():
+        sections_to_validate = (
+            required if required is not None else set(section_scopes)
+        )
+        for section in sections_to_validate:
+            source_part, source_chapter = section_scopes[section]
             live_paths = section_paths_for_label(
                 master.provision_index,
                 section,
@@ -3660,6 +3722,8 @@ def _direct_cited_section_scopes_from_parse_result(
             )
             if (source_part, source_chapter) != live_scope:
                 return None
+    if required is not None:
+        return {section: section_scopes[section] for section in sorted(required)}
     return section_scopes
 
 
@@ -3941,17 +4005,23 @@ def _cited_scope_artifact_projection(
 
     This is intentionally separate from the direct explicit-scope projection:
     the artifact records every typed section operation, then the exact current
-    provision index validates that all of them have one chapter path.  It
-    declines the shapes whose scope depends on container insertion, sibling
-    ordering, or another full-compiler recovery rule.  The caller retains the
-    incumbent recursive compiler on every decline.
+    provision index validates that all of them have one chapter path.  For a
+    fallback/residual parse it is admitted only for an exact requested subject
+    set; an open query still declines before building the artifact.  It declines
+    shapes whose scope depends on container insertion, sibling ordering, or
+    another full-compiler recovery rule.  The caller retains the incumbent
+    recursive compiler on every decline.
     """
 
+    if parse_result.parse_error is not None:
+        return None
     if (
-        parse_result.parse_error is not None
-        or parse_result.used_legacy_fallback
-        or parse_result.residuals
+        (parse_result.used_legacy_fallback or parse_result.residuals)
+        and required_sections is None
     ):
+        # The exact-subject lane below is a typed, state-validated projection;
+        # an open query may not turn a fallback/residual parse into a complete
+        # cited-scope map.
         return None
     typed_legal_ops = (
         tuple(legal_ops)
@@ -4414,6 +4484,7 @@ def _compiled_cited_section_scopes(
                 else None
             ),
             master=master,
+            required_sections=required_sections,
         )
         if direct_scopes is not None:
             _store_cited_scope_cache(cache_key, direct_scopes)

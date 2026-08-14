@@ -7646,6 +7646,78 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
     finally:
         frontend_compile._cited_scope_cache.clear()
 
+
+def test_cited_scope_direct_lane_accepts_exact_legacy_subject_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fallback parser may project one exact typed subject, never an open map."""
+    from lawvm.finland import frontend_compile
+
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=None,
+            used_legacy_fallback=True,
+            residuals=({"kind": "legacy_reference_fallback"},),
+        ),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        parse_result,
+        required_sections=("9",),
+    ) == {"9": (None, "2")}
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        parse_result,
+    ) is None
+
+
+def test_cited_scope_direct_lane_skips_unrelated_section_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unsupported sibling cannot block a requested explicit scope."""
+    from lawvm.finland import frontend_compile
+
+    scoped = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    unrelated = LegalOperation(
+        op_id="move-10",
+        sequence=2,
+        action=StructuralAction.MOVE,
+        target=LegalAddress(path=(("section", "10"),)),
+        destination=LegalAddress(path=(("chapter", "3"),)),
+    )
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=None,
+            used_legacy_fallback=False,
+            residuals=(),
+        ),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (scoped, unrelated),
+    )
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        parse_result,
+        required_sections=("9",),
+    ) == {"9": (None, "2")}
+
 def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
