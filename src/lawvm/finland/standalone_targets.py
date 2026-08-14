@@ -40,6 +40,47 @@ type StandaloneSectionTargetInput = StandaloneSectionTarget
 type StandaloneSectionTargetsInput = Iterable[StandaloneSectionTarget] | None
 
 
+@dataclass(frozen=True, slots=True)
+class _StandaloneTargetView:
+    """Typed target fields used by container shadow-pruning predicates."""
+
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _standalone_target_view(op: AmendmentOp) -> _StandaloneTargetView:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    for segment in selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+    return _StandaloneTargetView(
+        target_unit_kind=focus.kind,
+        target_section=focus.label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
+
+
 def normalize_standalone_section_target(
     raw_target: StandaloneSectionTargetInput,
 ) -> StandaloneSectionTarget | None:
@@ -142,13 +183,13 @@ def group_shadow_pruning_section_targets(
 
     out: set[str] = set()
     for op in ops:
-        cols = op.target_cols
-        section_label = _norm_num_token(cols.target_section or "")
-        if cols.target_unit_kind != "section" or not section_label:
+        view = _standalone_target_view(op)
+        section_label = _norm_num_token(view.target_section or "")
+        if view.target_unit_kind != "section" or not section_label:
             continue
         if section_label in duplicate_section_labels:
             continue
-        op_part = _norm_num_token(cols.target_part) if cols.target_part else None
+        op_part = _norm_num_token(view.target_part) if view.target_part else None
         op_chapter = _effective_target_chapter(op)
         if op_part == target_part and op_chapter == target_norm:
             continue
@@ -175,9 +216,9 @@ def group_shadow_pruning_foreign_scoped_section_targets(
 
     out: set[str] = set()
     for op in ops:
-        cols = op.target_cols
-        section_label = _norm_num_token(cols.target_section or "")
-        if cols.target_unit_kind != "section" or not section_label:
+        view = _standalone_target_view(op)
+        section_label = _norm_num_token(view.target_section or "")
+        if view.target_unit_kind != "section" or not section_label:
             continue
         # Only INSERT ops can shadow carry-forward content; REPLACE ops act on
         # already-existing sections and must not suppress container payload.
@@ -193,7 +234,7 @@ def group_shadow_pruning_foreign_scoped_section_targets(
             continue
         if section_label in duplicate_section_labels:
             continue
-        op_part = _norm_num_token(cols.target_part) if cols.target_part else None
+        op_part = _norm_num_token(view.target_part) if view.target_part else None
         op_chapter = _effective_target_chapter(op)
         if op_part == target_part and op_chapter == target_norm:
             continue
@@ -219,13 +260,13 @@ def group_shadow_pruning_foreign_scoped_descendant_section_targets(
 
     out: set[str] = set()
     for op in ops:
-        cols = op.target_cols
-        section_label = _norm_num_token(cols.target_section or "")
-        if cols.target_unit_kind != "section" or not section_label:
+        view = _standalone_target_view(op)
+        section_label = _norm_num_token(view.target_section or "")
+        if view.target_unit_kind != "section" or not section_label:
             continue
         if op.op_type != OpType.INSERT:
             continue
-        if cols.target_paragraph is None and not cols.target_item and not cols.target_special:
+        if view.target_paragraph is None and not view.target_item and not view.target_special:
             continue
         if (
             op.scope_confidence is not None
@@ -234,7 +275,7 @@ def group_shadow_pruning_foreign_scoped_descendant_section_targets(
             continue
         if section_label in duplicate_section_labels:
             continue
-        op_part = _norm_num_token(cols.target_part) if cols.target_part else None
+        op_part = _norm_num_token(view.target_part) if view.target_part else None
         op_chapter = _effective_target_chapter(op)
         if op_part == target_part and op_chapter == target_norm:
             continue
@@ -260,15 +301,15 @@ def group_shadow_pruning_foreign_scoped_replace_section_targets(
 
     out: set[str] = set()
     for op in ops:
-        cols = op.target_cols
-        section_label = _norm_num_token(cols.target_section or "")
-        if cols.target_unit_kind != "section" or not section_label:
+        view = _standalone_target_view(op)
+        section_label = _norm_num_token(view.target_section or "")
+        if view.target_unit_kind != "section" or not section_label:
             continue
         if op.op_type != OpType.REPLACE:
             continue
         if section_label in duplicate_section_labels:
             continue
-        op_part = _norm_num_token(cols.target_part) if cols.target_part else None
+        op_part = _norm_num_token(view.target_part) if view.target_part else None
         op_chapter = _effective_target_chapter(op)
         if op_part == target_part and op_chapter == target_norm:
             continue
@@ -294,15 +335,15 @@ def group_shadow_pruning_foreign_scoped_replace_section_target_scopes(
 
     out: set[StandaloneSectionTarget] = set()
     for op in ops:
-        cols = op.target_cols
-        section_label = _norm_num_token(cols.target_section or "")
-        if cols.target_unit_kind != "section" or not section_label:
+        view = _standalone_target_view(op)
+        section_label = _norm_num_token(view.target_section or "")
+        if view.target_unit_kind != "section" or not section_label:
             continue
         if op.op_type != OpType.REPLACE:
             continue
         if section_label in duplicate_section_labels:
             continue
-        op_part = _norm_num_token(cols.target_part) if cols.target_part else None
+        op_part = _norm_num_token(view.target_part) if view.target_part else None
         op_chapter = _effective_target_chapter(op)
         if op_part == target_part and op_chapter == target_norm:
             continue

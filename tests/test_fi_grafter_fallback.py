@@ -5126,7 +5126,7 @@ def test_prune_container_payload_sections_prunes_foreign_insert_when_payload_is_
     assert [c.label for c in got.children if c.kind is IRNodeKind.SECTION] == ["7a"]
 
 
-def test_group_shadow_pruning_foreign_scoped_section_targets_ignores_foreign_replaces() -> None:
+def test_group_shadow_pruning_foreign_scoped_section_targets_ignores_foreign_replaces(monkeypatch) -> None:
     chapter_insert = AmendmentOp(
         op_type=OpType.INSERT,
         target_unit_kind="chapter",
@@ -5144,6 +5144,11 @@ def test_group_shadow_pruning_foreign_scoped_section_targets_ignores_foreign_rep
         target_section="21",
         target_chapter="4",
     )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("shadow pruning must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     got = _group_shadow_pruning_foreign_scoped_section_targets(
         [chapter_insert, foreign_replace_20, foreign_replace_21],
