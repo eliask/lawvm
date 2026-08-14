@@ -26451,6 +26451,306 @@
       "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
       "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_stage_result_empty_defaults_construct_trivially",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_empty_evidence_is_empty",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_empty_coverage_is_total_and_clean",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_neutral_authority_is_not_effect_execution_authorization",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_stage_result_default_authority_is_not_effect_execution_authorization",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_authority_surface_replay_authority_requires_explicit_grant",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_authority_surface_rejects_wrong_types",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_residual_requires_kind_and_reason",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_residual_defaults_blocking",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_residual_rejects_untyped_direct_metadata",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_partition_and_clean",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_violation_is_not_clean",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_non_total_when_classes_do_not_sum",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_open_account_not_a_partition",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_rejects_negative",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_coverage_certificate_rejects_untyped_unit",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_evidence_bundle_accepts_witness_types",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_evidence_bundle_rejects_non_witness",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_stage_result_full_construction",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_stage_result_blocking_residual_flag",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_stage_result_rejects_wrong_member_types",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_partition_result_relationship_to_filter_result",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_partition_result_empty_defaults",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_partition_result_carries_residuals_and_coverage",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_stage_result.py::test_partition_result_rejects_wrong_member_types",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed StageResult/PartitionResult fixture exercises total-accounting defaults, authority firewall, residual and coverage validation, witness composition, and filter partitioning",
+      "source_or_reviewer": "Python-audit stage-result contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical stage-result carriers preserve value, evidence, residuals, findings, coverage, authority, and accepted/rejected partition semantics with neutral authority by default and no replay authorization",
+      "independence": "asserts the public typed contract directly without a renderer, oracle, or rival implementation; carrier validation is not legal-state authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
