@@ -1357,6 +1357,14 @@ def test_cited_scope_query_product_codec_rejects_unknown_wire() -> None:
         CitedScopeQueryProduct.from_bytes(
             json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
         )
+    duplicate = product.canonical_bytes().replace(
+        b'"schema":"lawvm.fi.cited_scope_query_product.v1"',
+        b'"schema":"lawvm.fi.cited_scope_query_product.v1",'
+        b'"schema":"lawvm.fi.cited_scope_query_product.v1"',
+        1,
+    )
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        CitedScopeQueryProduct.from_bytes(duplicate)
 
 
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
