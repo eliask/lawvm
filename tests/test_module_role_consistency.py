@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -809,8 +810,12 @@ def _load_baseline() -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-# A single scan reused across the ratchet assertions (the scan is pure).
-_STATE = _INV.scan_module_roles(_REPO_ROOT)
+# Defer the expensive whole-tree AST/import scan until the architecture ratchet
+# actually executes.  Keeping the same one-entry memo preserves one exact scan
+# for all assertions while removing it from pytest module import/collection.
+@lru_cache(maxsize=1)
+def _state() -> dict[str, Any]:
+    return _INV.scan_module_roles(_REPO_ROOT)
 
 
 # ---------------------------------------------------------------------------
@@ -960,17 +965,17 @@ class TestBaselineIntegrity:
         )
 
     def test_scan_has_no_parse_failures(self) -> None:
-        assert not _STATE["parse_failures"], (
+        assert not _state()["parse_failures"], (
             "AST parse failures while building the import graph:\n  "
-            + "\n  ".join(_STATE["parse_failures"])
+            + "\n  ".join(_state()["parse_failures"])
         )
 
     def test_entrypoint_roots_present(self) -> None:
         # The canonical [project.scripts] roots must resolve to real modules; a
         # vanished root would silently shrink the live set.
-        assert len(_STATE["roots"]) == 7, (
+        assert len(_state()["roots"]) == 7, (
             f"Expected 7 [project.scripts] entrypoint roots, got "
-            f"{_STATE['roots']}. A removed/renamed entrypoint would silently "
+            f"{_state()['roots']}. A removed/renamed entrypoint would silently "
             "shrink the live set."
         )
 
@@ -979,7 +984,7 @@ class TestBaselineIntegrity:
         modules = {row.module for row in FRONTIER_OWNERSHIP}
         assert len(modules) == len(FRONTIER_OWNERSHIP)
         for row in FRONTIER_OWNERSHIP:
-            record = _STATE["modules"].get(row.module)
+            record = _state()["modules"].get(row.module)
             assert record is not None, f"frontier module is missing: {row.module}"
             assert record["classification"] == row.classification, (
                 f"frontier role drift for {row.module}: expected "
@@ -1008,7 +1013,7 @@ class TestBaselineIntegrity:
             for row in FRONTIER_OWNERSHIP
             if row.classification == "test_only_live"
         }
-        missing_test_only = sorted(set(_STATE["test_only_live"]) - owned_test_only)
+        missing_test_only = sorted(set(_state()["test_only_live"]) - owned_test_only)
         assert not missing_test_only, (
             "every test_only_live module needs an explicit, time-bounded frontier "
             "owner; missing rows: "
@@ -1025,7 +1030,7 @@ class TestMonotoneShrinkOnly:
     def test_no_new_dead_module(self) -> None:
         baseline = _load_baseline()
         baseline_dead = set(baseline["dead"])
-        current_dead = set(_STATE["dead"])
+        current_dead = set(_state()["dead"])
         new_dead = sorted(current_dead - baseline_dead - set(DEAD_ALLOWLIST))
         if new_dead:
             pytest.fail(
@@ -1048,7 +1053,7 @@ class TestMonotoneShrinkOnly:
     def test_no_new_test_only_live_module(self) -> None:
         baseline = _load_baseline()
         baseline_tol = set(baseline["test_only_live"])
-        current_tol = set(_STATE["test_only_live"])
+        current_tol = set(_state()["test_only_live"])
         frontier_tol = {
             row.module
             for row in FRONTIER_OWNERSHIP
@@ -1074,8 +1079,8 @@ class TestMonotoneShrinkOnly:
         must be re-committed lower to lock the gain in (mirrors the deprecated
         ratchet's tighten-only direction)."""
         baseline = _load_baseline()
-        current_dead = set(_STATE["dead"])
-        current_tol = set(_STATE["test_only_live"])
+        current_dead = set(_state()["dead"])
+        current_tol = set(_state()["test_only_live"])
         retired_dead = sorted(set(baseline["dead"]) - current_dead)
         retired_tol = sorted(set(baseline["test_only_live"]) - current_tol)
         if retired_dead or retired_tol:
@@ -1107,7 +1112,7 @@ class TestNoUnexplainedDead:
         baseline_dead = set(baseline["dead"])
         unexplained = sorted(
             m
-            for m in _STATE["dead"]
+            for m in _state()["dead"]
             if m not in baseline_dead and m not in DEAD_ALLOWLIST
         )
         assert not unexplained, (
@@ -1136,7 +1141,7 @@ class TestReplayDimension:
 
     def test_replay_provenance_recorded(self) -> None:
         """The snapshot must carry provenance so it cannot go stale silently."""
-        prov = _STATE["replay_provenance"]
+        prov = _state()["replay_provenance"]
         for field in ("sha256", "corpus", "refresh_command", "module_count"):
             assert prov.get(field), (
                 f"replay-coverage snapshot provenance missing {field!r}; the "
@@ -1151,7 +1156,7 @@ class TestReplayDimension:
     def test_replay_exercised_is_none_outside_finland(self) -> None:
         """Replay scope is the FI pipeline; non-Finland modules are N/A (None),
         never silently False."""
-        rec = _STATE["modules"]["lawvm.core.observation_registry"]
+        rec = _state()["modules"]["lawvm.core.observation_registry"]
         assert rec["replay_exercised"] is None, (
             "A non-Finland module is outside the replay census scope; its "
             "replay_exercised must be None (N/A), not False."
@@ -1166,7 +1171,7 @@ class TestReplayDimension:
         committed: dict[str, bool] = baseline["replay_exercised"]
         current = {
             mod: rec["replay_exercised"]
-            for mod, rec in _STATE["modules"].items()
+            for mod, rec in _state()["modules"].items()
             if rec["replay_exercised"] is not None
         }
         became_hot = sorted(
@@ -1217,7 +1222,7 @@ class TestReplayDimension:
     def test_live_replay_cold_population_named(self) -> None:
         """The 'live but ingest/analyze-phase' population is NAMED and non-empty —
         the thing that was confusing, now a checked fact."""
-        cold = _STATE["live_replay_cold"]
+        cold = _state()["live_replay_cold"]
         assert cold, "live-but-replay-cold set is unexpectedly empty."
         # It is dominated by the known ingest/analyze-phase subpackages.
         phase_prefixes = (
@@ -1236,7 +1241,7 @@ class TestReplayDimension:
         replay_exercised=False — proving the dimension correctly distinguishes
         PHASE from DEADNESS.  references.defined_terms is import-reachable from a
         production consumer (live) yet 0% executed under replay (ingest-phase)."""
-        rec = _STATE["modules"]["lawvm.finland.references.defined_terms"]
+        rec = _state()["modules"]["lawvm.finland.references.defined_terms"]
         assert rec["classification"] == "live", (
             f"references.defined_terms must be LIVE (production-imported), got "
             f"{rec!r}."
@@ -1255,7 +1260,7 @@ class TestReplayDimension:
 class TestStaticAnalysisTraps:
     def test_qwen_local_is_not_dead(self) -> None:
         """Trap #2: env-gated optional backend, 0% coverage EXPECTED, not dead."""
-        record = _STATE["modules"]["lawvm.finland.llm_backends.qwen_local"]
+        record = _state()["modules"]["lawvm.finland.llm_backends.qwen_local"]
         assert record["classification"] != "dead", (
             f"qwen_local is an env-gated optional backend and must NOT classify "
             f"dead, got {record!r}."
