@@ -27839,6 +27839,94 @@
       "proposition": "legitimate repeal tombstones remain permanent repeal records and are not reclassified as temporary expiry",
       "independence": "typed disposition and variant fields are asserted from the production product account without an oracle comparison",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_version_dedupe.py::test_1993_1054_preserves_both_lineage_histories_across_occupied_destination",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 1993/1054 PIT replay witness checks migration lineage and occupied-destination history conservation",
+      "source_or_reviewer": "Python-audit timeline/identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "a move into an occupied destination preserves source history, native destination history, migration tombstone, and rebirth without overlapping permanent versions",
+      "independence": "typed timelines, migration events, lineage, and invariant findings are checked from the production replay products",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_version_dedupe.py::test_2000_256_2024_273_item_repeals_survive_materialization",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2000/256 PIT replay witness checks item-level repeals remain visible at the selected date",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the selected PIT retains surviving items and omits only the repealed item texts under the typed materialization fold",
+      "independence": "the materialized IR is inspected at the item-text level without comparison to an official oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_version_dedupe.py::test_1940_378_1994_318_restructure_relabel_preserves_moved_voimaantulo_section",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 1940/378 PIT replay witness checks a moved commencement section and renumber ownership finding",
+      "source_or_reviewer": "Python-audit timeline/identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "restructure and relabel preserve the moved section's commencement text while avoiding an incorrect container-child renumber finding",
+      "independence": "typed materialized text and finding ownership are checked directly from production replay products",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_hook.py::test_timeline_hook_noop_without_timelines",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic invariant-projection fixture checks empty timeline input remains a no-op",
+      "source_or_reviewer": "Python-audit timeline-hook review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline invariant projection emits no findings or metadata when no timelines are present",
+      "independence": "the typed projection contract is asserted directly without replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_hook.py::test_bench_diagnostic_replay_enables_timeline_invariants_by_default",
+      "phase": "timeline",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic environment-policy fixture checks diagnostic replay defaults and explicit disablement",
+      "source_or_reviewer": "Python-audit timeline-hook review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic replay enables timeline invariants by default while an explicit environment value disables them",
+      "independence": "the environment policy function is checked directly and does not authorize a legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_hook.py::test_timeline_invariants_env_sets_replay_meta_flag",
+      "phase": "timeline",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production assembly fixture drives the environment opt-in through replay product assembly",
+      "source_or_reviewer": "Python-audit timeline-hook review inspected by complexity-reduction/test-evidence",
+      "proposition": "the timeline-invariant environment opt-in is carried into replay metadata before projection",
+      "independence": "the production assembly seam is exercised with typed metadata and no replay authority is inferred from the flag",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_hook.py::test_timeline_invariants_corpus_pin_2009_953_robust_skips_title_facet",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2009/953 PIT replay witness checks robust timeline projection excludes title-facet carriers",
+      "source_or_reviewer": "Python-audit timeline-hook review inspected by complexity-reduction/test-evidence",
+      "proposition": "the robust invariant profile emits no title-facet or timeline-without-IR false positives for the pinned corpus replay",
+      "independence": "typed findings and metadata from production replay are checked directly without official-oracle comparison",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
