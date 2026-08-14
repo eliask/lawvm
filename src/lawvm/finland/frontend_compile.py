@@ -2462,6 +2462,12 @@ _CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
     "lawvm_cited_scope_query_products",
     default=None,
 )
+_CITED_SCOPE_STATE_READ_ACCOUNTS: contextvars.ContextVar[
+    list[CitedScopeStateReadAccount] | None
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_state_read_accounts",
+    default=None,
+)
 _CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
     "CitedScopeQueryProductCache | None"
 ] = contextvars.ContextVar(
@@ -2507,6 +2513,27 @@ def cited_scope_query_product_capture(
         yield
     finally:
         _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
+
+
+@contextmanager
+def cited_scope_state_read_account_capture(
+    accounts_out: list[CitedScopeStateReadAccount],
+) -> Iterator[None]:
+    """Capture incumbent recursive cited-scope dependency observations.
+
+    The account is a detached observation only.  It is intentionally separate
+    from the query-product cache and cannot authorize a projection or replay
+    transition.  Callers must compare the captured account with a complete
+    incumbent dossier before considering any incremental admission.
+    """
+
+    if type(accounts_out) is not list:
+        raise TypeError("cited scope state account capture requires an exact list")
+    token = _CITED_SCOPE_STATE_READ_ACCOUNTS.set(accounts_out)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_STATE_READ_ACCOUNTS.reset(token)
 
 
 @contextmanager
