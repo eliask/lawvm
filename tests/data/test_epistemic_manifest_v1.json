@@ -24139,6 +24139,930 @@
       "proposition": "historical FI PIT witnesses preserve owned payloads, omission accounting, scoped placement, renumber identity, and duplicate-free materialization",
       "independence": "named corpus regression evidence is source/structure reviewed, remains observation-only, and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_every_observation_kind_has_finding_spec",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_every_obligation_kind_has_finding_spec",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_every_registry_barrier_kind_has_finding_spec",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_spec_family_is_valid",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_spec_enforcement_is_valid",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_spec_validates_direct_construction",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_spec_code_matches_key",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_returns_spec",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_expression_pair_finding_descriptions_are_lane_neutral",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_source_pathology_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_returns_none_for_unknown",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_is_registered_finding_kind_reflects_registry_authority",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_tree_invariant_registry_code_is_runtime_violation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_uncovered_body_recovery_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_fallback_whole_section_replace_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_omission_expansion_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_source_pathology_detected_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_restructure_plan_deferred_op_registry_code_is_runtime_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_unowned_body_section_registry_code_is_strict_runtime_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_kumotaan_recycle_guard_registry_code_is_runtime_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_failed_operation_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_intent_compat_mismatch_registry_code_is_runtime_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_occupancy_policy_violation_registry_code_is_runtime_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_explicit_chunk_scope_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_explicit_scope_rewrite_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_extraction_fallback_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_target_guessing_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_context_dependent_anchor_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_trigger_coverage_incomplete_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_empty_same_day_interval_registry_code_is_nonblocking_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_timeline_execution_issue_registry_code_is_blocking_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_flattened_sublist_registry_code_is_nonblocking_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_label_sequence_gap_registry_code_is_nonblocking_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_section_item_subsection_fold_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_dash_bullet_item_continuation_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_intro_list_tail_moment_split_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_treaty_protocol_moment_split_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_dotted_paragraph_subsection_promotion_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_table_continuation_subsection_merge_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_base_table_continuation_header_repair_registry_code_is_observation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_source_corrected_by_patch_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_source_incomplete_registry_code_is_runtime_obligation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_validate_finding_projection_rejects_role_mismatch",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_validate_finding_projection_rejects_unregistered_runtime_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_contingent_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_failed_operation_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_routing_skip_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_expiry_override_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_extraction_fallback_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_source_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_target_guessing_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_parse_lowering_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_obligation_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_strict_rejected_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_temporal_and_elaboration_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_get_finding_spec_rejects_deleted_governed_observation_aliases",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_registry_nonempty",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_finding_registry_covers_all_legacy_registries",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_violation_makes_has_blocking_true",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_has_blocking_false_without_violations_or_blocking_obligations",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_has_blocking_true_with_blocking_obligation_no_violation",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_violation_propagates_through_merge",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_merge_preserves_empty_violations",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_violations_of_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_violations_of_kind_empty",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_has_violation_true",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_has_violation_false",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_has_violation_empty",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_phase_builder_violate",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_phase_builder_add_findings_records_multiple_violations",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_phase_builder_mixed_signals",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_phase_builder_rejects_unregistered_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_phase_builder_rejects_deleted_source_pathology_alias",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_direct_observation_rejects_unregistered_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_direct_obligation_rejects_unregistered_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_direct_violation_rejects_unregistered_kind",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_finding_registry.py::test_violation_source_statute_default",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "direct typed finding-registry and PhaseResult contract fixture exercises registered kinds, projection roles, alias rejection, blocking, merge, and builder admission",
+      "source_or_reviewer": "Python-audit core finding/PhaseResult contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
+      "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
