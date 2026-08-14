@@ -3469,8 +3469,13 @@ def test_source_complete_part_replacement_witness_records_chapter_labels() -> No
     assert witness.detail["source_child_labels"] == ("1", "2")
 
 
-def test_source_complete_chapter_witness_rejects_fragmentary_child_members() -> None:
+def test_source_complete_chapter_witness_rejects_fragmentary_child_members(monkeypatch) -> None:
     """A heading carrier cannot snapshot sections owned by descendant ops."""
+
+    def _forbidden(_selector):
+        raise AssertionError("source-complete witness must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden)
 
     payload = IRNode(
         kind=IRNodeKind.CHAPTER,

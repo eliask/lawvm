@@ -31527,6 +31527,16 @@
       "proposition": "merge signatures, chapter-scope upgrades, and duplicate-tail decisions derive from typed selector structure without reading target_cols",
       "independence": "the production coalescer asserts operation identity, scope provenance, confidence, and merged selector path rather than replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_source_complete_chapter_witness_rejects_fragmentary_child_members",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "source-complete container accounting is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "whole-container and fragmentary-child decisions derive target kind, scope, descendants, and raw facet from the stored TargetSelector without reading target_cols",
+      "independence": "the production witness rejects a fragmentary chapter member through typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

@@ -55,6 +55,48 @@ FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _ContainerTargetView:
+    """Typed target fields needed by source-complete container accounting."""
+
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _container_target_view(op: AmendmentOp) -> _ContainerTargetView:
+    """Read source-complete target fields from the typed selector owner."""
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    for segment in selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+    return _ContainerTargetView(
+        target_unit_kind=focus.kind,
+        target_section=focus.label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
+
+
 def _has_recodification_transfer_context(
     *,
     johto: str,
@@ -274,15 +316,20 @@ def _source_complete_container_replacement_witness(
         return None
     if raw_muutos_ir.label and _norm_num_token(raw_muutos_ir.label) != target_norm:
         return None
-    whole_replaces = [
-        op
-        for op in group_ops
-        if op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == target_unit_kind
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and (not op.target_cols.target_special or op.target_cols.target_special in {"otsikko", "otsikko_edella"})
-    ]
+    whole_replaces: list[AmendmentOp] = []
+    for op in group_ops:
+        view = _container_target_view(op)
+        if (
+            op.op_type == OpType.REPLACE
+            and view.target_unit_kind == target_unit_kind
+            and view.target_paragraph is None
+            and not view.target_item
+            and (
+                not view.target_special
+                or view.target_special in {"otsikko", "otsikko_edella"}
+            )
+        ):
+            whole_replaces.append(op)
     if len(whole_replaces) != 1:
         return None
     child_kind = IRNodeKind.SECTION if target_unit_kind == "chapter" else IRNodeKind.CHAPTER
@@ -315,7 +362,7 @@ def _source_complete_container_replacement_witness(
         direct_member_labels: dict[str, tuple[str, str]] = {}
         duplicate_member_labels = False
         for member in group_ops:
-            columns = member.target_cols
+            columns = _container_target_view(member)
             if (
                 member.op_type not in {OpType.INSERT, OpType.REPLACE}
                 or columns.target_unit_kind != "section"
@@ -387,7 +434,7 @@ def _source_complete_fragmentary_child_labels(
     chapter_norm = _norm_num_token(target_norm)
     fragmentary: set[str] = set()
     for member in group_ops:
-        columns = member.target_cols
+        columns = _container_target_view(member)
         if (
             columns.target_unit_kind != "section"
             or not columns.target_section
