@@ -9,17 +9,88 @@ from dataclasses import replace as dc_replace
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Protocol, Tuple, TypeVar, cast, overload
 
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
 from lawvm.finland.labels import leaf_label_identity_key
 from lawvm.finland.ops import (
     AmendmentOp,
+    OpType,
     _lo_with_path_update,
     normalize_scope_confidence,
     scope_confidence_from_tags,
 )
 from lawvm.finland.helpers import _norm_num_token
-from lawvm.finland.target_selector_facades import replace_target
 
 _GROUP_KEY_NON_WORD_RE = re.compile(r"[^\d\w]")
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupOpMergeSignature:
+    """Typed structural signature used to remove duplicate merged operations."""
+
+    op_type: OpType
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str
+    target_part: str
+    target_paragraph: int | None
+    target_item: str
+    target_special: str
+
+
+def _selector_scope_label(op: AmendmentOp, kind: str) -> str | None:
+    value: str | None = None
+    for segment in op.target_selector.scope.path:
+        if segment.kind == kind:
+            value = segment.label
+    return value
+
+
+def _selector_relative_label(op: AmendmentOp, kind: str) -> str | None:
+    value: str | None = None
+    for segment in op.target_selector.relative_path:
+        if segment.kind == kind:
+            value = segment.label
+    return value
+
+
+def _op_merge_signature(op: AmendmentOp) -> _GroupOpMergeSignature:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    paragraph_label = _selector_relative_label(op, "subsection")
+    paragraph = int(paragraph_label) if paragraph_label is not None else None
+    item = _selector_relative_label(op, "item") or ""
+    chapter = _selector_scope_label(op, "chapter") or ""
+    part = _selector_scope_label(op, "part") or ""
+    return _GroupOpMergeSignature(
+        op_type=op.op_type,
+        target_unit_kind=focus.kind,
+        target_section=_norm_num_token(focus.label or ""),
+        target_chapter=_norm_num_token(chapter) if chapter else "",
+        target_part=_norm_num_token(part) if part else "",
+        target_paragraph=paragraph,
+        target_item=leaf_label_identity_key(item) if item else "",
+        target_special=str(selector.special_raw or "").strip(),
+    )
+
+
+def _selector_with_chapter(op: AmendmentOp, chapter: str) -> TargetSelector:
+    selector = op.target_selector
+    scope_path = list(selector.scope.path)
+    chapter_index = next(
+        (index for index in range(len(scope_path) - 1, -1, -1) if scope_path[index].kind == "chapter"),
+        None,
+    )
+    if chapter_index is None:
+        scope_path.append(AddressSegment("chapter", chapter))
+    else:
+        scope_path[chapter_index] = AddressSegment("chapter", chapter)
+    return dc_replace(
+        selector,
+        scope=TargetScope(
+            scope_status=ScopeStatus.EXPLICIT_SCOPE,
+            path=tuple(scope_path),
+        ),
+    )
 
 
 class SectionPathLookup(Protocol):
@@ -150,19 +221,6 @@ def coalesce_same_target_mixed_scope_section_groups(
     section_keys = [key for key in merged if key.unit_kind is IRNodeKind.SECTION]
     buckets: dict[tuple[str, Optional[str]], list[GroupTargetKey]] = defaultdict(list)
 
-    def _op_merge_signature(op: AmendmentOp) -> tuple[object, ...]:
-        cols = op.target_cols
-        return (
-            op.op_type,
-            cols.target_unit_kind,
-            _norm_num_token(cols.target_section or ""),
-            _norm_num_token(cols.target_chapter or "") if cols.target_chapter else "",
-            _norm_num_token(cols.target_part or "") if cols.target_part else "",
-            cols.target_paragraph,
-            leaf_label_identity_key(cols.target_item or "") if cols.target_item else "",
-            str(cols.target_special or "").strip(),
-        )
-
     for key in section_keys:
         buckets[(key.target_norm, key.target_part)].append(key)
 
@@ -204,7 +262,7 @@ def coalesce_same_target_mixed_scope_section_groups(
             )
             tagged_op = dc_replace(
                 op,
-                **replace_target(op, target_chapter=scoped_chapter),
+                target_selector=_selector_with_chapter(op, scoped_chapter),
                 scope_provenance_tags=tuple(op.scope_provenance_tags) + ("mixed_scope_group_merge",),
                 scope_confidence=merged_scope_confidence,
                 lo=_lo_with_path_update(op.lo, chapter=scoped_chapter) if op.lo is not None else op.lo,
@@ -220,7 +278,7 @@ def coalesce_same_target_mixed_scope_section_groups(
             [*scoped_ops, *unique_tagged_unscoped_ops],
             key=lambda op: (
                 op.lo.sequence if op.lo is not None else 10**9,
-                op.target_cols.target_paragraph or 0,
+                _op_merge_signature(op).target_paragraph or 0,
             ),
         )
         del merged[unscoped_key]

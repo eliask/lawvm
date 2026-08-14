@@ -14626,7 +14626,7 @@ def test_enrich_ops_still_rewrites_deep_carry_forward_when_live_host_is_absent()
     assert got[0].target_cols.target_chapter == "6"
 
 
-def test_coalesce_same_target_mixed_scope_section_groups_tags_bare_ops_on_merge() -> None:
+def test_coalesce_same_target_mixed_scope_section_groups_tags_bare_ops_on_merge(monkeypatch) -> None:
     master = ReplayState(
         ir=IRNode(
             kind=IRNodeKind.BODY,
@@ -14668,6 +14668,11 @@ def test_coalesce_same_target_mixed_scope_section_groups_tags_bare_ops_on_merge(
         "<muutos><section num='8'><subsection num='2'/><subsection num='7'/></section></muutos>"
     )
 
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("mixed-scope coalescing must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
     got = _coalesce_same_target_mixed_scope_section_groups(
         section_groups,
         master=master,
@@ -14678,7 +14683,10 @@ def test_coalesce_same_target_mixed_scope_section_groups_tags_bare_ops_on_merge(
     merged_ops = got[GroupTargetKey(IRNodeKind.SECTION, "8", "2", None)]
     assert [op.op_id for op in merged_ops] == ["bare", "scoped"]
     assert merged_ops[0].scope_provenance_tags[-1] == "mixed_scope_group_merge"
-    assert merged_ops[0].target_cols.target_chapter == "2"
+    assert any(
+        segment.kind == "chapter" and segment.label == "2"
+        for segment in merged_ops[0].target_selector.scope.path
+    )
     assert merged_ops[0].scope_confidence is not None
     assert merged_ops[0].scope_confidence.tag == "mixed_scope_group_merge"
     assert merged_ops[0].scope_confidence.resolved_chapter == "2"

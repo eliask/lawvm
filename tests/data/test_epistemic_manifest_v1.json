@@ -31517,6 +31517,16 @@
       "proposition": "body-root recovery checks replacement granularity and remaps the typed selector without reading target_cols or smuggling a payload",
       "independence": "the terminal-voimaantulo witness asserts the remapped selector and recognizer provenance, not replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_coalesce_same_target_mixed_scope_section_groups_tags_bare_ops_on_merge",
+      "phase": "target_resolution",
+      "categories": ["production_path_liveness"],
+      "basis": "mixed-scope group coalescing is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "merge signatures, chapter-scope upgrades, and duplicate-tail decisions derive from typed selector structure without reading target_cols",
+      "independence": "the production coalescer asserts operation identity, scope provenance, confidence, and merged selector path rather than replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
