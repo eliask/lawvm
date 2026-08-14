@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 import subprocess
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, cast
 
@@ -514,6 +515,77 @@ def test_test_shard_caps_native_math_threads_without_touching_process_workers(
 
     with pytest.raises(ValueError, match="positive integer"):
         module._native_thread_env({"LAWVM_NATIVE_THREADS": "0"})
+
+
+def test_test_shard_memcap_fails_closed_when_systemd_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "1G")
+    monkeypatch.delenv("LAWVM_CI_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: None)
+
+    with pytest.raises(RuntimeError, match="refusing uncapped shard execution"):
+        module._memcap_wrap_cmd(["true"])
+
+
+def test_test_shard_memcap_respects_outer_aggregate_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+
+    command = ["uv", "run", "python", "-m", "pytest"]
+    assert module._memcap_wrap_cmd(command) is command
+
+
+def test_test_shard_memcap_rejects_over_aggregate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "17G")
+
+    with pytest.raises(RuntimeError, match="LAWVM_CI_RESOURCE_CAP_INVALID"):
+        module._memcap_wrap_cmd(["true"])
+
+
+def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "8G")
+    monkeypatch.delenv("LAWVM_CI_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stderr=b""),
+    )
+
+    wrapped = module._memcap_wrap_cmd(["true"])
+    assert wrapped[:4] == ["systemd-run", "--user", "--scope", "-q"]
+    assert "MemoryMax=8G" in wrapped
+    assert "MemorySwapMax=2G" in wrapped
+    assert wrapped[-1] == "true"
+
+
+def test_canonical_ci_declares_one_sixteen_gib_aggregate_scope() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts/ci.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"' in script
+    assert '--property="MemoryMax=${CI_MEMCAP}"' in script
+    assert '--property="MemoryHigh=${memory_high}"' in script
+    assert '--property="MemorySwapMax=2G"' in script
+    assert '--property="TasksMax=1024"' in script
+    assert 'env PATH="$ci_path"' in script
+    assert "refusing uncapped execution" in script
 
 
 def test_ci_entrypoints_export_native_thread_budget() -> None:

@@ -14,7 +14,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_op_closure_sweeps.py",
-  "kernel_source_sha256": "6bc4a81f8561d2d41f484aaf13d5b4e0a977d7f2dd3fbeb9eea39e006300aeea",
+  "kernel_source_sha256": "f64b036a363fa901fd7886ce7b77f7862a0ca40420a483de4efd30b7644efeb4",
   "manual_frontier_rows": [],
   "mutant_count": 3,
   "mutants": [
@@ -26,7 +26,7 @@
       ],
       "meaning": "suppress the strict granularity-escalation finding",
       "mutant_id": "fi_apply_granularity_guard_suppression",
-      "source_sha256": "e57666c017b37241461b2a249b189d7ba265305164760306390289370e156b42",
+      "source_sha256": "dd3659c9b477b0caf97fa67831206493bf75264d74957a59681a43c08c8fd6c3",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -60,7 +60,7 @@
       ],
       "meaning": "suppress the parent-container payload-smuggling finding",
       "mutant_id": "fi_apply_payload_smuggling_guard_suppression",
-      "source_sha256": "2d43207b1e6f2da218de4651b799b14819d6ddd71ef3ed1d00788643711b76d7",
+      "source_sha256": "90282445b534494cf3194da955cb349b0f59b5989cc289aa13e555d05622d58e",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -94,7 +94,7 @@
       ],
       "meaning": "suppress the unbacked nominal-to-resolved address migration finding",
       "mutant_id": "fi_apply_unstated_migration_guard_suppression",
-      "source_sha256": "646377a2dd9f86e9958589f01c12c6644bdd617ed01e273262cb81731e58a3dc",
+      "source_sha256": "163aa69dfb8300514094cb419b8859b6e3068a4d5d00a768b11813f9fd50111c",
       "uniquely_killed": true,
       "witnesses": [
         {

@@ -15,7 +15,7 @@ import hashlib
 import os
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 
@@ -52,6 +52,19 @@ class ArchiveLike(Protocol):
     def locators(self, pattern: str = "%") -> list[str]: ...
     def fetch(self, url: str, max_age_hours: float | None = None) -> bytes | None: ...
     def close(self) -> None: ...
+
+
+class OraclePathIndexKwargs(TypedDict, total=False):
+    """Named compatibility keywords accepted by :meth:`CorpusStore.oracle_path_index`.
+
+    The shared store waist does not interpret frontend-local selector values;
+    the ``object`` member is deliberately opaque here.  Finland's concrete
+    stores validate their selector before using it.  Naming the open keyword
+    bag keeps the public method from exposing an anonymous ``**kwargs: object``
+    carrier while preserving the legacy call shape.
+    """
+
+    selector: object
 
 
 class FarchivePathOutsideDataRoot(ValueError):
@@ -230,7 +243,9 @@ class CorpusStore(ABC):
         """All statute IDs present in the corpus (e.g. ['2002/738', ...])."""
 
     @abstractmethod
-    def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
+    def oracle_path_index(
+        self, **kwargs: Unpack[OraclePathIndexKwargs]
+    ) -> dict[str, str]:
         """Return {sid -> best versioned oracle identifier} for all statutes.
 
         For ArchiveCorpusStore the value is the versioned canonical finlex:// URL.

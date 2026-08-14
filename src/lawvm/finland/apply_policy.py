@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from dataclasses import replace as dc_replace
 from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Protocol
@@ -26,6 +27,7 @@ from lawvm.core.resolver_binding import (
     RUNG_UNCOVERED_BODY_AMBIGUITY,
     RUNG_UNIQUE_GLOBAL_FALLBACK,
     WIDENING_RUNG_IDS,
+    ResolverCandidateSet,
     ResolverBinding,
     binding_id_for,
 )
@@ -43,6 +45,7 @@ from lawvm.finland.ops import (
 from lawvm.finland.apply_runtime_support import _valid_target_path_hint
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 from lawvm.finland.replay_notices import replay_verbose_enabled
+from lawvm.finland.scoped_section_resolver import section_candidate_paths
 from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
@@ -308,7 +311,7 @@ def _resolve_unscoped_placeholder_shadowed_by_unique_substantive(
     return substantive_paths[0], SectionPathResolutionReason.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
 
 
-def _resolve_section_path_with_fallbacks(
+def _resolve_section_path_with_fallbacks_core(
     state: "ReplayState",
     rop: ResolvedOp,
     muutos_ir,
@@ -542,6 +545,48 @@ def _resolve_section_path_with_fallbacks(
     return SectionPathResolution(path=sec_path, rung_id=taken_rung)
 
 
+def _resolve_section_path_with_fallbacks(
+    state: "ReplayState",
+    rop: ResolvedOp,
+    muutos_ir,
+    path_hint: Path | None,
+    ctx_label: str,
+    migration_ledger=None,
+) -> SectionPathResolution:
+    """Run the incumbent ladder and attach its candidate census as evidence."""
+
+    resolution = _resolve_section_path_with_fallbacks_core(
+        state,
+        rop,
+        muutos_ir,
+        path_hint,
+        ctx_label,
+        migration_ledger=migration_ledger,
+    )
+    lookup_scope = rop.resolved_section_lookup_scope_view
+    target_norm = lookup_scope.target_norm
+    if not target_norm:
+        return resolution
+    candidates = section_candidate_paths(
+        state.ir,
+        target_section=target_norm,
+        target_chapter=lookup_scope.target_chapter,
+        target_part=lookup_scope.target_part,
+        provision_index=state.provision_index,
+    )
+    complete = True
+    if resolution.path is not None and resolution.path not in candidates:
+        # A named migration/global fallback may intentionally bind outside the
+        # declared scope. Keep that path visible, but mark the census partial
+        # instead of presenting it as the complete scoped population.
+        candidates = (*candidates, resolution.path)
+        complete = False
+    return dc_replace(
+        resolution,
+        candidate_set=ResolverCandidateSet(paths=candidates, complete=complete),
+    )
+
+
 SECTION_LADDER_POLICY_ID = "fi.section_ladder.v0"
 
 
@@ -600,6 +645,15 @@ def section_resolver_binding(
     fallback_rule_id = (
         (resolution.reason_code or rung_id) if widening else None
     )
+    candidate_set = resolution.candidate_set
+    if candidate_set is not None and candidate_set.candidate_count <= 1 and candidate_set.complete:
+        # A resolved singleton is already fully represented by target_path;
+        # retain the explicit set only where it adds ambiguity/fallback
+        # evidence and avoid changing established singleton account roots.
+        candidate_set = None
+    candidate_count = resolution.global_candidate_count
+    if candidate_set is not None:
+        candidate_count = max(candidate_count or 0, candidate_set.candidate_count)
     return ResolverBinding(
         binding_id=binding_id_for(
             op_label=ctx_label,
@@ -613,7 +667,7 @@ def section_resolver_binding(
         binding_status=status,
         policy_id=SECTION_LADDER_POLICY_ID,
         rung_id=rung_id,
-        candidate_count=resolution.global_candidate_count,
+        candidate_count=candidate_count,
         fallback_used=widening,
         fallback_rule_id=fallback_rule_id,
         rejection_reasons=(
@@ -621,6 +675,7 @@ def section_resolver_binding(
             if rung_id == RUNG_UNCOVERED_BODY_AMBIGUITY
             else ()
         ),
+        candidate_set=candidate_set,
     )
 
 

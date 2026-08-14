@@ -46,11 +46,16 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Protocol, cast, runtime_checkable
+from typing import Any, Iterator, Protocol, Unpack, cast, runtime_checkable
 
 from lxml import etree
 
-from lawvm.corpus_store import CorpusStore, oracle_url, statute_url
+from lawvm.corpus_store import (
+    CorpusStore,
+    OraclePathIndexKwargs,
+    oracle_url,
+    statute_url,
+)
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
@@ -1314,7 +1319,9 @@ class TransparentCorpusStore(CorpusStore):
         return sids
 
     @override
-    def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
+    def oracle_path_index(
+        self, **kwargs: Unpack[OraclePathIndexKwargs]
+    ) -> dict[str, str]:
         """Return {sid -> best oracle identifier}.
 
         Embedded XML identity wins over the path suffix when both exist.

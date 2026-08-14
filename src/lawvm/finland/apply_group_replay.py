@@ -64,6 +64,10 @@ class ApplyGroupSnapshotRequest:
     amendment_issue_date: Optional[dt.date]
     amendment_effective_date: Optional[dt.date]
     migration_ledger: Optional[MigrationLedger]
+    # Full amendment-local canonical op inventory.  The current apply group
+    # is target-partitioned; projection proofs may consult this typed sibling
+    # inventory for source-accounting only, never for target selection.
+    amendment_rops: tuple[ResolvedOp, ...] = ()
     # The acquired source model carries the explicitly selected payload
     # expression.  Timeline export may use it only for an exact, binding-
     # proved landed-subtree witness; it never re-parses source text here.
@@ -274,6 +278,7 @@ def emit_apply_group_snapshot_if_allowed(
         amendment_issue_date,
         amendment_effective_date,
         source_pathologies_out,
+        amendment_rops=request.amendment_rops,
         path_hint=group.group_path_hint,
     )
     lo_ops_out.extend(omission_rows)

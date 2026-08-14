@@ -8,6 +8,7 @@ from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.resolver_binding import (
     RESOLVER_BINDING_DETAIL_RULE_ID,
     RUNG_SCOPED_FIND,
+    ResolverCandidateSet,
     ResolverBinding,
 )
 
@@ -47,3 +48,36 @@ def test_resolver_binding_detail_is_frozen_and_copied() -> None:
     assert isinstance(binding.detail, FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(FrozenDict, binding.detail)["reason"] = "tampered again"
+
+
+def test_resolver_candidate_set_is_canonical_and_permutation_stable() -> None:
+    candidate_set = ResolverCandidateSet(
+        paths=(
+            (("section", "2"),),
+            (("section", "1"),),
+            (("section", "2"),),
+        ),
+        complete=True,
+    )
+    assert candidate_set.paths == (
+        (("section", "1"),),
+        (("section", "2"),),
+    )
+    assert candidate_set.candidate_count == 2
+
+    binding = _binding(
+        candidate_count=2,
+        candidate_set=candidate_set,
+    )
+    assert binding.candidate_set == candidate_set
+
+
+def test_resolver_binding_rejects_complete_set_missing_resolved_target() -> None:
+    with pytest.raises(ValueError, match="one of the complete candidates"):
+        _binding(
+            candidate_count=1,
+            candidate_set=ResolverCandidateSet(
+                paths=((("chapter", "1"), ("section", "8")),),
+                complete=True,
+            ),
+        )

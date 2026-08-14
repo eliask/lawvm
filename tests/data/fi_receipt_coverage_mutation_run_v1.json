@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_resolved_op.py",
-  "kernel_source_sha256": "2914d6ddd2d161359d27536829fb9495949d1b6fa8eb8de678b2bb53a5de72e8",
+  "kernel_source_sha256": "ba5569eee733489e91c29ecbbe52979b346e77e62b9cb8681e3a708aa89d2ac1",
   "manual_frontier_rows": [],
   "mutant_count": 2,
   "mutants": [
@@ -27,7 +27,7 @@
       ],
       "meaning": "omit the conservation receipt for a landed FI apply write",
       "mutant_id": "fi_he_missing_receipt",
-      "source_sha256": "7b80f90120ac4f2dcf5eddfe7ff8b4e073092bcf85441a6a1e26da00e9885467",
+      "source_sha256": "f2498f301df6beff2c9b3aded8bcf4df092cf7c9e9dd41c40b7c2d2e9f3906ad",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -68,7 +68,7 @@
       ],
       "meaning": "omit the staged declared-footprint coverage partition",
       "mutant_id": "fi_he_missing_coverage",
-      "source_sha256": "5780925a9c77b20ab5a62bfc9e9ea3d8694b0a4aeb56a936d32b55bb60b5f49e",
+      "source_sha256": "530011c33bd1d1e3c447d3aad300e675c5d3ff893d855d6c8d261a590ed05c0d",
       "uniquely_killed": true,
       "witnesses": [
         {

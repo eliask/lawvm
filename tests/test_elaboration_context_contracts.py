@@ -12,6 +12,7 @@ from lawvm.core.elaboration_context import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import Path
 
 
 class _StaleSectionPathMaster:
@@ -57,7 +58,7 @@ class _IndexedMaster:
         target_norm: str,
         target_chapter: str | None,
         target_part: str | None = None,
-    ) -> None:
+    ) -> Path | None:
         del target_norm, target_chapter, target_part
         return None
 
@@ -67,7 +68,7 @@ class _IndexedMaster:
         label: str,
         scope_kind: str | None = None,
         scope_label: str | None = None,
-    ) -> None:
+    ) -> Path | None:
         del kind, label, scope_kind, scope_label
         return None
 

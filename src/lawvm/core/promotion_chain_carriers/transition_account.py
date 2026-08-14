@@ -108,6 +108,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.resolver_binding import (
     KNOWN_RUNG_IDS,
+    ResolverCandidateSet,
     WIDENING_RUNG_IDS,
     ResolverBinding,
     binding_id_for,
@@ -616,6 +617,24 @@ def _resolver_binding_leaf_hash(
             raise TypeError("ResolverBinding.candidate_count must be exactly an int or None")
         if binding.candidate_count < 0:
             raise ValueError("ResolverBinding.candidate_count must be >= 0")
+    if binding.candidate_set is not None:
+        if type(binding.candidate_set) is not ResolverCandidateSet:
+            raise TypeError(
+                "ResolverBinding.candidate_set must be exactly "
+                "ResolverCandidateSet or None"
+            )
+        _validate_tree_paths(
+            binding.candidate_set.paths,
+            "ResolverBinding.candidate_set.paths",
+        )
+        if len(binding.candidate_set.paths) > _MAX_RESOLVER_CANDIDATE_COUNT:
+            raise ValueError(
+                "ResolverBinding.candidate_set.paths exceeds its item bound"
+            )
+        if type(binding.candidate_set.complete) is not bool:
+            raise TypeError(
+                "ResolverBinding.candidate_set.complete must be exactly bool"
+            )
     if type(binding.fallback_used) is not bool:
         raise TypeError("ResolverBinding.fallback_used must be exactly a bool")
     if binding.fallback_rule_id is not None:
@@ -674,6 +693,11 @@ def _resolver_binding_leaf_hash(
         "finding_refs": list(binding.finding_refs),
         "detail": detail,
     }
+    if binding.candidate_set is not None:
+        body["candidate_set"] = {
+            "paths": _path_seq(binding.candidate_set.paths),
+            "complete": binding.candidate_set.complete,
+        }
     return leaf_hash(domain, body)
 
 
@@ -1891,6 +1915,38 @@ def capture_resolver_binding_account_record(
         raise TypeError("ResolverBinding.candidate_count must be exactly int or None")
     if candidate_count is not None and not 0 <= candidate_count <= _MAX_RESOLVER_CANDIDATE_COUNT:
         raise ValueError("ResolverBinding.candidate_count exceeds its numeric bound")
+    candidate_set = binding.candidate_set
+    if candidate_set is not None:
+        if type(candidate_set) is not ResolverCandidateSet:
+            raise TypeError(
+                "ResolverBinding.candidate_set must be exactly "
+                "ResolverCandidateSet or None"
+            )
+        if len(candidate_set.paths) > _MAX_RESOLVER_CANDIDATE_COUNT:
+            raise ValueError(
+                "ResolverBinding.candidate_set.paths exceeds its item bound"
+            )
+        candidate_set = ResolverCandidateSet(
+            paths=tuple(
+                tuple(
+                    (
+                        _bounded_resolver_text(
+                            step[0],
+                            f"ResolverBinding.candidate_set.paths[{index}].kind",
+                            required=True,
+                        ),
+                        _bounded_resolver_text(
+                            step[1],
+                            f"ResolverBinding.candidate_set.paths[{index}].label",
+                            required=False,
+                        ),
+                    )
+                    for step in path
+                )
+                for index, path in enumerate(candidate_set.paths)
+            ),
+            complete=candidate_set.complete,
+        )
     if type(binding.fallback_used) is not bool:
         raise TypeError("ResolverBinding.fallback_used must be exactly bool")
     owned_binding = ResolverBinding(
@@ -1918,6 +1974,7 @@ def capture_resolver_binding_account_record(
         ),
         rejection_reasons=captured_lists["rejection_reasons"],
         finding_refs=captured_lists["finding_refs"],
+        candidate_set=candidate_set,
         detail=detail,
     )
     owned_record = ResolverBindingAccountRecord(

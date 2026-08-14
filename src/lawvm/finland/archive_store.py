@@ -11,14 +11,14 @@ frontends own their locality, generic core owns the shared waist).
 """
 
 from __future__ import annotations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Unpack
 
 from typing import override
 
 import re
 from pathlib import Path
 
-from lawvm.corpus_store import ArchiveLike, CorpusStore
+from lawvm.corpus_store import ArchiveLike, CorpusStore, OraclePathIndexKwargs
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import (
     ConsolidatedArtifactSelector,
@@ -343,7 +343,9 @@ class ArchiveCorpusStore(CorpusStore):
         return sids
 
     @override
-    def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
+    def oracle_path_index(
+        self, **kwargs: Unpack[OraclePathIndexKwargs]
+    ) -> dict[str, str]:
         """Return {sid -> best versioned oracle URL} for ArchiveCorpusStore."""
         urls = self._archive.locators(build_versioned_consolidated_main_glob())
         candidates: dict[str, tuple[int, str]] = {}

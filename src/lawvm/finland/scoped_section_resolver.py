@@ -145,6 +145,67 @@ def find_scoped_section_path(
     return find_path("section", target_section, None, None)
 
 
+def section_candidate_paths(
+    ir: IRNode,
+    *,
+    target_section: str,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
+    provision_index: ProvisionIndex | None = None,
+) -> tuple[Path, ...]:
+    """Return the complete same-label candidate census for a scoped query.
+
+    This is an evidence helper, not a resolver: it never selects a path and it
+    deliberately retains every canonical path that satisfies the declared
+    chapter/part scope.  The apply ladder can therefore carry an ambiguity
+    account without exposing traversal or index order as legal precedence.
+    """
+
+    target_section_norm = normalized_label_key(target_section)
+    candidates: tuple[Path, ...]
+    if provision_index is not None:
+        candidates = section_paths_for_label(
+            provision_index,
+            target_section,
+            target_part=target_part,
+        )
+    else:
+        gathered: list[Path] = []
+
+        def walk(
+            node: IRNode,
+            path: Path,
+            current_chapter: str | None,
+        ) -> None:
+            node_kind = _kind_name(node.kind)
+            next_chapter = node.label if node_kind == "chapter" else current_chapter
+            for child in node.children:
+                child_kind = _kind_name(child.kind)
+                child_path = path + ((child_kind, child.label or ""),)
+                if (
+                    child_kind == "section"
+                    and normalized_label_key(child.label) == target_section_norm
+                ):
+                    gathered.append(child_path)
+                walk(child, child_path, next_chapter)
+
+        walk(ir, (), None)
+        candidates = tuple(gathered)
+
+    if target_chapter:
+        target_chapter_norm = _norm_num_token(target_chapter)
+        candidates = tuple(
+            path
+            for path in candidates
+            if _path_matches_chapter_scope(path, target_chapter_norm)
+        )
+    if target_part:
+        candidates = tuple(
+            path for path in candidates if path_matches_part_scope(path, target_part)
+        )
+    return tuple(sorted(_unique_canonical_legal_paths(ir, candidates)))
+
+
 def _section_paths_under_part(
     ir: IRNode,
     part_node: IRNode,

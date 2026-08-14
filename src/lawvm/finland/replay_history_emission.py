@@ -77,7 +77,6 @@ from lawvm.finland.apply_runtime_support import (
     _valid_target_group_path_hint,
 )
 from lawvm.finland.compile_group_elaboration import (
-    FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID,
     FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
 )
 from lawvm.finland.ops import (
@@ -171,6 +170,16 @@ FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID = (
     "fi.timeline.source_complete_chapter_omission_child_account_comparable.v1"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
+    "fi.timeline.source_complete_chapter_member_inventory_account.v1"
+)
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON = (
+    "source_complete_chapter_omission_child_account_duplicate_member"
+)
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON = (
+    "source_complete_chapter_omission_child_account_incomplete_member_inventory"
+)
+_FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED = "proved"
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
@@ -427,6 +436,85 @@ class _SourceCompleteChapterOmissionProof:
     source: OperationSource
     template: _LegalOperation
     apply_sequence: int
+    account_rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID
+
+
+def _source_complete_chapter_member_inventory_result(
+    rop: ResolvedOp,
+    amendment_rops: tuple[ResolvedOp, ...],
+    *,
+    source_child_labels: set[str],
+    container_path: tuple[tuple[str, str], ...],
+) -> str | None:
+    """Prove a flattened chapter carrier's children are group-owned.
+
+    A source-complete heading payload may contain section children from
+    several chapters because the source body is flattened before the
+    canonical FI operations are partitioned.  The only safe way to interpret
+    that inventory is through the already-typed sibling operations: every
+    source label must have a unique section-targeted sibling, and at least one
+    sibling must belong to this chapter while another belongs elsewhere.
+    This emits no child mutation; it only prevents an invented omission.
+    """
+
+    if not source_child_labels or not amendment_rops:
+        return None
+    parents_by_label: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    sibling_counts: dict[str, int] = {}
+    for member in amendment_rops:
+        if member is rop:
+            continue
+        address = member.resolved_target_address
+        payload = member.muutos_ir
+        section_steps = tuple(
+            (index, pair)
+            for index, pair in enumerate(address.path)
+            if pair[0] == "section"
+        ) if address is not None else ()
+        if (
+            address is None
+            or address.special is not None
+            or member.target_unit_kind != "section"
+            or not section_steps
+            or member.resolved_action_type not in {"INSERT", "REPLACE"}
+            or payload is None
+            or payload.kind is not IRNodeKind.SECTION
+            or not payload.label
+            or member.op.lo is None
+            or member.op.lo.parse_witness is None
+        ):
+            continue
+        section_index, (_section_kind, target_section_label) = section_steps[-1]
+        label = normalized_label_key(payload.label)
+        target_label = normalized_label_key(target_section_label)
+        if not label or label != target_label:
+            continue
+        parent = _normalize_receipt_path_for_comparison(
+            tuple(address.path[:section_index])
+        )
+        parents_by_label.setdefault(label, set()).add(parent)
+        sibling_counts[label] = sibling_counts.get(label, 0) + 1
+    if any(
+        sibling_counts.get(label, 0) > 1 for label in source_child_labels
+    ):
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON
+    matched_labels = source_child_labels.intersection(parents_by_label)
+    if not matched_labels:
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
+    if matched_labels != source_child_labels or any(
+        len(parents_by_label.get(label, set())) != 1
+        or sibling_counts.get(label) != 1
+        for label in source_child_labels
+    ):
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
+    parents = {
+        next(iter(parents_by_label[label])) for label in source_child_labels
+    }
+    if container_path not in parents:
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
+    if not any(parent != container_path for parent in parents):
+        return None
+    return _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED
 
 
 @dataclass(frozen=True, slots=True)
@@ -6006,12 +6094,12 @@ def emit_landed_recovery_timeline_ops(
                         path_states[0].after_node,
                     )
                     and not (
-                        (
-                            exact_source_state is None
-                            and not event_landed_unscoped_section_insert
-                            and complete_payload_marker_delta_proved
-                        )
-                        or source_owned_payload_normalization_proved
+                    (
+                        exact_source_state is None
+                        and not event_landed_unscoped_section_insert
+                        and complete_payload_marker_delta_proved
+                    )
+                    or source_owned_payload_normalization_proved
                     )
                 )
             )
@@ -7081,6 +7169,7 @@ def _source_complete_chapter_omission_proof(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
     *,
+    amendment_rops: tuple[ResolvedOp, ...],
     source: OperationSource,
     amendment_id: str,
     path_hint: tuple[tuple[str, str], ...] | None,
@@ -7220,33 +7309,6 @@ def _source_complete_chapter_omission_proof(
     ):
         return None, "source_complete_chapter_omission_child_account_mismatch"
 
-    source_member_inventory_rule = witness.detail.get(
-        "source_member_inventory_rule"
-    )
-    source_member_inventory_local_labels = witness.detail.get(
-        "source_member_inventory_local_labels"
-    )
-    source_member_inventory_foreign_labels = witness.detail.get(
-        "source_member_inventory_foreign_labels"
-    )
-    cross_target_inventory_accounted = (
-        source_member_inventory_rule
-        == FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID
-        and type(source_member_inventory_local_labels) is tuple
-        and type(source_member_inventory_foreign_labels) is tuple
-        and bool(source_member_inventory_local_labels)
-        and bool(source_member_inventory_foreign_labels)
-        and set(source_member_inventory_local_labels).issubset(
-            source_child_labels
-        )
-        and set(source_member_inventory_foreign_labels).issubset(
-            source_child_labels
-        )
-        and set(source_member_inventory_local_labels)
-        | set(source_member_inventory_foreign_labels)
-        == source_child_labels
-    )
-
     before_container = _resolve_canonical_receipt_path(
         evidence.full_tree_before,
         container_path,
@@ -7286,7 +7348,18 @@ def _source_complete_chapter_omission_proof(
     if before_children != after_children:
         return None, "source_complete_chapter_omission_heading_write_touched_children"
     before_child_labels = set(before_children)
-    if cross_target_inventory_accounted:
+    member_inventory_result = _source_complete_chapter_member_inventory_result(
+        rop,
+        amendment_rops,
+        source_child_labels=source_child_labels,
+        container_path=container_path,
+    )
+    if member_inventory_result in {
+        FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON,
+        FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON,
+    }:
+        return None, member_inventory_result
+    if member_inventory_result == _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED:
         return (
             _SourceCompleteChapterOmissionProof(
                 container_path=container_path,
@@ -7294,6 +7367,9 @@ def _source_complete_chapter_omission_proof(
                 source=source,
                 template=template,
                 apply_sequence=evidence.apply_sequence,
+                account_rule_id=(
+                    FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID
+                ),
             ),
             None,
         )
@@ -7337,6 +7413,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
     amendment_effective_date: dt.date | None,
     source_pathologies_out: list["SourcePathology"] | None = None,
     *,
+    amendment_rops: tuple[ResolvedOp, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
 ) -> None:
     """Emit exact child repeals proved by a source-complete chapter carrier."""
@@ -7391,6 +7468,12 @@ def emit_source_complete_chapter_omission_timeline_ops(
         proof, reason = _source_complete_chapter_omission_proof(
             rop,
             matching[0],
+            # An omitted amendment-local inventory is distinct from an
+            # explicitly supplied, incomplete inventory.  Preserve the empty
+            # value here so the proof helper can retain the legacy typed path
+            # only when no census was supplied; falling back to group_rops
+            # would make a heading-only group look like a partial census.
+            amendment_rops=amendment_rops,
             source=source,
             amendment_id=amendment_id,
             path_hint=path_hint,
@@ -7436,7 +7519,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
                             (
                                 *proof.template.provenance_tags,
                                 FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
-                                FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID,
+                                proof.account_rule_id,
                                 FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
                             )
                         )
@@ -9488,14 +9571,6 @@ def emit_landed_exact_timeline_ops(
                 address is not None and address.special is FacetKind.HEADING
             ):
                 canonical_payload = _canonical_exact_heading_payload(rop)
-            if canonical_payload is not None:
-                # Raw positional labels remain carried witnesses on the
-                # resolved op for source-pathology recovery.  Timeline
-                # authority is the semantic payload, so remove only that
-                # source-only decoration at this publication seam.
-                canonical_payload = strip_native_source_positional_witnesses(
-                    canonical_payload
-                )
             if (
                 action in {StructuralAction.INSERT, StructuralAction.REPLACE}
                 and path_state.after_node is not None

@@ -6,6 +6,7 @@ from lawvm.finland.scoped_section_resolver import (
     find_scoped_section_insert_parent_path,
     find_scoped_section_path,
     find_unique_part_path,
+    section_candidate_paths,
     section_paths_for_label,
     unique_root_or_only_section_path,
     unique_same_part_different_chapter_section_path,
@@ -153,6 +154,43 @@ def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup_without_i
         target_part="II",
         find_path=lambda *_args: None,
     ) is None
+
+
+def test_section_candidate_paths_retains_all_part_scoped_duplicates() -> None:
+    ir = _body(
+        _part("2", _chapter("1", _sec("8")), _chapter("2", _sec("8"))),
+    )
+    index = _tops.build_label_index(ir)
+
+    indexed = section_candidate_paths(
+        ir,
+        target_section="8",
+        target_part="II",
+        provision_index=index,
+    )
+    recursive = section_candidate_paths(
+        ir,
+        target_section="8",
+        target_part="II",
+    )
+
+    expected = (
+        (("part", "2"), ("chapter", "1"), ("section", "8")),
+        (("part", "2"), ("chapter", "2"), ("section", "8")),
+    )
+    assert indexed == expected
+    assert recursive == expected
+
+    reversed_index = {
+        key: tuple(reversed(tuple(paths))) if key == ("section", "8") else paths
+        for key, paths in index.items()
+    }
+    assert section_candidate_paths(
+        ir,
+        target_section="8",
+        target_part="II",
+        provision_index=reversed_index,
+    ) == expected
 
 
 def test_replay_state_rejects_ambiguous_chapterless_part_lookup() -> None:
