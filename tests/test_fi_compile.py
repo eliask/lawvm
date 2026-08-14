@@ -488,6 +488,39 @@ def test_amendment_op_with_unsupported_lo_target_does_not_default_to_section() -
         AmendmentOp(op_id="descendant-only", op_type=OpType.REPEAL, lo=lo)
 
 
+def test_inserted_chapter_inventory_reads_typed_selector(monkeypatch) -> None:
+    from lawvm.finland.compile_amendment import _inserted_chapter_labels_from_ops
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    chapter_insert = AmendmentOp(
+        op_id="chapter-insert",
+        op_type=OpType.INSERT,
+        target_unit_kind="chapter",
+        target_section="3a",
+    )
+    section_insert = AmendmentOp(
+        op_id="section-insert",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="3a",
+    )
+    chapter_replace = AmendmentOp(
+        op_id="chapter-replace",
+        op_type=OpType.REPLACE,
+        target_unit_kind="chapter",
+        target_section="4",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("inserted-chapter inventory must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert _inserted_chapter_labels_from_ops(
+        [chapter_insert, section_insert, chapter_replace]
+    ) == {"3a"}
+
+
 def get_johtolause(*args: Any, **kwargs: Any) -> Any:
     from lawvm.finland.metadata import get_johtolause as _real_get_johtolause
 

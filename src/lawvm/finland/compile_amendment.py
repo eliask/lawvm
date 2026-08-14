@@ -86,6 +86,26 @@ def _numbered_table_target_view(op: AmendmentOp) -> _NumberedTableTargetView:
     )
 
 
+def _inserted_chapter_labels_from_ops(ops: list[AmendmentOp]) -> set[str]:
+    """Return chapter labels owned by chapter-level INSERT selectors.
+
+    The inserted-chapter inventory is compile-time scope-recovery input. It
+    must read the stored selector directly rather than round-tripping through
+    the legacy ``target_cols`` projection (C1 compatibility lane).
+    """
+
+    labels: set[str] = set()
+    for op in ops:
+        view = _numbered_table_target_view(op)
+        if (
+            view.target_unit_kind == "chapter"
+            and op.op_type == OpType.INSERT
+            and view.target_section
+        ):
+            labels.add(_norm_num_token(view.target_section))
+    return labels
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _CanonicalOpResidualCarrier:
     """One blocking canonical-op residual paired with the Finding it carries.
@@ -370,11 +390,7 @@ def compile_amendment_ops(
         master=master,
         find_body_section_chapter=source_model.first_body_section_chapter,
     )
-    inserted_chapter_labels = {
-        _norm_num_token(op.target_cols.target_section or "")
-        for op in ops
-        if op.target_cols.target_unit_kind == "chapter" and op.op_type == OpType.INSERT and op.target_cols.target_section
-    }
+    inserted_chapter_labels = _inserted_chapter_labels_from_ops(ops)
     inserted_chapter_labels.update(
         _norm_num_token(source_chapter.chapter_label)
         for source_chapter in source_model.source_pseudo_chapters()
