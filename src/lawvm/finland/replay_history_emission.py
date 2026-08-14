@@ -625,7 +625,7 @@ class _SourceCompleteChapterInsertBaseMergeProof:
 
 @dataclass(frozen=True, slots=True)
 class _SourceCompleteChapterReplaceProof:
-    """Typed proof that a complete chapter REPLACE landed through its part."""
+    """Typed proof that a complete chapter REPLACE landed exactly or via a part."""
 
     target_path: tuple[tuple[str, str], ...]
     parent_path: tuple[tuple[str, str], ...]
@@ -7984,20 +7984,40 @@ def _source_complete_chapter_replace_projection(
     amendment_id: str,
     path_hint: tuple[tuple[str, str], ...] | None,
 ) -> tuple[_SourceCompleteChapterReplaceProof | None, str | None]:
-    """Prove a complete chapter REPLACE landed through one part.
+    """Prove a complete chapter REPLACE landed exactly or through one part.
 
     A source-complete chapter replacement may be authored at the unqualified
-    ``chapter:<label>`` address while the live statute stores that chapter
-    under a unique ``part:<label>`` parent.  The normal exact lane must reject
-    that address mismatch; this proof qualifies it only from the write receipt,
-    one clean parent transition, the source-complete payload witness, and an
-    independent full-tree replacement proof.
+    ``chapter:<label>`` address.  The live statute may store that chapter at
+    that exact address or under a unique ``part:<label>`` parent.  The normal
+    exact lane handles the former state transition but previously failed to
+    account direct children omitted by the complete payload.  This proof
+    qualifies both shapes only from the write receipt, the source-complete
+    payload witness, and an independent full-tree replacement proof.
     """
 
     address = rop.resolved_target_address
     witness = rop.payload_completeness
     template = rop.op.lo
     source_payload = rop.muutos_ir
+    landed_path = (
+        _normalize_receipt_path_for_comparison(
+            tuple(receipt.landed_primary_path)
+        )
+        if receipt.landed_primary_path is not None
+        else ()
+    )
+    target_path = (
+        _normalize_receipt_path_for_comparison(tuple(address.path))
+        if address is not None
+        else ()
+    )
+    exact_landing = landed_path == target_path
+    part_landing = (
+        bool(landed_path)
+        and landed_path[-1][0] == "chapter"
+        and len(landed_path) >= 2
+        and landed_path[-2][0] == "part"
+    )
     candidate = (
         rop.resolved_action_type == "REPLACE"
         and rop.target_unit_kind == "chapter"
@@ -8016,16 +8036,12 @@ def _source_complete_chapter_replace_projection(
         and receipt.landed_primary_path is not None
         and bool(receipt.landed_primary_path)
         and receipt.landed_primary_path[-1][0] == "chapter"
-        and len(receipt.landed_primary_path) >= 2
-        and receipt.landed_primary_path[-2][0] == "part"
+        and (exact_landing or part_landing)
     )
     if not candidate:
         return None, None
 
-    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
-    parent_path = _normalize_receipt_path_for_comparison(
-        tuple(receipt.landed_primary_path[:-1])
-    )
+    parent_path = landed_path[:-1]
     if (
         not source_payload.label
         or normalized_label_key(source_payload.label)
@@ -8074,7 +8090,12 @@ def _source_complete_chapter_replace_projection(
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
         or receipt.named_rule_ids
-        or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
+        or receipt.divergence_kind
+        is not (
+            DivergenceKind.EXACT_MATCH
+            if exact_landing
+            else DivergenceKind.UNEXPLAINED_DIVERGENCE
+        )
     ):
         return None, "source_complete_chapter_replace_receipt_invalid"
     state_reason = _landed_state_hash_account_failure_reason(
@@ -8130,39 +8151,46 @@ def _source_complete_chapter_replace_projection(
         != normalized_label_key(target_path[-1][1])
     ):
         return None, "source_complete_chapter_replace_parent_state_invalid"
-    before_parent = _resolve_canonical_receipt_path(
-        evidence.full_tree_before,
-        parent_path,
-    )
-    after_parent = _resolve_canonical_receipt_path(
-        evidence.full_tree_after,
-        parent_path,
-    )
-    if (
-        before_parent is None
-        or after_parent is None
-        or before_parent.kind is not IRNodeKind.PART
-        or after_parent.kind is not IRNodeKind.PART
-    ):
-        return None, "source_complete_chapter_replace_parent_state_invalid"
-    before_matches = tuple(
-        child
-        for child in before_parent.children
-        if child.kind is IRNodeKind.CHAPTER
-        and normalized_label_key(child.label)
-        == normalized_label_key(target_path[-1][1])
-    )
-    after_matches = tuple(
-        child
-        for child in after_parent.children
-        if child.kind is IRNodeKind.CHAPTER
-        and normalized_label_key(child.label)
-        == normalized_label_key(target_path[-1][1])
-    )
-    if len(before_matches) != 1 or len(after_matches) != 1:
-        return None, "source_complete_chapter_replace_parent_occupancy_invalid"
-    qualified_path = (*parent_path, target_path[-1])
-    payload = after_matches[0]
+    if exact_landing:
+        before_node = parent_state.before_node
+        after_node = parent_state.after_node
+        qualified_path = target_path
+    else:
+        before_parent = _resolve_canonical_receipt_path(
+            evidence.full_tree_before,
+            parent_path,
+        )
+        after_parent = _resolve_canonical_receipt_path(
+            evidence.full_tree_after,
+            parent_path,
+        )
+        if (
+            before_parent is None
+            or after_parent is None
+            or before_parent.kind is not IRNodeKind.PART
+            or after_parent.kind is not IRNodeKind.PART
+        ):
+            return None, "source_complete_chapter_replace_parent_state_invalid"
+        before_matches = tuple(
+            child
+            for child in before_parent.children
+            if child.kind is IRNodeKind.CHAPTER
+            and normalized_label_key(child.label)
+            == normalized_label_key(target_path[-1][1])
+        )
+        after_matches = tuple(
+            child
+            for child in after_parent.children
+            if child.kind is IRNodeKind.CHAPTER
+            and normalized_label_key(child.label)
+            == normalized_label_key(target_path[-1][1])
+        )
+        if len(before_matches) != 1 or len(after_matches) != 1:
+            return None, "source_complete_chapter_replace_parent_occupancy_invalid"
+        qualified_path = (*parent_path, target_path[-1])
+        before_node = before_matches[0]
+        after_node = after_matches[0]
+    payload = after_node
     if payload != source_payload or payload != template.payload:
         return None, "source_complete_chapter_replace_payload_mismatch"
     omitted_child_paths = tuple(
@@ -8170,7 +8198,7 @@ def _source_complete_chapter_replace_projection(
             *qualified_path,
             ("section", child.label),
         )
-        for child in before_matches[0].children
+        for child in before_node.children
         if child.kind is IRNodeKind.SECTION
         and child.label
         and normalized_label_key(child.label) not in source_child_labels
@@ -9314,6 +9342,11 @@ def emit_landed_exact_timeline_ops(
             continue
         if source_complete_chapter_replace_proof is not None:
             proof = source_complete_chapter_replace_proof
+            omission_rule_id = (
+                FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID
+                if proof.parent_path
+                else FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+            )
             for child_path in proof.omitted_child_paths:
                 child_label = child_path[-1][1]
                 rows.append(
@@ -9333,15 +9366,13 @@ def emit_landed_exact_timeline_ops(
                         text_patch=None,
                         source=proof.source,
                         group_id=f"finland-johto:{amendment_id}",
-                        witness_rule_id=(
-                            FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID
-                        ),
+                        witness_rule_id=omission_rule_id,
                         provenance_tags=tuple(
                             dict.fromkeys(
                                 (
                                     *proof.template.provenance_tags,
                                     proof.rule_id,
-                                    FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID,
+                                    omission_rule_id,
                                 )
                             )
                         ),

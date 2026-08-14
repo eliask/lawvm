@@ -7257,8 +7257,11 @@ def test_replay_xml_1868_31_pins_real_idempotent_repeal_observation() -> None:
             "repeal",
             "skipped",
             "idempotent_repeal_parent_section_absent",
-            (("section", "45"), ("subsection", "3")),
-            (("section", "45"),),
+            # FI's typed target binding supplies the unique chapter-4
+            # structural coordinate even though the source clause cites the
+            # section without spelling out the chapter.
+            (("chapter", "4"), ("section", "45"), ("subsection", "3")),
+            (("chapter", "4"), ("section", "45")),
         )
     ]
 

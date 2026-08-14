@@ -1172,6 +1172,51 @@ def _apply_intent_section_level(
             reason_code=reason_code,
         )
 
+    def _emit_idempotent_subsection_repeal() -> None:
+        """Account a typed repeal whose named subsection is already absent.
+
+        A repeal of an absent subsection is a legal no-op, whether the parent
+        section is absent or merely contains no such subsection.  Keep the
+        historical totalization code for this one FI no-op family, but project
+        its evidence path into the legal-address frame: the leading unlabeled
+        storage ``hcontainer`` is transport-only and must not leak into the
+        mutation-event target identity.
+        """
+        _idempotent_repeal_disp = FI_TOTALIZATION_TABLE.lookup(
+            StructuralAction.REPEAL, FailureClass.TARGET_ABSENT
+        )
+        assert isinstance(_idempotent_repeal_disp, NoopIdempotent)
+        _emit_apply_op_skipped_witness(
+            findings_out,
+            rop=rop,
+            reason_code=_idempotent_repeal_disp.code,
+            failure_reason="target subsection already absent (idempotent repeal)",
+            clause_text=(
+                "repeal target subsection label="
+                f"{rop.resolved_target_subsection_label}"
+            ),
+        )
+        idempotent_target_path = _target_address_path_for_rop_event(rop)
+        if idempotent_target_path is not None:
+            idempotent_target_path = _normalize_receipt_path_for_comparison(
+                idempotent_target_path
+            )
+        _emit_apply_mutation_event_for_rop(
+            mutation_events_out,
+            rop=rop,
+            helper="apply_op",
+            outcome="skipped",
+            resolved_target_path=idempotent_target_path,
+            parent_path=(
+                idempotent_target_path[:-1]
+                if idempotent_target_path
+                else None
+            ),
+            used_fallback_tags=used_fallback_tags,
+            failure_reason="target subsection already absent (idempotent repeal)",
+            reason_code=_idempotent_repeal_disp.code,
+        )
+
     if type(section_attempt) is not FiSectionResolverAttempt:
         raise TypeError(
             "section_attempt must be the exact canonical resolver attempt"
@@ -1506,38 +1551,9 @@ def _apply_intent_section_level(
                 ctx_label,
                 rop.resolved_target_label,
             )
-            # θ (REPEAL, TARGET_ABSENT) — a subsection repeal whose parent section
-            # is already absent: an idempotent (well-formed no-op) repeal. Routed
-            # through FI's θ TotalizationTable so the table is the single source of
-            # the skip code (byte-identical: the cell resolves to
-            # NoopIdempotent("idempotent_repeal_parent_section_absent")).
-            _idempotent_repeal_disp = FI_TOTALIZATION_TABLE.lookup(
-                StructuralAction.REPEAL, FailureClass.TARGET_ABSENT
-            )
-            assert isinstance(_idempotent_repeal_disp, NoopIdempotent)
-            _emit_apply_op_skipped_witness(
-                findings_out,
-                rop=rop,
-                reason_code=_idempotent_repeal_disp.code,
-                failure_reason="parent section already absent (idempotent repeal)",
-                clause_text=f"repeal target subsection label={rop.resolved_target_subsection_label}",
-            )
-            idempotent_target_path = _target_address_path_for_rop_event(rop)
-            _emit_apply_mutation_event_for_rop(
-                mutation_events_out,
-                rop=rop,
-                helper="apply_op",
-                outcome="skipped",
-                resolved_target_path=idempotent_target_path,
-                parent_path=(
-                    idempotent_target_path[:-1]
-                    if idempotent_target_path
-                    else None
-                ),
-                used_fallback_tags=used_fallback_tags,
-                failure_reason="parent section already absent (idempotent repeal)",
-                reason_code=_idempotent_repeal_disp.code,
-            )
+            # θ (REPEAL, TARGET_ABSENT): a subsection repeal whose parent
+            # section is absent is an idempotent no-op.
+            _emit_idempotent_subsection_repeal()
             return state
         _fail(
             f"master §{rop.resolved_target_label} not found",
@@ -1579,6 +1595,25 @@ def _apply_intent_section_level(
         migration_ledger=migration_ledger,
     )
     if subsection_result is not None:
+        target_subsection = rop.effective_target_paragraph
+        target_subsection_is_absent = (
+            rop.is_repeal_action
+            and rop.targets_subsection_only()
+            and target_subsection is not None
+            and not any(
+                child.kind is IRNodeKind.SUBSECTION
+                and normalized_label_key(child.label or "")
+                == str(target_subsection)
+                for child in master_subsecs_ir
+            )
+        )
+        if subsection_result is state and target_subsection_is_absent:
+            # The section itself exists, but the named subsection does not.
+            # ``_apply_subsection_repeal`` intentionally leaves the immutable
+            # state untouched in this case; totalize the typed no-op here so
+            # it is not reported as a failed mutation.
+            _emit_idempotent_subsection_repeal()
+            return state
         # The subsection helper applies ``subsection_rop`` after typed target
         # normalization.  Keep the mutation event on that same resolved
         # coordinate: the outer ROP may still carry the source's bare

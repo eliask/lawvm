@@ -86,6 +86,7 @@ from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_INSERT_OCCUPIED_REPLACEMENT_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
+    FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID,
     FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID,
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
@@ -646,6 +647,101 @@ def _source_complete_chapter_heading_fixture() -> tuple[
         path_states=(
             AppliedPathState(heading_path, before_heading, after_heading),
         ),
+        apply_sequence=4,
+        full_tree_before=before_body,
+        full_tree_after=after_body,
+    )
+    return rop, evidence, after_body
+
+
+def _source_complete_chapter_replace_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    IRNode,
+]:
+    """Build an exact chapter replacement that omits one live section."""
+
+    chapter_path = (("chapter", "7"),)
+    before_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="Chapter"),
+            _section("1", _content("one")),
+            _section("2", _content("two")),
+            _section("3", _content("omitted")),
+        ),
+    )
+    after_chapter = dc_replace(
+        before_chapter,
+        children=before_chapter.children[:3],
+    )
+    before_body = _body(before_chapter)
+    after_body = _body(after_chapter)
+    source = OperationSource(
+        statute_id="2099/412",
+        effective="2099-01-01",
+        raw_text="7 luku muutetaan seuraavasti",
+    )
+    target = LegalAddress(path=chapter_path)
+    op = AmendmentOp(
+        op_id="replace-chapter-7",
+        op_type=OpType.REPLACE,
+        target_unit_kind="chapter",
+        target_section="7",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=4,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=after_chapter,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.complete_chapter_replace"),
+        witness_rule_id="fi.test.complete_chapter_replace",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=after_chapter,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="7",
+        target_chapter=None,
+        target_address=target,
+        op_source=source,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=(FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,),
+            tail_policy="replace_if_target_scope_requires",
+            detail={"source_child_labels": ("1", "2")},
+        ),
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.chapter_replace",
+        action="replace",
+        bound_target_path=chapter_path,
+        landed_primary_path=chapter_path,
+        replaced_paths=(chapter_path,),
+        pre_hashes={receipt_address_string(chapter_path): structural_subtree_hash(before_chapter)},
+        post_hashes={receipt_address_string(chapter_path): structural_subtree_hash(after_chapter)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(chapter_path,),
+            receipt_declared_paths=(chapter_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(chapter_path, before_chapter, after_chapter),),
         apply_sequence=4,
         full_tree_before=before_body,
         full_tree_after=after_body,
@@ -1221,6 +1317,48 @@ def test_complete_chapter_carrier_projects_only_proved_omitted_child() -> None:
         == "timeline_export_address_identity_unsupported"
         for pathology in pathologies
     )
+
+
+def test_complete_chapter_replace_projects_omitted_child_from_exact_landing() -> None:
+    rop, evidence, after_body = _source_complete_chapter_replace_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_body),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("chapter", "7"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/412",
+            source_title="Complete chapter replacement",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    omission_rows = [
+        row
+        for row in rows
+        if row.witness_rule_id == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+    ]
+    assert [(row.action, row.target.path) for row in omission_rows] == [
+        (StructuralAction.REPEAL, (("chapter", "7"), ("section", "3")))
+    ]
+    parent_rows = [row for row in rows if row.target.path == (("chapter", "7"),)]
+    assert len(parent_rows) == 1
+    assert parent_rows[0].witness_rule_id == (
+        FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID
+    )
+    assert pathologies == []
 
 
 def test_complete_chapter_carrier_accepts_source_children_not_live_yet() -> None:

@@ -18435,6 +18435,66 @@ def test_typed_insert_subsection_uses_unique_live_section_path_in_nested_tree() 
     )
 
 
+def test_typed_subsection_repeal_absent_target_is_idempotent_noop() -> None:
+    """A missing named moment is totalized without failing or deleting a sibling."""
+
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="4",
+                children=(
+                    _sec(
+                        "45",
+                        _sub("1", _content("first moment")),
+                        _sub("2", _content("second moment")),
+                    ),
+                ),
+            )
+        )
+    )
+    op = _op(
+        op_type=OpType.REPEAL,
+        target_section="45",
+        target_unit_kind="section",
+        target_chapter="4",
+        target_paragraph=3,
+    )
+    rop = _typed_rop_for_op(op)
+    mutation_events: list[ApplyMutationEvent] = []
+    findings: list[Finding] = []
+
+    result = apply_op(
+        state,
+        None,
+        _ctx(state.ir),
+        None,
+        replay_mode="legal_pit",
+        mutation_events_out=mutation_events,
+        findings_out=findings,
+        rop=rop,
+    )
+
+    assert result is state
+    assert len(mutation_events) == 1
+    event = mutation_events[0]
+    assert event.helper == "apply_op"
+    assert event.outcome == "skipped"
+    assert event.reason_code == "idempotent_repeal_parent_section_absent"
+    assert event.resolved_target_path == (
+        ("chapter", "4"),
+        ("section", "45"),
+        ("subsection", "3"),
+    )
+    assert event.parent_path == (("chapter", "4"), ("section", "45"))
+    assert any(
+        finding.kind == "APPLY.OP_SKIPPED_WITNESSED"
+        and finding.detail.get("rule_id")
+        == "idempotent_repeal_parent_section_absent"
+        for finding in findings
+    )
+
+
 def test_typed_whole_section_replace_uses_same_wave_migration_destination() -> None:
     """A migrated whole section is replaced in place, never bootstrapped beside itself."""
     migrated_path = (
