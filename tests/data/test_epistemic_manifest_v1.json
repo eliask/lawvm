@@ -17967,6 +17967,126 @@
       "proposition": "unparseable source is not guessed into a confidence-authority finding by a lossy fallback",
       "independence": "the negative scanner witness checks parseability handling only and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceRatchet::test_no_new_raw_string_scope_source_compare",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "Audit D forbids new raw-string comparisons of scope witnesses against typed ScopeResolutionSource members",
+      "source_or_reviewer": "Python-audit Audit-D scope-source review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope-source authority remains typed and cannot regress to stringly control flow",
+      "independence": "the monotone AST scan compares source shapes with a reviewed baseline and does not authorize target resolution or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceRatchet::test_comparison_files_are_pinned_at_zero",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "the four migrated Finland scope comparison files are pinned at zero raw-string source compares",
+      "source_or_reviewer": "Python-audit Audit-D scope-source review inspected by complexity-reduction/test-evidence",
+      "proposition": "known typed scope owners cannot silently reintroduce raw-string authority bleed",
+      "independence": "the per-file static pin inspects source structure only and does not grant replay or legal precedence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceRatchet::test_ratchet_only_tightens",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Audit D raw-string scope-source baseline is a one-way upper bound that must be lowered when debt falls",
+      "source_or_reviewer": "Python-audit Audit-D scope-source review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope-source migrations remain accounted and cannot disappear through stale evidence",
+      "independence": "the monotone comparison uses static source counts and does not authorize target selection or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceRatchet::test_total_is_a_consistent_upper_bound",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "Audit D checks that the total raw-string scope-source count equals its per-file account and remains bounded",
+      "source_or_reviewer": "Python-audit Audit-D scope-source review inspected by complexity-reduction/test-evidence",
+      "proposition": "every raw-string scope-source residual remains conserved in the authority-boundary ledger",
+      "independence": "the arithmetic invariant uses source scans only and does not derive legal target authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_eq_str_literal_is_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic scope witness compared to a raw string drives the production Audit D scanner",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "direct raw-string scope-source equality remains visible as typed-boundary structural debt",
+      "independence": "the positive scanner witness exercises source-shape detection and does not authorize target resolution or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_in_str_set_is_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic scope-source membership test over raw strings drives the production Audit D scanner",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw-string collection membership cannot hide a scope-source authority bleed",
+      "independence": "the positive scanner witness checks AST collection shape and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_group_has_scope_source_literal_is_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic group_has_scope_source call with a raw literal drives the production Audit D helper-boundary scanner",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw literals smuggled through the scope helper remain visible as a typed-source residual",
+      "independence": "the positive scanner witness checks helper-call shape only and does not authorize target resolution",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_enum_member_compare_is_not_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic ScopeResolutionSource enum comparison exercises the sanctioned typed-source boundary",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed enum scope-source comparisons are not misclassified as raw-string authority bleed",
+      "independence": "the negative scanner witness follows the AST typed-member contract and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_enum_member_set_compare_is_not_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic enum-member collection comparison exercises the typed-source membership negative boundary",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed enum collections remain outside the raw-string scope-source residual class",
+      "independence": "the negative scanner witness follows enum-member shape and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_source_compared_to_variable_is_not_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comparison to a normalized variable exercises the non-literal negative boundary",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "variable-based typed normalization is not widened into a raw-string scope finding",
+      "independence": "the negative scanner witness checks literal presence only and does not grant target or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_unrelated_dot_source_is_not_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-scope object source comparison exercises receiver-identity false-positive protection",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unrelated source attributes cannot become scope-source authority findings by name alone",
+      "independence": "the negative scanner witness follows receiver taxonomy and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_scope_source_ratchet.py::TestScopeSourceGuardLiveness::test_group_has_scope_source_variable_arg_is_not_flagged",
+      "phase": "target_resolution",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic scope helper call with a normalized variable exercises the non-literal helper boundary",
+      "source_or_reviewer": "Python-audit Audit-D guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed/helper-normalized scope arguments are not falsely classified as raw-string authority bleed",
+      "independence": "the negative scanner witness checks literal-vs-variable shape and does not authorize target resolution or replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
