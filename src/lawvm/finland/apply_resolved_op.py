@@ -72,6 +72,7 @@ from lawvm.core.tree_ops import (
     normalized_label_key,
     receipt_from_diff,
     remove_at,
+    replace_at,
     resolve,
 )
 from lawvm.core.write_receipt import (
@@ -93,8 +94,15 @@ from lawvm.finland.apply_replay_authorization import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
     op_apply_outcome_consistent,
 )
+from lawvm.finland.apply_ir_ops import (
+    _relabel_chapter_ir,
+    _relabel_paragraph_ir,
+    _relabel_section_ir,
+    _relabel_subsection_ir,
+)
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
+    FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
     _emit_apply_mutation_event_for_rop,
 )
 from lawvm.finland.apply import _apply_op_with_attempt_recorder
@@ -2144,6 +2152,31 @@ def _apply_required_resolved_op(
                 else ()
             ),
             section_attempt=section_attempt,
+            declared_editorial_projection_prefixes=tuple(
+                _normalize_receipt_path_for_comparison(path)
+                for event in mutation_events[event_cursor:]
+                if event.op_id == rop.op_id
+                for allowance in event.declared_allowances
+                if (
+                    allowance.kind == "editorial_projection"
+                    and allowance.rule_id
+                    == FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID
+                )
+                for path in allowance.paths
+            ),
+            declared_editorial_projection_rule_ids=tuple(
+                dict.fromkeys(
+                    allowance.rule_id
+                    for event in mutation_events[event_cursor:]
+                    if event.op_id == rop.op_id
+                    for allowance in event.declared_allowances
+                    if (
+                        allowance.kind == "editorial_projection"
+                        and allowance.rule_id
+                        == FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID
+                    )
+                )
+            ),
         )
     except (NameError, TypeError, AttributeError) as error:
         # Genuine programming defect surfaced in the post-write audit. Record the
@@ -2157,6 +2190,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
@@ -2173,6 +2207,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
@@ -2194,6 +2229,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
+            post_write_gate_error=error,
         )
         if request.promotion_preapply_occupancy_input is not None:
             # Promotion observation must retain the exact post-write failure
@@ -2249,6 +2285,7 @@ def _emit_landed_non_applied_write_finding(
     findings_out: Optional[list[Finding]],
     source_statute: str,
     post_write_gate_exception: bool = False,
+    post_write_gate_error: Exception | None = None,
 ) -> None:
     """Emit a BLOCKING finding for a LANDED write whose disposition is not APPLIED.
 
@@ -2290,6 +2327,25 @@ def _emit_landed_non_applied_write_finding(
             "a non-authorized disposition cannot authorize the replay."
         )
     )
+    detail = {
+        "message": message,
+        "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+        "op_id": rop.op_id or "",
+        "disposition": disposition,
+        "post_write_gate_exception": bool(post_write_gate_exception),
+    }
+    if post_write_gate_exception and post_write_gate_error is not None:
+        # Preserve the concrete typed failure at the audit boundary.  The old
+        # envelope only said "a gate raised", which made corpus residuals
+        # impossible to diagnose without re-running the entire replay under a
+        # debugger.  Keep the message bounded and diagnostic-only; it never
+        # authorizes or changes the landed legal state.
+        detail.update(
+            {
+                "post_write_gate_error_type": type(post_write_gate_error).__name__,
+                "post_write_gate_error": str(post_write_gate_error)[:400],
+            }
+        )
     findings_out.append(
         Finding(
             kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
@@ -2297,13 +2353,7 @@ def _emit_landed_non_applied_write_finding(
             stage="apply",
             blocking=True,
             source_statute=source_statute,
-            detail={
-                "message": message,
-                "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
-                "op_id": rop.op_id or "",
-                "disposition": disposition,
-                "post_write_gate_exception": bool(post_write_gate_exception),
-            },
+            detail=detail,
         )
     )
 
@@ -2660,6 +2710,8 @@ def _enforce_per_op_apply_authority(
     replay_history_ops: tuple[LegalOperation, ...] | None = None,
     current_apply_findings: tuple[Finding, ...] = (),
     section_attempt: FiSectionResolverAttempt | None = None,
+    declared_editorial_projection_prefixes: tuple[TreePath, ...] = (),
+    declared_editorial_projection_rule_ids: tuple[str, ...] = (),
 ) -> None:
     """Run the per-op apply-authority gates for one landed write.
 
@@ -2697,6 +2749,12 @@ def _enforce_per_op_apply_authority(
         prev_state, new_state, rop=rop, is_strict=is_strict,
         source_statute=source_statute, findings_out=findings_out,
         observed_paths=observed_paths,
+        declared_editorial_projection_prefixes=(
+            declared_editorial_projection_prefixes
+        ),
+        declared_editorial_projection_rule_ids=(
+            declared_editorial_projection_rule_ids
+        ),
     )
     _gate_occupancy_transition_at_op(
         prev_state, rop=rop, is_strict=is_strict,
@@ -2735,6 +2793,8 @@ def _gate_mutation_boundary_at_op(
     source_statute: str,
     findings_out: list[Finding],
     observed_paths: TreePaths | None = None,
+    declared_editorial_projection_prefixes: tuple[TreePath, ...] = (),
+    declared_editorial_projection_rule_ids: tuple[str, ...] = (),
 ) -> None:
     """LS-01: per-op mutation-boundary REJECT gate over the typed LegalOperation."""
     # ``rop.op`` is the AmendmentOp wrapper; its ``.lo`` is the typed core
@@ -2795,6 +2855,9 @@ def _gate_mutation_boundary_at_op(
         declared_recovery_prefixes=(
             (part_rebind_prefix,) if part_rebind_prefix is not None else ()
         ),
+        declared_editorial_projection_prefixes=(
+            declared_editorial_projection_prefixes
+        ),
     )
     if verdict.within_boundary:
         return
@@ -2814,6 +2877,13 @@ def _gate_mutation_boundary_at_op(
     if part_rebind_prefix is not None:
         detail["recovery_rule_id"] = FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID
         detail["recovery_path"] = part_rebind_prefix
+    if declared_editorial_projection_prefixes:
+        detail["declared_editorial_projection_paths"] = list(
+            declared_editorial_projection_prefixes
+        )
+        detail["declared_editorial_projection_rule_ids"] = list(
+            declared_editorial_projection_rule_ids
+        )
     if is_strict:
         findings_out.append(
             Finding(
@@ -3395,12 +3465,101 @@ def _proves_exact_relabel_transition(
         or destination_parent_storage_path is None
     ):
         return False
-    expected_after = insert_sorted(
-        remove_at(before_ir, source_storage_path),
-        destination_parent_storage_path,
-        destination_after,
-    )
-    return expected_after == after_ir
+    if source_path[:-1] == destination_path[:-1]:
+        # A same-parent relabel is an identity migration.  The source family
+        # may be re-sorted around its legal siblings (2 -> 4 in a dense list),
+        # but context carriers such as OMISSION/heading/num nodes must remain
+        # at their native slots.  ``insert_sorted`` alone is too permissive: it
+        # can move an OMISSION while proving an otherwise exact relabel.
+        source_parent = _resolve_canonical_ir_path(before_ir, source_path[:-1])
+        destination_parent = _resolve_canonical_ir_path(
+            after_ir,
+            destination_path[:-1],
+        )
+        if source_parent is None or destination_parent is None:
+            return False
+        source_index = next(
+            (
+                index
+                for index, child in enumerate(source_parent.children)
+                if child is source_before
+            ),
+            None,
+        )
+        if source_index is None:
+            return False
+        relabel_label = destination_path[-1][1]
+        relabel_kind = source_path[-1][0]
+        if relabel_kind == "chapter":
+            relabelled = _relabel_chapter_ir(source_before, relabel_label)
+        elif relabel_kind == "section":
+            relabelled = _relabel_section_ir(source_before, relabel_label)
+        elif relabel_kind == "subsection":
+            relabelled = _relabel_subsection_ir(source_before, relabel_label)
+        elif relabel_kind in {"item", "paragraph"}:
+            relabelled = _relabel_paragraph_ir(source_before, relabel_label)
+        else:
+            relabelled = dc_replace(source_before, label=relabel_label)
+        if destination_after != relabelled:
+            return False
+        remaining_children = (
+            source_parent.children[:source_index]
+            + source_parent.children[source_index + 1 :]
+        )
+        context_kinds = frozenset(
+            {
+                IRNodeKind.NUM,
+                IRNodeKind.HEADING,
+                IRNodeKind.CROSS_HEADING,
+                IRNodeKind.OMISSION,
+                IRNodeKind.INTRO,
+            }
+        )
+        context_slots_before = tuple(
+            (index, child.kind, child.label)
+            for index, child in enumerate(source_parent.children)
+            if child.kind in context_kinds
+        )
+        context_slots_after = tuple(
+            (index, child.kind, child.label)
+            for index, child in enumerate(destination_parent.children)
+            if child.kind in context_kinds
+        )
+        if context_slots_before != context_slots_after:
+            return False
+        expected_after = None
+        for insertion_index in range(len(remaining_children) + 1):
+            candidate_children = (
+                remaining_children[:insertion_index]
+                + (destination_after,)
+                + remaining_children[insertion_index:]
+            )
+            if candidate_children == destination_parent.children:
+                expected_after = candidate_children
+                break
+        if expected_after is None:
+            return False
+        # ``expected_after`` is the exact landed child sequence; rebuilding the
+        # parent through the canonical storage path proves no sibling/container
+        # outside this relabel changed.
+        parent_storage_path = _qualify_canonical_receipt_storage_path(
+            before_ir,
+            source_path[:-1],
+        )
+        if parent_storage_path is None:
+            return False
+        expected_after_ir = replace_at(
+            before_ir,
+            parent_storage_path,
+            dc_replace(source_parent, children=expected_after),
+        )
+    else:
+        expected_after_ir = insert_sorted(
+            remove_at(before_ir, source_storage_path),
+            destination_parent_storage_path,
+            destination_after,
+        )
+    return expected_after_ir == after_ir
 
 
 def _proves_exact_full_tree_transition(
@@ -5636,6 +5795,12 @@ def _collect_op_write_receipt(
             normalized_bound_path is not None
             and qualified_bound_path != normalized_bound_path
         )
+        relabel_transition_proved = _proves_exact_relabel_transition(
+            prev_state.ir,
+            new_state.ir,
+            source_path=source_path,
+            destination_path=destination_path,
+        )
         if (
             qualified_bound_path != source_path
             or _normalize_receipt_path_for_comparison(
@@ -5649,12 +5814,7 @@ def _collect_op_write_receipt(
             or normalized_allowance_paths != (source_path, destination_path)
             or migration_allowances[0].rule_id
             != expected_migration_rule_id
-            or not _proves_exact_relabel_transition(
-                prev_state.ir,
-                new_state.ir,
-                source_path=source_path,
-                destination_path=destination_path,
-            )
+            or not relabel_transition_proved
         ):
             raise RuntimeError("FI_RELABEL_RECEIPT_TRANSITION_INVALID")
         receipt = dc_replace(

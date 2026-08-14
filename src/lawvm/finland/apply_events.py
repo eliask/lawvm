@@ -34,6 +34,15 @@ from lawvm.finland.execution_subject_adapter import (
 )
 
 
+# Exact source-owned heading payload carried through a subsection dispatch.  The
+# payload parser proves this projection before apply; the allowance exists only
+# so the shared per-op mutation-boundary gate can account for that typed sibling
+# path without widening every descendant operation to its enclosing section.
+FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID = (
+    "fi.apply.subsection_heading_payload_projection.v1"
+)
+
+
 def build_apply_mutation_invariant_reports(
     events: Iterable[ApplyMutationEvent],
     *,

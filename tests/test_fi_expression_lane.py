@@ -65,7 +65,7 @@ from lawvm.finland.source_normalize import (
 from lawvm.finland.source_normalization_kinds import (
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
-from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
     parse_finlex_part_cross_heading_text,
@@ -3594,6 +3594,109 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         assert "Hallinnollinen asema" not in text
     finally:
         store.close()
+
+
+def _real_sv_boundary_replay(
+    parent_id: str,
+    required_source_statutes: tuple[str, ...],
+) -> tuple[ReplayResult, list[object]]:
+    """Run one capped-production-shaped FI/SV replay for a boundary witness."""
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+        allow_missing_payload_source=True,
+    )
+    try:
+        for source_statute in required_source_statutes:
+            try:
+                lane.source_pair(store, source_statute)
+            except ExpressionLaneSourceMissing:
+                pytest.skip(
+                    "the local archive lacks the FI/SV expression pair for "
+                    f"{source_statute}"
+                )
+        events: list[object] = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id=parent_id,
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(mutation_events_out=events),
+        )
+        return result, events
+    finally:
+        store.close()
+
+
+@pytest.mark.slow
+def test_real_1960_170_sv_lane_preserves_same_parent_relabel_boundary() -> None:
+    """The 1970/89 §4a relabel keeps an omission carrier in place."""
+    result, events = _real_sv_boundary_replay("1960/170", ("1970/89",))
+
+    boundary_findings = [
+        finding
+        for finding in result.findings
+        if finding.source_statute == "1970/89"
+        and finding.detail.get("op_id") == "op_1"
+        and finding.kind
+        in {
+            "APPLY.REPLAY_UNDECLARED_TREE_TOUCH",
+            "APPLY.REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
+        }
+    ]
+    assert boundary_findings == []
+    assert any(
+        getattr(event, "source_statute", None) == "1970/89"
+        and getattr(event, "op_id", None) == "op_1"
+        and getattr(event, "outcome", None) == "applied"
+        for event in events
+    )
+
+
+@pytest.mark.slow
+def test_real_2008_521_sv_lane_accounts_scoped_section_move_source() -> None:
+    """The 2015/303 chapter move declares its live part/chapter source host."""
+    result, events = _real_sv_boundary_replay("2008/521", ("2015/303",))
+
+    boundary_findings = [
+        finding
+        for finding in result.findings
+        if finding.source_statute == "2015/303"
+        and finding.detail.get("op_id")
+        in {"uncovered_replace_26", "uncovered_replace_27"}
+        and finding.kind
+        in {
+            "APPLY.REPLAY_UNDECLARED_TREE_TOUCH",
+            "APPLY.REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
+        }
+    ]
+    assert boundary_findings == []
+    expected_source_host = (
+        ("hcontainer", ""),
+        ("part", "deliv"),
+        ("chapter", "25"),
+    )
+    for op_id in ("uncovered_replace_26", "uncovered_replace_27"):
+        matching_events = [
+            event
+            for event in events
+            if getattr(event, "source_statute", None) == "2015/303"
+            and getattr(event, "op_id", None) == op_id
+        ]
+        assert matching_events
+        assert any(
+            expected_source_host in allowance.paths
+            for event in matching_events
+            for allowance in getattr(event, "declared_allowances", ())
+        )
 
 
 def test_real_1993_1501_sv_lane_preserves_fi_reinstatement_and_missing_base_scope() -> None:

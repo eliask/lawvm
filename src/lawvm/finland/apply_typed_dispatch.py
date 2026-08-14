@@ -69,6 +69,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
     DeclaredMutationAllowance,
+    FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
     RenumberedTreePaths,
     TreePath,
     TreePaths,
@@ -374,20 +375,31 @@ def _whole_section_move_rebind_paths(
         return ()
     if normalized_label_key(payload_label) != normalized_label_key(target_norm):
         return ()
-    matches = section_paths_for_label(state.provision_index, target_norm)
-    existing_path = unique_root_or_only_section_path(matches)
+    # The provision index is a performance aid, not semantic authority.  A
+    # persistent replay state can retain an index entry for a section that a
+    # prior migration already removed (the 2008/521 witness leaves a stale
+    # root-level ``section:26`` alias).  Rebind only paths that resolve in the
+    # live IR; otherwise a stale alias can select the wrong move source and the
+    # mutation event will under-declare the actual source container touch.
+    matches = tuple(
+        path
+        for path in section_paths_for_label(state.provision_index, target_norm)
+        if _tops.resolve(state.ir, path) is not None
+    )
+    target_part = str(rop.resolved_target_scope_part_label or "").strip() or None
+    # An explicit part scope outranks the convenience preference for a
+    # root-level duplicate.  A malformed/replayed body can expose both a
+    # direct ``section:26`` and the actual source ``part:deliv/chapter:25``;
+    # the target's part/chapter scope identifies the latter as the node being
+    # vacated.  Only fall back to the root/unique rule when that scoped proof
+    # is unavailable.
+    existing_path = unique_same_part_different_chapter_section_path(
+        matches,
+        target_part=target_part,
+        target_chapter=target_chapter,
+    )
     if existing_path is None:
-        # Same-labeled sections in several parts make the unscoped lookup
-        # ambiguous, but the op's part scope can still single out the move
-        # source: the only same-labeled section in the target part that sits
-        # under a different chapter is the node this write vacates. Mirrors
-        # the part-scoped disambiguation in
-        # _find_scoped_section_insert_parent_path.
-        existing_path = unique_same_part_different_chapter_section_path(
-            matches,
-            target_part=str(rop.resolved_target_scope_part_label or "").strip() or None,
-            target_chapter=target_chapter,
-        )
+        existing_path = unique_root_or_only_section_path(matches)
     if existing_path is None:
         return ()
     existing_chapter = next((label for kind, label in existing_path if kind == "chapter"), None)
@@ -431,15 +443,26 @@ def _whole_section_move_rebind_allowances(
         rule_id = "section_move_insert_destination_rebind"
     if not rule_id:
         return ()
+    # Removing a nested source section is observed at its source container
+    # when the immutable tree diff conservatively reports the child-list
+    # change at that host.  Carry both exact source section and non-empty host
+    # paths; root-level moves deliberately omit the empty body path because it
+    # would authorize unrelated state.
+    source_host_paths = tuple(
+        path[:-1]
+        for path in rebind_paths
+        if len(path) > 1
+    )
+    declared_paths = tuple(dict.fromkeys((*rebind_paths, *source_host_paths)))
     return (
         DeclaredMutationAllowance(
             kind="recovery_path",
-            paths=rebind_paths,
+            paths=declared_paths,
             rule_id=rule_id,
         ),
         DeclaredMutationAllowance(
             kind="migration_path",
-            paths=rebind_paths,
+            paths=declared_paths,
             rule_id=rule_id,
         ),
     )
@@ -1594,6 +1617,23 @@ def _apply_intent_section_level(
         )
         created_paths = created_paths + heading_created
         replaced_paths = replaced_paths + heading_replaced
+        heading_projection_paths = heading_created + heading_replaced
+        heading_projection_allowances = (
+            (
+                DeclaredMutationAllowance(
+                    kind="editorial_projection",
+                    paths=heading_projection_paths,
+                    rule_id=FI_SUBSECTION_HEADING_PAYLOAD_PROJECTION_RULE_ID,
+                    note=(
+                        "section heading is source-owned by the typed payload "
+                        "carried through subsection dispatch"
+                    ),
+                ),
+            )
+            if heading_projection_paths
+            else ()
+        )
+        declared_allowances = heading_projection_allowances
         # The nominal subsection:N/item:M suffix can disagree with the live
         # subsection index the elaboration rails landed on; declare the landed
         # section-subtree touches so the declaration reflects reality, not the
@@ -1616,16 +1656,29 @@ def _apply_intent_section_level(
                 sec_path,
             )
             if path not in already_declared
+            # Rebuilding an immutable subsection to update one descendant
+            # changes the subsection node's identity in the structural diff,
+            # but does not authorize a host-level mutation.  The target and
+            # its immediate parent already explain that container-ancestor
+            # touch; retain only genuine sibling/descendant drift here.
+            and not any(
+                path_is_strict_prefix(path, effect_root)
+                for effect_root in (resolved_target_path, parent_path)
+                if effect_root
+            )
             and not _path_is_alias_equivalent_effect_root(
                 path,
                 alias_effect_roots,
             )
         )
-        declared_allowances = _subsection_dispatch_landed_recovery_allowances(
-            new_pathologies=new_pathologies,
-            landed_paths=landed_paths,
-            resolved_target_path=resolved_target_path,
-            parent_path=parent_path,
+        declared_allowances = (
+            *heading_projection_allowances,
+            *_subsection_dispatch_landed_recovery_allowances(
+                new_pathologies=new_pathologies,
+                landed_paths=landed_paths,
+                resolved_target_path=resolved_target_path,
+                parent_path=parent_path,
+            ),
         )
         replaced_paths = replaced_paths + landed_paths
         suffix_renumbered_paths = _proved_item_insert_suffix_renumber_paths(
@@ -1703,6 +1756,7 @@ def _apply_intent_section_level(
                 for path in migration
             )
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="migration_path",
                     paths=migration_paths,
@@ -1730,6 +1784,7 @@ def _apply_intent_section_level(
                 for path in migration
             )
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="migration_path",
                     paths=migration_paths,
@@ -1794,6 +1849,7 @@ def _apply_intent_section_level(
             resolved_target_path = numeric_replace_insert_target
             parent_path = resolved_target_path[:-1]
             declared_allowances = (
+                *heading_projection_allowances,
                 DeclaredMutationAllowance(
                     kind="recovery_path",
                     paths=(resolved_target_path,),
