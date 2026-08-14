@@ -25,17 +25,17 @@
     "replay_bug",
     "unknown"
   ],
-  "total_residuals": 97,
+  "total_residuals": 78,
   "residuals": {
     "1966/258": {
-      "oracle_editorial_pathology": 12,
-      "temporal_mismatch": 12
+      "oracle_editorial_pathology": 11,
+      "temporal_mismatch": 11
     },
     "1969/10": {
       "oracle_editorial_pathology": 8
     },
     "1978/734": {
-      "temporal_mismatch": 44
+      "temporal_mismatch": 28
     },
     "1987/380": {
       "oracle_editorial_pathology": 4,
@@ -50,7 +50,7 @@
       "temporal_mismatch": 7
     },
     "2002/1248": {
-      "temporal_mismatch": 5
+      "temporal_mismatch": 4
     },
     "2011/1287": {}
   }
