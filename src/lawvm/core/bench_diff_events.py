@@ -52,6 +52,7 @@ class BenchSemanticDiffEventRow:
     oracle_diagnosis: str
     comparison_disposition: str
     attribution_causes: tuple[str, ...] = ()
+    attribution_witness_refs: tuple[str, ...] = ()
     candidate_rule_ids: tuple[str, ...] = ()
     candidate_witness_refs: tuple[str, ...] = ()
     source_pathology_codes: tuple[str, ...] = ()
@@ -83,7 +84,11 @@ class BenchSemanticDiffEventRow:
             raise ValueError("raw_edit_mass must be non-negative or None")
         if self.cnf_edit_mass is not None and self.cnf_edit_mass < 0:
             raise ValueError("cnf_edit_mass must be non-negative or None")
-        for field_name in ("candidate_rule_ids", "candidate_witness_refs"):
+        for field_name in (
+            "attribution_witness_refs",
+            "candidate_rule_ids",
+            "candidate_witness_refs",
+        ):
             value = getattr(self, field_name)
             if type(value) is not tuple or any(
                 type(item) is not str or not item.strip() for item in value
@@ -125,6 +130,8 @@ class BenchSemanticDiffEventRow:
         payload.update({key: value for key, value in optional_text.items() if value})
         if self.attribution_causes:
             payload["attribution_causes"] = list(self.attribution_causes)
+        if self.attribution_witness_refs:
+            payload["attribution_witness_refs"] = list(self.attribution_witness_refs)
         if self.candidate_rule_ids:
             payload["candidate_rule_ids"] = list(self.candidate_rule_ids)
         if self.candidate_witness_refs:

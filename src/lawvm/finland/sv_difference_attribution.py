@@ -56,6 +56,11 @@ SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID = (
 # comparison-only temporal witness: it explains why the Swedish manifestation
 # already shows a repeal/editorial wording that PIT replay must still retain.
 SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID = "fi.sv.effect_after_oracle_cutoff.v1"
+# The comparison seam can prove that one missing-unit event on each side has
+# exactly the same normalized wording and is therefore a displaced structural
+# unit.  This is evidence only: it never authorizes replay or neutralizes a
+# mixed section's score.
+SV_SEGMENTATION_DISPLACEMENT_RULE_ID = "fi.sv.segmentation_displacement.v1"
 
 
 class SvDifferenceCause(StrEnum):
@@ -91,6 +96,62 @@ class SvDifferenceCause(StrEnum):
     SV_CTSF_UNSUPPORTED = "SV_CTSF_UNSUPPORTED"
     SV_ORACLE_SUSPECT = "SV_ORACLE_SUSPECT"
     UNCLASSIFIED = "UNCLASSIFIED"
+
+
+@dataclass(frozen=True, slots=True)
+class SvSegmentationDisplacementWitness:
+    """Exact comparison witness for one paired displaced unit.
+
+    ``event_id`` and ``counterpart_event_id`` come from the semantic event
+    producer, while ``normalized_text`` is the comparison-only normalized
+    wording used for the exact multiset match.  The carrier is deliberately
+    non-authorizing; it explains an observed residual and cannot mutate legal
+    state or forgive an unrelated event in the same section.
+    """
+
+    event_id: str
+    counterpart_event_id: str
+    normalized_text: str
+    event_kind: str
+    counterpart_kind: str
+    rule_id: str = SV_SEGMENTATION_DISPLACEMENT_RULE_ID
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "event_id",
+            "counterpart_event_id",
+            "normalized_text",
+            "event_kind",
+            "counterpart_kind",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if self.rule_id != SV_SEGMENTATION_DISPLACEMENT_RULE_ID:
+            raise ValueError("unsupported Swedish displacement witness rule id")
+        if type(self.replay_authorized) is not bool:
+            raise TypeError("replay_authorized must be bool")
+        if self.replay_authorized:
+            raise ValueError("segmentation displacement witnesses are never replay-authorized")
+        if self.event_kind not in {"unit_missing_left", "unit_missing_right"}:
+            raise ValueError("displacement witness event kind must be a missing-unit event")
+        if self.counterpart_kind not in {"unit_missing_left", "unit_missing_right"}:
+            raise ValueError("displacement witness counterpart kind must be a missing-unit event")
+        if self.event_kind == self.counterpart_kind:
+            raise ValueError("displacement witness must join opposite missing-unit events")
+
+    def to_dict(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "event_id": self.event_id,
+            "counterpart_event_id": self.counterpart_event_id,
+            "normalized_text": self.normalized_text,
+            "event_kind": self.event_kind,
+            "counterpart_kind": self.counterpart_kind,
+            "replay_authorized": self.replay_authorized,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +415,7 @@ class SvDifferenceEvidence:
     base_source_oracle_duplicate_candidate: (
         SvBaseSourceOracleDuplicateCandidate | None
     ) = None
+    segmentation_displacement_witness: SvSegmentationDisplacementWitness | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -420,6 +482,13 @@ class SvDifferenceEvidence:
                 "base_source_oracle_duplicate_candidate must be "
                 "SvBaseSourceOracleDuplicateCandidate or None"
             )
+        if self.segmentation_displacement_witness is not None and type(
+            self.segmentation_displacement_witness
+        ) is not SvSegmentationDisplacementWitness:
+            raise TypeError(
+                "segmentation_displacement_witness must be "
+                "SvSegmentationDisplacementWitness or None"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,6 +519,7 @@ class SvDifferenceAttribution:
     base_source_oracle_duplicate_candidate: (
         SvBaseSourceOracleDuplicateCandidate | None
     ) = None
+    segmentation_displacement_witness: SvSegmentationDisplacementWitness | None = None
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -507,6 +577,13 @@ class SvDifferenceAttribution:
                 "base_source_oracle_duplicate_candidate must be "
                 "SvBaseSourceOracleDuplicateCandidate or None"
             )
+        if self.segmentation_displacement_witness is not None and type(
+            self.segmentation_displacement_witness
+        ) is not SvSegmentationDisplacementWitness:
+            raise TypeError(
+                "segmentation_displacement_witness must be "
+                "SvSegmentationDisplacementWitness or None"
+            )
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
         ):
@@ -561,6 +638,11 @@ class SvDifferenceAttribution:
             "base_source_oracle_duplicate_candidate": (
                 self.base_source_oracle_duplicate_candidate.to_dict()
                 if self.base_source_oracle_duplicate_candidate is not None
+                else None
+            ),
+            "segmentation_displacement_witness": (
+                self.segmentation_displacement_witness.to_dict()
+                if self.segmentation_displacement_witness is not None
                 else None
             ),
             "source_pathology_codes": list(self.source_pathology_codes),
@@ -893,6 +975,16 @@ def _classify_event(
         for code in evidence.source_pathology_codes
     ):
         return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+    if (
+        evidence.segmentation_displacement_witness is not None
+        and event.kind.strip().lower()
+        in {"unit_missing_left", "unit_missing_right"}
+    ):
+        # The comparison seam has already joined this exact event to its
+        # opposite-side counterpart by producer identity and exact normalized
+        # wording.  This explains the event's structural residual without
+        # forgiving any unmatched event or changing replay state.
+        return SvDifferenceCause.SV_SEGMENTATION_ONLY
     if evidence.ctsf_residuals:
         return SvDifferenceCause.SV_CTSF_UNSUPPORTED
     if evidence.ctsf_equal is True:
@@ -1159,6 +1251,9 @@ def attribute_sv_difference_events(
                     if base_source_duplicate_candidates
                     else None
                 ),
+                segmentation_displacement_witness=(
+                    evidence.segmentation_displacement_witness
+                ),
             )
         )
     return tuple(rows)
@@ -1178,5 +1273,6 @@ __all__ = [
     "SvOracleSuspectCandidate",
     "SvBaseSourceOracleCandidate",
     "SvBaseSourceOracleDuplicateCandidate",
+    "SvSegmentationDisplacementWitness",
     "attribute_sv_difference_events",
 ]

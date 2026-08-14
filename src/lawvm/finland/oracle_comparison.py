@@ -1298,6 +1298,12 @@ def segmentation_displacement_pairs(events: list[dict[str, Any]]) -> list[dict[s
                 "right_text": right.get("right_text") or "",
                 "left_unit_kind": left.get("unit_kind") or "",
                 "right_unit_kind": right.get("unit_kind") or "",
+                # Semantic event identities are comparison evidence, not legal
+                # identity.  They let the attribution seam carry the exact
+                # pair witness to the correct event without matching by list
+                # ordinal or by text a second time.
+                "left_event_id": str(left.get("event_id") or ""),
+                "right_event_id": str(right.get("event_id") or ""),
             }
         )
     return pairs

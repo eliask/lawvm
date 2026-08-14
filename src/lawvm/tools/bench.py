@@ -1725,6 +1725,7 @@ def _bench_semantic_event_row(
     event: Mapping[str, object],
     comparison_disposition: str,
     attribution: tuple[tuple[str, ...], int | None, int | None] = ((), None, None),
+    attribution_witness_refs: tuple[str, ...] = (),
     candidate_rule_ids: tuple[str, ...] = (),
     candidate_witness_refs: tuple[str, ...] = (),
     source_pathology_codes: tuple[str, ...] = (),
@@ -1768,6 +1769,7 @@ def _bench_semantic_event_row(
         oracle_diagnosis=str(event.get("oracle_diagnosis") or ""),
         comparison_disposition=comparison_disposition,
         attribution_causes=tuple(causes),
+        attribution_witness_refs=attribution_witness_refs,
         candidate_rule_ids=candidate_rule_ids,
         candidate_witness_refs=candidate_witness_refs,
         source_pathology_codes=source_pathology_codes,
@@ -2511,6 +2513,7 @@ def _semantic_section_score(
     )
     from lawvm.finland.sv_difference_attribution import (
         SvDifferenceEvidence,
+        SvSegmentationDisplacementWitness,
         attribute_sv_difference_events,
     )
     from lawvm.replay_adjudication import OracleCommensurabilityStatus
@@ -2714,6 +2717,7 @@ def _semantic_section_score(
         non_editorial_count += 1
         event_attributions: dict[int, tuple[tuple[str, ...], int | None, int | None]] = {}
         event_candidate_rule_ids: dict[int, tuple[str, ...]] = {}
+        event_attribution_witness_refs: dict[int, tuple[str, ...]] = {}
         event_candidate_witness_refs: dict[int, tuple[str, ...]] = {}
         event_terminal_evidence: dict[int, dict[str, str]] = {}
         event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
@@ -2729,6 +2733,37 @@ def _semantic_section_score(
                 # not a legal-state mutation and must never authorize replay.
                 sd["exact_text_relayout"] = True
         if lang == "sv" and events:
+            # Preserve an exact one-to-one displacement proof when attribution
+            # is computed per event.  A pair without both producer identities
+            # is not promoted across this seam; legacy projection rows remain
+            # conservatively unclassified.
+            segmentation_witnesses_by_event_id: dict[
+                str, SvSegmentationDisplacementWitness
+            ] = {}
+            for pair in segmentation_displacement_pairs(events):
+                left_event_id = pair.get("left_event_id", "").strip()
+                right_event_id = pair.get("right_event_id", "").strip()
+                normalized = pair.get("normalized", "").strip()
+                if not left_event_id or not right_event_id or not normalized:
+                    continue
+                segmentation_witnesses_by_event_id[left_event_id] = (
+                    SvSegmentationDisplacementWitness(
+                        event_id=left_event_id,
+                        counterpart_event_id=right_event_id,
+                        normalized_text=normalized,
+                        event_kind="unit_missing_right",
+                        counterpart_kind="unit_missing_left",
+                    )
+                )
+                segmentation_witnesses_by_event_id[right_event_id] = (
+                    SvSegmentationDisplacementWitness(
+                        event_id=right_event_id,
+                        counterpart_event_id=left_event_id,
+                        normalized_text=normalized,
+                        event_kind="unit_missing_left",
+                        counterpart_kind="unit_missing_right",
+                    )
+                )
             source_adjudication = getattr(master, "source_adjudication", None)
             if source_adjudication is None:
                 source_adjudication = getattr(
@@ -2800,6 +2835,12 @@ def _semantic_section_score(
                         source_sections=source_sections,
                     )
                 )
+                event_id = str(event.get("event_id") or "").strip()
+                segmentation_displacement_witness = (
+                    segmentation_witnesses_by_event_id.get(event_id)
+                    if event_id
+                    else None
+                )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
                         work_id=sid,
@@ -2830,6 +2871,9 @@ def _semantic_section_score(
                         base_source_oracle_duplicate_candidate=(
                             base_source_oracle_duplicate_candidate
                         ),
+                        segmentation_displacement_witness=(
+                            segmentation_displacement_witness
+                        ),
                         **terminal_evidence,
                     ),
                     events=(event,),
@@ -2842,6 +2886,20 @@ def _semantic_section_score(
                             rule_id
                             for row in attribution_rows
                             for rule_id in row.candidate_rule_ids
+                        }
+                    )
+                )
+                event_attribution_witness_refs[id(event)] = tuple(
+                    sorted(
+                        {
+                            f"{witness.rule_id}:{witness.event_id}->"
+                            f"{witness.counterpart_event_id}"
+                            for row in attribution_rows
+                            for witness in (
+                                (row.segmentation_displacement_witness,)
+                                if row.segmentation_displacement_witness is not None
+                                else ()
+                            )
                         }
                     )
                 )
@@ -2954,6 +3012,9 @@ def _semantic_section_score(
                             event=event,
                             comparison_disposition=comparison_disposition,
                             attribution=event_attributions.get(id(event), ((), None, None)),
+                            attribution_witness_refs=event_attribution_witness_refs.get(
+                                id(event), ()
+                            ),
                             candidate_rule_ids=event_candidate_rule_ids.get(id(event), ()),
                             candidate_witness_refs=event_candidate_witness_refs.get(
                                 id(event), ()

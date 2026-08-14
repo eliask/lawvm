@@ -1989,6 +1989,9 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
         right_badge="1 kohta",
         oracle_diagnosis="",
         comparison_disposition="penalized",
+        attribution_witness_refs=(
+            "fi.sv.segmentation_displacement.v1:event-left->event-right",
+        ),
     )
 
     path, row_count = bench._save_bench_semantic_events_sidecar(
@@ -2001,6 +2004,9 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["schema"] == "lawvm.semantic_bench_event.v2"
     assert payload["event_id"] == "e" * 64
+    assert payload["attribution_witness_refs"] == [
+        "fi.sv.segmentation_displacement.v1:event-left->event-right"
+    ]
     assert payload["semantic_path"][-1] == "item"
     assert "__ord_1" not in path.read_text(encoding="utf-8")
 

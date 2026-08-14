@@ -15,6 +15,7 @@ from lawvm.finland.sv_difference_attribution import (
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
+    SvSegmentationDisplacementWitness,
     attribute_sv_difference_events,
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
@@ -208,6 +209,51 @@ def test_attribution_types_tombstone_and_segmentation_residuals() -> None:
     assert rows[1].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
     assert rows[1].raw_edit_mass == 0
     assert rows[1].cnf_edit_mass == 0
+
+
+def test_exact_displacement_witness_classifies_one_event_without_authority() -> None:
+    """An exact paired comparison witness owns only that event's cause."""
+
+    witness = SvSegmentationDisplacementWitness(
+        event_id="event-left",
+        counterpart_event_id="event-right",
+        normalized_text="same displaced wording",
+        event_kind="unit_missing_right",
+        counterpart_kind="unit_missing_left",
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="section:12",
+            # A section-wide CTSF residual must not hide an exact paired
+            # displacement witness for this individual structural event.
+            ctsf_residuals=(
+                CTSFResidual(
+                    kind="CNF_UNSUPPORTED_TABLE",
+                    address="section:12",
+                    witness="hash/'table'",
+                ),
+            ),
+            segmentation_displacement_witness=witness,
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:12", "item:1"],
+                "left_text": "same displaced wording",
+                "event_id": "event-left",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
+    assert rows[0].segmentation_displacement_witness == witness
+    serialized = cast(dict[str, object], rows[0].to_dict())
+    serialized_witness = cast(
+        dict[str, object], serialized["segmentation_displacement_witness"]
+    )
+    assert serialized_witness["replay_authorized"] is False
+    assert serialized_witness["rule_id"] == "fi.sv.segmentation_displacement.v1"
 
 
 def test_attribution_commensurability_precedes_local_replay_guess() -> None:
