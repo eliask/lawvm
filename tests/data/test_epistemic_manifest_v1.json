@@ -19837,6 +19837,206 @@
       "proposition": "the whole-section mutation account is deterministic and auditable",
       "independence": "deterministic evidence loading does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_within_boundary_emits_no_finding",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a production-shaped within-boundary mutation remains finding-free",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "authorized target-footprint changes do not create spurious boundary findings",
+      "independence": "apply-seam behavior evidence does not authorize replay outside the tested operation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_out_of_boundary_quirks_emits_non_blocking_observation",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "an out-of-boundary quirk is projected as a non-blocking observation under the audit policy",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "known compatibility quirks remain visible without silently becoming authorization",
+      "independence": "finding disposition evidence does not authorize replay or mutation widening",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_mutation_boundary_detail_is_typed_before_finding_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "mutation-boundary detail crosses the typed carrier before finding projection",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection cannot derive boundary semantics from an untyped detail mapping",
+      "independence": "typed finding evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_mutation_boundary_detail_rejects_arbitrary_extra_values",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "mutation-boundary detail rejects arbitrary extra values at the typed seam",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "unknown detail fields cannot smuggle unowned mutation authority",
+      "independence": "strict carrier validation evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_out_of_boundary_strict_emits_blocking_violation",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "strict mode turns an out-of-boundary mutation into a blocking typed violation",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict replay rejects unexplained changed paths rather than guessing a repair",
+      "independence": "strict-path evidence does not authorize replay beyond the declared boundary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_supplied_observed_paths_match_internal_diff_verdict",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "supplied observed paths are checked against the internal IR diff verdict",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "observed-path claims cannot override the core mutation accounting result",
+      "independence": "cross-check evidence does not authorize replay or path widening",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_duplicate_sibling_identity_diff_bottoms_out_at_parent",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "ambiguous duplicate-sibling identity diffs conservatively bottom out at the parent",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "identity ambiguity preserves uncertainty instead of deleting or selecting a sibling",
+      "independence": "conservative diff evidence does not authorize replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_audit_enabled_gate_is_observation_by_default",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the audit-enabled boundary gate defaults to observation rather than blocking authority",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "an audit toggle cannot silently grant execution authority",
+      "independence": "default-disposition evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_core_mutation_boundary_audit.py::test_strip_root_prefix_aligns_wrapped_diff",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "wrapped-tree root prefixes are normalized before boundary comparison",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "representation wrappers cannot create false mutation escapes or erase real ones",
+      "independence": "path-normalization evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_projector_drains_seam_observation_for_out_of_boundary_diff",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the projection seam drains an out-of-boundary observation from the real apply path",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "seam observations remain conserved through projection without granting replay authority",
+      "independence": "production-shaped probe evidence does not authorize mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_drain_within_boundary_emits_nothing",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "draining a within-boundary seam observation emits no false finding",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "clean target-footprint operations remain clean through the probe seam",
+      "independence": "negative production-path evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_drain_disabled_by_default_emits_nothing",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the mutation-boundary drain is disabled by default and emits no observation",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic instrumentation cannot become an implicit replay authority",
+      "independence": "default-off behavior evidence does not authorize mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_drain_none_sink_is_noop",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a missing observation sink is a typed no-op rather than a hidden fallback",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "optional diagnostics do not reroute or invent legal-state mutation",
+      "independence": "no-sink evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_probe_disabled_by_default",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the per-operation mutation probe remains disabled unless explicitly enabled",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "probe configuration cannot silently alter replay behavior",
+      "independence": "configuration evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_wired_into_apply_no_ops",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the probe wiring is exercised through the apply no-ops production seam",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "guard liveness is established on the real apply path, not only in a helper unit",
+      "independence": "production wiring evidence does not authorize replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_apply_no_ops_default_off_emits_no_probe_finding",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "default-off apply no-ops emit no probe finding",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "instrumentation remains non-authoritative when not requested",
+      "independence": "negative production-path evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_apply_no_ops_gate_on_clean_op_no_escape",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "an enabled probe on a clean operation reports no boundary escape",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "probe enablement preserves the mutation boundary invariant",
+      "independence": "clean operation evidence does not authorize replay beyond its target",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_apply_no_ops_replace_recovered_by_insert_declares_recovery_no_escape",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "replace-to-insert recovery is accounted as a declared recovery without an unowned path escape",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "action-family recovery remains witnessed rather than silently converted",
+      "independence": "recovery accounting evidence does not authorize replay on unrelated paths",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_drain_true_escape_still_fires_despite_recovery_declaration",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a true out-of-boundary escape remains visible even when a recovery declaration exists",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "recovery declarations cannot smuggle unrelated mutation paths",
+      "independence": "strict probe evidence does not authorize replay or path widening",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_no_mutation_boundary_per_op_probe.py::test_drained_adjudication_byte_identical_to_seam_observation",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "drained adjudication output is byte-identical to the seam observation",
+      "source_or_reviewer": "Python-audit mutation-probe review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection drains preserve exact evidence without reinterpreting the mutation boundary",
+      "independence": "byte-parity evidence does not authorize replay or oracle rewriting",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
