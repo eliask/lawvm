@@ -28353,6 +28353,358 @@
       "proposition": "an independent XML/PDF body difference remains a typed payload mismatch while op structure stays matched",
       "independence": "production differential counts, target, and exact-equivalence flag are asserted directly without rewriting replay state",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_flatten_renders_canonical_target_refs",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic clause fixture checks production flattening renders canonical target references for replace and insert operations",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed clause operations retain the exact section target references and action families emitted by the parser",
+      "independence": "the flattened operation render set is asserted directly without using oracle text as identity or authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_extract_operative_johtolause_from_noisy_page",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic noisy-gazette fixture checks operative-clause extraction stops at the typed Finnish enacting formula",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "operative clause extraction preserves the bounded formula from surrounding publication noise",
+      "independence": "start/end formula witnesses are asserted directly before lowering and cannot authorize unrelated page text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_extract_handles_past_participle_ministry_form",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic ministry-decision fixture checks the past-participle operative-clause variant is recognized",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "the recognized ministry drafting form yields a bounded operative clause rather than an untyped surface match",
+      "independence": "the parsed clause witness is asserted directly without applying any replay operation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_extract_raises_when_no_operative_clause",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic annex-only fixture checks absence of an operative clause fails through the typed extraction boundary",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "an annex/table page without an operative clause is rejected as an explicit extraction residual",
+      "independence": "the typed exception is asserted directly instead of silently returning an empty operation set",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_diff_all_matched",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic equal-operation fixture checks the diff emits one matched divergence per aligned operation",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "identical typed operation sequences produce matched rows with equal rendered operations",
+      "independence": "typed divergence kinds and operation renders are compared directly without oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_diff_op_missing_extra_and_kind_mismatch",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic operation-difference fixture checks missing, extra, and action-family mismatch rows are all conserved",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation comparison preserves each divergence kind and target instead of letting ordering or counts hide a defect",
+      "independence": "the typed divergence map and absent-side values are asserted directly",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_op_divergence_is_frozen",
+      "phase": "normalization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "hermetic carrier fixture pins OpDivergence immutability at the comparison waist",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "a comparison divergence cannot be mutated in place after emission",
+      "independence": "frozen dataclass behavior is asserted directly without treating mutability as semantic authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_pdf_path_equivalent_to_xml_path_all_matched",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_differential",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic XML/PDF witness fixture drives both amendment-IR lanes through the production parser and diff",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "equivalent XML and PDF clause witnesses produce all-matched operations and exact equivalence",
+      "independence": "the two witness lanes are compared through shared typed operations without official consolidated-text authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_pdf_dropping_a_section_shows_pdf_missing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_differential"
+      ],
+      "basis": "hermetic PDF reconstruction fixture checks a dropped section becomes an explicit op_missing_in_pdf divergence",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing PDF operation is retained as a target-specific typed divergence rather than silently filled",
+      "independence": "the XML/PDF operation sets and missing target are asserted directly without replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_pdf_annex_prose_with_operative_verb_is_flagged_not_forced",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic annex prose fixture checks an operative-looking verb without a structural target is rejected as unparsed",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface operative wording alone cannot authorize a hollow operation from annex prose",
+      "independence": "the typed extraction exception is asserted directly and no fallback op is admitted",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_annex_disjoint_targets_gate_flags_stray_op_annex",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic disjoint-target fixture checks a smaller stray annex operation set is typed as annex-only",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint targets with fewer operations are classified as annex pathology rather than admitted to replay",
+      "independence": "the typed boolean gate is asserted directly from target sets and counts",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_annex_gate_does_not_hide_equal_size_misread",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic equal-size wrong-target fixture checks a genuine misread is not hidden behind the annex gate",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "equal operation counts with disjoint targets remain comparable divergence rather than benign annex",
+      "independence": "the gate result is asserted directly without using count equality as semantic authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_annex_gate_passes_when_targets_overlap",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic overlapping-target fixture checks any shared structural target keeps the comparison lane active",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "target overlap prevents an annex-only classification even when operation counts differ",
+      "independence": "the typed gate result is asserted directly from canonical target references",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_appendix_only_amendment_is_deferred",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic appendix-only fixture checks unsupported appendix operations are deferred as a typed stratum",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "appendix-only amendments are deferred rather than forced into section-operation comparison",
+      "independence": "the typed deferral predicate is asserted directly without dropping the source case",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_mixed_section_and_appendix_amendment_still_compares",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic mixed-target fixture checks a section operation keeps comparison active despite an appendix operation",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed section/appendix input is not incorrectly classified as appendix-only, including the empty-operation negative",
+      "independence": "predicate outcomes are asserted directly from typed target references",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_no_johtolause_empty_is_read_defect_not_annex",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic near-empty reading fixture checks an empty source layer becomes a typed read defect",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "near-empty reading text is not absolved as benign annex and carries a concrete read-empty status",
+      "independence": "status and diagnostic detail are asserted directly at the classification seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_no_johtolause_garbled_layer_is_vision_escalation_not_annex",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic corrupt-font fixture checks control-code-heavy text becomes a typed garble escalation",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "garbled source text is routed to vision/read escalation rather than a benign annex or empty fallback",
+      "independence": "typed status and diagnostic detail are asserted directly without replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_no_johtolause_sami_is_language_mismatch",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic Northern Sámi manifestation fixture checks language mismatch is typed separately from annex pathology",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "a language-variant pairing artifact becomes an explicit language-mismatch status",
+      "independence": "the classifier status is asserted directly without routing the surface through Finnish replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_no_johtolause_full_signature_is_suspect_defect",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic full-signature-but-unclosed fixture checks a likely segmentation defect remains suspect",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "a recognizable enacting signature that fails closure is not downgraded to benign annex",
+      "independence": "typed status and suspect detail are asserted directly from the classifier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_bare_verb_table_prose_is_benign_annex",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic fee-table prose fixture checks a bare operative verb without citation is benign annex material",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "table prose without a structural enacting signature is classified as benign annex rather than suspect replay input",
+      "independence": "typed status is asserted directly and does not authorize an operation from surface wording",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_classify_no_johtolause_annex_heading_is_benign_annex",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic explicit-annex-heading fixture checks a genuine annex is typed benign even with operative-looking prose",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicit appendix/table heading routes the page to benign annex status without replay admission",
+      "independence": "typed classification is asserted directly from the surface/pathology seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_compare_statute_returns_typed_status_never_raises",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic missing-farchive fixture drives compare_statute through its production boundary and checks typed error status",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "source acquisition failure is surfaced as a CompareResult status rather than an uncaught exception or empty success",
+      "independence": "typed result carrier and allowed statuses are asserted directly without legal-state mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_result_to_json_shape",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic compare-result fixture pins the serialized divergence and exact-equivalence wire shape",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "CompareResult JSON retains schema keys, counts, divergence rows, and exact-equivalence status",
+      "independence": "wire fields are checked as a projection of the typed result and cannot grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_parse_statute_locator_forms",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic locator fixtures pin accepted statute and Finlex URI forms and language routing",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "supported locator forms resolve to the same typed StatuteLocator identity and explicit language",
+      "independence": "typed locator equality is asserted directly without deriving identity from rendered oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_statute_locator_derived_locators",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic locator fixture pins canonical XML and media glob projections from a typed statute locator",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "derived source locators remain stable projections of the explicit statute identity and language",
+      "independence": "projection strings are checked directly without treating a URI as legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_text_layer_density_predicate",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic text-layer fixtures pin the density threshold and reject whitespace-only pages",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "only a sufficiently dense text layer is eligible for the native reading lane",
+      "independence": "threshold outcomes are asserted directly and do not authorize replay from sparse or absent text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_text_layer_reading_text_prefers_dense_else_none",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "hermetic native-text fixtures drive the text-layer production helper through dense and sparse branches",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "dense native text is returned while sparse text yields an explicit fallback signal",
+      "independence": "production helper outputs are asserted directly without silently substituting a reconstruction lane",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_pdf_reading_text_prefers_native_layer_over_lane",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic born-digital PDF fixture drives the production reader and asserts reconstruction lanes are not touched",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "a dense native text layer wins over geometry or vision reconstruction without hidden fallback work",
+      "independence": "the native result and forbidden fallback calls are asserted directly at the production boundary",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_compare.py::test_pdf_reading_text_falls_back_when_layer_sparse",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic scanned-PDF fixture drives sparse native text into the requested reconstruction lane",
+      "source_or_reviewer": "Python-audit amendment-IR review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse native text selects the explicit requested reconstruction lane and preserves lane identity",
+      "independence": "fallback outputs are asserted directly from the production reader without conflating them with native text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
