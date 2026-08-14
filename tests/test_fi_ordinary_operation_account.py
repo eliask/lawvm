@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from copy import copy
 from dataclasses import dataclass, replace
+from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -27,6 +29,14 @@ from lawvm.finland.ordinary_operation_account import (
 )
 from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 from lawvm.finland.statute import ReplayResult
+from lawvm.tools.a6_private_bundle_preflight import (
+    PrivateEvidenceBundleCandidateV1,
+    PrivateEvidenceBundleRefusalCode,
+    PrivateEvidenceBundleRefusalV1,
+    build_private_evidence_bundle_from_replay,
+    validate_private_evidence_bundle_candidate,
+    write_private_evidence_bundle,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,3 +285,103 @@ def test_crosswalk_rejection_is_retained_as_a_batch_residual(
     )
     assert result.authorizes_mutation is False
     assert result.replay_authorized is False
+
+
+def test_rc2_private_bundle_consumes_real_replay_and_is_reference_closed(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True
+    ).strip()
+    candidate = build_private_evidence_bundle_from_replay(
+        replay_result=real_a6_packet.observed,
+        account_results=(real_a6_packet.account,),
+        write_receipts=real_a6_packet.observed.write_receipts,
+        starting_commit=commit,
+    )
+
+    assert type(candidate) is PrivateEvidenceBundleCandidateV1
+    assert candidate.authorizes_mutation is False
+    assert candidate.replay_authorized is False
+    assert candidate.publishes_claim is False
+    validate_private_evidence_bundle_candidate(candidate)
+    assert candidate.bundle_root.startswith("sha256:")
+    assert candidate.account_projection["execution_mode"] == "sequential_nonatomic"
+    assert candidate.account_projection["atomicity_status"] == (
+        "source_group_atomicity_unproved"
+    )
+
+
+def test_rc2_private_bundle_retains_missing_a6_as_typed_refusal(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    result = build_private_evidence_bundle_from_replay(
+        replay_result=real_a6_packet.observed,
+        account_results=(),
+        write_receipts=real_a6_packet.observed.write_receipts,
+        starting_commit="a" * 40,
+    )
+
+    assert type(result) is PrivateEvidenceBundleRefusalV1
+    assert result.code is PrivateEvidenceBundleRefusalCode.REFERENCE_CLOSURE_FAILED
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False
+
+
+def test_rc2_private_bundle_rejects_receipt_set_mismatch(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    result = build_private_evidence_bundle_from_replay(
+        replay_result=real_a6_packet.observed,
+        account_results=(real_a6_packet.account,),
+        write_receipts=real_a6_packet.observed.write_receipts[:1],
+        starting_commit="a" * 40,
+    )
+
+    assert type(result) is PrivateEvidenceBundleRefusalV1
+    assert result.code is PrivateEvidenceBundleRefusalCode.RECEIPT_PARITY_FAILED
+    assert result.input_root == real_a6_packet.account.batch_root
+
+
+def test_rc2_private_bundle_rejects_rerooted_reference_graph(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    candidate = build_private_evidence_bundle_from_replay(
+        replay_result=real_a6_packet.observed,
+        account_results=(real_a6_packet.account,),
+        write_receipts=real_a6_packet.observed.write_receipts,
+        starting_commit="a" * 40,
+    )
+    assert type(candidate) is PrivateEvidenceBundleCandidateV1
+    detached = replace(
+        candidate.reference_graph[0], referenced_root="sha256:" + "f" * 64
+    )
+    tampered = replace(
+        candidate,
+        reference_graph=(detached, *candidate.reference_graph[1:]),
+    )
+
+    with pytest.raises(ValueError, match="reference graph is not closed"):
+        validate_private_evidence_bundle_candidate(tampered)
+
+
+def test_rc2_private_bundle_write_failure_is_typed(
+    real_a6_packet: _RealA6Packet,
+    tmp_path: Path,
+) -> None:
+    candidate = build_private_evidence_bundle_from_replay(
+        replay_result=real_a6_packet.observed,
+        account_results=(real_a6_packet.account,),
+        write_receipts=real_a6_packet.observed.write_receipts,
+        starting_commit="a" * 40,
+    )
+    assert type(candidate) is PrivateEvidenceBundleCandidateV1
+    parent_file = tmp_path / "not-a-directory"
+    parent_file.write_text("occupied", encoding="utf-8")
+    result = write_private_evidence_bundle(
+        candidate=candidate,
+        path=parent_file / "bundle.json",
+    )
+
+    assert type(result) is PrivateEvidenceBundleRefusalV1
+    assert result.code is PrivateEvidenceBundleRefusalCode.OUTPUT_WRITE_FAILED
