@@ -6,7 +6,6 @@ import re
 from typing import Any, Dict, Optional
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRStatute, IRNode
 from lawvm.core import tree_ops
 
@@ -109,7 +108,7 @@ class REULBridge:
     ) -> None:
         if diagnostics_out is None:
             return
-        payload = dict(diagnostic_detail(
+        payload = diagnostic_detail(
             rule_id="eu_reul_uri_resolution_failed",
             family="target_resolution_recovery",
             phase="lowering",
@@ -118,8 +117,8 @@ class REULBridge:
             kind="eu_reul_uri_resolution_failed",
             uri=uri,
             statute_id=eu_statute.statute_id,
-        ))
-        payload["detail"] = freeze_mapping({"reason_code": reason_code, **(detail or {})})
+        )
+        payload["detail"] = {"reason_code": reason_code, **(detail or {})}
         diagnostics_out.append(payload)
 
     def resolve_retained_law_uri(
