@@ -19217,6 +19217,146 @@
       "proposition": "new-file target authority debt cannot appear outside the frozen ledger",
       "independence": "trap evidence is observation-only and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlParserRatchet::test_no_new_unwaived_fromstring_sites",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "frontend raw fromstring sites remain bounded by the hardened-parser baseline",
+      "source_or_reviewer": "Python-audit XML-parser review inspected by complexity-reduction/test-evidence",
+      "proposition": "new corpus XML parsing bypasses remain visible as source-pathology debt",
+      "independence": "AST scan evidence does not authorize parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlParserRatchet::test_ratchet_only_tightens",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a reduced raw fromstring count requires a committed lower parser baseline",
+      "source_or_reviewer": "Python-audit XML-parser review inspected by complexity-reduction/test-evidence",
+      "proposition": "hardened-parser migration gains cannot silently regress in accounting",
+      "independence": "monotone source evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlParserRatchet::test_total_unwaived_matches_baseline_invariant",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the current unwaived raw-parser total remains consistent with its frozen baseline",
+      "source_or_reviewer": "Python-audit XML-parser review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw XML parser debt remains conserved across frontend files",
+      "independence": "aggregate source-pathology evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlParserRatchet::test_baseline_covers_only_frontend_paths",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the parser baseline contains only paths owned by the frontend scan roots",
+      "source_or_reviewer": "Python-audit XML-parser review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw parser residual ownership cannot drift outside the declared source scope",
+      "independence": "path-scope evidence does not authorize source acquisition or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlParserRatchet::test_scanner_covers_every_frontend",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the production scanner visits every declared frontend root",
+      "source_or_reviewer": "Python-audit XML-parser review inspected by complexity-reduction/test-evidence",
+      "proposition": "a new raw XML parse cannot hide in an unscanned frontend lane",
+      "independence": "scanner coverage evidence does not authorize parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_bare_fromstring_is_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare fromstring call drives the production parser scanner",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unhardened corpus XML parsing is visible to the ratchet",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_fromstring_with_parser_keyword_is_not_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an explicit parser keyword exercises the sanctioned caller-parser boundary",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "consciously configured parser calls are distinct from bare raw-parser debt",
+      "independence": "negative AST evidence does not authorize parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_aliased_etree_is_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an aliased etree receiver still reaches the fromstring detector",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "receiver aliasing cannot hide a bare raw XML parse",
+      "independence": "alias evidence does not authorize source parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_statement_level_fromstring_is_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a statement-level fromstring call is classified as a raw parser site",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-assignment call forms remain included in parser accounting",
+      "independence": "AST shape evidence does not authorize parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_inline_waiver_on_same_line_suppresses",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a known inline lawvm-xml waiver owns the same-line parser residual",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "intentional parser exceptions remain named and locally auditable",
+      "independence": "waiver evidence does not authorize replay or erase source pathology",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_inline_waiver_on_line_above_suppresses",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a preceding lawvm-xml waiver binds to the next parser call site",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "supported waiver placement remains local and explicit",
+      "independence": "waiver binding evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_unknown_waiver_category_does_not_suppress",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an unknown XML waiver category fails closed and leaves the residual visible",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unregistered parser waivers cannot silently authorize an escape hatch",
+      "independence": "vocabulary validation evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_commented_out_fromstring_is_not_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a commented fromstring mention is excluded from AST parser-site accounting",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not executable parser residuals",
+      "independence": "negative syntax evidence does not authorize parsing or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_corpus_xml_parser_ratchet.py::TestCorpusXmlRatchetGuardLiveness::test_def_line_only_is_not_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a fromstring function definition without a call is excluded from site accounting",
+      "source_or_reviewer": "Python-audit XML-parser guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "definitions cannot be mistaken for raw XML parser execution",
+      "independence": "negative syntax evidence does not authorize source parsing or replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
