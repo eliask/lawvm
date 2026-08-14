@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from multiprocessing import get_context
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 
@@ -15,6 +17,16 @@ from lawvm.core.stage_artifact_store import (
     StagePlaneRoots,
 )
 from lawvm.core.stage_artifact_compare import compare_stage_artifacts
+
+
+class _ProcessEvent(Protocol):
+    def set(self) -> None: ...
+
+    def wait(self, timeout: float | None = None) -> bool: ...
+
+
+class _ProcessResultQueue(Protocol):
+    def put(self, value: tuple[str, str]) -> None: ...
 
 
 def _identity(*, dependencies: tuple[tuple[str, str], ...] = ()) -> StageArtifactIdentity:
@@ -49,6 +61,33 @@ def _artifact(
             authority_root="authority-1",
         ),
     )
+
+
+def _publish_from_process(
+    root: str,
+    artifact_bytes: bytes,
+    ready: _ProcessEvent,
+    start: _ProcessEvent,
+    results: _ProcessResultQueue,
+) -> None:
+    """Publish one artifact from a separate process for CAS qualification.
+
+    The helper is intentionally a process-boundary witness only.  It does not
+    reinterpret the artifact or participate in replay; the parent validates the
+    final local-CAS result after both writers have completed.
+    """
+
+    artifact = StageArtifact.from_bytes(artifact_bytes)
+    ready.set()
+    if not start.wait(10):
+        results.put(("error", "publication start barrier timed out"))
+        return
+    try:
+        path = LocalStageArtifactStore(Path(root)).write(artifact)
+    except Exception as error:  # pragma: no cover - asserted through the queue
+        results.put((type(error).__name__, str(error)))
+    else:
+        results.put(("ok", str(path)))
 
 
 def test_identity_and_artifact_encoding_are_canonical_and_round_trip() -> None:
@@ -128,6 +167,89 @@ def test_same_key_different_complete_artifact_is_rejected(tmp_path: Path) -> Non
     store.write(first)
     with pytest.raises(StageArtifactDeterminismError, match="same stage key"):
         store.write(second)
+
+
+def test_same_key_publication_is_atomic_across_processes(tmp_path: Path) -> None:
+    """Prove same-key publication and determinism under real process races."""
+
+    context = get_context("fork")
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    artifact = _artifact()
+    ready_events = [context.Event(), context.Event()]
+    start = context.Event()
+    results = context.Queue()
+    processes = [
+        context.Process(
+            target=_publish_from_process,
+            args=(
+                str(store.root),
+                artifact.canonical_bytes(),
+                ready_events[index],
+                start,
+                results,
+            ),
+        )
+        for index in range(2)
+    ]
+    for process in processes:
+        process.start()
+    # Both children must have constructed their detached artifact before the
+    # shared start signal is released; otherwise the test would not exercise a
+    # publication race.
+    assert all(event.wait(10) for event in ready_events)
+    start.set()
+    for process in processes:
+        process.join(10)
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
+        assert process.exitcode == 0
+    outcomes = [results.get(timeout=2) for _ in processes]
+    assert all(kind == "ok" for kind, _ in outcomes)
+    assert store.read(artifact.identity).artifact == artifact
+
+
+def test_conflicting_process_publication_keeps_one_complete_winner(
+    tmp_path: Path,
+) -> None:
+    """A conflicting same-key process is rejected, never partially published."""
+
+    context = get_context("fork")
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    first = _artifact(value_root="value-1")
+    second = _artifact(value_root="value-2")
+    ready_events = [context.Event(), context.Event()]
+    start = context.Event()
+    results = context.Queue()
+    processes = [
+        context.Process(
+            target=_publish_from_process,
+            args=(
+                str(store.root),
+                artifact.canonical_bytes(),
+                ready_events[index],
+                start,
+                results,
+            ),
+        )
+        for index, artifact in enumerate((first, second))
+    ]
+    for process in processes:
+        process.start()
+    assert all(event.wait(10) for event in ready_events)
+    start.set()
+    for process in processes:
+        process.join(10)
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
+        assert process.exitcode == 0
+    outcomes = [results.get(timeout=2) for _ in processes]
+    kinds = sorted(kind for kind, _ in outcomes)
+    assert kinds == ["StageArtifactDeterminismError", "ok"]
+    final = store.read(first.identity)
+    assert final.status == "hit"
+    assert final.artifact in {first, second}
 
 
 def test_identity_rejects_duplicate_dependency_roles() -> None:
