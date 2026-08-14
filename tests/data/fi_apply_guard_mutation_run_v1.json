@@ -14,7 +14,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_op_closure_sweeps.py",
-  "kernel_source_sha256": "f64b036a363fa901fd7886ce7b77f7862a0ca40420a483de4efd30b7644efeb4",
+  "kernel_source_sha256": "8e89e13572fc956a5fc3c7a3ce5308ee7a41cf521f5d139ccbea69acbaeb6ad6",
   "manual_frontier_rows": [],
   "mutant_count": 3,
   "mutants": [
@@ -26,7 +26,7 @@
       ],
       "meaning": "suppress the strict granularity-escalation finding",
       "mutant_id": "fi_apply_granularity_guard_suppression",
-      "source_sha256": "dd3659c9b477b0caf97fa67831206493bf75264d74957a59681a43c08c8fd6c3",
+      "source_sha256": "f3610be34a4485f577b2288f9e2c9c5dba6705f6171dcd61c28531288d2a3bd6",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -34,7 +34,7 @@
           "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4108: AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness - AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_...\n1 failed in 1.18s\n"
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4365: AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness - AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_...\n1 failed in 1.42s\n"
         },
         {
           "exit_code": 0,
@@ -60,7 +60,7 @@
       ],
       "meaning": "suppress the parent-container payload-smuggling finding",
       "mutant_id": "fi_apply_payload_smuggling_guard_suppression",
-      "source_sha256": "90282445b534494cf3194da955cb349b0f59b5989cc289aa13e555d05622d58e",
+      "source_sha256": "6336a3cc9b7021aae5d4643e105aace3e63394471afc820b471d2410a9548570",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -75,7 +75,7 @@
           "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4142: AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness - AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPL...\n1 failed in 1.12s\n"
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4399: AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness - AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPL...\n1 failed in 1.54s\n"
         },
         {
           "exit_code": 0,
@@ -94,7 +94,7 @@
       ],
       "meaning": "suppress the unbacked nominal-to-resolved address migration finding",
       "mutant_id": "fi_apply_unstated_migration_guard_suppression",
-      "source_sha256": "163aa69dfb8300514094cb419b8859b6e3068a4d5d00a768b11813f9fd50111c",
+      "source_sha256": "00229984697609cddd297ff8c532316a9903ad1bf4c1d8e4034a7c20f844e9c1",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -116,7 +116,7 @@
           "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4168: AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness - AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTA...\n1 failed in 1.08s\n"
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4472: AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness - AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTA...\n1 failed in 1.35s\n"
         }
       ]
     }
