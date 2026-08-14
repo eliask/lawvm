@@ -226,6 +226,59 @@ class WorkDisposition:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class TimingDispositionRejection:
+    """A typed reason why one timing record cannot calibrate scheduling."""
+
+    record_index: int
+    reason: str
+
+    def __post_init__(self) -> None:
+        if type(self.record_index) is not int or self.record_index < 0:
+            raise ValueError("TimingDispositionRejection.record_index must be non-negative")
+        if type(self.reason) is not str or not self.reason.strip():
+            raise ValueError("TimingDispositionRejection.reason must be non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkDispositionHistory:
+    """Complete typed view of one JSONL timing-history selection.
+
+    A history with any rejection is deliberately incomplete.  Callers may
+    inspect its accepted dispositions for diagnostics, but the memory-cap
+    adapter below refuses to derive a worker limit from it.  This keeps a
+    malformed or partially migrated timing file from becoming implicit
+    scheduling authority.
+    """
+
+    source: str
+    run_id: str | None
+    dispositions: tuple[WorkDisposition, ...]
+    rejections: tuple[TimingDispositionRejection, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not str or not self.source.strip():
+            raise ValueError("WorkDispositionHistory.source must be non-empty text")
+        if self.run_id is not None and (
+            type(self.run_id) is not str or not self.run_id.strip()
+        ):
+            raise ValueError("WorkDispositionHistory.run_id must be non-empty text or None")
+        if type(self.dispositions) is not tuple or not all(
+            isinstance(item, WorkDisposition) for item in self.dispositions
+        ):
+            raise TypeError("WorkDispositionHistory.dispositions must be typed values")
+        if type(self.rejections) is not tuple or not all(
+            isinstance(item, TimingDispositionRejection) for item in self.rejections
+        ):
+            raise TypeError("WorkDispositionHistory.rejections must be typed values")
+
+    @property
+    def complete(self) -> bool:
+        """Whether every selected record was a valid typed disposition."""
+
+        return not self.rejections
+
+
 @dataclass(slots=True)
 class _PeakRssState:
     """Mutable observation cell owned by one short-lived sampler thread."""
@@ -457,6 +510,35 @@ def memory_derived_worker_cap_from_dispositions(
         reserve_cores=reserve_cores,
         memory_budget_bytes=memory_budget_bytes,
         measured_p95_worker_rss_bytes=p95_peak_rss_bytes(dispositions),
+        conservative_fallback_rss_bytes=conservative_fallback_rss_bytes,
+    )
+
+
+def memory_derived_worker_cap_from_history(
+    *,
+    configured_max: int,
+    available_cores: int,
+    reserve_cores: int,
+    memory_budget_bytes: int,
+    history: WorkDispositionHistory,
+    conservative_fallback_rss_bytes: int,
+) -> int:
+    """Derive a cap only from a complete, explicitly selected history."""
+
+    if not isinstance(history, WorkDispositionHistory):
+        raise TypeError("history must be WorkDispositionHistory")
+    if not history.complete:
+        first = history.rejections[0]
+        raise ValueError(
+            "timing disposition history is incomplete; "
+            f"record {first.record_index}: {first.reason}"
+        )
+    return memory_derived_worker_cap_from_dispositions(
+        configured_max=configured_max,
+        available_cores=available_cores,
+        reserve_cores=reserve_cores,
+        memory_budget_bytes=memory_budget_bytes,
+        dispositions=history.dispositions,
         conservative_fallback_rss_bytes=conservative_fallback_rss_bytes,
     )
 
@@ -3683,6 +3765,88 @@ def load_shard_timing_records(path: Path) -> list[dict[str, Any]]:
             continue
         records.append(record)
     return records
+
+
+def load_work_disposition_history(
+    path: Path,
+    *,
+    run_id: str | None = None,
+) -> WorkDispositionHistory:
+    """Load typed dispositions without dropping malformed timing records.
+
+    The JSONL file is an observation boundary, not scheduling authority.  A
+    missing/unknown disposition, malformed wire value, or duplicate
+    ``(work_id, attempt)`` is retained as a typed rejection.  The caller may
+    use accepted rows for diagnostics, but only a complete history is eligible
+    for the explicit memory-cap adapter.
+    """
+
+    if run_id is not None and (type(run_id) is not str or not run_id.strip()):
+        raise ValueError("run_id must be non-empty text or None")
+    records = load_shard_timing_records(path)
+    dispositions: list[WorkDisposition] = []
+    rejections: list[TimingDispositionRejection] = []
+    seen_attempts: set[tuple[str, int]] = set()
+    for record_index, record in enumerate(records):
+        record_run_id = record.get("run_id")
+        if run_id is not None and record_run_id != run_id:
+            continue
+        kind = record.get("kind")
+        if kind == "lawvm_pytest_shard_timing_invalid":
+            rejections.append(
+                TimingDispositionRejection(
+                    record_index=record_index,
+                    reason=str(record.get("error") or "invalid timing record"),
+                )
+            )
+            continue
+        if kind != "lawvm_pytest_shard_timing":
+            rejections.append(
+                TimingDispositionRejection(
+                    record_index=record_index,
+                    reason="unknown timing record kind",
+                )
+            )
+            continue
+        raw_disposition = record.get("work_disposition")
+        if raw_disposition is None:
+            rejections.append(
+                TimingDispositionRejection(
+                    record_index=record_index,
+                    reason="timing record has no typed work_disposition",
+                )
+            )
+            continue
+        try:
+            disposition = WorkDisposition.from_wire(raw_disposition)
+        except (TypeError, ValueError) as exc:
+            rejections.append(
+                TimingDispositionRejection(
+                    record_index=record_index,
+                    reason=f"work_disposition:{type(exc).__name__}:{exc}",
+                )
+            )
+            continue
+        attempt_key = (disposition.work_id, disposition.attempt)
+        if attempt_key in seen_attempts:
+            rejections.append(
+                TimingDispositionRejection(
+                    record_index=record_index,
+                    reason=(
+                        "duplicate work disposition attempt: "
+                        f"{disposition.work_id!r} attempt {disposition.attempt}"
+                    ),
+                )
+            )
+            continue
+        seen_attempts.add(attempt_key)
+        dispositions.append(disposition)
+    return WorkDispositionHistory(
+        source=str(path),
+        run_id=run_id,
+        dispositions=tuple(dispositions),
+        rejections=tuple(rejections),
+    )
 
 
 def shard_timing_balance_report(
