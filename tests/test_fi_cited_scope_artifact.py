@@ -18,6 +18,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeFact,
     CitedScopeQueryBatch,
     CitedScopeQueryProduct,
+    CitedScopeQueryProductCodec,
     CitedScopeSourceAccount,
     CitedScopeSourceAccountResidual,
     CitedScopeTopologyDigest,
@@ -1263,7 +1264,8 @@ def test_production_cited_scope_capture_retains_typed_source_account(
 
     assert result == {"9": (None, "2")}
     assert len(products) == 1
-    account = products[0].source_account
+    product = products[0]
+    account = product.source_account
     assert account is not None
     assert account.complete
     assert account.operation_count == 1
@@ -1273,6 +1275,9 @@ def test_production_cited_scope_capture_retains_typed_source_account(
     assert account.totality_status == "off"
     assert account.digest
     assert CitedScopeSourceAccount.from_bytes(account.canonical_bytes()) == account
+    assert CitedScopeQueryProduct.from_bytes(product.canonical_bytes()) == product
+    codec = CitedScopeQueryProductCodec()
+    assert codec.decode(codec.encode(product)) == product
 
 
 def test_cited_scope_capture_retains_source_account_projection_residual(
@@ -1323,6 +1328,7 @@ def test_cited_scope_capture_retains_source_account_projection_residual(
         CitedScopeSourceAccountResidual.from_bytes(residual.canonical_bytes())
         == residual
     )
+    assert CitedScopeQueryProduct.from_bytes(product.canonical_bytes()) == product
 
 
 def test_cited_scope_source_account_codecs_reject_noncanonical_or_unknown_wire() -> None:
@@ -1360,6 +1366,30 @@ def test_cited_scope_source_account_codecs_reject_noncanonical_or_unknown_wire()
     ).encode()
     with pytest.raises(ValueError, match="canonically encoded"):
         CitedScopeSourceAccountResidual.from_bytes(noncanonical)
+
+
+def test_cited_scope_query_product_codec_rejects_unknown_wire() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+    batch = CitedScopeQueryBatch.from_projection(artifact, projection, ("9",))
+    product = CitedScopeQueryProduct(
+        artifact=artifact,
+        projection=projection,
+        query_batch=batch,
+    )
+    wire = cast(dict[str, object], dict(product.to_wire()))
+    wire["unexpected"] = True
+    with pytest.raises(ValueError, match="fields do not match schema"):
+        CitedScopeQueryProduct.from_bytes(
+            json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
+        )
 
 
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(

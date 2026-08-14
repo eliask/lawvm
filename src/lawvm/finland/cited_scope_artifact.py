@@ -1258,6 +1258,72 @@ class CitedScopeQueryRow:
         }:
             raise ValueError(f"unknown cited scope query dependence: {self.dependence!r}")
 
+    def to_wire(self) -> Mapping[str, object]:
+        return {
+            "schema": "lawvm.fi.cited_scope_query_row.v1",
+            "section": self.section,
+            "status": self.status,
+            "scope": list(self.scope) if self.scope is not None else None,
+            "reason": self.reason,
+            "dependence": self.dependence,
+        }
+
+    @classmethod
+    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeQueryRow":
+        if not isinstance(row, dict) or set(row) != {
+            "schema",
+            "section",
+            "status",
+            "scope",
+            "reason",
+            "dependence",
+        }:
+            raise ValueError("cited scope query row fields do not match schema")
+        if row["schema"] != "lawvm.fi.cited_scope_query_row.v1":
+            raise ValueError("unsupported cited scope query row schema")
+        section = row["section"]
+        status = row["status"]
+        raw_scope = row["scope"]
+        reason = row["reason"]
+        dependence = row["dependence"]
+        if not isinstance(section, str) or not section:
+            raise ValueError("cited scope query row section is malformed")
+        if not isinstance(status, str):
+            raise ValueError("cited scope query row status is malformed")
+        scope: tuple[str | None, str | None] | None
+        if raw_scope is None:
+            scope = None
+        elif (
+            isinstance(raw_scope, list)
+            and len(raw_scope) == 2
+            and all(value is None or type(value) is str for value in raw_scope)
+        ):
+            typed_scope = cast(list[object], raw_scope)
+            scope = (
+                cast(str | None, typed_scope[0]),
+                cast(str | None, typed_scope[1]),
+            )
+        else:
+            raise ValueError("cited scope query row scope is malformed")
+        if reason is not None and not isinstance(reason, str):
+            raise ValueError("cited scope query row reason is malformed")
+        if dependence is not None and not isinstance(dependence, str):
+            raise ValueError("cited scope query row dependence is malformed")
+        try:
+            return cls(
+                section=section,
+                status=cast(ScopeQueryStatus, status),
+                scope=scope,
+                reason=reason,
+                dependence=(
+                    None
+                    if dependence is None
+                    else cast(ScopeFactDependence, dependence)
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope query row contains invalid fields") from exc
+
 
 @dataclass(frozen=True, slots=True)
 class CitedScopeQueryBatch:
@@ -1305,6 +1371,66 @@ class CitedScopeQueryBatch:
             for row in self.rows
             if row.status == "resolved" and row.scope is not None
         }
+
+    def to_wire(self) -> Mapping[str, object]:
+        return {
+            "schema": "lawvm.fi.cited_scope_query_batch.v1",
+            "cited_id": self.cited_id,
+            "artifact_digest": self.artifact_digest,
+            "rows": [row.to_wire() for row in self.rows],
+            "dependency_certificate": (
+                None
+                if self.dependency_certificate is None
+                else self.dependency_certificate.to_wire()
+            ),
+        }
+
+    @classmethod
+    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeQueryBatch":
+        if not isinstance(row, dict) or set(row) != {
+            "schema",
+            "cited_id",
+            "artifact_digest",
+            "rows",
+            "dependency_certificate",
+        }:
+            raise ValueError("cited scope query batch fields do not match schema")
+        if row["schema"] != "lawvm.fi.cited_scope_query_batch.v1":
+            raise ValueError("unsupported cited scope query batch schema")
+        cited_id = row["cited_id"]
+        artifact_digest = row["artifact_digest"]
+        raw_rows = row["rows"]
+        raw_certificate = row["dependency_certificate"]
+        if not isinstance(cited_id, str) or not cited_id:
+            raise ValueError("cited scope query batch cited_id is malformed")
+        if not isinstance(artifact_digest, str):
+            raise ValueError("cited scope query batch artifact digest is malformed")
+        if not isinstance(raw_rows, list) or not raw_rows:
+            raise ValueError("cited scope query batch rows are malformed")
+        typed_rows: list[CitedScopeQueryRow] = []
+        for value in raw_rows:
+            if not isinstance(value, dict):
+                raise ValueError("cited scope query batch row is malformed")
+            typed_rows.append(CitedScopeQueryRow.from_wire(cast(dict[str, object], value)))
+        rows = tuple(typed_rows)
+        certificate: CitedScopeDependencyCertificate | None
+        if raw_certificate is None:
+            certificate = None
+        elif isinstance(raw_certificate, dict):
+            certificate = CitedScopeDependencyCertificate.from_bytes(
+                _canonical_json(raw_certificate)
+            )
+        else:
+            raise ValueError("cited scope query batch certificate is malformed")
+        try:
+            return cls(
+                cited_id=cited_id,
+                artifact_digest=artifact_digest,
+                rows=rows,
+                dependency_certificate=certificate,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope query batch contains invalid fields") from exc
 
     @classmethod
     def from_projection(
@@ -1922,38 +2048,12 @@ class CitedScopeQueryProduct:
 
         return self.query_batch.scope_map
 
-    @property
-    def digest(self) -> str:
-        """Return a stable evidence identity for the complete query account."""
-
-        rows = []
-        for row in self.query_batch.rows:
-            rows.append(
-                {
-                    "section": row.section,
-                    "status": row.status,
-                    "scope": list(row.scope) if row.scope is not None else None,
-                    "reason": row.reason,
-                    "dependence": row.dependence,
-                }
-            )
-        payload = {
+    def to_wire(self) -> Mapping[str, object]:
+        return {
             "schema": "lawvm.fi.cited_scope_query_product.v1",
-            "artifact_digest": self.artifact.digest,
-            "projection": {
-                "status": self.projection.status,
-                "scopes": [
-                    {
-                        "section": section,
-                        "scope": list(scope),
-                    }
-                    for section, scope in self.projection.scopes
-                ],
-                "reason": self.projection.reason,
-                "unresolved_sections": list(self.projection.unresolved_sections),
-                "topology_digest": self.projection.topology_digest,
-            },
-            "rows": rows,
+            "artifact": self.artifact.to_wire(),
+            "projection": self.projection.to_wire(),
+            "query_batch": self.query_batch.to_wire(),
             "source_account": (
                 None if self.source_account is None else self.source_account.to_wire()
             ),
@@ -1963,7 +2063,104 @@ class CitedScopeQueryProduct:
                 else self.source_account_residual.to_wire()
             ),
         }
-        return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+    def canonical_bytes(self) -> bytes:
+        return _canonical_json(self.to_wire())
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "CitedScopeQueryProduct":
+        if type(raw) is not bytes:
+            raise TypeError("CitedScopeQueryProduct.from_bytes expects bytes")
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("cited scope query product is not valid UTF-8 JSON") from exc
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(decoded, dict) or set(decoded) != {
+            "schema",
+            "artifact",
+            "projection",
+            "query_batch",
+            "source_account",
+            "source_account_residual",
+        }:
+            raise ValueError("cited scope query product fields do not match schema")
+        if decoded["schema"] != "lawvm.fi.cited_scope_query_product.v1":
+            raise ValueError("unsupported cited scope query product schema")
+        raw_artifact = decoded["artifact"]
+        raw_projection = decoded["projection"]
+        raw_batch = decoded["query_batch"]
+        raw_account = decoded["source_account"]
+        raw_residual = decoded["source_account_residual"]
+        if not all(
+            isinstance(value, dict)
+            for value in (raw_artifact, raw_projection, raw_batch)
+        ):
+            raise ValueError("cited scope query product nested payload is malformed")
+        artifact = CitedVersionScopeArtifact.from_bytes(_canonical_json(raw_artifact))
+        projection = CitedScopeProjection.from_wire(raw_projection)
+        query_batch = CitedScopeQueryBatch.from_wire(raw_batch)
+        source_account: CitedScopeSourceAccount | None
+        if raw_account is None:
+            source_account = None
+        elif isinstance(raw_account, dict):
+            source_account = CitedScopeSourceAccount.from_bytes(_canonical_json(raw_account))
+        else:
+            raise ValueError("cited scope query product source account is malformed")
+        source_account_residual: CitedScopeSourceAccountResidual | None
+        if raw_residual is None:
+            source_account_residual = None
+        elif isinstance(raw_residual, dict):
+            source_account_residual = CitedScopeSourceAccountResidual.from_bytes(
+                _canonical_json(raw_residual)
+            )
+        else:
+            raise ValueError(
+                "cited scope query product source-account residual is malformed"
+            )
+        try:
+            product = cls(
+                artifact=artifact,
+                projection=projection,
+                query_batch=query_batch,
+                source_account=source_account,
+                source_account_residual=source_account_residual,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope query product contains invalid fields") from exc
+        if product.canonical_bytes() != raw:
+            raise ValueError("cited scope query product is not canonically encoded")
+        return product
+
+    @property
+    def digest(self) -> str:
+        """Return a stable evidence identity for the complete query account."""
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+class CitedScopeQueryProductCodec:
+    """Strict detached payload codec for one FI cited-scope query product."""
+
+    payload_schema = "lawvm.fi.cited_scope_query_product.payload.v1"
+
+    def encode(self, value: CitedScopeQueryProduct) -> bytes:
+        if not isinstance(value, CitedScopeQueryProduct):
+            raise TypeError("cited scope query codec expects CitedScopeQueryProduct")
+        return value.canonical_bytes()
+
+    def decode(self, raw: bytes) -> CitedScopeQueryProduct:
+        return CitedScopeQueryProduct.from_bytes(raw)
+
+    def validate(self, value: CitedScopeQueryProduct) -> None:
+        if not isinstance(value, CitedScopeQueryProduct):
+            raise TypeError("cited scope query codec decoded a non-product value")
+        if value.artifact.schema != CITED_SCOPE_ARTIFACT_SCHEMA:
+            raise ValueError("cited scope query codec artifact schema mismatch")
 
 
 def project_cited_scope_artifact(
@@ -2123,6 +2320,7 @@ __all__ = [
     "CitedScopeProjection",
     "CitedScopeQueryBatch",
     "CitedScopeQueryProduct",
+    "CitedScopeQueryProductCodec",
     "CitedScopeSourceAccount",
     "CitedScopeSourceAccountResidual",
     "CitedScopeQueryRow",
