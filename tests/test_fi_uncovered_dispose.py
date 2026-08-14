@@ -128,6 +128,25 @@ class _Op:
             TargetSelectorCodecV1.from_legacy(record)
         )
 
+    @property
+    def target_selector(self):
+        from lawvm.finland.target_selector_codec import (
+            AmendmentOpV1Record,
+            TargetSelectorCodecV1,
+        )
+
+        record = AmendmentOpV1Record(
+            target_unit_kind=self.target_unit_kind,
+            target_section=self.target_section,
+            target_chapter=self.target_chapter,
+            target_part=None,
+            target_paragraph=None,
+            target_item=None,
+            target_subitem=None,
+            target_special=None,
+        )
+        return TargetSelectorCodecV1.from_legacy(record)
+
 
 def test_past_repeal_not_a_placeholder() -> None:
     from lawvm.finland.uncovered_dispose import evaluate_past_repeal_guard
@@ -141,11 +160,26 @@ def test_past_repeal_blocks_without_tilalle_or_whole_chapter() -> None:
     assert v.applies is True and v.bypass is False
 
 
-def test_past_repeal_bypassed_by_tilalle_insert() -> None:
+def test_past_repeal_bypassed_by_tilalle_insert(monkeypatch) -> None:
     from lawvm.finland.uncovered_dispose import evaluate_past_repeal_guard
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("past-repeal guard must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
     ops = [_Op("INSERT", "section", "5", "2")]
     v = evaluate_past_repeal_guard({"lawvm_repeal_placeholder": "1"}, ops, "5", "2", False)
     assert v.bypass is True and v.bypass_reason == "tilalle_insert"
+
+
+def test_past_repeal_does_not_bypass_for_wrong_chapter_insert() -> None:
+    from lawvm.finland.uncovered_dispose import evaluate_past_repeal_guard
+
+    ops = [_Op("INSERT", "section", "5", "3")]
+    v = evaluate_past_repeal_guard({"lawvm_repeal_placeholder": "1"}, ops, "5", "2", False)
+    assert v.bypass is False and v.bypass_reason is None
 
 
 def test_past_repeal_bypassed_by_whole_chapter_replace() -> None:

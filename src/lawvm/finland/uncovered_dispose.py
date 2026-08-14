@@ -188,18 +188,23 @@ def evaluate_past_repeal_guard(
                 bypass=True,
                 bypass_reason="part_insert_subtree",
             )
-    has_insert_op = any(
-        op.op_type == OpType.INSERT
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section
-        and _norm_num_token(op.target_cols.target_section) == label
-        and (
-            not op.target_cols.target_chapter
-            or not amend_chapter
-            or _norm_num_token(op.target_cols.target_chapter) == amend_chapter
+    def _is_matching_section_insert(op: Any) -> bool:
+        if op.op_type != OpType.INSERT:
+            return False
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        if focus.kind != "section" or not focus.label:
+            return False
+        chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
         )
-        for op in ops
-    )
+        return (
+            _norm_num_token(focus.label) == label
+            and (not chapter or not amend_chapter or _norm_num_token(chapter) == amend_chapter)
+        )
+
+    has_insert_op = any(_is_matching_section_insert(op) for op in ops)
     if has_insert_op:
         return PastRepealVerdict(applies=True, bypass=True, bypass_reason="tilalle_insert")
     if whole_chapter_replace:
