@@ -1071,10 +1071,21 @@ def _candidate_rule_ids(
     """
 
     kind = event.kind.strip().lower()
+    # A positional-label ingest witness only says that the XML importer had
+    # to supply a structural label; it does not explain a long-span wording
+    # difference.  Keep that source fact visible while still registering a
+    # conservative typo candidate when the exact-text witness meets the
+    # minimal-edit gate.  Other source-pathology families remain excluded:
+    # they need their owning correction/source census before a typo candidate
+    # can even be proposed.
+    source_pathology = frozenset(evidence.source_pathology_codes)
+    candidate_safe_pathology = source_pathology <= {
+        "SCAN.XML_INGEST_POSITIONAL_LABEL"
+    }
     if (
         kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}
         and not evidence.source_correction_kind.strip()
-        and not evidence.source_pathology_codes
+        and candidate_safe_pathology
         and _is_minimal_source_typo(account)
     ):
         return (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)

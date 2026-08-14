@@ -648,6 +648,36 @@ def test_source_ingest_positional_label_does_not_explain_wording() -> None:
     assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
+def test_positional_label_keeps_minimal_typo_as_source_candidate() -> None:
+    left = (
+        "Medlem av statsrådet erhåller ett arvode, som motsvarar det sammanlagda "
+        "beloppet av till innehavare av statens tjänst eller befattning i högsta "
+        "avlöningsklassen för tiden utgående grundlön och fem ålderstillagg. "
+        "Statsministern erhåller likväl ovan avsett arvode med förhöjning."
+    )
+    right = left.replace("ålderstillagg", "ålderstillägg")
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1955/229",
+            address="section:1/subsection:1",
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": left,
+                "right_text": right,
+            },
+        ),
+    )
+
+    # The importer label is not promoted to a typo cause.  It only permits
+    # the exact-text candidate to reach the correction census.
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+    assert rows[0].candidate_rule_ids == (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+
+
 def test_proved_expression_projection_reclassifies_structural_pair_shape() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
