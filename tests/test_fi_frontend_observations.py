@@ -85,7 +85,7 @@ def test_duplicate_target_returns_finding_instances(monkeypatch) -> None:
     assert isinstance(obs.detail, dict)
 
 
-def test_coordinated_move_has_no_raw_text_collapse_recognizer() -> None:
+def test_coordinated_move_has_no_raw_text_collapse_recognizer(monkeypatch) -> None:
     ops = [
         _make_op(OpType.REPLACE, "10"),
         _make_op(OpType.REPLACE, "10"),
@@ -93,6 +93,13 @@ def test_coordinated_move_has_no_raw_text_collapse_recognizer() -> None:
         _make_op(OpType.REPLACE, "11"),
     ]
     johto = "muutetaan 9–11 §, joista 10 ja 11 § samalla siirretään 3 lukuun"
+    monkeypatch.setattr(
+        TargetSelectorCodecV1,
+        "to_legacy",
+        lambda _selector: (_ for _ in ()).throw(
+            AssertionError("back-reference observations must not read target_cols")
+        ),
+    )
     result = _semantic_collapse_move_or_renumber_observations(ops, johto, "2021/456")
     assert result == []
 
@@ -143,11 +150,18 @@ def test_destinationless_move_relabel_returns_finding_instances(monkeypatch) -> 
     assert obs.detail["destination_missing"] is True
 
 
-def test_scope_anchor_returns_finding_instances() -> None:
+def test_scope_anchor_returns_finding_instances(monkeypatch) -> None:
     ops = [
         _make_op(scope_provenance_tags=("grouped_chapter_scope",)),
         _make_op(OpType.REPLACE, "2", scope_provenance_tags=("chapter_scope_carry_forward",)),
     ]
+    monkeypatch.setattr(
+        TargetSelectorCodecV1,
+        "to_legacy",
+        lambda _selector: (_ for _ in ()).throw(
+            AssertionError("scope-anchor observations must not read target_cols")
+        ),
+    )
     result = _scope_anchor_dependence_observations(ops, "2019/789")
     assert len(result) == 2
     for obs in result:

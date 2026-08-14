@@ -226,12 +226,17 @@ def _semantic_collapse_move_or_renumber_observations(
 
     section_replace_ops: dict[Tuple[str, str], List[AmendmentOp]] = {}
     for op in ops:
-        cols = op.target_cols
-        if op.op_type != OpType.REPLACE or cols.target_unit_kind != "section" or not cols.target_section:
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        if op.op_type != OpType.REPLACE or focus.kind != "section" or not focus.label:
             continue
+        target_chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
         key = (
-            _norm_num_token(cols.target_chapter) if cols.target_chapter else "",
-            _norm_num_token(cols.target_section),
+            _norm_num_token(target_chapter) if target_chapter else "",
+            _norm_num_token(focus.label),
         )
         section_replace_ops.setdefault(key, []).append(op)
 
@@ -348,9 +353,26 @@ def _scope_anchor_dependence_observations(
     seen: Set[Tuple[str, str, str, str]] = set()
     findings: List[Finding] = []
     for op in ops:
-        cols = op.target_cols
-        target_norm = _norm_num_token(cols.target_section) if cols.target_section else ""
-        target_chapter = _norm_num_token(cols.target_chapter) if cols.target_chapter else ""
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        target_norm = _norm_num_token(focus.label) if focus.label else ""
+        scoped_chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
+        target_chapter = _norm_num_token(scoped_chapter) if scoped_chapter else ""
+        target_paragraph_label = next(
+            (segment.label for segment in selector.relative_path if segment.kind == "subsection"),
+            None,
+        )
+        target_paragraph = (
+            int(target_paragraph_label) if target_paragraph_label is not None else None
+        )
+        target_item = next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        )
+        target_special = selector.special_raw
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
@@ -382,7 +404,7 @@ def _scope_anchor_dependence_observations(
             obs_kind = "LOWER.EXPLICIT_SCOPE_REWRITE"
         else:
             continue
-        target_unit_kind = cols.target_unit_kind
+        target_unit_kind = selector.major_kind
         key = (obs_kind, target_unit_kind, target_norm, target_chapter)
         if key in seen:
             continue
@@ -402,9 +424,9 @@ def _scope_anchor_dependence_observations(
                     "scope_source": witness.source,
                     "scope_confidence": witness.confidence,
                     "op_type": op.op_type,
-                    "target_paragraph": cols.target_paragraph,
-                    "target_item": cols.target_item or "",
-                    "target_special": cols.target_special or "",
+                    "target_paragraph": target_paragraph,
+                    "target_item": target_item or "",
+                    "target_special": target_special or "",
                 },
                 blocking=False,
             )
