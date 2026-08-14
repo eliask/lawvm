@@ -14257,6 +14257,26 @@
       "proposition": "missing closed-operation dependency evidence leaves the batch blocked and non-atomic without minting replay authority",
       "independence": "the status and blocker assertions follow the typed batch contract and do not derive legal state from projection text or collection order",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_adjudication_fixture.py::test_fixture_has_unique_identity_rows_and_typed_dispositions",
+      "phase": "timeline",
+      "categories": ["public_contract", "static_implementation_pin"],
+      "basis": "the pinned timeline-adjudication dossier is loaded and checked for schema, unique statute identity, oracle-suspect disposition, locator, hashes, and witness fields",
+      "source_or_reviewer": "E1 FI timeline-adjudication fixture review inspected by complexity-reduction/test-evidence",
+      "proposition": "the adjudication fixture retains an exact reviewable identity and disposition schema without making the oracle row legal-state truth",
+      "independence": "the expected fields follow the dossier contract and do not use replay output, collection order, or a confidence string as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_adjudication_fixture.py::test_fixture_matches_pinned_finlex_artifact_identity",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the parametrized timeline dossier rows are checked against their exact embedded Finlex artifact locator, version, cutoff, and bytes",
+      "source_or_reviewer": "E1 FI timeline-adjudication fixture review inspected by complexity-reduction/test-evidence",
+      "proposition": "each adjudication row remains tied to the pinned published artifact identity while oracle comparison stays a review surface rather than replay authority",
+      "independence": "the identity check is grounded in the archived source artifact and acquisition path, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
