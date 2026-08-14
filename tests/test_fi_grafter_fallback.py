@@ -7690,6 +7690,25 @@ def test_refresh_group_path_hint_records_ambiguous_lineage_without_selecting_suc
     assert "section:9" in findings[0].detail["error"]
     assert "section:268" in findings[0].detail["error"]
 
+    # A direct resolver call without the production finding sink remains
+    # strict: callers that have no conservation channel must not silently
+    # choose a branch either.
+    from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
+
+    with pytest.raises(LineageBranchAmbiguityError):
+        refresh_group_path_hint(
+            RefreshGroupPathHintRequest(
+                state=state,
+                target_unit_kind="section",
+                target_norm="7",
+                target_chapter=None,
+                target_part=None,
+                path_hint=None,
+                rop=None,
+                migration_ledger=ledger,
+            )
+        )
+
 
 def test_find_muutos_ir_relabels_requested_letter_suffix_insert_section() -> None:
     tree = etree.fromstring(
