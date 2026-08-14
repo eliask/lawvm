@@ -13563,6 +13563,320 @@
       "proposition": "the aggregate marks an unexplained bound-to-landed divergence INCONSISTENT",
       "independence": "the expected status follows the mutation-boundary assessment contract and does not use replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_replace_at_witnessed_yields_receipt_and_clean_audit",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a witnessed section replacement produces a new tree, typed receipt, and clean observed-write audit",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a replace write is inseparable from its receipt and audit, with no undeclared or unobserved path",
+      "independence": "expected tree, receipt, and audit fields follow the witnessed tree-op contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_remove_at_witnessed_yields_receipt_and_clean_audit",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a witnessed section removal produces a receipt and clean audit",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a remove write accounts its landed action and leaves a clean observed-write audit",
+      "independence": "expected node labels and audit status follow the typed tree-op contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_insert_sorted_witnessed_yields_receipt_and_clean_audit",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a witnessed sorted insertion produces a receipt and ordered body children",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "an insert write accounts its landed action and preserves the declared sorted placement with a clean audit",
+      "independence": "expected ordering and audit fields follow the typed tree-op contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_witnessed_writes_receipt_count_equals_landed_write_count",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic replace/remove/insert sequence accumulates one receipt and audit per landed write",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "write receipts and audits conserve the count of landed writes across a multi-step mutation sequence",
+      "independence": "expected counts and final text follow the conservation contract directly and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_producer_capture_resolves_canonical_empty_path_to_wrapper_not_body",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a full-body before/after pair carries a canonical empty path and wrapper-level receipt footprint",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonical empty-path capture binds the witnessed wrapper rather than the enclosing body and preserves full-tree hashes as evidence",
+      "independence": "expected path states and hashes follow the exact-capture contract and do not derive authority from rendered text or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_strict_mode_blocks_undeclared_tree_touch",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the production receipt collector receives a genuine observed-vs-declared undeclared-touch result under strict mode",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a landed write outside declared mutation events emits a blocking receipt-violation finding while retaining receipt and audit totality",
+      "independence": "the expected finding is derived from the typed cross-check and production collector, not replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_undeclared_tree_touch_blocks_regardless_of_profile",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the receipt collector is driven with permissive and absent strict profiles over the same undeclared touch",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a landed boundary violation remains blocking regardless of caller strictness and cannot be silently authorized by a permissive profile",
+      "independence": "expected blocking polarity follows the firewall contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_collect_op_write_receipt_strict_clean_write_no_finding",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a clean landed replacement passes through the strict receipt collector",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clean write produces one receipt and audit without a blocking finding",
+      "independence": "expected result follows the receipt collector contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_collect_op_write_receipt_noop_yields_no_receipt",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the receipt collector receives an unchanged before/after state",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a no-op does not invent a landed receipt or write audit",
+      "independence": "expected empty output follows the no-write contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_bare_repeal_receipt_qualifies_only_one_unique_live_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a bare repeal receipt is resolved against a single unique live section",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare-target receipt qualification admits exactly one unique live owner and preserves the explicit section path",
+      "independence": "expected target qualification follows the uniqueness contract and does not broaden from a raw label or use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_bare_repeal_receipt_does_not_choose_between_duplicate_live_sections",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a bare repeal receipt encounters duplicate live sections with the same label",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate live owners withhold receipt authority instead of choosing by Python order or label equality",
+      "independence": "expected ambiguity follows the target-resolution contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_placeholder_shadow_receipt_binds_only_typed_unique_substantive_target",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a placeholder shadow receipt is paired with one typed substantive owner",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "placeholder shadow qualification binds only the unique typed substantive target and retains its evidence boundary",
+      "independence": "expected binding follows the named placeholder rule and does not derive authority from raw text or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_placeholder_shadow_receipt_refuses_two_substantive_owners",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a placeholder shadow receipt encounters two substantive candidate owners",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "multiple substantive owners keep placeholder receipt qualification unresolved rather than selecting a sibling",
+      "independence": "expected refusal follows the ambiguity contract and does not use Python collection order, replay, or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_whole_chapter_repeal_receipt_refines_root_diff_to_exact_container",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a whole-chapter repeal produces a coarse root diff that is refined to its exact chapter container",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "exact refinement narrows a coarse root footprint only when the chapter repeal proof establishes the declared container",
+      "independence": "expected path and receipt fields follow the mutation-boundary refinement contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_whole_chapter_insert_refines_wrapper_diff_to_exact_container",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a whole-chapter insertion produces a wrapper-level diff refined to its exact chapter container",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "exact refinement accounts only for the proved inserted chapter container and does not hide neighboring wrapper changes",
+      "independence": "expected receipt footprint follows the exact-refinement contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_whole_chapter_insert_refinement_rejects_non_single_delta",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a chapter insertion refinement receives a non-single delta candidate",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "refinement rejects a non-single delta instead of widening the exact container footprint",
+      "independence": "expected refusal follows the typed refinement proof and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_whole_chapter_insert_rejects_root_wrapper_address_collision",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a whole-chapter insert refinement is presented with a root-wrapper address collision",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "an occupied root destination blocks exact refinement rather than allowing an insert to overwrite it",
+      "independence": "expected refusal follows the mutation-boundary and occupancy contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_duplicate_chapter_identity_withholds_exact_replace_authority",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a duplicate chapter identity is supplied to exact full-tree replace proof",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate chapter identity withholds exact replacement authority instead of selecting one occurrence",
+      "independence": "expected refusal follows the intrinsic-identity contract and does not use collection order, replay, or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_full_tree_replace_proof_rejects_every_non_target_delta",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a full-tree replacement proof receives a delta outside its declared target",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "full-tree replacement proof rejects every non-target delta rather than smuggling sibling changes into the receipt",
+      "independence": "expected proof result follows the mutation-boundary contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_root_coarse_diff_refines_only_proved_exact_subsection_repeal",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a coarse root diff is paired with proof for one exact subsection repeal",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "coarse root accounting refines only to the exact subsection supported by proof and leaves other descendants owned",
+      "independence": "expected refinement follows the typed proof contract and does not use replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_totality_error_in_apply_lane_propagates_not_swallowed",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the apply lane is driven with a receipt-totality failure",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a WriteReceiptTotalityError propagates through the apply lane instead of being swallowed into a generic success",
+      "independence": "this is a production-path fail-loud witness and does not claim replay or oracle correctness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_generic_apply_error_still_downgrades_to_apply_failed",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "the apply lane receives a generic apply exception after the totality boundary",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "a generic apply error is represented as the named APPLY_FAILED disposition rather than silently dropped",
+      "independence": "this is production-path diagnostic liveness and does not use replay output or an oracle as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_apply_resolved_op_sinks_receipt_accumulator_is_non_optional",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the resolved-op apply sink carrier is inspected for a non-optional receipt accumulator with a fresh default",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolved-op apply path cannot be constructed without a receipt sink",
+      "independence": "the carrier-shape assertion follows the totality contract and does not authorize replay or use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_apply_ops_sinks_receipt_accumulator_is_non_optional",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the batch apply sink carrier is inspected for a non-optional receipt accumulator with a fresh default",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "the batch apply path retains the same receipt-totality requirement at its sink boundary",
+      "independence": "the carrier-shape assertion follows the totality contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_receipt_from_diff_records_landed_reality",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a tree diff is converted into a receipt over its observed landed path",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt construction records landed reality and its action without inventing an undeclared target",
+      "independence": "expected receipt fields follow the diff-to-receipt contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::test_receipt_from_diff_can_defer_hashes_for_final_footprint_refinement",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "receipt construction is requested without final hashes before exact footprint refinement",
+      "source_or_reviewer": "E1 FI write-receipt seam review inspected by complexity-reduction/test-evidence",
+      "proposition": "hash deferral remains explicit evidence state and does not become a hidden default or a guessed receipt identity",
+      "independence": "expected deferred fields follow the typed receipt contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
