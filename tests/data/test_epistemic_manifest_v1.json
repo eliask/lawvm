@@ -26011,6 +26011,319 @@
       "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
       "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_with_ops_and_warrant_is_well_formed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_with_zero_ops_is_silent_consume",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_without_warrant_is_silent_widen",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_rejection_requires_a_kind",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_rejection_with_a_kind_is_well_formed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_observation_cannot_also_emit_ops",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_empty_effect_id_is_rejected",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_receipt_rejects_untyped_field_shapes",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_ledger_normalizes_iterables_without_aliasing_them",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_ledger_rejects_untyped_members",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_clean_ledger_has_no_violations",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_silent_drop_effect_with_no_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_phantom_effect_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_duplicate_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_duplicate_source_effect_ids_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_clean_partition_passes",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_sum_mismatch_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_undeclared_bucket_is_a_partition_leak",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_missing_declared_bucket_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_closed_set_breach_bucket_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_census_from_assignments_roundtrips",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_census_from_assignments_surfaces_out_of_set_assignment",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_rejects_malformed_denominator_and_counts",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_rejects_ambiguous_bucket_declarations",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_freezes_count_evidence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_fi_census_satisfies_the_shared_partition_law",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "bounded Finlex census spot-check drives the shared replay-conservation partition through the production accounting path",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the live Finland five-bucket census is a closed, total partition under the shared core conservation primitive",
+      "independence": "historical source witness plus production-path liveness; the census is not an independent consolidation oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
