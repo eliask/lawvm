@@ -164,11 +164,18 @@ class ReplaySummary:
 
 @dataclass(frozen=True)
 class ReplayCheckpoint:
-    """Snapshot emitted after each amendment step during replay.
+    """Snapshot emitted at the complete boundary of each amendment step.
 
     Jurisdictions emit these from their amendment loop.  Consumers (e.g.
     version-drift detection, progress reporting) receive them via a
     ``ReplayCheckpointCallback``.
+
+    The owning replay loop must emit the checkpoint only after the amendment's
+    state transition and all same-step typed signal streams (temporal events,
+    effect relations/lifecycle events, receipts/audits, findings, and requested
+    invariant observations) have been finalized.  The carrier itself remains a
+    structural/text view; it does not grant replay authority and does not make a
+    partial signal list complete by implication.
 
     ``serialize_text`` is a callable rather than a pre-computed string because
     serializing the full IR tree is expensive; callers that don't need text

@@ -1345,16 +1345,6 @@ def execute_replay_plan(
         state = _pm_result.output
         processed_amendment_titles[str(mid)] = record_titles.get(str(mid), "")
         phase_findings = _pm_result.findings()
-        if checkpoint_callback is not None:
-            _cp_state = state  # capture for lazy closure
-            checkpoint_callback(ReplayCheckpoint(
-                parent_id=plan.parent_id,
-                amendment_id=mid,
-                step_index=idx,
-                total_steps=len(plan.amendment_ids),
-                serialize_text=lambda _s=_cp_state: _serialize_text(_s.ir),
-                ir_snapshot=lambda _s=_cp_state: _s.ir,
-            ))
         signals.temporal_events.extend(_pm_result.temporal_events)
         # Publish the existing typed FI temporal fallback immediately after an
         # amendment so the next apply boundary receives a canonical temporal
@@ -1430,6 +1420,24 @@ def execute_replay_plan(
                         message="Replay tree invariant violated after amendment application.",
                     )
                 )
+
+        # The checkpoint is the complete per-amendment boundary.  Emit it only
+        # after every signal stream owned by this amendment has been finalized:
+        # temporal lowering/synthesis, effect relations/lifecycle events, phase
+        # findings, and the optional post-amendment invariant scan above.  The
+        # callback remains observation-only, but consumers that build a
+        # transition account may now safely correlate the checkpoint with the
+        # caller-owned typed signal sinks without racing a late append.
+        if checkpoint_callback is not None:
+            _cp_state = state  # capture for lazy closure
+            checkpoint_callback(ReplayCheckpoint(
+                parent_id=plan.parent_id,
+                amendment_id=mid,
+                step_index=idx,
+                total_steps=len(plan.amendment_ids),
+                serialize_text=lambda _s=_cp_state: _serialize_text(_s.ir),
+                ir_snapshot=lambda _s=_cp_state: _s.ir,
+            ))
 
     state = state.with_ir(post_process_tree(state.ir, plan.replay_profile.normalize_replay_text))
     # Sort before checking so transient sort_order violations from post-processing

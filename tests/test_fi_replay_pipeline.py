@@ -12,6 +12,8 @@ from lawvm.core.ir import OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.replay_contracts import ReplayCheckpoint
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
@@ -441,6 +443,76 @@ def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() ->
         and finding.blocking is True
         for finding in findings
     )
+
+
+def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
+    """A checkpoint consumer must see the amendment's complete signal prefix."""
+
+    plan = ReplayPlan(
+        parent_id="test/1",
+        replay_mode="legal_pit",
+        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        ctx=StatuteContext(
+            id="test/1",
+            title="Test",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=b"<body/>",
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_ids=["1991/1"],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+    findings: list[Finding] = []
+    temporal_events: list[TemporalEvent] = []
+    observed: list[tuple[int, int, int]] = []
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        assert sinks.temporal_events_out is temporal_events
+        temporal_events.append(
+            TemporalEvent(
+                event_id="test-temporal-event",
+                kind="commence",
+                scope=TemporalScope(target_statute=request.parent_id),
+                effective="1991-01-01",
+            )
+        )
+        return PhaseResult(
+            output=request.state,
+            findings=(
+                Finding(
+                    kind="SOURCE.EXPRESSION_BASE_PAIR_BOUND",
+                    role="observation",
+                    stage="test",
+                    source_statute=request.amendment_id,
+                    detail={"message": "step finding"},
+                ),
+            ),
+        )
+
+    def checkpoint(checkpoint: ReplayCheckpoint) -> None:
+        observed.append((checkpoint.step_index, len(temporal_events), len(findings)))
+
+    execute_replay_plan(
+        plan,
+        corpus=_corpus_stub(),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=lambda ir: [],
+        findings_out=findings,
+        temporal_events_out=temporal_events,
+        checkpoint_callback=checkpoint,
+    )
+
+    assert observed == [(0, 1, 1)]
 
 
 def test_execute_replay_plan_collects_phase_result_findings() -> None:
