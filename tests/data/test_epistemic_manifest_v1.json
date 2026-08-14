@@ -16677,6 +16677,136 @@
       "proposition": "the CONTRACT-02 evidence lane remains non-vacuous while documented type-conformance residuals are open",
       "independence": "the witness reads the canonical contract text and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryRatchet::test_no_new_untyped_authority_crossing",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the authority-boundary AST ratchet scans is_blocking_compile_record call sites for new raw mappings",
+      "source_or_reviewer": "Python-audit L2/L6 authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict-replay blocking predicates cannot acquire a new untyped authority crossing",
+      "independence": "the call-site classification is compared with its monotone baseline and not with replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a converted raw authority row must lower the committed authority-boundary residue baseline",
+      "source_or_reviewer": "Python-audit L2/L6 authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed authority-boundary gains remain accounted for and cannot disappear through stale evidence",
+      "independence": "the one-way count contract is derived from source call sites and baseline rows, not an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryRatchet::test_total_untyped_is_a_consistent_upper_bound",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "per-file untyped authority crossings and their aggregate are checked as a conservation bound",
+      "source_or_reviewer": "Python-audit L2/L6 authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the authority residue total equals its per-file account and cannot exceed the committed ceiling",
+      "independence": "the arithmetic is derived from the source scan and explicit baseline, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryRatchet::test_predicate_call_sites_are_actually_present",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "authority-boundary guard liveness requires real typed and untyped predicate call sites in the scanned source",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ratchet cannot pass vacuously after its authority predicate population disappears",
+      "independence": "the witness drives the production inventory scan and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_from_mapping_arg_is_typed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic CompileRecord.from_mapping argument is sent through the authority call-site classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit conversion at the authority boundary is recognized as a typed carrier",
+      "independence": "the expected classification follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_compile_record_construction_arg_is_typed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic direct CompileRecord construction is sent through the authority call-site classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a direct named carrier construction is accepted at the strict-replay authority seam",
+      "independence": "the expected classification follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_named_local_assigned_from_carrier_is_typed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic local assigned from CompileRecord.from_mapping is sent through the authority classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed carrier provenance survives a named local before the authority predicate call",
+      "independence": "the expected classification follows the scoped AST binding contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_annotated_param_is_typed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic CompileRecord-annotated parameter is sent through the authority classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicit CompileRecord annotation is sufficient typed evidence at the authority seam",
+      "independence": "the expected classification follows the AST annotation contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_bare_row_name_is_untyped",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare row name is sent through the authority classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a raw row cannot silently cross the strict-replay blocking predicate as a typed authority carrier",
+      "independence": "the expected rejection follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_comprehension_bare_name_is_untyped",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comprehension-bound row is sent through the authority classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comprehension-local raw rows remain visible as untyped authority crossings",
+      "independence": "the expected rejection follows the scoped AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_dict_literal_arg_is_untyped",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic dict literal is sent directly to the authority predicate classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a dict literal cannot serve as an implicit typed authority carrier",
+      "independence": "the expected rejection follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_typed_name_does_not_leak_across_scopes",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic sibling functions exercise scoped CompileRecord binding and raw-name separation",
+      "source_or_reviewer": "Python-audit L2/L6 authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed authority evidence does not leak across function scopes to bless a same-named raw row",
+      "independence": "the expected distinction follows the scoped AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_authority_boundary_ratchet.py::TestAuthorityBoundaryGuardLiveness::test_non_predicate_call_is_ignored",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic unrelated predicate call exercises the authority scanner’s call-family negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the authority ratchet does not broaden into unrelated predicates or invent authority findings",
+      "independence": "the negative expectation follows the AST call-name contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
