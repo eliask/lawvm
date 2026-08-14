@@ -17,6 +17,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeDependencyCertificate,
     CitedScopeFact,
     CitedScopeQueryBatch,
+    CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
     project_cited_scope_artifact,
@@ -225,6 +226,46 @@ def test_cited_scope_dependency_digest_changes_with_exact_topology() -> None:
         provision_index=_master().provision_index,
     )
     assert projection.topology_digest == first
+
+
+def test_cited_scope_projection_accepts_cached_exact_topology_digest() -> None:
+    index = _master().provision_index
+    entries = tuple(
+        sorted(
+            (
+                key,
+                tuple(sorted(tuple(path) for path in paths)),
+            )
+            for key, paths in index.items()
+        )
+    )
+    digest = CitedScopeTopologyDigest.from_entries(
+        entries,
+        provision_index=index,
+    )
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=index,
+        topology_digest=digest,
+    )
+
+    assert projection.status == "complete"
+    assert projection.topology_digest == cited_scope_topology_digest(index)
+    with pytest.raises(ValueError, match="topology_digest"):
+        project_cited_scope_artifact(
+            artifact,
+            provision_index=index,
+            topology_digest=CitedScopeTopologyDigest(
+                digest="0" * 64,
+                provision_index_identity=id(_master(chapter="3").provision_index),
+            ),
+        )
 
 
 def test_cited_scope_query_batch_preserves_partial_residual_ownership() -> None:

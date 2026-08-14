@@ -230,6 +230,7 @@ from lawvm.finland.scope import (
 )
 from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryBatch,
+    CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
     project_cited_scope_artifact,
@@ -4099,6 +4100,11 @@ def _compiled_cited_section_scopes(
         if direct_scopes is not None:
             _store_cited_scope_cache(cache_key, direct_scopes)
             return direct_scopes
+        artifact_topology_digest = (
+            topology_cache.topology_digest_for(master)
+            if topology_cache is not None
+            else None
+        )
         artifact_scopes = _cited_scope_artifact_projection(
             cited_id=cited_id,
             source_bytes=xml_bytes,
@@ -4112,6 +4118,7 @@ def _compiled_cited_section_scopes(
             parent_id=parent_id,
             parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
             required_sections=required_sections,
+            topology_digest=artifact_topology_digest,
         )
         if artifact_scopes is not None:
             _store_cited_scope_cache(cache_key, artifact_scopes)
