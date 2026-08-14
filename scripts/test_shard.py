@@ -568,6 +568,237 @@ def order_work_estimates(
 # silently weakening diagnostics in CI.
 _PYTEST_ASSERT_MODES = frozenset({"rewrite", "plain"})
 
+WorkResourceClass: TypeAlias = Literal[
+    "unknown", "light", "source_root", "replay", "corpus"
+]
+WorkDispositionStatus: TypeAlias = Literal[
+    "attempted", "completed", "failed", "oom", "timeout", "cancelled"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkEstimate:
+    """Performance-only estimate for one independently schedulable unit.
+
+    The identity and ordinal are the coordinator's stable ordering facts.  The
+    remaining fields are advisory measurements/features; they never select or
+    reorder legal operations.  Missing measurements are represented explicitly
+    so callers can apply a conservative fallback instead of guessing zero.
+    """
+
+    work_id: str
+    output_ordinal: int
+    wall_seconds_p95: float | None = None
+    cpu_seconds_p95: float | None = None
+    rss_bytes_p95: int | None = None
+    source_size_bytes: int | None = None
+    operation_count: int | None = None
+    resource_class: WorkResourceClass = "unknown"
+    required_resources: tuple[str, ...] = ()
+    cache_locality_key: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or not self.work_id.strip():
+            raise ValueError("WorkEstimate.work_id must be non-empty text")
+        if type(self.output_ordinal) is not int or self.output_ordinal < 0:
+            raise ValueError("WorkEstimate.output_ordinal must be non-negative")
+        for field_name in ("wall_seconds_p95", "cpu_seconds_p95"):
+            value = getattr(self, field_name)
+            if value is not None and (
+                isinstance(value, bool)
+                or type(value) is not float
+                or value < 0
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"WorkEstimate.{field_name} must be finite and non-negative")
+        for field_name in ("rss_bytes_p95", "source_size_bytes", "operation_count"):
+            value = getattr(self, field_name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(f"WorkEstimate.{field_name} must be a non-negative integer")
+        if self.resource_class not in {"unknown", "light", "source_root", "replay", "corpus"}:
+            raise ValueError("WorkEstimate.resource_class is invalid")
+        resources = tuple(self.required_resources)
+        if any(type(item) is not str or not item.strip() for item in resources):
+            raise ValueError("WorkEstimate.required_resources must contain non-empty text")
+        if resources != tuple(sorted(set(resources))):
+            raise ValueError("WorkEstimate.required_resources must be sorted and unique")
+        object.__setattr__(self, "required_resources", resources)
+        if self.cache_locality_key is not None and (
+            type(self.cache_locality_key) is not str or not self.cache_locality_key.strip()
+        ):
+            raise ValueError("WorkEstimate.cache_locality_key must be non-empty text or None")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkDisposition:
+    """Complete performance disposition for one attempted work unit."""
+
+    work_id: str
+    output_ordinal: int
+    status: WorkDispositionStatus
+    elapsed_seconds: float
+    peak_rss_bytes: int | None = None
+    artifact_roots: tuple[str, ...] = ()
+    diagnostic: str | None = None
+    attempt: int = 1
+    exit_code: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or not self.work_id.strip():
+            raise ValueError("WorkDisposition.work_id must be non-empty text")
+        if type(self.output_ordinal) is not int or self.output_ordinal < 0:
+            raise ValueError("WorkDisposition.output_ordinal must be non-negative")
+        if self.status not in {
+            "attempted",
+            "completed",
+            "failed",
+            "oom",
+            "timeout",
+            "cancelled",
+        }:
+            raise ValueError("WorkDisposition.status is invalid")
+        if (
+            isinstance(self.elapsed_seconds, bool)
+            or type(self.elapsed_seconds) is not float
+            or self.elapsed_seconds < 0
+            or not math.isfinite(self.elapsed_seconds)
+        ):
+            raise ValueError("WorkDisposition.elapsed_seconds must be finite and non-negative")
+        if self.peak_rss_bytes is not None and (
+            type(self.peak_rss_bytes) is not int or self.peak_rss_bytes < 0
+        ):
+            raise ValueError("WorkDisposition.peak_rss_bytes must be non-negative or None")
+        roots = tuple(self.artifact_roots)
+        if any(type(root) is not str or not root.strip() for root in roots):
+            raise ValueError("WorkDisposition.artifact_roots must contain non-empty text")
+        if roots != tuple(sorted(set(roots))):
+            raise ValueError("WorkDisposition.artifact_roots must be sorted and unique")
+        object.__setattr__(self, "artifact_roots", roots)
+        if self.diagnostic is not None and (
+            type(self.diagnostic) is not str or not self.diagnostic.strip()
+        ):
+            raise ValueError("WorkDisposition.diagnostic must be non-empty text or None")
+        if self.status != "completed" and (
+            self.diagnostic is None or not self.diagnostic.strip()
+        ):
+            raise ValueError("non-completed work dispositions require a diagnostic")
+        if type(self.attempt) is not int or self.attempt < 1:
+            raise ValueError("WorkDisposition.attempt must be positive")
+        if self.exit_code is not None and (
+            type(self.exit_code) is not int or isinstance(self.exit_code, bool)
+        ):
+            raise ValueError("WorkDisposition.exit_code must be an integer or None")
+
+    def to_wire(self) -> dict[str, object]:
+        """Return the complete JSON-boundary disposition projection."""
+
+        return {
+            "work_id": self.work_id,
+            "output_ordinal": self.output_ordinal,
+            "status": self.status,
+            "elapsed_seconds": self.elapsed_seconds,
+            "peak_rss_bytes": self.peak_rss_bytes,
+            "artifact_roots": list(self.artifact_roots),
+            "diagnostic": self.diagnostic,
+            "attempt": self.attempt,
+            "exit_code": self.exit_code,
+        }
+
+
+def disposition_for_exit_code(
+    *,
+    work_id: str,
+    output_ordinal: int,
+    elapsed_seconds: float,
+    exit_code: int,
+) -> WorkDisposition:
+    """Map a child exit into a typed, diagnostic-bearing disposition."""
+
+    if exit_code == 0:
+        status: WorkDispositionStatus = "completed"
+        diagnostic = None
+    elif exit_code == 137:
+        status = "oom"
+        diagnostic = "child exited 137 (likely cgroup OOM)"
+    elif exit_code == 124:
+        status = "timeout"
+        diagnostic = "child exited 124 (timeout)"
+    elif exit_code == 143:
+        status = "cancelled"
+        diagnostic = "child exited 143 (SIGTERM/cancellation)"
+    else:
+        status = "failed"
+        diagnostic = f"child exited {exit_code}"
+    return WorkDisposition(
+        work_id=work_id,
+        output_ordinal=output_ordinal,
+        status=status,
+        elapsed_seconds=float(elapsed_seconds),
+        diagnostic=diagnostic,
+        exit_code=exit_code,
+    )
+
+
+def memory_derived_worker_cap(
+    *,
+    configured_max: int,
+    available_cores: int,
+    reserve_cores: int,
+    memory_budget_bytes: int,
+    measured_p95_worker_rss_bytes: int | None,
+    conservative_fallback_rss_bytes: int,
+) -> int:
+    """Return a fail-closed worker cap from explicit CPU/RSS budgets.
+
+    A missing RSS history uses the caller-provided conservative fallback.  The
+    helper refuses a budget that cannot fit one worker instead of silently
+    returning zero or exceeding the external cgroup cap.
+    """
+
+    for name, value in (
+        ("configured_max", configured_max),
+        ("available_cores", available_cores),
+        ("reserve_cores", reserve_cores),
+        ("memory_budget_bytes", memory_budget_bytes),
+        ("conservative_fallback_rss_bytes", conservative_fallback_rss_bytes),
+    ):
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer")
+    if configured_max < 1:
+        raise ValueError("configured_max must be positive")
+    if available_cores <= reserve_cores:
+        raise ValueError("available_cores must exceed reserve_cores")
+    if conservative_fallback_rss_bytes < 1:
+        raise ValueError("conservative_fallback_rss_bytes must be positive")
+    if measured_p95_worker_rss_bytes is not None and (
+        type(measured_p95_worker_rss_bytes) is not int
+        or measured_p95_worker_rss_bytes < 1
+    ):
+        raise ValueError("measured_p95_worker_rss_bytes must be positive or None")
+    worker_rss = measured_p95_worker_rss_bytes or conservative_fallback_rss_bytes
+    if memory_budget_bytes < worker_rss:
+        raise ValueError("memory budget cannot fit one conservative worker")
+    memory_cap = memory_budget_bytes // worker_rss
+    return min(configured_max, available_cores - reserve_cores, memory_cap)
+
+
+def order_work_estimates(
+    estimates: tuple[WorkEstimate, ...],
+) -> tuple[WorkEstimate, ...]:
+    """Order independent work longest-first while preserving canonical ties."""
+
+    if not all(isinstance(estimate, WorkEstimate) for estimate in estimates):
+        raise TypeError("order_work_estimates expects WorkEstimate values")
+
+    def sort_key(estimate: WorkEstimate) -> tuple[float, float, int]:
+        # Unknown estimates sort last; a caller may still apply a conservative
+        # resource cap, but must not let an absent measurement look expensive.
+        wall = estimate.wall_seconds_p95 if estimate.wall_seconds_p95 is not None else -1.0
+        rss = estimate.rss_bytes_p95 if estimate.rss_bytes_p95 is not None else -1.0
+        return (-wall, -rss, estimate.output_ordinal)
+
+    return tuple(sorted(estimates, key=sort_key))
+
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
 # transitive optional dependency (for example NumPy imported by a test helper)
 # can nevertheless initialize a large native thread pool in every xdist
@@ -4355,7 +4586,6 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         output_ordinal=0,
         elapsed_seconds=elapsed,
         exit_code=exit_code,
-        peak_rss_bytes=peak_rss_bytes,
     )
     record = shard_timing_record(
         shard=shard,
@@ -4383,10 +4613,21 @@ class ParallelShardResult:
     elapsed_seconds: float
     exit_code: int
     output: str
+    output_ordinal: int = 0
 
     @property
     def status(self) -> str:
         return "passed" if self.exit_code == 0 else "failed"
+
+    @property
+    def disposition(self) -> WorkDisposition:
+        """Expose a complete typed disposition for the attempted child."""
+        return disposition_for_exit_code(
+            work_id=f"pytest-shard:{self.shard}",
+            output_ordinal=self.output_ordinal,
+            elapsed_seconds=float(self.elapsed_seconds),
+            exit_code=self.exit_code,
+        )
 
 
 def parallel_shard_batches(
@@ -4446,6 +4687,10 @@ def run_shard_batch(
     if max_parallel > 1 and not os.environ.get("LAWVM_CI_MEMCAP", "").strip():
         raise ValueError("max_parallel > 1 requires LAWVM_CI_MEMCAP")
     batches = parallel_shard_batches(shards, max_parallel=max_parallel)
+    canonical_ordinals = {
+        shard: ordinal
+        for ordinal, shard in enumerate(shard for batch in batches for shard in batch)
+    }
     assignments = shard_assignments()
     child_environment = _native_thread_env()
     # The batch parent owns timing records.  Do not let children append to the
@@ -4495,6 +4740,7 @@ def run_shard_batch(
                 elapsed_seconds=time.perf_counter() - started,
                 exit_code=exit_code,
                 output=output,
+                output_ordinal=canonical_ordinals[shard],
             )
 
         with ThreadPoolExecutor(max_workers=len(processes)) as executor:
@@ -4523,6 +4769,7 @@ def run_shard_batch(
                         elapsed_seconds=result.elapsed_seconds,
                         exit_code=result.exit_code,
                         run_id=os.environ.get("LAWVM_SHARD_TIMING_RUN_ID"),
+                        disposition=result.disposition,
                     ),
                 )
 
