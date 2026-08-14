@@ -333,7 +333,7 @@
     "lawvm.fi_pipeline_gold_batch.v1",
     "lawvm.finding.v1",
     "lawvm.finding_ledger.v0",
-    "lawvm.finland_bench_manifest.v2",
+    "lawvm.finland_bench_manifest.v3",
     "lawvm.finland_bench_run.v1",
     "lawvm.finland_corrigendum_manual_template.v1",
     "lawvm.finland_corrigendum_open_manual.v1",

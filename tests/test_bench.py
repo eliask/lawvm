@@ -17,6 +17,20 @@ from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVers
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.finland.bench_run_manifest import (
+    FinlandBenchVerificationIdentityCode,
+    FinlandBenchVerificationIdentityInputs,
+    FinlandBenchVerificationIdentityStatus,
+    build_finland_bench_verification_identity,
+)
+from lawvm.substrate.source import SourceBundleVersion
+from lawvm.substrate.verification_identity import (
+    CapabilityProfileIdentity,
+    CorpusSnapshotIdentity,
+    CorpusSourceEntry,
+    CorpusSourceEntryManifest,
+    ExecutionEnvironmentIdentity,
+)
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
 from lawvm.tools import cli
@@ -714,7 +728,7 @@ def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkey
     )
 
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["schema"] == "lawvm.finland_bench_manifest.v2"
+    assert payload["schema"] == "lawvm.finland_bench_manifest.v3"
     assert payload["unit_count"] == 3
     assert payload["selection_as_of"] == "2026-06-19"
     assert [row["bench_status"] for row in payload["dispositions"]] == [
@@ -723,6 +737,144 @@ def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkey
         "scored",
     ]
     assert payload["dispositions"][1]["raw_status"] == "RuntimeError('boom')"
+    assert payload["verification_identity"]["status"] == "missing"
+    assert {
+        row["code"] for row in payload["verification_identity"]["residuals"]
+    } >= {
+        FinlandBenchVerificationIdentityCode.CONTEXT_NOT_SUPPLIED.value,
+        FinlandBenchVerificationIdentityCode.CORPUS_SNAPSHOT_MISSING.value,
+        FinlandBenchVerificationIdentityCode.SOURCE_BUNDLE_MISSING.value,
+    }
+
+
+def _bench_identity_inputs(
+    *,
+    selection_policy_id: str = "selection.fi.archival_exact.v1",
+) -> FinlandBenchVerificationIdentityInputs:
+    def digest(letter: str) -> str:
+        return "sha256:" + letter * 64
+
+    entries = CorpusSourceEntryManifest(
+        manifest_label="fi.bench.entries.v1",
+        entries=(
+            CorpusSourceEntry(
+                source_key="fi:act:2023/127",
+                source_role="affected",
+                relative_path="fi/2023/127.xml",
+                raw_witness_hash=digest("a"),
+                byte_length=11,
+            ),
+            CorpusSourceEntry(
+                source_key="fi:act:2026/87",
+                source_role="amendment",
+                relative_path="fi/2026/87.xml",
+                raw_witness_hash=digest("b"),
+                byte_length=13,
+            ),
+        ),
+    )
+    return FinlandBenchVerificationIdentityInputs(
+        corpus_snapshot=CorpusSnapshotIdentity.from_manifest(
+            corpus_id="fi:bench:fixture.v1",
+            jurisdiction="fi",
+            manifest=entries,
+            archive_container_witness_hash=digest("c"),
+            archive_format_version="farchive.v2",
+            acquisition_version="acquisition.fi.v4",
+            importer_version="importer.fi.v7",
+            normalization_profile="normalize.fi.v3",
+            extraction_profile="extract.fi.akn.v2",
+            selection_policy_id=selection_policy_id,
+        ),
+        source_bundle_version=SourceBundleVersion(
+            corpus_version="fi:bench:fixture.v1",
+            built_under_source_policy="archival_exact",
+            checkable_under_source_policy="archival_exact",
+            manifestation_ids=(),
+            source_unit_ids=(),
+            correction_event_ids=(),
+        ),
+        execution_environment=ExecutionEnvironmentIdentity(
+            repository_tree_root=digest("d"),
+            git_commit="4859684c12fdd89972064ea3066b4af74c6f3502",
+            dirty_diff_root="clean",
+            dependency_lock_root=digest("e"),
+            python_abi="cp314",
+            interpreter_implementation="cpython",
+            platform="linux-x86_64",
+            environment_profile_id="lawvm.test.clean.v1",
+        ),
+        capability_profile=CapabilityProfileIdentity(
+            jurisdiction="fi",
+            capability_profile_id="fi.replay.historical.strict.v1",
+            profile_root=digest("f"),
+            registry_root=digest("0"),
+        ),
+        checker_profile_id="checker.l1.structure.v1",
+        checker_profile_root=digest("1"),
+        selection_policy_id=selection_policy_id,
+        verification_scope="fi:bench:fixture.v1",
+    )
+
+
+def test_finland_bench_verification_identity_recomputes_run_id() -> None:
+    account = build_finland_bench_verification_identity(
+        run_label="identity-test",
+        inputs=_bench_identity_inputs(),
+    )
+
+    assert account.status is FinlandBenchVerificationIdentityStatus.COMPLETE
+    assert account.run_identity is not None
+    assert account.verification_run_id is not None
+    assert account.residuals == ()
+    assert "valid" not in account.to_dict()
+    assert "authorized" not in account.to_dict()
+    assert account.account_root.startswith("sha256:")
+
+
+def test_finland_bench_verification_identity_retains_policy_mismatch() -> None:
+    inputs = _bench_identity_inputs(selection_policy_id="selection.fi.other.v1")
+    mismatched = FinlandBenchVerificationIdentityInputs(
+        corpus_snapshot=inputs.corpus_snapshot,
+        source_bundle_version=inputs.source_bundle_version,
+        execution_environment=inputs.execution_environment,
+        capability_profile=inputs.capability_profile,
+        checker_profile_id=inputs.checker_profile_id,
+        checker_profile_root=inputs.checker_profile_root,
+        selection_policy_id="selection.fi.unrelated.v1",
+        verification_scope=inputs.verification_scope,
+    )
+    account = build_finland_bench_verification_identity(
+        run_label="identity-mismatch",
+        inputs=mismatched,
+    )
+
+    assert account.status is FinlandBenchVerificationIdentityStatus.MISMATCH
+    assert account.run_identity is None
+    assert {
+        residual.code for residual in account.residuals
+    } == {FinlandBenchVerificationIdentityCode.SELECTION_POLICY_MISMATCH}
+
+
+def test_finland_bench_verification_identity_missing_context_is_typed() -> None:
+    account = build_finland_bench_verification_identity(
+        run_label="identity-missing",
+        inputs=FinlandBenchVerificationIdentityInputs(
+            corpus_snapshot=None,
+            source_bundle_version=None,
+            execution_environment=None,
+            capability_profile=None,
+            checker_profile_id=None,
+            checker_profile_root=None,
+            selection_policy_id=None,
+            verification_scope=None,
+        ),
+    )
+
+    assert account.status is FinlandBenchVerificationIdentityStatus.MISSING
+    assert account.run_identity is None
+    assert len(account.residuals) == 9
+    assert len({residual.residual_id for residual in account.residuals}) == 9
 
 
 @pytest.mark.parametrize(
