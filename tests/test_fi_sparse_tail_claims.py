@@ -14,6 +14,7 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.sparse_tail_claims import (
     SPARSE_OMISSION_TAIL_CLAIM_RULE,
     SPARSE_OMISSION_TAIL_PRUNE_RULE,
@@ -52,18 +53,13 @@ def test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload(monke
     carrier = AmendmentOp(
         op_id="replace_29",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="29",
-        target_chapter="4",
+        **fi_section_target("29", chapter="4"),
         source_statute="2099/1",
     )
     descendant = AmendmentOp(
         op_id="replace_31_3",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="31",
-        target_chapter="4",
-        target_paragraph=3,
+        **fi_section_target("31", chapter="4", subsection=3),
         source_statute="2099/1",
     )
 
