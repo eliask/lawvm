@@ -5868,21 +5868,22 @@ def _rebase_sparse_stale_predecessor_replace(
     if slot_kinds != [IRNodeKind.OMISSION, IRNodeKind.SUBSECTION, IRNodeKind.OMISSION]:
         return group_ops, False, None
 
-    plain_replace_ops = [
-        op
-        for op in group_ops
+    plain_replace_ops = []
+    for op in group_ops:
+        target = _payload_target_view(op)
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-        )
-    ]
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
+        ):
+            plain_replace_ops.append(op)
     if len(group_ops) != 1 or len(plain_replace_ops) != 1:
         return group_ops, False, None
 
     op = plain_replace_ops[0]
-    if op.target_cols.target_paragraph is None or op.target_cols.target_paragraph <= 1:
+    target = _payload_target_view(op)
+    if target.target_paragraph is None or target.target_paragraph <= 1:
         return group_ops, False, None
 
     mapped = assignment.for_op(op)
@@ -5894,7 +5895,7 @@ def _rebase_sparse_stale_predecessor_replace(
         (
             idx
             for idx, sub in enumerate(live_subsecs)
-            if sub.label and normalized_label_key(sub.label) == str(op.target_cols.target_paragraph)
+            if sub.label and normalized_label_key(sub.label) == str(target.target_paragraph)
         ),
         None,
     )
@@ -5918,7 +5919,7 @@ def _rebase_sparse_stale_predecessor_replace(
     if pred_score < 0.60 or pred_score <= target_score + 0.10:
         return group_ops, False, None
 
-    new_paragraph = op.target_cols.target_paragraph - 1
+    new_paragraph = target.target_paragraph - 1
     rebased = dc_replace(
         op,
         **replace_target(op, target_paragraph=new_paragraph),
@@ -5935,7 +5936,7 @@ def _rebase_sparse_stale_predecessor_replace(
         [rebased],
         True,
         {
-            "from_paragraph": op.target_cols.target_paragraph,
+            "from_paragraph": target.target_paragraph,
             "to_paragraph": new_paragraph,
             "predecessor_label": predecessor.label,
             "nominal_label": nominal_target.label,
