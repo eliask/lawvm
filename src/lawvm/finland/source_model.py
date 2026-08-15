@@ -4243,7 +4243,19 @@ class AmendmentSourceModel:
                     counts[kind] = counts.get(kind, 0) + 1
                 return tuple(sorted(counts.items()))
 
-            if direct_counts(operation_ir) == direct_counts(payload_ir):
+            def table_count(node: IRNode) -> int:
+                count = 0
+                pending = [node]
+                while pending:
+                    candidate = pending.pop()
+                    count += candidate.kind is IRNodeKind.TABLE
+                    pending.extend(candidate.children)
+                return count
+
+            if (
+                direct_counts(operation_ir) == direct_counts(payload_ir)
+                and table_count(operation_ir) == table_count(payload_ir)
+            ):
                 reconciled.append(label)
                 continue
 

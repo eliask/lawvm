@@ -5033,6 +5033,26 @@ def test_real_2014_432_effect_scoped_shape_is_reconciled_by_fi_source_model() ->
             == "fi_sv_source_structure_reconciled"
         )
 
+        # The 1994/1122 table is flattened in Swedish without a row anchor;
+        # equal direct subsection counts after normalization do not prove
+        # that table's legal structure, so it remains an explicit residual.
+        try:
+            table_pair = lane.source_pair(store, "1994/1122")
+        except ExpressionLaneSourceMissing:
+            table_pair = None
+        if table_pair is not None:
+            table_model = AmendmentSourceModel.from_tree(
+                etree.fromstring(table_pair.operation_bytes),
+                source_ref="1994/1122",
+                source_bytes=table_pair.operation_bytes,
+                payload_tree=lane.normalized_payload_tree(table_pair.payload_bytes),
+                payload_source_bytes=table_pair.payload_bytes,
+                payload_language=LanguageTag(value="sv"),
+            )
+            assert "47" not in table_model.reconciled_expression_structure_sections(
+                ("47",)
+            )
+
     finally:
         store.close()
 
