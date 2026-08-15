@@ -19,6 +19,7 @@ from lawvm.finland.elaboration_rule_registry import ELABORATION_RULE_REGISTRY, r
 from lawvm.finland.elaboration_rule_dispatch import PROCESS_AMENDMENT_PIPELINE
 from lawvm.finland.evidence_projector import (
     EvidenceProjectionRequest,
+    EvidenceProjectionResult,
     MetaProjection,
     project_evidence,
     project_meta_rows,
@@ -536,6 +537,19 @@ def test_project_evidence_unified_pass_projects_meta_findings_and_proof_rows() -
     assert "replay_finding_details" in result.meta_keys
     assert "proof_rows" in result.meta_keys
     assert meta["sparse_slot_bindings"] == [{"slot": "1", "binding": "a"}]
+
+
+def test_evidence_projection_result_is_keyword_only_and_slotted() -> None:
+    result = EvidenceProjectionResult(
+        meta_keys=("proof_rows",),
+        finding_row_count=1,
+        proof_row_count=1,
+    )
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, EvidenceProjectionResult)(("proof_rows",), 1, 1)
 
 
 def test_audit_warnings_channel_spec() -> None:

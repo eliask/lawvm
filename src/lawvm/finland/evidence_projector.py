@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, cast, final
 
 from lawvm.core.phase_result import Finding
 
@@ -30,7 +30,8 @@ class EvidenceProjectionRequest:
     finding_detail_keys: tuple[str, ...] = ("kind", "rule_id", "phase")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EvidenceProjectionResult:
     """Summary of one unified evidence projection pass."""
 

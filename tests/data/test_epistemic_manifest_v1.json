@@ -36793,6 +36793,16 @@
   "proposition": "replay evidence projection results reject positional construction and do not expose instance dictionaries or positional pattern matching",
   "independence": "the assertion checks representation and construction shape directly; it does not derive mutation authority, replay state, timeline behavior, or oracle agreement",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_abstraction_modules.py::test_evidence_projection_result_is_keyword_only_and_slotted",
+  "phase": "elaboration",
+  "categories": ["static_implementation_pin"],
+  "basis": "the unified evidence projection result is inspected at its public semantic waist for keyword-only and slotted shape",
+  "source_or_reviewer": "Python-audit L2 carrier review by complexity-reduction/test-evidence",
+  "proposition": "unified evidence projection results reject positional construction and do not expose instance dictionaries or positional pattern matching",
+  "independence": "the assertion checks representation and construction shape directly; it does not derive replay authority, mutation state, timeline behavior, or oracle agreement",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
