@@ -68,6 +68,7 @@ from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID,
+    _project_lettered_tail_children,
 )
 from lawvm.finland.lowering_scope_recovery import resolve_group_surface_scope
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
@@ -1501,6 +1502,79 @@ def test_expression_payload_preserves_typed_swedish_lettered_parent_intro() -> N
     parent_intro = next(child for child in parent.children if child.kind is IRNodeKind.INTRO)
     assert parent_intro.text == "den svenska parent-introt:"
     assert "FI parent." not in irnode_to_text(parent)
+
+
+def test_lettered_tail_projection_rejects_duplicate_normalized_paragraph_labels() -> None:
+    """A duplicate FI label stays unresolved instead of overwriting a sibling."""
+
+    def item(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label=label,
+            children=(
+                IRNode(kind=IRNodeKind.NUM, label=label, text=f"{label})"),
+                IRNode(kind=IRNodeKind.CONTENT, text=text),
+            ),
+        )
+
+    operation_parent = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="b",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="FI parent"),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="i",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, label="i", text="i)"),
+                    IRNode(kind=IRNodeKind.CONTENT, text="FI i"),
+                ),
+            ),
+        ),
+    )
+    payload_parent = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="b",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="SV parent"),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="i",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, label="i", text="i)"),
+                    IRNode(kind=IRNodeKind.CONTENT, text="SV i"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="b",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, label="b", text="b)"),
+                    IRNode(kind=IRNodeKind.CONTENT, text="SV tail"),
+                ),
+            ),
+        ),
+    )
+    result = _project_lettered_tail_children(
+        (
+            IRNode(kind=IRNodeKind.INTRO, text="FI intro"),
+            item("a", "FI a"),
+            operation_parent,
+            item("b", "FI duplicate tail"),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+        (
+            IRNode(kind=IRNodeKind.INTRO, text="SV intro"),
+            item("a", "SV a"),
+            payload_parent,
+        ),
+        require_parent_intro=False,
+        require_parent_num=False,
+        allow_payload_parent_omission=False,
+    )
+
+    assert result.status == "unresolved"
+    assert "duplicated" in result.residual
 
 
 def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> None:
