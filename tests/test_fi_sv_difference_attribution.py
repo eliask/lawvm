@@ -346,6 +346,27 @@ def test_mixed_applied_and_source_missing_terminal_status_is_source_residual() -
     assert rows[0].cause is SvDifferenceCause.SV_SOURCE_MISSING
 
 
+def test_unknown_terminal_status_does_not_authorize_a_family_cause() -> None:
+    """Legacy-looking status text stays unresolved until a typed owner exists."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1993/821",
+            address="section:1",
+            operation_terminal_status="LEGACY_BLOCKED_PAYLOAD_MISSING_NOTE",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old",
+                "right_text": "new",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+
+
 def test_exact_text_relayout_marks_event_as_segmentation_only() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

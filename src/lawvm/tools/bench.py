@@ -75,6 +75,7 @@ from lawvm.tools.fi_sv_event_tally import (
     tally_fi_sv_events,
 )
 from lawvm.finland.effect_terminal_account import (
+    FiSvEffectTerminalStatus,
     FiSvEffectTerminalCoverage,
     aggregate_fi_sv_effect_terminal_strata,
 )
@@ -1595,37 +1596,53 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
     """Build comparison evidence only when the event join has one status."""
     if not rows:
         return {}
-    statuses = {
+    status_values = {
         str(getattr(getattr(row, "status", None), "value", getattr(row, "status", "")))
         for row in rows
     }
-    statuses.discard("")
+    status_values.discard("")
+    typed_statuses: set[FiSvEffectTerminalStatus] = set()
+    for value in status_values:
+        try:
+            typed_statuses.add(FiSvEffectTerminalStatus(value))
+        except ValueError:
+            # Unknown legacy/projection text remains in ``status_values`` and
+            # cannot authorize a terminal-family interpretation.
+            continue
+    known_status_values = {status.value for status in typed_statuses}
+    has_unknown_status = bool(status_values - known_status_values)
     mixed_source_missing = (
-        len(statuses) > 1
-        and any("BLOCKED_SV_SOURCE_MISSING" in status for status in statuses)
+        not has_unknown_status
+        and len(typed_statuses) > 1
+        and FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING in typed_statuses
         and all(
-            status == "DECLARED_NOOP"
-            or status.startswith("APPLIED_")
-            or status == "BLOCKED_SV_SOURCE_MISSING"
-            for status in statuses
+            status is FiSvEffectTerminalStatus.DECLARED_NOOP
+            or status
+            in {
+                FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+                FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+                FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
+            }
+            for status in typed_statuses
         )
     )
     mixed_applied_terminal = (
-        len(statuses) > 1
-        and statuses <= {
-            "APPLIED_WITH_EXACT_SV_PAYLOAD",
-            "APPLIED_PAYLOAD_FREE",
-            "DECLARED_NOOP",
+        not has_unknown_status
+        and len(typed_statuses) > 1
+        and typed_statuses <= {
+            FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+            FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+            FiSvEffectTerminalStatus.DECLARED_NOOP,
         }
-        and "APPLIED_PAYLOAD_FREE" in statuses
+        and FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE in typed_statuses
     )
-    if len(statuses) != 1:
+    if len(status_values) != 1:
         # A mixed applied/blocked history is normally real residual evidence,
         # but no single row owns the event.  The one safe exception is a
         # source-missing blocker mixed only with applied/no-op rows: the
         # missing source is an explicit comparison cause, while the applied
         # rows document the unaffected part of the same section.
-        if not mixed_source_missing and not mixed_applied_terminal:
+        if has_unknown_status or (not mixed_source_missing and not mixed_applied_terminal):
             return {}
         status = (
             "MIXED_BLOCKED_SV_SOURCE_MISSING"
@@ -1633,7 +1650,7 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
             else "MIXED_APPLIED_TERMINAL_HISTORY"
         )
     else:
-        status = next(iter(statuses))
+        status = next(iter(status_values))
     evidence = {
         "fi_effect_occurrence_id": "|".join(
             sorted({str(getattr(row, "op_id", "")) for row in rows if str(getattr(row, "op_id", ""))})
@@ -1648,13 +1665,31 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
             )
         ),
         "sv_target_binding_status": (
-            "blocked"
-            if any("TARGET_BINDING" in value for value in statuses)
+            "unresolved"
+            if has_unknown_status
+            else "blocked"
+            if any(
+                status
+                in {
+                    FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING,
+                    FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS,
+                }
+                for status in typed_statuses
+            )
             else "proved"
         ),
         "sv_payload_binding_status": (
-            "blocked"
-            if any("PAYLOAD" in value and "BLOCKED" in value for value in statuses)
+            "unresolved"
+            if has_unknown_status
+            else "blocked"
+            if any(
+                status
+                in {
+                    FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+                    FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                }
+                for status in typed_statuses
+            )
             else "proved"
         ),
         "operation_terminal_status": status,

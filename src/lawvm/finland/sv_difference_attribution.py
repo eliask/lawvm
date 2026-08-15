@@ -28,6 +28,7 @@ from lawvm.core.ctsf import (
     CTSFResidual,
 )
 from lawvm.finland.helpers import canonical_structural_label
+from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticDiffEvent
 
@@ -693,24 +694,50 @@ def _coerce_event(event: Mapping[str, object] | SemanticDiffEvent) -> SemanticDi
 
 
 def _cause_from_terminal(status: str) -> SvDifferenceCause | None:
-    upper = status.strip().upper()
-    if not upper:
+    normalized = status.strip()
+    if not normalized:
         return None
-    if "UNSUPPORTED_OPERATION_FAMILY" in upper:
-        return SvDifferenceCause.SV_OPERATION_UNSUPPORTED
-    if "TEMPORAL_BINDING_UNRESOLVED" in upper:
-        return SvDifferenceCause.SV_TEMPORAL_PAIRING_GAP
-    if "SV_SOURCE_MISSING" in upper:
-        return SvDifferenceCause.SV_SOURCE_MISSING
-    if "SOURCE_EXPRESSION_CONTRADICTION" in upper:
-        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
-    if "TARGET_BINDING" in upper:
-        return SvDifferenceCause.SV_TARGET_BINDING_GAP
-    if "PAYLOAD_BINDING" in upper or "PAYLOAD_MISSING" in upper or "PAYLOAD_AMBIGUOUS" in upper:
-        return SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
-    if "MISSING_AUDIT" in upper:
-        return SvDifferenceCause.SV_OPERATION_SILENTLY_MISSING
-    return None
+    # Terminal statuses are emitted by the typed FI→SV account.  The
+    # comparison seam may also carry one of the two explicit mixed-history
+    # projection statuses produced by ``bench.py``; those are not legal
+    # terminal rows and therefore stay a closed, named compatibility map.
+    mixed_projection_causes = {
+        "MIXED_BLOCKED_SV_SOURCE_MISSING": SvDifferenceCause.SV_SOURCE_MISSING,
+    }
+    mixed_cause = mixed_projection_causes.get(normalized)
+    if mixed_cause is not None:
+        return mixed_cause
+    try:
+        terminal = FiSvEffectTerminalStatus(normalized)
+    except ValueError:
+        # Unknown or legacy status text is not evidence for a legal family.
+        return None
+    return {
+        FiSvEffectTerminalStatus.UNSUPPORTED_OPERATION_FAMILY: (
+            SvDifferenceCause.SV_OPERATION_UNSUPPORTED
+        ),
+        FiSvEffectTerminalStatus.TEMPORAL_BINDING_UNRESOLVED: (
+            SvDifferenceCause.SV_TEMPORAL_PAIRING_GAP
+        ),
+        FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING: (
+            SvDifferenceCause.SV_SOURCE_MISSING
+        ),
+        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION: (
+            SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+        ),
+        FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING: (
+            SvDifferenceCause.SV_TARGET_BINDING_GAP
+        ),
+        FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS: (
+            SvDifferenceCause.SV_TARGET_BINDING_GAP
+        ),
+        FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING: (
+            SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
+        ),
+        FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS: (
+            SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
+        ),
+    }.get(terminal)
 
 
 def _cause_from_commensurability(

@@ -146,6 +146,28 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     )
     assert "operation_action_type" not in mixed_applied_evidence
 
+    unknown_status_item = SimpleNamespace(
+        op_id="unknown-status-item",
+        source_statute="2012/91",
+        status=SimpleNamespace(value="LEGACY_BLOCKED_PAYLOAD_MISSING_NOTE"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "4"),
+            )
+        ),
+    )
+    unknown_evidence = bench._terminal_evidence_for_event_rows(
+        (unknown_status_item,)
+    )
+    assert unknown_evidence["operation_terminal_status"] == (
+        "LEGACY_BLOCKED_PAYLOAD_MISSING_NOTE"
+    )
+    assert unknown_evidence["sv_target_binding_status"] == "unresolved"
+    assert unknown_evidence["sv_payload_binding_status"] == "unresolved"
+
 
 def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
     instrument = SourceInstrumentRef(instrument_id="2011/250", effective="2011-04-01")
