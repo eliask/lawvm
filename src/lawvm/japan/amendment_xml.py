@@ -208,7 +208,10 @@ def parse_japanese_xml_amendments(
         locator=document.source_locator,
         version_id=document.revision_id.raw,
         source_lane="egov_revision_xml",
-        digest=DigestWitness("sha256", document.source_sha256),
+        digest=DigestWitness(
+            digest_algorithm="sha256",
+            digest=document.source_sha256,
+        ),
         metadata={"phase": "xml_amendment_observation"},
     )
     total = len(containers)

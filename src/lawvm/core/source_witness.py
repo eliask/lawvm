@@ -24,7 +24,8 @@ _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 SOURCE_WITNESS_METADATA_RULE_ID = "source_witness.typed_metadata_mapping"
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DigestWitness:
     """Digest identity for a bounded source artifact or preview."""
 

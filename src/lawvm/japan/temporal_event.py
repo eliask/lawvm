@@ -240,7 +240,10 @@ def admit_japan_temporal_event(
         artifact_id=assessment.revision_id,
         source_unit_id=branch.source_fact.source_span.unit_id,
         locator=branch.witness_source_locator,
-        digest=DigestWitness("sha256", branch.witness_source_digest),
+        digest=DigestWitness(
+            digest_algorithm="sha256",
+            digest=branch.witness_source_digest,
+        ),
         source_lane="enacted",
         metadata={"branch_id": branch.branch_id, "rule_id": JAPAN_TEMPORAL_CORE_EVENT_RULE_ID},
     )
@@ -445,7 +448,10 @@ def admit_japan_dependent_temporal_event(
             artifact_id=assessment.revision_id,
             source_unit_id=dependent_branch.source_fact.source_span.unit_id,
             locator=edge.source_locator,
-            digest=DigestWitness("sha256", edge.source_digest),
+            digest=DigestWitness(
+                digest_algorithm="sha256",
+                digest=edge.source_digest,
+            ),
             source_lane="enacted",
             metadata={
                 "dependency_work_id": edge.dependency_work_id,
@@ -459,7 +465,10 @@ def admit_japan_dependent_temporal_event(
             artifact_id=assessment.revision_id,
             source_unit_id=dependent_branch.source_fact.source_span.unit_id,
             locator=dependent_branch.witness_source_locator,
-            digest=DigestWitness("sha256", dependent_branch.witness_source_digest),
+            digest=DigestWitness(
+                digest_algorithm="sha256",
+                digest=dependent_branch.witness_source_digest,
+            ),
             source_lane="enacted",
             metadata={"branch_id": dependent_branch.branch_id},
         ),
@@ -468,7 +477,10 @@ def admit_japan_dependent_temporal_event(
             artifact_id=dependency_assessment.revision_id,
             source_unit_id=cited_branch.source_fact.source_span.unit_id,
             locator=cited_branch.witness_source_locator,
-            digest=DigestWitness("sha256", cited_branch.witness_source_digest),
+            digest=DigestWitness(
+                digest_algorithm="sha256",
+                digest=cited_branch.witness_source_digest,
+            ),
             source_lane="enacted",
             metadata={"branch_id": cited_branch.branch_id},
         ),

@@ -22,6 +22,14 @@ def test_digest_witness_rejects_untyped_identity_fields() -> None:
         DigestWitness(digest_algorithm="sha256", digest=cast(Any, 123))
 
 
+def test_digest_witness_is_a_non_positional_semantic_carrier() -> None:
+    witness = DigestWitness(digest_algorithm="sha256", digest="a" * 64)
+    assert not hasattr(witness, "__dict__")
+    assert not hasattr(DigestWitness, "__match_args__")
+    with pytest.raises(TypeError):
+        DigestWitness("sha256", "a" * 64)  # type: ignore[call-arg]
+
+
 def test_source_witness_rejects_untyped_identity_fields() -> None:
     with pytest.raises(TypeError, match="source_role.*string"):
         SourceWitness(source_role=cast(Any, 1))
@@ -85,7 +93,7 @@ def test_source_witness_is_a_non_positional_semantic_carrier() -> None:
     assert not hasattr(witness, "__dict__")
     assert not hasattr(SourceWitness, "__match_args__")
     with pytest.raises(TypeError):
-        SourceWitness("source")  # type: ignore[call-arg]
+        cast(Any, SourceWitness)("source")
 
 
 @pytest.mark.parametrize(

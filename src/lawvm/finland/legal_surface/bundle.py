@@ -173,7 +173,7 @@ def build_surface_bundle_staged(
     """Build the whole-body bundle AND return its token/source-unit account.
 
     The token/source-unit waist of the StageResult endgame (spine
-    ``notes_internal/STAGERESULT_ENDGAME.md`` row #2). The ``value`` is the
+     row #2). The ``value`` is the
     identical :class:`SourceSurfaceBundle` :func:`build_surface_bundle` always
     produced; the four accounts SURFACE the partition the bundle already embeds:
 
@@ -298,7 +298,10 @@ def build_surface_bundle_staged(
                     source_role="statute_body_source",
                     artifact_id=statute_id,
                     source_unit_id=source_unit_id,
-                    digest=DigestWitness("sha256", source_hash),
+                    digest=DigestWitness(
+                        digest_algorithm="sha256",
+                        digest=source_hash,
+                    ),
                 ),
             )
         ),

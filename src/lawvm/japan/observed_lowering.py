@@ -417,7 +417,10 @@ def lower_japanese_law_document(
                 locator=document.source_locator,
                 version_id=document.revision_id.raw,
                 source_lane="egov_revision_xml",
-                digest=DigestWitness("sha256", document.source_sha256),
+                digest=DigestWitness(
+                    digest_algorithm="sha256",
+                    digest=document.source_sha256,
+                ),
                 metadata={
                     "law_num": document.law_num,
                     "effective_date": document.revision_id.effective_date.isoformat(),

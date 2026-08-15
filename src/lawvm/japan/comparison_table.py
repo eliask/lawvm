@@ -371,7 +371,10 @@ def parse_japanese_comparison_tables(
         source_unit_id=manifestation.locator,
         locator=manifestation.locator,
         source_lane="house",
-        digest=DigestWitness("sha256", manifestation.digest),
+        digest=DigestWitness(
+            digest_algorithm="sha256",
+            digest=manifestation.digest,
+        ),
         metadata={"phase": "comparison_table_observation"},
     )
     total = scanned_rows
