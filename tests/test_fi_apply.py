@@ -125,6 +125,8 @@ from lawvm.finland.apply_subsection_dispatch import (
     FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID,
     _follow_same_wave_subsection_migration,
     _normalize_subsection_dispatch_inputs,
+    _prepare_subsection_routing,
+    _range_item_routing,
 )
 from lawvm.finland.apply_typed_dispatch import (
     _apply_intent_section_level,
@@ -9590,6 +9592,86 @@ def test_subsection_apply_view_uses_typed_selector_without_legacy_projection(mon
     assert view.target_paragraph == 3
     assert view.target_item == "b"
     assert view.target_special == "johd"
+
+
+def test_subsection_dispatch_routing_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    op = AmendmentOp(
+        op_id="typed_subsection_routing",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_part="II",
+        target_chapter="2",
+        target_paragraph=3,
+        target_item="b",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("subsection routing must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    routing = _prepare_subsection_routing(
+        dispatch_op=op,
+        rop=None,
+        amend_sub_ir=None,
+        muutos_ir=None,
+        slot_assignment=None,
+    )
+
+    assert routing.target_section == "8"
+    assert routing.target_chapter == "2"
+    assert routing.target_part == "II"
+    assert routing.target_item == "b"
+
+
+def test_subsection_dispatch_rebound_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    op = _op(
+        op_type=OpType.REPEAL,
+        target_section="1",
+        target_item="2",
+        witness_rule_id="fi.repeal_vts_voimaantulo",
+    )
+    master_subsecs = [
+        _sub("1", _para("1", "first item")),
+        _sub("2", _para("2", "second item")),
+    ]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("subsection rebound must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    normalized, rop = _normalize_subsection_dispatch_inputs(
+        dispatch_op=op,
+        rop=None,
+        master_subsecs=master_subsecs,
+        amend_sub_ir=None,
+        ctx_label="1 § 2 kohta",
+    )
+
+    assert rop is None
+    assert isinstance(normalized, AmendmentOp)
+    assert normalized.target_selector.relative_path == (
+        AddressSegment("section", "1"),
+        AddressSegment("subsection", "2"),
+        AddressSegment("item", "2"),
+    )
+
+
+def test_subsection_dispatch_range_retarget_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    op = _op(op_type=OpType.REPLACE, target_section="1", target_item="1-3")
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("subsection range retarget must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    normalized, rop = _range_item_routing(dispatch_op=op, rop=None, item_num=2)
+
+    assert rop is None
+    assert isinstance(normalized, AmendmentOp)
+    assert normalized.target_selector.relative_path[-1] == AddressSegment("item", "2")
 
 
 class TestApplySubsectionRepeal:

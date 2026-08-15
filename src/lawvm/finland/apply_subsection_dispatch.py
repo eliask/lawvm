@@ -19,9 +19,9 @@ from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, normalized_label_key
+from lawvm.core.target_selector import AddressSegment, TargetSelector
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, ReplayProfile, ResolvedOp, _rebind_resolved_target_address
-from lawvm.finland.target_selector_facades import replace_target
 from lawvm.core.compile_result import StrictProfile
 from lawvm.finland.apply_subsection_ops import (
     _SubsectionApplyView,
@@ -93,12 +93,56 @@ class SubsectionDispatchFailureReason:
     reason_code: str
 
 
+def _selector_scope_label(op: AmendmentOp, kind: str) -> str | None:
+    return next(
+        (segment.label for segment in op.target_selector.scope.path if segment.kind == kind),
+        None,
+    )
+
+
+def _selector_with_subsection_item(
+    op: AmendmentOp,
+    *,
+    target_paragraph: int,
+    target_item: str | None,
+) -> TargetSelector:
+    """Return a typed selector carrying a normalized subsection/item target."""
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    relative_path = [focus, AddressSegment("subsection", str(target_paragraph))]
+    if target_item is not None:
+        relative_path.append(AddressSegment("item", target_item))
+    target_subitem = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "subitem"),
+        None,
+    )
+    if target_subitem is not None:
+        relative_path.append(AddressSegment("subitem", target_subitem))
+    return dc_replace(selector, relative_path=tuple(relative_path))
+
+
+def _selector_with_item(op: AmendmentOp, item_label: str) -> TargetSelector:
+    selector = op.target_selector
+    relative_path = [
+        (
+            AddressSegment("item", item_label)
+            if segment.kind == "item"
+            else segment
+        )
+        for segment in selector.relative_path
+    ]
+    if not any(segment.kind == "item" for segment in relative_path):
+        relative_path.append(AddressSegment("item", item_label))
+    return dc_replace(selector, relative_path=tuple(relative_path))
+
+
 def _target_scope_for_failure_reason(
     dispatch_op: AmendmentOp | ResolvedOp,
 ) -> tuple[int | None, str | None]:
     if isinstance(dispatch_op, ResolvedOp):
         return dispatch_op.effective_target_paragraph, dispatch_op.effective_target_item_label
-    return dispatch_op.target_cols.target_paragraph, dispatch_op.target_cols.target_item
+    view = _subsection_apply_view_for_op(dispatch_op)
+    return view.target_paragraph, view.target_item
 
 
 def classify_subsection_dispatch_failure(
@@ -195,13 +239,12 @@ def _prepare_subsection_routing(
         item_view = _item_apply_view_for_op(rop)
     else:
         resolved_dispatch_op = raw_dispatch_op
-        raw_cols = raw_dispatch_op.target_cols
-        target_item = raw_cols.target_item
-        target_section = raw_cols.target_section or ""
-        target_chapter = raw_cols.target_chapter
-        target_part = raw_cols.target_part
         subsection_view = _subsection_apply_view_for_op(raw_dispatch_op)
         item_view = _item_apply_view_for_op(raw_dispatch_op)
+        target_item = item_view.target_item
+        target_section = subsection_view.target_section
+        target_chapter = _selector_scope_label(raw_dispatch_op, "chapter")
+        target_part = _selector_scope_label(raw_dispatch_op, "part")
     if rop is not None:
         resolved_amend_sub_ir = rop.resolved_amend_sub_ir()
         resolved_slot_assignment = None
@@ -259,7 +302,7 @@ def _range_item_routing(
     return (
         dc_replace(
             dispatch_op,
-            **replace_target(dispatch_op, target_item=str(item_num)),
+            target_selector=_selector_with_item(dispatch_op, str(item_num)),
             lo=None,
         ),
         None,
@@ -398,10 +441,10 @@ def _rebound_item_only_target_to_unique_subsection(
         source_statute = original.resolved_source_statute
         action = original.resolved_action_type
     else:
-        original_cols = original.target_cols
-        target_paragraph = original_cols.target_paragraph
-        target_item = original_cols.target_item
-        target_section = original_cols.target_section or ""
+        original_view = _subsection_apply_view_for_op(original)
+        target_paragraph = original_view.target_paragraph
+        target_item = original_view.target_item
+        target_section = original_view.target_section
         source_statute = original.source_statute or ""
         action = original.op_type
     if action != "REPEAL":
@@ -450,7 +493,7 @@ def _rebound_item_only_target_to_unique_subsection(
         )
     return dc_replace(
         original,
-        **replace_target(
+        target_selector=_selector_with_subsection_item(
             original,
             target_paragraph=int(rebound_label),
             target_item=target_item,
@@ -496,8 +539,9 @@ def _normalize_subsection_dispatch_inputs(
         original_target_paragraph = dispatch_op.effective_target_paragraph
         original_target_item = dispatch_op.effective_target_item_label
     else:
-        original_target_paragraph = dispatch_op.target_cols.target_paragraph
-        original_target_item = dispatch_op.target_cols.target_item
+        original_view = _subsection_apply_view_for_op(dispatch_op)
+        original_target_paragraph = original_view.target_paragraph
+        original_target_item = original_view.target_item
     if (
         source_pathologies_out is not None
         and original_target_paragraph is not None
@@ -508,12 +552,12 @@ def _normalize_subsection_dispatch_inputs(
         normalized_target_paragraph = (
             normalized.effective_target_paragraph
             if isinstance(normalized, ResolvedOp)
-            else normalized.target_cols.target_paragraph
+            else _subsection_apply_view_for_op(normalized).target_paragraph
         )
         normalized_target_item = (
             normalized.effective_target_item_label
             if isinstance(normalized, ResolvedOp)
-            else normalized.target_cols.target_item
+            else _subsection_apply_view_for_op(normalized).target_item
         )
         if normalized_target_paragraph == 1 and normalized_target_item == str(original_target_paragraph):
             if rop is not None:
@@ -524,7 +568,7 @@ def _normalize_subsection_dispatch_inputs(
                 rebound_target_section = dispatch_op.resolved_target_section_label or ""
             else:
                 rebound_source_statute = dispatch_op.source_statute or ""
-                rebound_target_section = dispatch_op.target_cols.target_section or ""
+                rebound_target_section = _subsection_apply_view_for_op(dispatch_op).target_section
             source_pathologies_out.append(
                 build_subsection_target_rebound_pathology(
                     source_statute=rebound_source_statute,
@@ -586,11 +630,11 @@ def _maybe_update_section_heading(
         target_item = dispatch_op.effective_target_item_label
         target_special = dispatch_op.effective_target_special
     else:
-        dispatch_cols = dispatch_op.target_cols
         op_type = dispatch_op.op_type
-        target_paragraph = dispatch_cols.target_paragraph
-        target_item = dispatch_cols.target_item
-        target_special = dispatch_cols.target_special
+        dispatch_view = _subsection_apply_view_for_op(dispatch_op)
+        target_paragraph = dispatch_view.target_paragraph
+        target_item = dispatch_view.target_item
+        target_special = dispatch_view.target_special
 
     if target_special != "otsikko" and op_type != "REPLACE":
         return result
