@@ -160,6 +160,10 @@ def test_expression_pair_finding_descriptions_are_lane_neutral() -> None:
         "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
         "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES",
         "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
+        "ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE",
+        "SOURCE.EXPRESSION_OPERATION_ONLY_GAP",
+        "BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT",
+        "BASE_TAG_RECLASSIFY",
     ):
         spec = get_finding_spec(code)
         assert spec is not None
@@ -167,6 +171,7 @@ def test_expression_pair_finding_descriptions_are_lane_neutral() -> None:
         assert "finnish" not in description
         assert "swedish" not in description
         assert "fi/sv" not in description
+        assert "finlex" not in description
 
 
 def test_get_finding_spec_rejects_deleted_source_pathology_alias() -> None:
