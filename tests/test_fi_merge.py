@@ -24,6 +24,7 @@ from lawvm.finland.merge import (
     _pre_resolve_omissions,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, get_replay_profile
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 
 # ---------------------------------------------------------------------------
 # IRNode fixture helpers
@@ -640,7 +641,9 @@ def test_merge_section_with_leading_omission_anchors_insert_to_matching_master_s
     assert "M4" not in irnode_to_text(sub4)
 
 
-def test_merge_section_with_targeted_insert_and_shifted_replace_preserves_tail() -> None:
+def test_merge_section_with_targeted_insert_and_shifted_replace_preserves_tail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Whole-section omission merge should honor plain subsection ops from johtolause.
 
     Regression for 2006/395 §32: `INSERT 1 mom` plus a carried replacement
@@ -657,6 +660,11 @@ def test_merge_section_with_targeted_insert_and_shifted_replace_preserves_tail()
         _sub("2", _content("changed old 1")),
         _omission(),
     )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("merge planning must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     result = _merge_section_with_omission_ir(
         master_sec,
@@ -2317,7 +2325,9 @@ def _whole_replace_op(target_unit_kind: TargetUnitKind) -> AmendmentOp:
     )
 
 
-def test_pre_resolve_omissions_container_replace_routes_through_container_merge() -> None:
+def test_pre_resolve_omissions_container_replace_routes_through_container_merge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A chapter REPLACE whose payload carries section-omission markers must be
     routed through _merge_same_numbered_container_insert_ir so the live residue
     the omission represents is spliced back in and the markers are resolved.
@@ -2351,6 +2361,11 @@ def test_pre_resolve_omissions_container_replace_routes_through_container_merge(
         ),
     )
     assert _has_section_omissions_ir(amend)
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("omission pre-resolution must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     ctx = _container_replace_ctx(live)
     profile = get_replay_profile("official_consolidation")

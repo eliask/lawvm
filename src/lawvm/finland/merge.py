@@ -34,7 +34,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Dict, List, Literal, Optional, Set, Tuple, TYPE_CHECKING
+from typing import Dict, List, Literal, Optional, Set, Tuple, TYPE_CHECKING, cast
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
@@ -104,6 +104,53 @@ class _ContainerSectionUnit:
     @property
     def label(self) -> str:
         return self.section.label or ""
+
+
+@dataclass(frozen=True, slots=True)
+class _MergeTargetView:
+    """Typed target fields used by targeted subsection merge planning."""
+
+    target_unit_kind: TargetUnitKind
+    target_chapter: str | None
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _merge_target_view(op: AmendmentOp) -> _MergeTargetView:
+    """Read merge-planning fields from the owned typed selector."""
+
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    paragraph_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    return _MergeTargetView(
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_section=focus.label,
+        target_paragraph=(
+            int(paragraph_label) if paragraph_label is not None else None
+        ),
+        target_item=next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1085,19 +1132,22 @@ def _planned_section_subsection_targets(
     *,
     has_trailing_omission: bool,
 ) -> List[Tuple[OpType, int]] | None:
-    plain_ops = [
-        op
-        for op in group_ops
-        if op.target_cols.target_paragraph is not None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        and op.op_type in (OpType.REPLACE, OpType.INSERT)
-    ]
+    plain_ops: list[AmendmentOp] = []
+    for op in group_ops:
+        target = _merge_target_view(op)
+        if (
+            target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
+            and op.op_type in (OpType.REPLACE, OpType.INSERT)
+        ):
+            plain_ops.append(op)
     if not plain_ops:
         return None
 
     direct_plan: List[Tuple[OpType, int]] = [
-        (op.op_type, int(op.target_cols.target_paragraph or 0)) for op in plain_ops
+        (op.op_type, int(_merge_target_view(op).target_paragraph or 0))
+        for op in plain_ops
     ]
     if len(direct_plan) == explicit_subsection_count:
         return direct_plan
@@ -1145,16 +1195,16 @@ def _merge_section_with_targeted_ops_ir(
         for c in amend_sec.children
         if c.kind is not IRNodeKind.SUBSECTION and not _is_omission_ir(c)
     ]
-    explicit_repeal_targets = {
-        int(op.target_cols.target_paragraph)
-        for op in group_ops
+    explicit_repeal_targets: set[int] = set()
+    for op in group_ops:
+        target = _merge_target_view(op)
         if (
-            op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
             and op.op_type == OpType.REPEAL
-        )
-    }
+        ):
+            explicit_repeal_targets.add(int(target.target_paragraph))
     preserve_sparse_labels = bool(explicit_repeal_targets)
     merged_subsecs: List[IRNode] = []
     master_idx = 0
@@ -2738,7 +2788,8 @@ def _drop_suspicious_partial_whole_section_replaces(
     pathologies: List[SourcePathology] = []
     rejected_ops: List[FailedOp] = []
     for op in group_ops:
-        if op.target_cols.target_paragraph is not None or op.target_cols.target_item is not None or op.target_cols.target_special:
+        target = _merge_target_view(op)
+        if target.target_paragraph is not None or target.target_item is not None or target.target_special:
             filtered.append(op)
             continue
         diag = _partial_section_replace_diagnostics_ir(op, live_sec, muutos_ir)
@@ -2754,11 +2805,11 @@ def _drop_suspicious_partial_whole_section_replaces(
                     description=op.description(),
                     reason="_drop_suspicious_partial_whole_section_replaces: suspicious partial whole-section fallback replace",
                     reason_code="PARTIAL_WHOLE_SECTION_REPLACE_REJECTED",
-                    target_section=op.target_cols.target_section or target_norm,
-                    target_unit_kind=op.target_cols.target_unit_kind,
-                    target_chapter=op.target_cols.target_chapter or target_chapter,
+                    target_section=target.target_section or target_norm,
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=target.target_chapter or target_chapter,
                     target_subsection=_op_target_subsection_label(op),
-                    target_item=op.target_cols.target_item,
+                    target_item=target.target_item,
                 )
             )
             diag_reason = str(diag.get("reason") or "")
@@ -2769,7 +2820,7 @@ def _drop_suspicious_partial_whole_section_replaces(
             pathologies.append(
                 build_partial_whole_section_payload_pathology(
                     source_statute=op.source_statute,
-                    target_unit_kind=op.target_cols.target_unit_kind,
+                    target_unit_kind=target.target_unit_kind,
                     target_section=target_norm,
                     target_chapter=target_chapter or "",
                     live_paragraph_count=live_para_count,
@@ -2783,7 +2834,7 @@ def _drop_suspicious_partial_whole_section_replaces(
                 pathologies.append(
                     build_malformed_broad_replace_body_pathology(
                         source_statute=op.source_statute,
-                        target_unit_kind=op.target_cols.target_unit_kind,
+                        target_unit_kind=target.target_unit_kind,
                         target_section=target_norm,
                         target_chapter=target_chapter or "",
                         live_paragraph_count=live_para_count,
@@ -2853,15 +2904,16 @@ def _drop_suspicious_partial_subsection_shell_replaces(
     amend_text_chars = len(" ".join(irnode_to_text(muutos_ir).split()))
 
     for op in group_ops:
+        target = _merge_target_view(op)
         if (
             op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item is not None
-            or op.target_cols.target_special
+            or target.target_paragraph is None
+            or target.target_item is not None
+            or target.target_special
         ):
             filtered.append(op)
             continue
-        target_label = str(op.target_cols.target_paragraph)
+        target_label = str(target.target_paragraph)
         amend_sub = amend_subsections[0]
         if amend_sub.label and _norm_num_token(amend_sub.label) != target_label:
             filtered.append(op)
@@ -2877,17 +2929,17 @@ def _drop_suspicious_partial_subsection_shell_replaces(
                 description=op.description(),
                 reason="_drop_suspicious_partial_subsection_shell_replaces: stale whole-section shell for subsection-targeted replace",
                 reason_code="STALE_WHOLE_SECTION_SHELL_REJECTED",
-                target_section=op.target_cols.target_section or target_norm,
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=op.target_cols.target_chapter or target_chapter,
+                target_section=target.target_section or target_norm,
+                target_unit_kind=target.target_unit_kind,
+                target_chapter=target.target_chapter or target_chapter,
                 target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+                target_item=target.target_item,
             )
         )
         pathologies.append(
             build_partial_whole_section_payload_pathology(
                 source_statute=op.source_statute,
-                target_unit_kind=op.target_cols.target_unit_kind,
+                target_unit_kind=target.target_unit_kind,
                 target_section=target_norm,
                 target_chapter=target_chapter or "",
                 live_paragraph_count=live_para_count,
@@ -2918,20 +2970,24 @@ def _explicit_plain_subsection_replace_source_clause(
     ``scope.source_targets_plain_subsection_moment`` rather than an inline
     ``raw_text`` regex (AGENTS.md §1.12 reach-back).
     """
-    has_heading_op = any(str(op.target_cols.target_special or "").strip() == "otsikko" for op in group_ops)
+    has_heading_op = any(
+        str(_merge_target_view(op).target_special or "").strip() == "otsikko"
+        for op in group_ops
+    )
     if require_heading_op and not has_heading_op:
         return None
     for op in group_ops:
+        target = _merge_target_view(op)
         if (
             op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item is not None
-            or op.target_cols.target_special
+            or target.target_paragraph is None
+            or target.target_item is not None
+            or target.target_special
         ):
             continue
         source = getattr(getattr(op, "lo", None), "source", None)
         raw_text = str(getattr(source, "raw_text", "") or "")
-        if source_targets_plain_subsection_moment(raw_text, op.target_cols.target_paragraph):
+        if source_targets_plain_subsection_moment(raw_text, target.target_paragraph):
             return raw_text
     return None
 
@@ -2963,15 +3019,15 @@ def _is_compact_first_subsection_replace_shell_ir(
         op
         for op in group_ops
         if (
-            op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            _merge_target_view(op).target_paragraph is not None
+            and not _merge_target_view(op).target_item
+            and not _merge_target_view(op).target_special
             and op.op_type == OpType.REPLACE
         )
     ]
     if len(plain_subsection_ops) != 1:
         return False
-    if str(plain_subsection_ops[0].target_cols.target_paragraph) != "1":
+    if str(_merge_target_view(plain_subsection_ops[0]).target_paragraph) != "1":
         return False
     if muutos_ir.kind is not IRNodeKind.SECTION:
         return False
@@ -3017,7 +3073,8 @@ def _is_single_subsection_insert_item_shell_ir(
     insert_sub_ops = [
         op
         for op in group_ops
-        if op.op_type == OpType.INSERT and op.target_cols.target_paragraph is not None
+        if op.op_type == OpType.INSERT
+        and _merge_target_view(op).target_paragraph is not None
     ]
     if not insert_sub_ops:
         return False
@@ -3052,15 +3109,15 @@ def _is_single_subsection_replace_section_omission_shell_ir(
         op
         for op in group_ops
         if (
-            op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            _merge_target_view(op).target_paragraph is not None
+            and not _merge_target_view(op).target_item
+            and not _merge_target_view(op).target_special
             and op.op_type == OpType.REPLACE
         )
     ]
     if len(plain_subsection_ops) != 1:
         return False
-    target_label = str(plain_subsection_ops[0].target_cols.target_paragraph or "")
+    target_label = str(_merge_target_view(plain_subsection_ops[0]).target_paragraph or "")
     if not target_label:
         return False
     if muutos_ir.kind is not IRNodeKind.SECTION:
@@ -3111,9 +3168,9 @@ def _is_single_subsection_insert_section_omission_shell_ir(
         op
         for op in group_ops
         if op.op_type == OpType.INSERT
-        and op.target_cols.target_paragraph is not None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and _merge_target_view(op).target_paragraph is not None
+        and not _merge_target_view(op).target_item
+        and not _merge_target_view(op).target_special
     ]
     if len(insert_sub_ops) != 1:
         return False
@@ -3188,22 +3245,24 @@ def _pre_resolve_omissions(
     def _has_whole_op(op_type: str) -> bool:
         return any(
             op.op_type == op_type
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
             for op in group_ops
+            for target in (_merge_target_view(op),)
         )
 
     def _plain_insert_targets_exist_in_live() -> bool:
         if ctx.live_node is None:
             return False
         target_paragraphs = {
-            op.target_cols.target_paragraph
+            target.target_paragraph
             for op in group_ops
+            for target in (_merge_target_view(op),)
             if op.op_type == OpType.INSERT
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
         }
         if not target_paragraphs:
             return False
@@ -3228,7 +3287,7 @@ def _pre_resolve_omissions(
             # the johtolause explicitly changes the heading — trust the amendment
             # heading and do NOT overwrite it with the stale live heading.
             has_explicit_heading_op = any(
-                str(op.target_cols.target_special or "").strip() == "otsikko"
+                str(_merge_target_view(op).target_special or "").strip() == "otsikko"
                 for op in group_ops
             )
             shell_for_merge = (
@@ -3274,9 +3333,12 @@ def _pre_resolve_omissions(
             # will insert at the right position).
             live_subsecs = [c for c in ctx.live_node.children if c.kind is IRNodeKind.SUBSECTION]
             target_paragraphs = {
-                op.target_cols.target_paragraph
+                target.target_paragraph
                 for op in group_ops
-                if op.op_type == OpType.INSERT and op.target_cols.target_paragraph is not None and not op.target_cols.target_item
+                for target in (_merge_target_view(op),)
+                if op.op_type == OpType.INSERT
+                and target.target_paragraph is not None
+                and not target.target_item
             }
             target_exists_in_live = any(
                 op_para is not None
@@ -3295,7 +3357,7 @@ def _pre_resolve_omissions(
                         resolved = _mark_targeted_subsections_in_place(resolved, target_paragraphs)
                     return resolved
         elif _has_whole_op("REPLACE"):
-            if any(bool(op.target_cols.target_item) for op in group_ops):
+            if any(bool(_merge_target_view(op).target_item) for op in group_ops):
                 return muutos_ir
             master_ref = ctx.live_node
         elif _has_whole_op("INSERT") and profile.replace_same_numbered_section_insert:
@@ -3324,9 +3386,10 @@ def _pre_resolve_omissions(
                 # so _apply_subsection_insert replaces them in-place instead of
                 # renumbering them upward.
                 item_target_paragraphs = {
-                    op.target_cols.target_paragraph
+                    target.target_paragraph
                     for op in group_ops
-                    if op.target_cols.target_paragraph is not None and bool(op.target_cols.target_item)
+                    for target in (_merge_target_view(op),)
+                    if target.target_paragraph is not None and bool(target.target_item)
                 }
                 if item_target_paragraphs:
                     resolved = _mark_targeted_subsections_in_place(resolved, item_target_paragraphs)
