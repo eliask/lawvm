@@ -1297,6 +1297,26 @@ def execute_replay_plan(
                 )
             )
 
+    # Source availability is a source-plane fact, so establish it before the
+    # amendment fold. Without this preflight a missing payload expression can
+    # be discovered only after every earlier amendment has been compiled and
+    # applied (the Swedish corpus had 30-second source-unavailable rows). The
+    # typed gap is carried into the existing per-amendment pathology emission;
+    # no fallback expression is admitted and no replay authority is created.
+    expression_source_gaps: dict[str, ExpressionLaneSourceMissing] = {}
+    if plan.expression_lane is not None:
+        expression_source_reader = require_expression_source_reader(corpus)
+        for amendment_id in plan.amendment_ids:
+            try:
+                plan.expression_lane.require_source_availability(
+                    expression_source_reader,
+                    amendment_id,
+                )
+            except ExpressionLaneSourceMissing as exc:
+                if not plan.expression_lane.allow_missing_payload_source:
+                    raise
+                expression_source_gaps[amendment_id] = exc
+
     chapter_seed_diagnostics: list[ChapterSeedDiagnostic] = []
     seeded_ir, chapter_seed_skip = seed_missing_chapters(
         state.ir,
@@ -1389,6 +1409,36 @@ def execute_replay_plan(
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
         expression_source_pair = None
         if plan.expression_lane is not None:
+            preflight_gap = expression_source_gaps.get(mid)
+            if preflight_gap is not None:
+                record = plan.amendment_records[idx]
+                effective_date = str(record.get("effective_date") or "")
+                signals.source_pathologies.append(
+                    SourcePathology(
+                        code="fi.expression_lane.amendment_payload_source_gap",
+                        message=(
+                            "Paired expression replay left one amendment as an "
+                            "explicit gap because its payload-language source XML "
+                            "is absent; no other language was substituted."
+                        ),
+                        source_statute=mid,
+                        detail={
+                            "rule_id": "fi.expression_lane.amendment_payload_source_gap.v1",
+                            "family": "source_pathology",
+                            "phase": "amendment_source_acquisition",
+                            "parent_statute": plan.parent_id,
+                            "language": plan.expression_lane.payload_language.value,
+                            "effective_date": effective_date,
+                            "operation_language": (
+                                plan.expression_lane.operation_language.value
+                            ),
+                            "strict_disposition": "record_gap",
+                            "source_exception": str(preflight_gap),
+                            "preflight": True,
+                        },
+                    )
+                )
+                continue
             try:
                 expression_source_pair = plan.expression_lane.source_pair(
                     require_expression_source_reader(corpus),

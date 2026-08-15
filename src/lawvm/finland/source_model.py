@@ -1472,6 +1472,14 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _swedish_source_reference_parse_cache: SwedishSourceReferenceParse | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
+    _swedish_payload_binding_candidates_cache: tuple[
+        _PayloadBindingCandidate, ...
+    ] | None = field(default=None, init=False, repr=False)
     _fi_effect_targets_cache: tuple[LegalAddress, ...] | None = field(
         default=None,
         init=False,
@@ -2834,21 +2842,19 @@ class AmendmentSourceModel:
         """
 
         containers: list[LegalAddress] = []
+        seen_containers: set[LegalAddress] = set()
+        heading_targets_by_container: dict[LegalAddress, list[LegalAddress]] = {}
+        targets_by_container: dict[LegalAddress, list[LegalAddress]] = {}
         for target in self._fi_effect_targets():
-            container = self._effect_container_address(target)
-            if container is not None and container not in containers:
-                containers.append(container)
-        heading_targets_by_container: dict[LegalAddress, tuple[LegalAddress, ...]] = {}
-        for target in self._fi_effect_targets():
-            if target.special is not FacetKind.HEADING:
-                continue
             container = self._effect_container_address(target)
             if container is None:
                 continue
-            heading_targets_by_container[container] = (
-                *heading_targets_by_container.get(container, ()),
-                target,
-            )
+            if container not in seen_containers:
+                seen_containers.add(container)
+                containers.append(container)
+            targets_by_container.setdefault(container, []).append(target)
+            if target.special is FacetKind.HEADING:
+                heading_targets_by_container.setdefault(container, []).append(target)
         bindings: list[PayloadRealizationBinding] = []
         for container in containers:
             kind, label = container.path[-1]
@@ -2878,12 +2884,8 @@ class AmendmentSourceModel:
             # FI target and the payload source unit remain independently typed.
             binding_chapter = chapter if kind != "chapter" else None
             binding_part = part if kind != "part" else None
-            heading_targets = heading_targets_by_container.get(container, ())
-            container_targets = tuple(
-                target
-                for target in self._fi_effect_targets()
-                if self._effect_container_address(target) == container
-            )
+            heading_targets = tuple(heading_targets_by_container.get(container, ()))
+            container_targets = tuple(targets_by_container.get(container, ()))
             if (
                 kind == "section"
                 and self.payload_tree is not None
@@ -3384,11 +3386,20 @@ class AmendmentSourceModel:
         # silently borrow Swedish source-coordinate semantics.
         parse_result: SwedishSourceReferenceParse | None = None
         if payload_expression_ref.language.value == "sv":
-            parse_result = parse_swedish_source_references(payload_johto)
+            if self._swedish_source_reference_parse_cache is None:
+                self._swedish_source_reference_parse_cache = (
+                    parse_swedish_source_references(payload_johto)
+                )
+            parse_result = self._swedish_source_reference_parse_cache
             references = parse_result.references
+            if self._swedish_payload_binding_candidates_cache is None:
+                self._swedish_payload_binding_candidates_cache = (
+                    self._payload_binding_candidates(references)
+                )
+            candidates = self._swedish_payload_binding_candidates_cache
         else:
             references = ()
-        candidates = self._payload_binding_candidates(references)
+            candidates = self._payload_binding_candidates(references)
         requested_body = self.lookup_body_unit(
             key.unit_kind,
             key.label,

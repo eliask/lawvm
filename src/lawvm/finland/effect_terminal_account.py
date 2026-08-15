@@ -380,6 +380,56 @@ class _PayloadBindingEvidence:
     join_rule_id: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class _PayloadBindingCandidateRecord:
+    """Pre-decoded source binding finding for terminal-account joins."""
+
+    legal_target: LegalAddress
+    status: PayloadRealizationBindingStatus
+    relation: PayloadRealizationRelation
+    source_address: LegalAddress | None
+    binding_ref: str
+    recovery_rule_id: str
+
+
+def _payload_binding_candidate_record(
+    finding: Finding,
+) -> _PayloadBindingCandidateRecord | None:
+    """Decode one payload finding once before per-operation joins."""
+
+    detail = finding.detail
+    if not isinstance(detail, Mapping):
+        return None
+    nested = detail.get("detail")
+    if isinstance(nested, Mapping):
+        detail = nested
+    legal_target = _detail_address(detail.get("legal_target_path"))
+    if legal_target is None:
+        return None
+    source_address = _detail_address(detail.get("payload_source_address_path"))
+    try:
+        status = next(
+            item
+            for item in PayloadRealizationBindingStatus
+            if item.value == detail.get("binding_status")
+        )
+        relation = next(
+            item
+            for item in PayloadRealizationRelation
+            if item.value == detail.get("relation")
+        )
+    except StopIteration:
+        return None
+    return _PayloadBindingCandidateRecord(
+        legal_target=legal_target,
+        status=status,
+        relation=relation,
+        source_address=source_address,
+        binding_ref=str(detail.get("binding_ref") or "").strip(),
+        recovery_rule_id=str(detail.get("recovery_rule_id") or "").strip(),
+    )
+
+
 _UNIQUE_SECTION_SCOPE_REWRITE_TAG = "chapter_scope_stripped_unique_section"
 _BASE_IDENTITY_SCOPE_TAGS = frozenset(
     {
@@ -517,6 +567,7 @@ def _payload_binding_evidence(
     source_statute: str,
     target_address: LegalAddress | None,
     resolved_operation: ResolvedOp | None = None,
+    indexed_candidates: Sequence[_PayloadBindingCandidateRecord] | None = None,
 ) -> _PayloadBindingEvidence | None:
     """Join one binding observation to one typed operation target.
 
@@ -527,17 +578,20 @@ def _payload_binding_evidence(
     if target_address is None:
         return None
     candidates: list[tuple[LegalAddress, _PayloadBindingEvidence, str]] = []
-    for finding in findings:
-        if (
-            finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
-            or (finding.source_statute and finding.source_statute != source_statute)
-        ):
-            continue
-        detail = finding.detail
-        legal_target = _detail_address(detail.get("legal_target_path"))
-        if legal_target is None:
-            continue
-        source_address = _detail_address(detail.get("payload_source_address_path"))
+    if indexed_candidates is None:
+        decoded_candidates = tuple(
+            candidate
+            for finding in findings
+            if finding.kind == "SOURCE.EXPRESSION_PAYLOAD_BINDING"
+            and (not finding.source_statute or finding.source_statute == source_statute)
+            for candidate in (_payload_binding_candidate_record(finding),)
+            if candidate is not None
+        )
+    else:
+        decoded_candidates = indexed_candidates
+    for candidate in decoded_candidates:
+        legal_target = candidate.legal_target
+        source_address = candidate.source_address
         subject_exact = _binding_subject_is_exact(legal_target, target_address)
         exact_or_prefix = (
             subject_exact
@@ -569,29 +623,14 @@ def _payload_binding_evidence(
         )
         if not exact_or_prefix and not unscoped_container and not source_scope_reconciled:
             continue
-        status_raw = detail.get("binding_status")
-        relation_raw = detail.get("relation")
-        try:
-            status = next(
-                item
-                for item in PayloadRealizationBindingStatus
-                if item.value == status_raw
-            )
-            relation = next(
-                item
-                for item in PayloadRealizationRelation
-                if item.value == relation_raw
-            )
-        except StopIteration:
-            continue
         candidates.append(
             (
                 legal_target,
                 _PayloadBindingEvidence(
-                    status=status,
-                    relation=relation,
+                    status=candidate.status,
+                    relation=candidate.relation,
                     source_address=source_address,
-                    binding_ref=str(detail.get("binding_ref") or "").strip(),
+                    binding_ref=candidate.binding_ref,
                     join_mode=(
                         PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
                         if source_scope_reconciled
@@ -611,7 +650,7 @@ def _payload_binding_evidence(
                         else ""
                     ),
                 ),
-                str(detail.get("recovery_rule_id") or "").strip(),
+                candidate.recovery_rule_id,
             )
         )
 
@@ -824,6 +863,77 @@ def _observation_detail(observation: Mapping[str, object]) -> Mapping[str, objec
     if isinstance(nested, Mapping):
         return cast(Mapping[str, object], nested)
     return observation
+
+
+@dataclass(frozen=True, slots=True)
+class _TerminalFindingIndex:
+    """Immutable lookup view over the evidence ledger.
+
+    The terminal account consumes findings as evidence only.  Its predicates
+    used to rescan the complete ledger for every operation, which made the
+    projection quadratic on amendment-heavy statutes.  This index preserves
+    the existing wildcard-source semantics while making each operation lookup
+    proportional to the findings that actually mention that operation.
+    """
+
+    by_operation: Mapping[tuple[str, str], tuple[Finding, ...]]
+    by_source: Mapping[str, tuple[Finding, ...]]
+    payload_bindings_by_source: Mapping[str, tuple[Finding, ...]]
+    payload_candidates_by_source: Mapping[
+        str, tuple["_PayloadBindingCandidateRecord", ...]
+    ]
+
+    @classmethod
+    def build(cls, findings: Sequence[Finding]) -> "_TerminalFindingIndex":
+        by_operation: dict[tuple[str, str], list[Finding]] = {}
+        by_source: dict[str, list[Finding]] = {}
+        payload_bindings_by_source: dict[str, list[Finding]] = {}
+        payload_candidates_by_source: dict[
+            str, list[_PayloadBindingCandidateRecord]
+        ] = {}
+        for finding in findings:
+            source = finding.source_statute or ""
+            by_source.setdefault(source, []).append(finding)
+            if finding.kind == "SOURCE.EXPRESSION_PAYLOAD_BINDING":
+                payload_bindings_by_source.setdefault(source, []).append(finding)
+                candidate = _payload_binding_candidate_record(finding)
+                if candidate is not None:
+                    payload_candidates_by_source.setdefault(source, []).append(candidate)
+            detail = finding.detail
+            if not isinstance(detail, Mapping):
+                continue
+            nested = detail.get("detail")
+            if isinstance(nested, Mapping):
+                detail = nested
+            op_id = str(detail.get("op_id") or detail.get("unit_id") or "")
+            if op_id:
+                by_operation.setdefault((source, op_id), []).append(finding)
+        return cls(
+            by_operation={key: tuple(value) for key, value in by_operation.items()},
+            by_source={key: tuple(value) for key, value in by_source.items()},
+            payload_bindings_by_source={
+                key: tuple(value) for key, value in payload_bindings_by_source.items()
+            },
+            payload_candidates_by_source={
+                key: tuple(value) for key, value in payload_candidates_by_source.items()
+            },
+        )
+
+    def for_operation(self, *, source_statute: str, op_id: str) -> tuple[Finding, ...]:
+        exact = self.by_operation.get((source_statute, op_id), ())
+        wildcard = self.by_operation.get(("", op_id), ())
+        return exact + wildcard
+
+    def for_source(self, source_statute: str) -> tuple[Finding, ...]:
+        return self.by_source.get(source_statute, ()) + self.by_source.get("", ())
+
+    def payload_bindings_for_source(self, source_statute: str) -> tuple[Finding, ...]:
+        return self.payload_bindings_by_source.get(source_statute, ()) + self.payload_bindings_by_source.get("", ())
+
+    def payload_candidates_for_source(
+        self, source_statute: str
+    ) -> tuple["_PayloadBindingCandidateRecord", ...]:
+        return self.payload_candidates_by_source.get(source_statute, ()) + self.payload_candidates_by_source.get("", ())
 
 
 def _finding_mentions_op(finding: Finding, *, source_statute: str, op_id: str) -> bool:
@@ -1401,7 +1511,9 @@ def _status_for_audit(
     source_statute: str,
     op_id: str,
     payload_binding: _PayloadBindingEvidence | None,
+    source_findings: Sequence[Finding] | None = None,
 ) -> tuple[FiSvEffectTerminalStatus, str, str]:
+    source_findings = findings if source_findings is None else source_findings
     if action not in _KNOWN_ACTIONS:
         return (
             FiSvEffectTerminalStatus.UNSUPPORTED_OPERATION_FAMILY,
@@ -1422,7 +1534,9 @@ def _status_for_audit(
             "typed findings mark the Swedish source manifestation missing",
             "missing",
         )
-    if _source_expression_contradiction(findings, source_statute=source_statute):
+    if _source_expression_contradiction(
+        source_findings, source_statute=source_statute
+    ):
         return (
             FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
             "typed source-pair coverage witness rejects the Swedish payload realization",
@@ -1524,6 +1638,8 @@ def build_fi_sv_effect_terminal_account(
     A missing audit is itself a blocking accounting status.  Orphan audits are
     retained as contradiction rows rather than silently discarded.
     """
+
+    finding_index = _TerminalFindingIndex.build(findings)
 
     audits: dict[tuple[str, str], list[Mapping[str, object]]] = {}
     for observation in observations:
@@ -1791,20 +1907,28 @@ def build_fi_sv_effect_terminal_account(
             continue
         detail = matching[0]
         disposition = str(detail.get("disposition") or "").strip()
+        operation_findings = finding_index.for_operation(
+            source_statute=source_statute,
+            op_id=op_id,
+        )
         payload_binding = _payload_binding_evidence(
-            findings,
+            finding_index.payload_bindings_for_source(source_statute),
             source_statute=source_statute,
             target_address=target_address,
             resolved_operation=resolved_operation_by_occurrence.get(occurrence_key),
+            indexed_candidates=finding_index.payload_candidates_for_source(
+                source_statute
+            ),
         )
         status, reason, payload_mode = _status_for_audit(
             action=action,
             disposition=disposition,
             payload_present=payload_present,
-            findings=findings,
+            findings=operation_findings,
             source_statute=source_statute,
             op_id=op_id,
             payload_binding=payload_binding,
+            source_findings=finding_index.for_source(source_statute),
         )
         rows.append(
             FiSvEffectTerminal(

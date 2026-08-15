@@ -192,12 +192,15 @@ ELABORATION_RULE_REGISTRY: tuple[ElaborationRuleSpec, ...] = (
     ),
 )
 
+_ELABORATION_RULE_BY_ID = {
+    spec.rule_id: spec for spec in ELABORATION_RULE_REGISTRY
+}
+if len(_ELABORATION_RULE_BY_ID) != len(ELABORATION_RULE_REGISTRY):
+    raise RuntimeError("elaboration rule registry contains duplicate rule ids")
+
 
 def rule_by_id(rule_id: str) -> ElaborationRuleSpec | None:
-    for spec in ELABORATION_RULE_REGISTRY:
-        if spec.rule_id == rule_id:
-            return spec
-    return None
+    return _ELABORATION_RULE_BY_ID.get(rule_id)
 
 
 def rules_for_module(module: str) -> tuple[ElaborationRuleSpec, ...]:

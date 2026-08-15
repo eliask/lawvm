@@ -1036,6 +1036,30 @@ class FinlandExpressionLane:
             language=LanguageTag(value=language.value),
         )
 
+    def require_source_availability(
+        self,
+        store: FinlandExpressionSourceReader,
+        statute_id: str,
+    ) -> None:
+        """Fail at the source seam when either expression is absent.
+
+        Replay may otherwise discover an absent amendment expression only when
+        the amendment loop reaches it, after applying all earlier amendments.
+        That is both needlessly expensive and a poor source-pathology boundary:
+        source availability is knowable before any amendment is executed. This
+        method performs only the typed presence check; it does not parse or
+        join the expressions and therefore grants no replay authority.
+        """
+
+        for language in (self.operation_language, self.payload_language):
+            if store.read_source_expression(
+                self.expression_ref(statute_id, language)
+            ) is None:
+                raise ExpressionLaneSourceMissing(
+                    statute_id=statute_id,
+                    language=language,
+                )
+
     def source_pair(
         self,
         store: FinlandExpressionSourceReader,
