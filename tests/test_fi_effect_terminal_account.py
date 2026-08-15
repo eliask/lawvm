@@ -12,6 +12,7 @@ from lawvm.finland.effect_terminal_account import (
     FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
     FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
     FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
+    FI_SV_TERMINAL_LEGAL_OPERATION_RECONCILIATION_RULE_ID,
     PayloadBindingJoinMode,
     build_fi_sv_effect_terminal_account,
     summarize_fi_sv_effect_terminal_strata,
@@ -242,6 +243,90 @@ def test_fi_sv_effect_terminal_account_owns_missing_apply_audit() -> None:
     assert len(rows) == 1
     assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
     assert rows[0].disposition == "MISSING_AUDIT"
+
+
+def test_fi_sv_terminal_account_reconciles_legal_operation_after_resolved_stage() -> None:
+    """A typed post-lowering operation cannot vanish from terminal accounting."""
+
+    source_statute = "2009/1050"
+    resolved = ResolvedOp(
+        op=AmendmentOp(
+            op_id="replace-section-1",
+            op_type=OpType.REPLACE,
+            target_section="1",
+            target_unit_kind="section",
+            source_statute=source_statute,
+        ),
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="1",
+        target_unit_kind="section",
+        op_id="replace-section-1",
+        _op_type_seed=OpType.REPLACE,
+        _target_address_override=LegalAddress(path=(("section", "1"),)),
+        _source_statute_override=source_statute,
+    )
+    post_lowering = LegalOperation(
+        op_id="pure_item_repeal_7_2_3_2009/1050",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "7"),
+                ("subsection", "2"),
+                ("item", "3"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="3"),
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(post_lowering,),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-section-1",
+                    "target_norm": "1",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert len(rows) == 2
+    reconciled = next(
+        row for row in rows if row.op_id == "pure_item_repeal_7_2_3_2009/1050"
+    )
+    assert reconciled.witness_rule_id == (
+        FI_SV_TERMINAL_LEGAL_OPERATION_RECONCILIATION_RULE_ID
+    )
+    assert reconciled.disposition == "MISSING_AUDIT"
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(post_lowering,),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-section-1",
+                    "target_norm": "1",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+        terminals=rows,
+    )
+    assert coverage.complete
+    assert coverage.expected_occurrence_count == 2
+    assert coverage.missing_source_keys == ()
 
 
 def test_fi_sv_effect_terminal_account_keeps_payload_ambiguity_typed() -> None:

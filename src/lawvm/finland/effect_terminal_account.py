@@ -63,6 +63,18 @@ FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID = (
 FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID = (
     "fi.payload_binding.recovery_proof_precedence.v1"
 )
+# ``resolved_operations`` is normally the canonical source-backed occurrence
+# stream, but a few FI lowering paths append typed legal operations after that
+# stream has been materialised.  The current admitted family is the typed
+# ``pure_kumotaan`` recovery seam; other late legal projections need their own
+# source-backed witness before they may enter this account.  This rule names
+# the conservative evidence-only crosswalk: an admitted legal operation is
+# added only when its complete intrinsic ``(source, op_id, target)`` key is
+# absent from the resolved stream.  It does not promote the operation to
+# replay authority or infer a target.
+FI_SV_TERMINAL_LEGAL_OPERATION_RECONCILIATION_RULE_ID = (
+    "fi.sv.effect_terminal_account.legal_operation_reconciliation.v1"
+)
 
 
 def _wire_mapping(values: Mapping[str, object], *, path: str) -> dict[str, WireValue]:
@@ -494,6 +506,23 @@ class FiSvEffectTerminal:
             },
             path="FiSvEffectTerminal.to_observation",
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _TerminalOccurrence:
+    """One typed source occurrence entering the terminal-account projection."""
+
+    source_statute: str
+    op_id: str
+    action_type: str
+    payload_present: bool
+    target_norm: str
+    target_address: LegalAddress | None
+    reconciliation_rule_id: str = ""
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (self.source_statute, self.op_id, self.target_norm)
 
 
 def _action_name(operation: LegalOperation) -> str:
@@ -1295,37 +1324,146 @@ def _source_occurrence_keys(
 ) -> tuple[str, ...]:
     """Return intrinsic keys for the producer-owned source occurrence stream."""
 
-    keys: list[str] = []
-    if resolved_operations:
-        for operation in resolved_operations:
-            source_ref = operation.resolved_op_source
+    return tuple(
+        "\x1f".join(occurrence.key)
+        for occurrence in _terminal_occurrences(
+            legal_operations=legal_operations,
+            resolved_operations=resolved_operations,
+        )
+    )
+
+
+def _terminal_occurrences(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp],
+) -> tuple[_TerminalOccurrence, ...]:
+    """Build the closed, typed source occurrence inventory for terminal rows.
+
+    Resolved operations remain the primary owner.  When a later FI lowering
+    seam appends a legal operation that has no matching resolved occurrence,
+    retain that operation as a blocking terminal row instead of silently
+    dropping it.  The exact intrinsic key is the only admission test; no
+    operation id, ordinal, or rendered text is used as a fallback identity.
+    """
+
+    occurrences: list[_TerminalOccurrence] = []
+    resolved_keys: set[tuple[str, str, str]] = set()
+    for operation in resolved_operations:
+        source_ref = operation.resolved_op_source
+        source_statute = (
+            operation.resolved_source_statute
+            or (source_ref.statute_id if source_ref is not None else "")
+            or "<unbound-source>"
+        )
+        op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+        target = _resolved_operation_target_address(operation)
+        target_norm = (
+            str(target) if target is not None else operation.target_norm or "<unbound-target>"
+        )
+        occurrence = _TerminalOccurrence(
+            source_statute=source_statute,
+            op_id=op_id,
+            action_type=_resolved_action_name(operation),
+            payload_present=_resolved_payload_present(operation),
+            target_norm=target_norm,
+            target_address=target,
+        )
+        occurrences.append(occurrence)
+        resolved_keys.add(occurrence.key)
+
+    if not resolved_operations:
+        for operation in legal_operations:
+            if operation.op_id.startswith("snapshot_"):
+                continue
+            source = operation.source
             source_statute = (
-                operation.resolved_source_statute
-                or (source_ref.statute_id if source_ref is not None else "")
-                or "<unbound-source>"
+                source.statute_id
+                if source is not None and source.statute_id
+                else "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _resolved_operation_target_address(operation)
-            operation_target = (
-                str(target)
-                if target is not None
-                else operation.target_norm or "<unbound-target>"
+            target = _canonical_target_address(operation.target)
+            occurrences.append(
+                _TerminalOccurrence(
+                    source_statute=source_statute,
+                    op_id=op_id,
+                    action_type=_action_name(operation),
+                    payload_present=operation.payload is not None,
+                    target_norm=str(target) if target is not None else "<unbound-target>",
+                    target_address=target,
+                )
             )
-            keys.append("\x1f".join((source_statute, op_id, operation_target)))
-        return tuple(keys)
+        return tuple(occurrences)
 
     for operation in legal_operations:
-        if operation.op_id.startswith("snapshot_"):
+        if operation.op_id.startswith("snapshot_") or _is_timeline_projection_operation(
+            operation
+        ) or not _is_admitted_recovery_operation(operation):
             continue
         source = operation.source
         source_statute = (
-            source.statute_id if source is not None and source.statute_id else "<unbound-source>"
+            source.statute_id
+            if source is not None and source.statute_id
+            else "<unbound-source>"
         )
         op_id = str(operation.op_id or "").strip() or "<unbound-op>"
         target = _canonical_target_address(operation.target)
-        operation_target = str(target) if target is not None else "<unbound-target>"
-        keys.append("\x1f".join((source_statute, op_id, operation_target)))
-    return tuple(keys)
+        occurrence = _TerminalOccurrence(
+            source_statute=source_statute,
+            op_id=op_id,
+            action_type=_action_name(operation),
+            payload_present=operation.payload is not None,
+            target_norm=str(target) if target is not None else "<unbound-target>",
+            target_address=target,
+            reconciliation_rule_id=(
+                FI_SV_TERMINAL_LEGAL_OPERATION_RECONCILIATION_RULE_ID
+            ),
+        )
+        if occurrence.key not in resolved_keys:
+            occurrences.append(occurrence)
+    return tuple(occurrences)
+
+
+def _is_timeline_projection_operation(operation: LegalOperation) -> bool:
+    """Identify typed timeline-export rows that are not source occurrences.
+
+    ``replay_history_emission`` stamps exact ancestor/descendant rows with a
+    ``fi.timeline.exact_*`` witness.  In older export rows that witness was
+    not threaded onto the neutral ``LegalOperation`` shell, so the two stable
+    generated timeline ids are accepted as a compatibility witness as well.
+    These rows are a projection of an already resolved source operation, not
+    an additional legal effect; rendered target text is never consulted.
+    """
+
+    witness_rule_id = str(operation.witness_rule_id or "").strip()
+    if witness_rule_id.startswith("fi.timeline.exact_"):
+        return True
+    return operation.op_id.startswith(
+        (
+            "exact_descendant_timeline_",
+            "exact_recovery_ancestor_timeline_",
+        )
+    )
+
+
+def _is_admitted_recovery_operation(operation: LegalOperation) -> bool:
+    """Return whether a late legal row has a typed source-family witness.
+
+    Pure subsection/item ``kumotaan`` rows are minted after the resolved-op
+    stream and carry either the recovery witness or one of the stable generated
+    operation-id families.  Bare late ``LegalOperation`` rows are deliberately
+    not admitted: treating every absent row as source-backed would turn
+    timeline/projection artifacts into target-binding blockers and smear them
+    across comparison events.
+    """
+
+    witness_rule_id = str(operation.witness_rule_id or "").strip()
+    if witness_rule_id.startswith("fi.recovery.pure_kumotaan_"):
+        return True
+    return operation.op_id.startswith(
+        ("pure_subsec_repeal_", "pure_item_repeal_")
+    )
 
 
 def _strict_rejection_partition_counts(
@@ -1836,52 +1974,27 @@ def build_fi_sv_effect_terminal_account(
 
     # ``LegalOperation`` is the replay/timeline projection and may contain
     # synthetic landed/snapshot rows whose ids intentionally differ from the
-    # source apply audit.  When the canonical resolved-op stage is available,
-    # it is the source-backed occurrence owner; fall back to LegalOperation
-    # only for callers that do not expose that stage yet.
-    occurrence_rows: list[tuple[str, str, str, bool, str, LegalAddress | None]] = []
+    # source apply audit.  The typed occurrence inventory keeps resolved ops
+    # primary while retaining only legal operations whose complete intrinsic
+    # key is absent from that stream.
+    occurrence_rows = _terminal_occurrences(
+        legal_operations=legal_operations,
+        resolved_operations=resolved_operations,
+    )
     resolved_operation_by_occurrence: dict[tuple[str, str, str], ResolvedOp] = {}
-    if resolved_operations:
-        for operation in resolved_operations:
-            source_ref = operation.resolved_op_source
-            source_statute = (
-                operation.resolved_source_statute
-                or (source_ref.statute_id if source_ref is not None else "")
-                or "<unbound-source>"
-            )
-            op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _resolved_operation_target_address(operation)
-            occurrence_rows.append(
-                (
-                    source_statute,
-                    op_id,
-                    _resolved_action_name(operation),
-                    _resolved_payload_present(operation),
-                    str(target) if target is not None else operation.target_norm or "<unbound-target>",
-                    target,
-                )
-            )
-            resolved_operation_by_occurrence[(
-                source_statute,
-                op_id,
-                str(target) if target is not None else operation.target_norm or "<unbound-target>",
-            )] = operation
-    else:
-        for operation in legal_operations:
-            source = operation.source
-            if operation.op_id.startswith("snapshot_"):
-                continue
-            target = _canonical_target_address(operation.target)
-            occurrence_rows.append(
-                (
-                    source.statute_id if source is not None and source.statute_id else "<unbound-source>",
-                    str(operation.op_id or "").strip() or "<unbound-op>",
-                    _action_name(operation),
-                    operation.payload is not None,
-                    str(target) if target is not None else "<unbound-target>",
-                    target,
-                )
-            )
+    for operation in resolved_operations:
+        source_ref = operation.resolved_op_source
+        source_statute = (
+            operation.resolved_source_statute
+            or (source_ref.statute_id if source_ref is not None else "")
+            or "<unbound-source>"
+        )
+        op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+        target = _resolved_operation_target_address(operation)
+        operation_target = (
+            str(target) if target is not None else operation.target_norm or "<unbound-target>"
+        )
+        resolved_operation_by_occurrence[(source_statute, op_id, operation_target)] = operation
 
     # The canonical-op StageResult is the producer-owned inventory for
     # candidates that were rejected before a ResolvedOp could exist.  Keep one
@@ -2000,24 +2113,20 @@ def build_fi_sv_effect_terminal_account(
             )
         )
 
-    expected = {
-        (source_statute, op_id, operation_target)
-        for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows
-    }
-    occurrence_counts: dict[tuple[str, str, str], int] = {}
-    for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows:
-        key = (source_statute, op_id, operation_target)
-        occurrence_counts[key] = occurrence_counts.get(key, 0) + 1
+    expected = {occurrence.key for occurrence in occurrence_rows}
+    occurrence_counts = Counter(occurrence.key for occurrence in occurrence_rows)
     rows: list[FiSvEffectTerminal] = []
-    for (
-        source_statute,
-        op_id,
-        action,
-        payload_present,
-        operation_target,
-        target_address,
-    ) in occurrence_rows:
-        occurrence_key = (source_statute, op_id, operation_target)
+    for occurrence in occurrence_rows:
+        source_statute = occurrence.source_statute
+        op_id = occurrence.op_id
+        action = occurrence.action_type
+        payload_present = occurrence.payload_present
+        operation_target = occurrence.target_norm
+        target_address = occurrence.target_address
+        witness_rule_id = (
+            occurrence.reconciliation_rule_id or FI_SV_EFFECT_TERMINAL_RULE_ID
+        )
+        occurrence_key = occurrence.key
         audit_key = (source_statute, op_id)
         if source_statute == "<unbound-source>":
             rows.append(
@@ -2030,6 +2139,7 @@ def build_fi_sv_effect_terminal_account(
                     status=FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
                     payload_mode="unknown",
                     reason="source-backed occurrence has no bound source statute",
+                    witness_rule_id=witness_rule_id,
                     target_address=target_address,
                 )
             )
@@ -2045,6 +2155,7 @@ def build_fi_sv_effect_terminal_account(
                     status=FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS,
                     payload_mode="unknown",
                     reason="more than one source-backed operation occurrence has the same identity",
+                    witness_rule_id=witness_rule_id,
                     target_address=target_address,
                 )
             )
@@ -2084,6 +2195,7 @@ def build_fi_sv_effect_terminal_account(
                         if not matching
                         else "more than one APPLY.RESOLVED_OP_AUDIT matched the operation"
                     ),
+                    witness_rule_id=witness_rule_id,
                     target_address=target_address,
                 )
             )
@@ -2123,6 +2235,7 @@ def build_fi_sv_effect_terminal_account(
                 status=status,
                 payload_mode=payload_mode,
                 reason=reason,
+                witness_rule_id=witness_rule_id,
                 target_address=target_address,
                 payload_binding_status=(
                     payload_binding.status if payload_binding is not None else None
