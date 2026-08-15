@@ -32927,6 +32927,86 @@
       "proposition": "the projected manual-claim state carrier is immutable and must be replaced through an explicit event",
       "independence": "the expected mutation refusal follows the typed state contract and does not use replay output or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_builder_byte_identical_to_old_prepended_group",
+      "phase": "elaboration",
+      "categories": ["behavioral_capture"],
+      "basis": "the successor jolloin builder is compared byte-for-byte with the incumbent surface parser on three corpus-shaped clauses",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "the observation-only jolloin builder preserves the incumbent group shape while its replacement parity and deletion trigger remain explicit",
+      "independence": "the incumbent parser is a predecessor, not an independent gold implementation; this row grants no replay authority and exists only for parity evidence",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_section_pair_builds_bare_target_plus_tail",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic section-kind jolloin pair is lowered into a typed target and renumber tail",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "a P-kind pair retains its bare section target, explicit renumber tail, and named witness without chapter or subsection widening",
+      "independence": "the expected node shapes follow the builder contract directly and do not use replay output, the incumbent parser, or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_chapter_pair_uses_pair_kind_target",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter-kind jolloin pair is passed through the typed node builder",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "an L-kind pair selects a chapter target from its typed pair kind rather than inheriting a lower-granularity label",
+      "independence": "the target kind follows the explicit builder contract and does not depend on a rival parser or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_momentti_pair_materializes_anchor_section",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic momentti-kind pair is supplied with its authored section/chapter anchor",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "an anchored M-kind pair materializes exactly the owning section and momentti sub-reference",
+      "independence": "the expected anchor and sub-reference follow the typed builder contract, not incumbent-parser parity or rendered text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_momentti_pair_without_anchor_is_dropped",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic M-kind pair omits the required section anchor",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "an unanchored momentti pair becomes an explicit no-group result rather than a guessed section target",
+      "independence": "the negative result follows the typed builder precondition and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_empty_inputs_build_no_group",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "empty consumed-position and pair inputs exercise the builder's total empty-input boundary",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "empty jolloin input emits no nodes and no wrapper group without silently inventing a verb group",
+      "independence": "the result follows the pure builder contract and does not rely on incumbent parsing or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_multiple_pairs_preserve_order",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "two synthetic section pairs share one consumed position and are emitted through the typed node builder",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "multiple explicit pairs preserve source order with each target adjacent to its own renumber tail",
+      "independence": "the ordering and adjacency expectation is stated by the builder contract, not Python iteration accident or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_jolloin.py::test_group_verb_is_siirtaa",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic emitted jolloin group is inspected at the typed wrapper boundary",
+      "source_or_reviewer": "E1 FI jolloin shadow-lane review by complexity-reduction/test-evidence",
+      "proposition": "a non-empty jolloin wrapper has the canonical SIIRTAA verb and no alternate action-family label",
+      "independence": "the wrapper invariant follows the builder contract and does not use replay output or incumbent-parser output",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
