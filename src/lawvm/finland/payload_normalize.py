@@ -5968,24 +5968,26 @@ def _rebase_duplicate_target_shifted_replace(
     explicit rather than guessed.
     """
     renumber_destinations = {
-        int(op.target_cols.target_paragraph): int(destination)
+        target.target_paragraph: int(destination)
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
             op.op_type == OpType.RENUMBER
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
             and (destination := _destination_subsection_label_for_renumber(op)).isdigit()
         )
     }
     renumber_targets = {
-        int(op.target_cols.target_paragraph)
+        target.target_paragraph
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
             op.op_type == OpType.RENUMBER
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
         )
     }
     if not renumber_targets:
@@ -5995,12 +5997,13 @@ def _rebase_duplicate_target_shifted_replace(
     detail: Dict[str, Any] | None = None
     rebased_ops: List[AmendmentOp] = []
     for op in group_ops:
+        target = _payload_target_view(op)
         if (
             op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
-            or int(op.target_cols.target_paragraph) not in renumber_targets
+            or target.target_paragraph is None
+            or target.target_item
+            or target.target_special
+            or target.target_paragraph not in renumber_targets
         ):
             rebased_ops.append(op)
             continue
@@ -6011,7 +6014,7 @@ def _rebase_duplicate_target_shifted_replace(
             rebased_ops.append(op)
             continue
 
-        target_paragraph = int(op.target_cols.target_paragraph)
+        target_paragraph = target.target_paragraph
         mapped_paragraph = int(mapped_label)
         if mapped_paragraph <= target_paragraph:
             rebased_ops.append(op)
@@ -6021,18 +6024,19 @@ def _rebase_duplicate_target_shifted_replace(
             (
                 candidate
                 for candidate in group_ops
+                for candidate_target in (_payload_target_view(candidate),)
                 if (
                     candidate.op_type == "INSERT"
-                    and candidate.target_cols.target_paragraph == op.target_cols.target_paragraph
-                    and not candidate.target_cols.target_item
-                    and not candidate.target_cols.target_special
+                    and candidate_target.target_paragraph == target.target_paragraph
+                    and not candidate_target.target_item
+                    and not candidate_target.target_special
                 )
             ),
             None,
         )
         insert_mapped = assignment.for_op(same_target_insert) if same_target_insert is not None else None
         insert_label = _norm_num_token(insert_mapped.label or "") if insert_mapped is not None else ""
-        if not insert_label.isdigit() or int(insert_label) != int(op.target_cols.target_paragraph):
+        if not insert_label.isdigit() or int(insert_label) != target_paragraph:
             rebased_ops.append(op)
             continue
 
@@ -6053,7 +6057,7 @@ def _rebase_duplicate_target_shifted_replace(
         changed = True
         if detail is None:
             detail = {
-                "from_paragraph": op.target_cols.target_paragraph,
+                "from_paragraph": target_paragraph,
                 "to_paragraph": rebased_paragraph,
                 "payload_slot_label": mapped_label,
                 "op_description": op.description(),
@@ -6074,13 +6078,14 @@ def _rebase_replaced_renumber_sources_to_destinations(
     sent through an unrelated later source label.
     """
     renumber_destinations = {
-        int(op.target_cols.target_paragraph): int(destination)
+        target.target_paragraph: int(destination)
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
             op.op_type == OpType.RENUMBER
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
             and (destination := _destination_subsection_label_for_renumber(op)).isdigit()
         )
     }
@@ -6091,17 +6096,18 @@ def _rebase_replaced_renumber_sources_to_destinations(
     details: list[dict[str, object]] = []
     rebased_ops: List[AmendmentOp] = []
     for op in group_ops:
+        target = _payload_target_view(op)
         if (
             op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            or target.target_paragraph is None
+            or target.target_item
+            or target.target_special
             or has_recognizer(op.provenance, RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE)
         ):
             rebased_ops.append(op)
             continue
 
-        target_paragraph = int(op.target_cols.target_paragraph)
+        target_paragraph = target.target_paragraph
         destination_paragraph = renumber_destinations.get(target_paragraph)
         if destination_paragraph is None or destination_paragraph == target_paragraph:
             rebased_ops.append(op)
