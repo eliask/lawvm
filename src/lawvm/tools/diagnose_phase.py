@@ -233,6 +233,14 @@ def _timeline_diagnostic_explanation(
         materialization_status=materialized.materialization_status,
         materialization_issue_rule_ids=materialization_issue_rule_ids,
         materialization_as_of=materialization_as_of,
+        planner_profile_id="core.timeline.diagnostic.default.v1",
+        materialization_profile_id="core.pit.diagnostic.far_future.governing.v1",
+        label_policy_capture="not_captured",
+        # The captured FI replay request does not currently expose every
+        # frontend label/date/product policy at this diagnostic seam.  The
+        # core plan is therefore useful evidence, but it must not be called
+        # an exact ReplayProducts-equivalent plan.
+        production_equivalence="not_claimed",
     )
 
 

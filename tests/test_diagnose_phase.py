@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 from argparse import Namespace
 from types import SimpleNamespace
+
+import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource
@@ -137,6 +140,42 @@ def test_build_diagnose_phase_bundle_emits_captured_timeline_plan(monkeypatch) -
     assert explanation["diagnostic_status"] == "complete"
     assert explanation["plan"]["operations"][0]["reference"]["operation_id"] == "op-1"
     assert explanation["plan"]["replay_authorized"] is False
+    assert explanation["planner_profile_id"] == "core.timeline.diagnostic.default.v1"
+    assert explanation["materialization_profile_id"] == "core.pit.diagnostic.far_future.governing.v1"
+    assert explanation["label_policy_capture"] == "not_captured"
+    assert explanation["production_equivalence"] == "not_claimed"
+
+
+@pytest.mark.skipif(
+    not os.environ.get("LAWVM_CANONICAL_DATA_ROOT"),
+    reason="canonical Finlex archive is required for the real TM-1B diagnostic witness",
+)
+def test_real_diagnose_phase_qualifies_timeline_plan_observation() -> None:
+    """Drive the opt-in plan through a real FI replay/product capture."""
+    bundle = diagnose_phase.build_diagnose_phase_bundle(
+        statute_id="1995/398",
+        source_id="2013/982",
+        mode="legal_pit",
+    )
+
+    explanation = bundle["timeline_explanation"]
+    plan = explanation["plan"]
+    assert explanation["capture_status"] == "available"
+    assert explanation["production_equivalence"] == "not_claimed"
+    assert plan is not None
+    assert plan["plan_root"].startswith("sha256:")
+    assert plan["operations"]
+    assert plan["events"]
+    assert plan["migrations"]
+    assert plan["issue_count"] == len(plan["issues"])
+    assert explanation["replay_authorized"] is False
+
+    repeat = diagnose_phase.build_diagnose_phase_bundle(
+        statute_id="1995/398",
+        source_id="2013/982",
+        mode="legal_pit",
+    )
+    assert repeat["timeline_explanation"]["plan"]["plan_root"] == plan["plan_root"]
 
 
 def test_diagnose_phase_flattened_sublist_detector_uses_typed_lint_bridge() -> None:

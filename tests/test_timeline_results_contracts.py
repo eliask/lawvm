@@ -13,6 +13,7 @@ from lawvm.core.ir import (
     OperationSource,
     ProvisionTimeline,
     ScopePredicate,
+    TargetVersionDependency,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -105,6 +106,11 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert input_account is not None
     assert plan.input_account_root == input_account.account_root
     assert plan.operations[0].reference.operation_id == "op-1"
+    assert plan.operations[0].reference.identity.identity_status == "partial"
+    assert plan.operations[0].reference.identity.effect_id.startswith("sha256:")
+    assert "occurrence_source_anchor_missing" in (
+        plan.operations[0].reference.identity.residual_codes
+    )
     assert plan.operations[0].disposition == "planned"
     assert plan.operations[0].effective == "2024-01-01"
     applicability_by_dimension = {
@@ -119,6 +125,8 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert plan.selected_operation_order == (plan.operations[0].reference,)
     assert plan.plan_root.startswith("sha256:")
     assert plan.to_wire()["plan_root"] == plan.plan_root
+    assert plan.issue_count == len(plan.issues) == 0
+    assert plan.input_residuals == ()
     assert with_plan_again.timeline_plan is not None
     assert with_plan_again.timeline_plan.plan_root == plan.plan_root
 
@@ -126,6 +134,44 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
 def test_timeline_issue_rejects_unknown_kind() -> None:
     with pytest.raises(ValueError, match="kind"):
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
+
+
+def test_timeline_plan_retains_input_account_residuals() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/plan-input-residual",
+        title="Plan input residual",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="residual-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/1", effective="2024-01-01"),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [operation],
+        label_norm=lambda value: value,
+        include_plan=True,
+    )
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert plan.plan_status == "degraded"
+    assert [residual.code for residual in plan.input_residuals] == [
+        "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED"
+    ]
+    assert plan.input_residuals[0].blocking is True
+    assert plan.input_residuals[0].detail
+    assert result.input_account is not None
+    assert not result.input_account.complete
 
 
 def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> None:
@@ -171,7 +217,107 @@ def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> Non
         "scenario_id": "scenario-a",
     }
     assert operation.reference.operation_id == "proposal-op"
+    assert plan.issue_count == len(plan.issues) == 1
+    assert plan.issues[0].kind == "excluded_authority_context"
     assert plan.replay_authorized is False
+
+
+def test_timeline_plan_retains_dependency_standalone_and_migration_rows() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/plan-account",
+        title="Plan account",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operations = [
+        LegalOperation(
+            op_id="producer",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="producer"),
+            source=OperationSource(
+                statute_id="2025/1",
+                effective="2025-01-01",
+            ),
+            group_id="g:plan",
+        ),
+        LegalOperation(
+            op_id="dependent",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="dependent"),
+            source=OperationSource(
+                statute_id="2025/1",
+                effective="2025-01-01",
+            ),
+            group_id="g:plan",
+            target_version_dependency=TargetVersionDependency(
+                source_statute_id="2025/1",
+                target=address,
+                rule_id="test.target_version",
+                source_span=(0, 7),
+            ),
+        ),
+    ]
+    events = (
+        TemporalEvent(
+            event_id="ev:plan-commence",
+            kind="commence",
+            group_id="g:plan",
+            effective="2025-01-01",
+            scope=TemporalScope(target_statute=base.statute_id),
+        ),
+        TemporalEvent(
+            event_id="ev:plan-expire",
+            kind="expire",
+            expires="2030-01-01",
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(address,),
+            ),
+        ),
+    )
+    migration = MigrationEvent(
+        event_id="migration:plan",
+        kind="renumber",
+        from_address=address,
+        to_address=destination,
+        effective="2026-01-01",
+        source_statute="2025/1",
+    )
+
+    result = compile_timelines_ex(
+        base,
+        operations,
+        temporal_events=events,
+        migration_events=(migration,),
+        include_plan=True,
+    )
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert {event.event_id for event in plan.events} == {
+        "ev:plan-commence",
+        "ev:plan-expire",
+    }
+    assert plan.standalone_event_ids == ("ev:plan-expire",)
+    assert plan.migrations[0].event_id == "migration:plan"
+    assert any(
+        dependency.disposition in {"admitted", "withheld", "independent_new_insert"}
+        for dependency in plan.dependencies
+    )
+    assert any(
+        dependency.dependent.operation_id == "dependent"
+        and dependency.rule_id == "test.target_version"
+        for dependency in plan.dependencies
+    )
+    assert plan.issue_count == len(plan.issues)
 
 
 def test_timeline_issue_is_a_non_positional_frozen_carrier() -> None:

@@ -106,8 +106,11 @@ from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelinePlanDependency,
     TimelinePlanEvent,
+    TimelinePlanInputResidual,
+    TimelinePlanIssue,
     TimelinePlanMigration,
     TimelinePlanApplicability,
+    TimelinePlanOperationIdentity,
     TimelinePlanOperation,
     TimelinePlanOperationRef,
 )
@@ -138,6 +141,7 @@ from lawvm.core.commencement_totality_audit import (
     assert_selected_effect_totality,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
     iter_overlay_default_effect_execution_authorization_false_violations,
 )
@@ -1500,14 +1504,47 @@ def compile_timelines(
             f"scenario_id={context.scenario_id!r}"
         )
 
+    plan_ref_cache: dict[int, TimelinePlanOperationRef] = {}
+
     def _plan_ref(operation: LegalOperation) -> TimelinePlanOperationRef:
+        cached = plan_ref_cache.get(id(operation))
+        if cached is not None:
+            return cached
         source = operation.source
-        return TimelinePlanOperationRef(
+        identity = TimelinePlanOperationIdentity()
+        if plan_out is not None:
+            try:
+                projection = project_operation_identity(operation)
+                if projection.effect_id and projection.occurrence_id:
+                    identity_status = "resolved"
+                elif projection.effect_id:
+                    identity_status = "partial"
+                else:
+                    identity_status = "unresolved"
+                identity = TimelinePlanOperationIdentity(
+                    effect_id=projection.effect_id,
+                    occurrence_id=projection.occurrence_id,
+                    identity_status=identity_status,
+                    residual_codes=tuple(
+                        sorted(str(residual.code) for residual in projection.residuals)
+                    ),
+                )
+            except (TypeError, ValueError):
+                identity = TimelinePlanOperationIdentity(
+                    identity_status="unavailable",
+                    residual_codes=(
+                        "TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE",
+                    ),
+                )
+        reference = TimelinePlanOperationRef(
             source_statute=source.statute_id if source is not None else "",
             operation_id=operation.op_id,
             sequence=operation.sequence,
             target=operation.target,
+            identity=identity,
         )
+        plan_ref_cache[id(operation)] = reference
+        return reference
 
     executable_ops: list[LegalOperation] = []
     for op in ops:
@@ -3358,6 +3395,32 @@ def compile_timelines(
         observed_status = "unavailable" if issue_sink is None else (
             "degraded" if observed_issues else "complete"
         )
+        issue_rows = tuple(
+            sorted(
+                (
+                    TimelinePlanIssue(
+                        kind=issue.kind,
+                        rule_id=issue.rule_id,
+                        message=issue.message,
+                        address=issue.address,
+                        source_statute=issue.source_statute,
+                        witness_event_ids=tuple(sorted(issue.witness_event_ids)),
+                        witness_source_statutes=tuple(sorted(issue.witness_source_statutes)),
+                        witness_execution_dates=tuple(sorted(issue.witness_execution_dates)),
+                        blocking=issue.blocking,
+                    )
+                    for issue in observed_issues
+                ),
+                key=lambda issue: (
+                    issue.rule_id,
+                    issue.kind,
+                    issue.source_statute,
+                    str(issue.address),
+                    issue.message,
+                    issue.blocking,
+                ),
+            )
+        )
         plan_out.append(
             TimelineCompilationPlan(
                 input_account_root=plan_input_account_root,
@@ -3405,7 +3468,8 @@ def compile_timelines(
                     )
                 ),
                 issue_kinds=tuple(sorted(issue.kind for issue in observed_issues)),
-                issue_count=len(observed_issues),
+                issue_count=len(issue_rows),
+                issues=issue_rows,
             )
         )
 
@@ -3449,8 +3513,24 @@ def compile_timelines_ex(
         plan_input_account_root=input_account.account_root,
     )
     timeline_plan = plan_out[0] if plan_out else None
-    if timeline_plan is not None and not input_account.complete:
-        timeline_plan = dc_replace(timeline_plan, plan_status="degraded")
+    if timeline_plan is not None:
+        timeline_plan = dc_replace(
+            timeline_plan,
+            input_residuals=tuple(
+                TimelinePlanInputResidual(
+                    code=residual.code,
+                    detail=residual.detail,
+                    subject=residual.subject,
+                    blocking=residual.blocking,
+                )
+                for residual in input_account.residuals
+            ),
+            plan_status=(
+                "degraded"
+                if not input_account.complete
+                else timeline_plan.plan_status
+            ),
+        )
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),
