@@ -36453,6 +36453,26 @@
   "proposition": "the static guard accepts a blocking flip accompanied by a reclassification reason",
   "independence": "static guard behavior only; no replay, oracle, or authority is inferred",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_module_role_consistency.py::TestBaselineIntegrity::test_frontier_ownership_is_explicit_and_time_bounded",
+  "phase": "apply",
+  "categories": ["production_path_liveness"],
+  "basis": "the production role-consistency guard validates every live-tree dead/test-only frontier owner, expiry, stop condition, parity trigger, and deletion trigger",
+  "source_or_reviewer": "P0 T4 live-dead-row review by complexity-reduction/test-evidence",
+  "proposition": "newly dead observation/audit modules cannot remain unowned or unbounded before deletion or wiring is considered",
+  "independence": "guard liveness follows the explicit FrontierOwnership contract and role inventory, not rendered output, oracle overlap, or replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_module_role_consistency.py::TestNoUnexplainedDead::test_every_dead_is_accounted",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "the production role ratchet requires every scanned dead module to have a named accounting owner or baseline identity",
+  "source_or_reviewer": "P0 T4 live-dead-row review by complexity-reduction/test-evidence",
+  "proposition": "the five newly observed dead rows remain visible as accounted residuals rather than disappearing from the role ledger",
+  "independence": "static inventory conservation is asserted directly from the role ledger and ownership table, without legal-state or oracle semantics",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
