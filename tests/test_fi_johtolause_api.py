@@ -837,14 +837,20 @@ def test_amendment_op_from_lo_preserves_nested_target_path_projection() -> None:
     )
 
     (op,) = AmendmentOp.from_lo(lo, 0)
-    columns = op.target_cols
-    assert columns.target_unit_kind == "section"
-    assert columns.target_part == "II"
-    assert columns.target_chapter == "5"
-    assert columns.target_section == "9a"
-    assert columns.target_paragraph == 2
-    assert columns.target_item == "a1"
-    assert columns.target_subitem == "1"
+    selector = op.target_selector
+    assert selector.major_kind == "section"
+    assert tuple((segment.kind, segment.label) for segment in selector.scope.path) == (
+        ("part", "II"),
+        ("chapter", "5"),
+    )
+    assert tuple(
+        (segment.kind, segment.label) for segment in selector.relative_path
+    ) == (
+        ("section", "9a"),
+        ("subsection", "2"),
+        ("item", "a1"),
+        ("subitem", "1"),
+    )
 
 
 # ---------------------------------------------------------------------------
