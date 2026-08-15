@@ -36294,6 +36294,45 @@
   "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_silent_drop_guard_fires_through_production_compile_lane",
   "independence": "the live frontend compile lane is driven directly and its PhaseResult finding is inspected; the guard remains observation-only and does not derive authority from oracle text",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_creation_witness_census.py::test_real_insert_occurrences_are_retained_as_typed_residuals",
+  "phase": "apply",
+  "categories": [
+    "historical_corpus_witness",
+    "production_path_liveness"
+  ],
+  "basis": "real FI replay occurrence witness feeds the typed creation-witness census, with synthetic assessment/tamper projections where named",
+  "source_or_reviewer": "E1/P2 FI creation-witness census review by complexity-reduction/test-evidence",
+  "proposition": "real 2021/978 insert occurrences remain complete typed census residuals when occupancy assessment is missing and never authorize mutation",
+  "independence": "the production replay occurrence and typed census account are inspected directly; eligibility and residuals do not derive authority from rendered text or an oracle",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_creation_witness_census.py::test_exact_absent_to_substantive_insert_is_eligible",
+  "phase": "apply",
+  "categories": [
+    "historical_corpus_witness",
+    "production_path_liveness"
+  ],
+  "basis": "real FI replay occurrence witness feeds the typed creation-witness census, with synthetic assessment/tamper projections where named",
+  "source_or_reviewer": "E1/P2 FI creation-witness census review by complexity-reduction/test-evidence",
+  "proposition": "an exact absent-to-substantive insert transition becomes eligible only with matching typed occupancy and resolver-path evidence",
+  "independence": "the production replay occurrence and typed census account are inspected directly; eligibility and residuals do not derive authority from rendered text or an oracle",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_creation_witness_census.py::test_non_insert_and_row_root_tamper_remain_visible",
+  "phase": "apply",
+  "categories": [
+    "historical_corpus_witness",
+    "production_path_liveness"
+  ],
+  "basis": "real FI replay occurrence witness feeds the typed creation-witness census, with synthetic assessment/tamper projections where named",
+  "source_or_reviewer": "E1/P2 FI creation-witness census review by complexity-reduction/test-evidence",
+  "proposition": "non-insert occurrences and tampered census row roots remain visible as typed residual or integrity failures",
+  "independence": "the production replay occurrence and typed census account are inspected directly; eligibility and residuals do not derive authority from rendered text or an oracle",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
