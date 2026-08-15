@@ -44,7 +44,7 @@ from lawvm.finland.payload_realization_binding import (
 )
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_findings import ProcessFindingRecorder
-from lawvm.finland.ops import AmendmentOp
+from lawvm.finland.ops import AmendmentOp, FailedOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.replay_history_emission import (
@@ -4993,7 +4993,7 @@ def test_real_301_2004_sv_gap_retains_typed_renumber_without_fi_payload() -> Non
             pass
         else:
             pytest.skip("the local archive has a Swedish 2026/480 expression")
-        failed_ops: list[object] = []
+        failed_ops: list[FailedOp] = []
         result = replay_xml(
             request=ReplayXmlRequest(
                 parent_id="2004/301",

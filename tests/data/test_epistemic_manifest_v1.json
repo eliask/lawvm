@@ -35896,6 +35896,43 @@
   "proposition": "real FI replay canonical-op stages preserve candidate-operation partition totality with zero gap residuals",
   "independence": "the production replay population and typed coverage account are inspected directly; a zero gap is not inferred from oracle text",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_source_text_quality.py::test_source_text_quality_candidate_is_evidence_only",
+  "phase": "source_pathology_authorization",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic FI/SV attribution witness contains a bounded one-token source-quality candidate and inspects its typed evidence event",
+  "source_or_reviewer": "E1 FI source-pathology attribution review by complexity-reduction/test-evidence",
+  "proposition": "a source-text-quality candidate remains a typed source-footing residual with the preserve-without-replay-mutation safe default",
+  "independence": "the expected attribution follows the typed FI comparison/evidence contract and does not authorize mutation from raw text or oracle overlap",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_source_text_quality.py::test_source_text_quality_candidate_rejects_negation_change",
+  "phase": "source_pathology_authorization",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic negative witness changes negation and verifies that source-quality recovery is refused",
+  "source_or_reviewer": "E1 FI source-pathology attribution review by complexity-reduction/test-evidence",
+  "proposition": "source-quality recovery does not fire for a semantically load-bearing negation change; the typed unproved-join reason remains visible",
+  "independence": "the refusal follows the typed source-pathology boundary and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_source_text_quality.py::test_real_1972_572_millojn_residual_gets_source_quality_candidate",
+  "phase": "source_pathology_authorization",
+  "categories": [
+    "historical_corpus_witness",
+    "production_path_liveness"
+  ],
+  "basis": "real 1972/572 comparison witness exercises the production FI attribution lane for the Millojn residual",
+  "source_or_reviewer": "E1 FI source-pathology attribution review by complexity-reduction/test-evidence",
+  "proposition": "the production attribution lane preserves the real Millojn source-quality candidate as typed source-footing evidence",
+  "independence": "the real corpus witness is inspected through the production attribution seam; the candidate remains observation-only and oracle text does not authorize replay",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
