@@ -79,6 +79,15 @@ def test_audit_accepts_each_known_disposition() -> None:
         assert ApplyOpAudit(op_id="x", description="d", disposition=disp).disposition == disp
 
 
+def test_apply_op_audit_is_keyword_only_and_slotted() -> None:
+    audit = ApplyOpAudit(op_id="x", description="d", disposition="APPLIED")
+
+    assert not hasattr(audit, "__dict__")
+    assert not hasattr(type(audit), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, ApplyOpAudit)("x", "d", "APPLIED")
+
+
 def test_fresh_state_opens_a_boundary_for_any_key() -> None:
     grp = ApplyGroupState()
     # prev_group_key is None → any real key opens a new group.

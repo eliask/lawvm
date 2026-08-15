@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
-from typing import List, Optional, Tuple, cast
+from typing import List, Optional, Tuple, cast, final
 
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.effect_lifecycle import (
@@ -754,7 +754,8 @@ class PrimaryTimelineOwnership:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyOpAudit:
     """One typed audit record per resolved op processed by the apply fold.
 
