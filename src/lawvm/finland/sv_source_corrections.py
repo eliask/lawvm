@@ -19,7 +19,11 @@ from lawvm.finland.helpers import canonical_structural_address_text
 from lawvm.substrate.source import (
     ExtractionCorrectionAssertion,
     KeeperCorrectionEvent,
+    ManifestationDelta,
     OfficialCorrigendumEvent,
+    RecomputeScope,
+    SourceDeltaClassification,
+    SourceUnitDelta,
 )
 
 
@@ -165,6 +169,45 @@ class SvSourceCorrectionCensusRow:
         }
 
 
+def _delta(comparison: SvUntouchedSourceComparison) -> SourceDeltaClassification | None:
+    """Classify a changed source unit without granting replay authority."""
+
+    if comparison.raw_text == comparison.consolidated_text:
+        return None
+    if comparison.correction_kind is SvSourceCorrectionKind.EXTRACTION_CORRECTION:
+        unit_delta = SourceUnitDelta.EXTRACTION_CHANGED
+    elif comparison.correction_kind is SvSourceCorrectionKind.UNRESOLVED:
+        unit_delta = SourceUnitDelta.UNCLASSIFIED
+    else:
+        unit_delta = SourceUnitDelta.TEXT_CHANGED
+    return SourceDeltaClassification(
+        source_record_id=comparison.source_record_id,
+        from_manifestation_id=comparison.raw_manifestation_id,
+        to_manifestation_id=comparison.consolidated_manifestation_id,
+        manifestation_delta=ManifestationDelta.BYTE_CHANGED.value,
+        from_source_unit_id=comparison.raw_source_unit_id,
+        to_source_unit_id=comparison.consolidated_source_unit_id,
+        source_unit_delta=unit_delta.value,
+        recompute_scope=RecomputeScope.LEGAL_STATE.value,
+        classifier_profile=SV_SOURCE_CORRECTION_RULE_ID,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SvSourceCorrectionCensus:
+    """Named source-quality account for the Swedish manifestation lane.
+
+    The three lanes are deliberately separate: correction events explain a
+    reviewed source relationship, deltas explain what would require source
+    recomputation, and rows account for every supplied comparison.  None of
+    them mutates source bytes or authorises replay.
+    """
+
+    rows: tuple[SvSourceCorrectionCensusRow, ...]
+    events: tuple[CorrectionEvent, ...]
+    deltas: tuple[SourceDeltaClassification, ...]
+
+
 def _text_hash(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -209,7 +252,7 @@ def _correction_event(
 
 def census_untouched_sv_units(
     comparisons: tuple[SvUntouchedSourceComparison, ...] | list[SvUntouchedSourceComparison],
-) -> tuple[tuple[SvSourceCorrectionCensusRow, ...], tuple[CorrectionEvent, ...]]:
+) -> SvSourceCorrectionCensus:
     """Classify every supplied unit and retain all non-replay correction evidence.
 
     A unit is a source-quality candidate only when ``amendment_touched`` is
@@ -220,9 +263,15 @@ def census_untouched_sv_units(
 
     rows: list[SvSourceCorrectionCensusRow] = []
     events: list[CorrectionEvent] = []
+    deltas: list[SourceDeltaClassification] = []
+    seen: set[tuple[str, str]] = set()
     for comparison in comparisons:
         if type(comparison) is not SvUntouchedSourceComparison:
             raise TypeError("census comparisons must be SvUntouchedSourceComparison")
+        identity = (comparison.work_id, comparison.address)
+        if identity in seen:
+            raise ValueError(f"duplicate SV source comparison {identity!r}")
+        seen.add(identity)
         changed = comparison.raw_text != comparison.consolidated_text
         if not changed:
             disposition = SvSourceUnitDisposition.UNCHANGED
@@ -237,8 +286,11 @@ def census_untouched_sv_units(
             disposition = SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
             kind = comparison.correction_kind
         event = _correction_event(comparison) if disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE else None
+        delta = _delta(comparison) if changed else None
         if event is not None:
             events.append(event)
+        if delta is not None:
+            deltas.append(delta)
         rows.append(
             SvSourceCorrectionCensusRow(
                 work_id=comparison.work_id,
@@ -254,7 +306,11 @@ def census_untouched_sv_units(
                 ),
             )
         )
-    return tuple(rows), tuple(events)
+    return SvSourceCorrectionCensus(
+        rows=tuple(rows),
+        events=tuple(events),
+        deltas=tuple(deltas),
+    )
 
 
 __all__ = [
@@ -263,5 +319,6 @@ __all__ = [
     "SvSourceUnitDisposition",
     "SvUntouchedSourceComparison",
     "SvSourceCorrectionCensusRow",
+    "SvSourceCorrectionCensus",
     "census_untouched_sv_units",
 ]

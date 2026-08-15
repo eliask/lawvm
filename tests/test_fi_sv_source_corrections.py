@@ -4,6 +4,7 @@ import pytest
 
 from lawvm.finland.sv_source_corrections import (
     SvSourceCorrectionKind,
+    SvSourceCorrectionCensus,
     SvSourceUnitDisposition,
     SvUntouchedSourceComparison,
     census_untouched_sv_units,
@@ -30,25 +31,28 @@ def _comparison(**overrides):
 
 
 def test_untouched_keeper_difference_emits_append_only_event_and_hashes() -> None:
-    rows, events = census_untouched_sv_units((_comparison(),))
+    census = census_untouched_sv_units((_comparison(),))
 
-    assert rows[0].disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
-    assert rows[0].correction_kind is SvSourceCorrectionKind.KEEPER_CORRECTION
-    assert rows[0].raw_witness_hash.startswith("sha256:")
-    assert rows[0].corrected_text_hash.startswith("sha256:")
-    assert rows[0].correction_event_id == events[0].correction_event_id
-    assert events[0].to_canonical_dict()["legal_effect"] == "evidence_only"
+    assert isinstance(census, SvSourceCorrectionCensus)
+    assert census.rows[0].disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+    assert census.rows[0].correction_kind is SvSourceCorrectionKind.KEEPER_CORRECTION
+    assert census.rows[0].raw_witness_hash.startswith("sha256:")
+    assert census.rows[0].corrected_text_hash.startswith("sha256:")
+    assert census.rows[0].correction_event_id == census.events[0].correction_event_id
+    assert census.events[0].to_canonical_dict()["legal_effect"] == "evidence_only"
+    assert census.deltas[0].to_canonical_dict()["source_unit_delta"] == "text_changed"
 
 
 def test_touched_difference_is_not_relabelled_as_source_correction() -> None:
-    rows, events = census_untouched_sv_units(
+    census = census_untouched_sv_units(
         (_comparison(amendment_touched=True),)
     )
 
-    assert rows[0].disposition is SvSourceUnitDisposition.TOUCHED_BY_AMENDMENT
-    assert rows[0].correction_kind is SvSourceCorrectionKind.UNRESOLVED
-    assert rows[0].correction_event_id == ""
-    assert events == ()
+    assert census.rows[0].disposition is SvSourceUnitDisposition.TOUCHED_BY_AMENDMENT
+    assert census.rows[0].correction_kind is SvSourceCorrectionKind.UNRESOLVED
+    assert census.rows[0].correction_event_id == ""
+    assert census.events == ()
+    assert census.deltas[0].source_unit_delta == "text_changed"
 
 
 def test_supplied_raw_witness_hash_must_be_canonical_sha256() -> None:
@@ -66,7 +70,7 @@ def test_census_row_rejects_source_shaped_structural_address() -> None:
 
 
 def test_unresolved_untouched_difference_remains_visible_without_event() -> None:
-    rows, events = census_untouched_sv_units(
+    census = census_untouched_sv_units(
         (
             _comparison(
                 correction_kind=SvSourceCorrectionKind.UNRESOLVED,
@@ -75,7 +79,13 @@ def test_unresolved_untouched_difference_remains_visible_without_event() -> None
         )
     )
 
-    assert rows[0].disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
-    assert rows[0].correction_kind is SvSourceCorrectionKind.UNRESOLVED
-    assert rows[0].correction_event_id == ""
-    assert events == ()
+    assert census.rows[0].disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+    assert census.rows[0].correction_kind is SvSourceCorrectionKind.UNRESOLVED
+    assert census.rows[0].correction_event_id == ""
+    assert census.events == ()
+    assert census.deltas[0].source_unit_delta == "unclassified"
+
+
+def test_duplicate_sv_source_identity_is_rejected() -> None:
+    with pytest.raises(ValueError, match="duplicate SV source comparison"):
+        census_untouched_sv_units((_comparison(), _comparison()))
