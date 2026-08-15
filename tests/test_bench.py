@@ -3043,6 +3043,18 @@ def test_real_sv_base_omission_without_typed_relocation_stays_payload_shape() ->
         "base_source_omission:base-expression:1992/1256:sv:"
         "section:3/subsection:2->section:3/subsection:2",
     )
+    shape_rows = [
+        event
+        for event in score.event_rows
+        if event.section_key == "chapter:6/section:63"
+        and event.semantic_path == ("section:63", "subsection:3")
+    ]
+    assert len(shape_rows) == 1
+    assert shape_rows[0].kind == "wording_text_changed"
+    assert shape_rows[0].left_text == ""
+    assert shape_rows[0].attribution_causes == (
+        "SV_PAYLOAD_SHAPE_DIVERGENCE",
+    )
 
 
 @pytest.mark.skipif(

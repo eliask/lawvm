@@ -790,6 +790,30 @@ def test_proved_expression_projection_does_not_explain_wording() -> None:
     assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
+def test_reconciled_expression_shape_with_empty_wording_witness_is_shape_gap() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="chapter:6/section:63",
+            source_pathology_codes=(
+                "SCAN.XML_INGEST_POSITIONAL_LABEL",
+                "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
+            ),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:63", "subsection:3"],
+                "left_text": "",
+                "right_text": "3. A structurally projected Swedish subsection.",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+
+
 def test_abridged_base_witness_classifies_source_incomplete() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

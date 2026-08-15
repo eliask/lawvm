@@ -919,6 +919,7 @@ def _cause_from_source_pathology(
     codes: tuple[str, ...],
     *,
     event_kind: str = "",
+    event_has_empty_text: bool = False,
 ) -> SvDifferenceCause | None:
     """Map an exact typed source-pathology witness to a comparison cause.
 
@@ -983,6 +984,23 @@ def _cause_from_source_pathology(
         or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
         for code in upper_codes
     )
+    if (
+        pair_shape_divergence
+        and reconciled_pair_shape
+        and event_has_empty_text
+        and event_kind in {
+            "heading_text_changed",
+            "intro_text_changed",
+            "wording_text_changed",
+        }
+    ):
+        # A reconciled FI/SV structural seam can still leave one side of a
+        # same-labelled event without any text.  The semantic producer calls
+        # this ``wording_text_changed`` because the labels align, but the empty
+        # witness is structural evidence: charging it as an unresolved wording
+        # defect hides a payload-shape residual.  This remains comparison-only
+        # and never authorizes replay.
+        return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
     if pair_shape_divergence and not reconciled_pair_shape:
         if proved_operation_structure_projection and (
             event_kind.startswith("unit_missing")
@@ -1174,6 +1192,8 @@ def _classify_event(
     pathology_cause = _cause_from_source_pathology(
         evidence.source_pathology_codes,
         event_kind=kind,
+        event_has_empty_text=not account.left_text.strip()
+        or not account.right_text.strip(),
     )
     if pathology_cause is not None:
         return pathology_cause

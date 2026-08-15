@@ -3768,15 +3768,15 @@ def compile_timelines_ex(
     base: IRStatute,
     ops: List[LegalOperation],
     base_date: str = "",
-    base_enacted_date: str = "",
     label_norm: Optional[Callable[[str], str]] = None,
-    label_normalization_policy_id: str | None = None,
     temporal_events: Tuple[TemporalEvent, ...] = (),
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
     migration_events: Tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
     planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
+    base_enacted_date: str = "",
+    label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
