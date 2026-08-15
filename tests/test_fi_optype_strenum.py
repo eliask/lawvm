@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 LEGACY_WIRE = {
@@ -37,7 +38,7 @@ def test_member_is_byte_identical_to_legacy_string(member: OpType, wire: str) ->
 
 
 def test_amendmentop_default_unchanged() -> None:
-    op = AmendmentOp(op_id="d", target_section="1", target_unit_kind="section")
+    op = AmendmentOp(op_id="d", **fi_section_target("1"))
     assert op.op_type == "REPLACE"
     assert str(op.op_type) == "REPLACE"
 
@@ -49,8 +50,7 @@ def test_serialize_then_readback_roundtrip() -> None:
         op = AmendmentOp(
             op_id="x",
             op_type=member,
-            target_section="3",
-            target_unit_kind="section",
+            **fi_section_target("3"),
         )
         serialized = str(op.op_type or "")  # production serialize pattern
         assert serialized == wire
@@ -58,8 +58,7 @@ def test_serialize_then_readback_roundtrip() -> None:
         rebuilt = AmendmentOp(
             op_id="x",
             op_type=OpType(serialized),
-            target_section="3",
-            target_unit_kind="section",
+            **fi_section_target("3"),
         )
         assert rebuilt.op_type == op.op_type == wire
 
@@ -73,8 +72,7 @@ def test_membership_and_set_comparisons_match_strings() -> None:
     op = AmendmentOp(
         op_id="x",
         op_type=OpType.INSERT,
-        target_section="3",
-        target_unit_kind="section",
+        **fi_section_target("3"),
     )
     assert op.op_type in (OpType.REPLACE, OpType.INSERT)
     assert op.op_type in {"REPLACE", "INSERT"}  # str-set still matches
