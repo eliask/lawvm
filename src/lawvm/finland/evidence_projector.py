@@ -9,7 +9,8 @@ from typing import Any, cast, final
 from lawvm.core.phase_result import Finding
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MetaProjection:
     """One deduped replay_meta channel projection."""
 

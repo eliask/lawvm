@@ -552,6 +552,15 @@ def test_evidence_projection_result_is_keyword_only_and_slotted() -> None:
         cast(Any, EvidenceProjectionResult)(("proof_rows",), 1, 1)
 
 
+def test_meta_projection_is_keyword_only_and_slotted() -> None:
+    projection = MetaProjection(meta_key="proof_rows", rows=())
+
+    assert not hasattr(projection, "__dict__")
+    assert not hasattr(type(projection), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, MetaProjection)("proof_rows", ())
+
+
 def test_audit_warnings_channel_spec() -> None:
     spec = warnings_channel_spec()
     assert spec.channel.value == "warnings"
