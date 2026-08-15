@@ -32317,6 +32317,36 @@
       "proposition": "an unmapped proposal action retains a would-amend explanatory edge rather than acquiring a mutation edge",
       "independence": "the edge fallback is asserted from the named branch-lowering contract without replay, oracle, or a second mapper",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_equivalence_masking.py::test_battery_is_nonempty_and_multi_generator",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the HE equivalence-masking battery retains all five named material mutation generators and a non-empty event set",
+      "source_or_reviewer": "E1 HE equivalence-masking slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the common-mode masking probe cannot silently lose a declared material-mutant family or collapse to an empty battery",
+      "independence": "this is a static battery/specification pin over the shared harness, not an independent parser or oracle comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_equivalence_masking.py::test_zero_material_masking_on_pinned_battery",
+      "phase": "lowering",
+      "categories": ["behavioral_capture"],
+      "basis": "the pinned nearest-wrong material mutants are run through the shared HE equivalence harness",
+      "source_or_reviewer": "E1 HE equivalence-masking slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the shared parser catches every pinned material mutant instead of accepting a materially different reading as exact",
+      "independence": "not independent: both sides use the shared parser; this row measures common-mode masking and must not become a replay permit",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_equivalence_masking.py::test_report_is_content_addressed_and_bound_to_spec",
+      "phase": "lowering",
+      "categories": ["public_contract"],
+      "basis": "repeat masking measurements are checked for deterministic content identity and the bound equivalence specification id",
+      "source_or_reviewer": "E1 HE equivalence-masking slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a masking report is reproducible and cannot be reused after its equivalence specification identity changes",
+      "independence": "the report identity and spec binding are projection contracts, not legal-state authority or oracle agreement",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
