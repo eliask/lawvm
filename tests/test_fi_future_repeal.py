@@ -17,6 +17,7 @@ from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsSinks,
     _repeal_target_ref_from_selector,
 )
+from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
 
 def test_future_repeal_prescan_carriers_are_keyword_only_and_slotted() -> None:
@@ -51,6 +52,45 @@ def test_future_repeal_target_ref_is_keyword_only_and_slotted() -> None:
     assert not hasattr(type(target), "__match_args__")
     with pytest.raises(TypeError):
         cast(Any, RepealTargetRef)("section", "4a", "7")
+
+
+def test_future_repeal_vts_evidence_carriers_are_keyword_only_and_slotted() -> None:
+    skipped = VtsSkippedTarget(
+        rule_id="rule",
+        reason_code="unsupported_subitem_target",
+        source_reason="reason",
+        source_statute="1991/1",
+        source_excerpt="excerpt",
+        target_section="4a",
+    )
+    diagnostic = VtsSourceDiagnostic(
+        rule_id="rule",
+        reason_code="no_candidate_containers",
+        source_reason="reason",
+        source_statute="1991/1",
+        source_excerpt="excerpt",
+    )
+
+    for instance in (skipped, diagnostic):
+        assert not hasattr(instance, "__dict__")
+        assert not hasattr(type(instance), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, VtsSkippedTarget)(
+            "rule",
+            "unsupported_subitem_target",
+            "reason",
+            "1991/1",
+            "excerpt",
+            "4a",
+        )
+    with pytest.raises(TypeError):
+        cast(Any, VtsSourceDiagnostic)(
+            "rule",
+            "no_candidate_containers",
+            "reason",
+            "1991/1",
+            "excerpt",
+        )
 
 
 def test_build_future_repeal_suffix_indexes_later_repeals_only() -> None:

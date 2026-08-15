@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import List, Literal, Optional, Set, TYPE_CHECKING
+from typing import List, Literal, Optional, Set, TYPE_CHECKING, final
 
 import lxml.etree as etree
 
@@ -131,7 +131,8 @@ def _source_may_contain_vts_repeal(xml_bytes: bytes) -> bool:
     )
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VtsSkippedTarget:
     """Typed visibility record for a VTS target intentionally not lowered.
 
@@ -178,7 +179,8 @@ class VtsSkippedTarget:
         }
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VtsSourceDiagnostic:
     """Typed visibility record for source shapes that prevent VTS inspection."""
 
