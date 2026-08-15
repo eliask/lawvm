@@ -51,6 +51,11 @@ from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import (
+    fi_chapter_target,
+    fi_part_target,
+    fi_section_target,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.statute import ReplayResult
@@ -70,11 +75,17 @@ def _make_op(
     section: str,
     chapter: str = "",
 ) -> AmendmentOp:
+    target_kwargs = (
+        fi_chapter_target(section)
+        if kind == TargetKind.CHAPTER
+        else fi_part_target(section)
+        if kind == TargetKind.PART
+        else fi_section_target(section, chapter=chapter or None)
+    )
     return AmendmentOp(
         op_type=op_type,
         target_kind=kind,
-        target_section=section,
-        target_chapter=chapter,
+        **target_kwargs,
     )
 
 
