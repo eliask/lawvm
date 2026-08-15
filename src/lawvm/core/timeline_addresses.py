@@ -14,6 +14,7 @@ from typing import Callable, Iterator, Optional, Tuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.roman import roman_to_arabic
 
@@ -270,6 +271,74 @@ def _retarget_interstitially_spaced_label(
     return "".join(rewritten) + surface[surface_index:]
 
 
+_SUBSECTION_LEADING_MARKER_RE = compile_classifier_regex(
+    r"^(?P<lead>\s*)(?P<label>\d+\s*[a-z]?)(?P<separator>[.)])"
+    r"(?P<space>\s+)",
+    _re.IGNORECASE,
+    classifier_id="core.timeline_addresses.subsection_leading_marker_re",
+)
+
+
+def _retarget_subsection_node(node: IRNode, new_label: str) -> IRNode:
+    """Relabel a subsection and its directly-owned printed ordinal markers.
+
+    A structural migration carries the subsection identity in the typed label,
+    while a serialized body may repeat that identity as a leading ``N.``/``N)``
+    marker.  Rewrite only direct intro/content markers that exactly match the
+    old label; interior citations and unrelated leading numbers are untouched.
+    This shared retargeting primitive is used by both live FI apply and core
+    timeline snapshots, so a migration cannot leave two visible ordinals.
+    """
+
+    old_label = node.label or ""
+    if old_label == new_label:
+        return node
+
+    def compact_label(value: str) -> str:
+        return _re.sub(r"\s+", "", value).casefold()
+
+    display_label_match = _re.fullmatch(r"(\d+)([a-z])", new_label, _re.IGNORECASE)
+    display_label = (
+        f"{display_label_match.group(1)} {display_label_match.group(2)}"
+        if display_label_match is not None
+        else new_label
+    )
+
+    def rewrite_marker(text: str) -> str:
+        if not text:
+            return text
+        match = _SUBSECTION_LEADING_MARKER_RE.match(text)
+        if match is None or compact_label(match.group("label")) != compact_label(old_label):
+            return text
+        return (
+            f"{match.group('lead')}{display_label}"
+            f"{match.group('separator')}{match.group('space')}"
+            f"{text[match.end():]}"
+        )
+
+    rewritten_text = rewrite_marker(node.text)
+    rewritten_children: list[IRNode] = []
+    for child in node.children:
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT}:
+            child_text = rewrite_marker(child.text)
+            if child_text != child.text:
+                child = IRNode(
+                    kind=child.kind,
+                    label=child.label,
+                    text=child_text,
+                    attrs=dict(child.attrs),
+                    children=tuple(child.children),
+                )
+        rewritten_children.append(child)
+    return IRNode(
+        kind=node.kind,
+        label=new_label,
+        text=rewritten_text,
+        attrs=dict(node.attrs),
+        children=tuple(rewritten_children),
+    )
+
+
 def _retarget_root_node(
     node: IRNode,
     address: LegalAddress,
@@ -307,13 +376,18 @@ def _retarget_root_node(
                 ),
                 *children[1:],
             )
-    return IRNode(
+    retargeted = IRNode(
         kind=kind_enum,
-        label=label,
+        # Keep the source label until the subsection helper has a typed
+        # old→new pair with which to rewrite its directly-owned marker.
+        label=node.label if kind_enum is IRNodeKind.SUBSECTION else label,
         text=node.text,
         attrs=dict(node.attrs),
         children=children,
     )
+    if kind_enum is IRNodeKind.SUBSECTION:
+        return _retarget_subsection_node(retargeted, label)
+    return retargeted
 
 
 def _retarget_version_content(

@@ -19,6 +19,7 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import normalized_label_key
+from lawvm.core.timeline_addresses import _retarget_subsection_node
 
 from lawvm.finland.helpers import _is_omission_ir
 from lawvm.finland.source_pathology import build_destructive_shape_loss_risk_pathology
@@ -224,13 +225,9 @@ def _shift_lettered_item_labels_after_repeal(sub: IRNode, repealed_label: str) -
 
 
 def _relabel_subsection_ir(subsection: IRNode, new_label: str) -> IRNode:
-    return IRNode(
-        kind=subsection.kind,
-        label=new_label,
-        text=subsection.text,
-        attrs=dict(subsection.attrs),
-        children=tuple(subsection.children),
-    )
+    """Relabel a subsection through the shared migration retargeting seam."""
+
+    return _retarget_subsection_node(subsection, new_label)
 
 
 def _relabel_item_ir(item: IRNode, new_label: str) -> IRNode:

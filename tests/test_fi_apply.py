@@ -146,6 +146,7 @@ from lawvm.finland.apply_ir_ops import (
     _rebuild_subsection_with_items_ir,
     _relabel_item_ir,
     _relabel_paragraph_ir,
+    _relabel_subsection_ir,
 )
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.johtolause_supplements import (
@@ -989,6 +990,34 @@ def test_relabel_item_ir_updates_label_and_visible_marker() -> None:
     assert relabelled.children[0].kind == IRNodeKind.NUM
     assert relabelled.children[0].text == "9)"
     assert relabelled.children[1].text == "tieto liikkeestä"
+
+
+def test_relabel_subsection_ir_updates_owned_leading_ordinal_only() -> None:
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="7",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                text="7. Skyddshjälm får användas till den 31 december 1996.",
+            ),
+        ),
+    )
+
+    relabelled = _relabel_subsection_ir(subsection, "8")
+
+    assert relabelled.label == "8"
+    assert relabelled.children[0].text == (
+        "8. Skyddshjälm får användas till den 31 december 1996."
+    )
+
+    # A different leading number is not a subsection marker owned by this
+    # relabel and must remain verbatim (for example, a date or list value).
+    unrelated = _relabel_subsection_ir(
+        dc_replace(subsection, children=(IRNode(kind=IRNodeKind.CONTENT, text="1. januari ..."),)),
+        "8",
+    )
+    assert unrelated.children[0].text == "1. januari ..."
 
 
 def test_rebuild_subsection_with_items_ir_preserves_non_paragraph_children() -> None:

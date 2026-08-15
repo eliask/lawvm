@@ -8694,6 +8694,27 @@ def test_retarget_root_node_preserves_interstitial_label_spacing() -> None:
     assert mismatched.children[0].text == "27g section"
 
 
+def test_retarget_root_node_updates_subsection_leading_marker() -> None:
+    source_node = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="7",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                text="7. Skyddshjälm får användas till den 31 december 1996.",
+            ),
+        ),
+    )
+
+    retargeted = _retarget_root_node(
+        source_node,
+        LegalAddress(path=(("subsection", "8"),)),
+    )
+
+    assert retargeted.label == "8"
+    assert retargeted.children[0].text.startswith("8. Skyddshjälm")
+
+
 def test_build_replay_products_carries_migration_events() -> None:
     ctx = StatuteContext(
         id="test/migration-products",

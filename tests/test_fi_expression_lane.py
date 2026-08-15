@@ -5787,6 +5787,56 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_updates_subsection_markers_after_jolloin_renumber() -> None:
+    """A typed FI subsection migration carries the Swedish printed marker."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1993/530")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="legal_pit",
+                as_of="2018-06-27",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+
+        section = result.materialized_state.find_section("278")
+        assert section is not None
+        subsections = [
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert [child.label for child in subsections] == [str(index) for index in range(1, 12)]
+        assert irnode_to_text(subsections[7]).startswith(
+            "8. Annan än i 133, 152 eller 202 §§"
+        )
+        assert irnode_to_text(subsections[8]).startswith("9. En släpvagn till bil")
+        assert irnode_to_text(subsections[10]).startswith("11. En släpanordning")
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_orders_conditional_commencement_before_later_amendment() -> None:
     """The FI date parser must preserve the source-declared insertion family.
 
