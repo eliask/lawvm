@@ -32117,6 +32117,26 @@
       "proposition": "a proved paired-expression sparse payload is admitted only with its named recovery observation and emits JSON-safe list detail values",
       "independence": "the expected completeness kind, recovery family, and detail shape are checked at the production elaboration seam, not against replay output or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_operation_claim_overlay.py::test_cli_emits_overlay_separately_from_wire",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the production fi-he-assessment-bundle CLI writes operation claims to an overlay while keeping them out of the canonical wire",
+      "source_or_reviewer": "synthetic HE XML/reading fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "overlay claims remain a separate enrichment plane and carry effect_execution_authorization=False",
+      "independence": "production-path liveness only; the fixture checks the CLI seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_operation_claim_overlay.py::test_operation_claim_cannot_be_relabelled_as_replay_authority",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a typed operation-claim overlay is challenged with an authority-bearing replacement",
+      "source_or_reviewer": "synthetic authority-boundary fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an overlay claim rejects relabelling as replay authority rather than accepting a confidence or flag-based promotion",
+      "independence": "the invariant is asserted directly from the typed overlay contract, not from replay output or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
