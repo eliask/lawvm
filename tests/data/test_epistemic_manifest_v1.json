@@ -32107,6 +32107,16 @@
       "proposition": "a phase gate for a different frontier is rejected and cannot authorize the semantic claim",
       "independence": "the rejection follows exact frontier identity matching, not confidence, replay output, or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_payload_normalize.py::test_payload_completeness_paired_expression_witness_admits_exact_sparse_slots",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "synthetic paired-expression payload drives the real sparse elaboration path and inspects its typed observation wire shape",
+      "source_or_reviewer": "E2 paired sparse payload witness reviewed by complexity-reduction/test-evidence",
+      "proposition": "a proved paired-expression sparse payload is admitted only with its named recovery observation and emits JSON-safe list detail values",
+      "independence": "the expected completeness kind, recovery family, and detail shape are checked at the production elaboration seam, not against replay output or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

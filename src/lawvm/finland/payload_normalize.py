@@ -72,6 +72,7 @@ from lawvm.finland.table_target_merge import mentioned_numbered_table_labels
 
 from lawvm.core.elaboration_context import PayloadElaborationContext
 from lawvm.core.payload_surface import PayloadSurface, TargetUnitKind
+from lawvm.contracts import WireValue
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
@@ -779,13 +780,13 @@ class PairedExpressionSparseRecoveryProof:
     def proved(self) -> bool:
         return self.status == "proved"
 
-    def as_detail(self) -> dict[str, Any]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": _PAIRED_EXPRESSION_SPARSE_RECOVERY_RULE,
             "status": self.status,
             "binding_count": self.binding_count,
-            "payload_slot_labels": self.payload_slot_labels,
-            "recovery_kinds": self.recovery_kinds,
+            "payload_slot_labels": list(self.payload_slot_labels),
+            "recovery_kinds": list(self.recovery_kinds),
             "residual": self.residual,
             "strict_disposition": (
                 "record_exact_sparse_payload_recovery"
