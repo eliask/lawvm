@@ -33007,6 +33007,86 @@
       "proposition": "a non-empty jolloin wrapper has the canonical SIIRTAA verb and no alternate action-family label",
       "independence": "the wrapper invariant follows the builder contract and does not use replay output or incumbent-parser output",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_temporary_scope_carries_chapter_level_without_section_hijack",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic temporary amendment names both a section target and a chapter target through the typed scope extractor",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "chapter-level temporary scope remains explicit while the legacy section-only projection cannot hijack or erase the chapter target",
+      "independence": "the expected chapter/section sets follow the typed scope contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_temporary_expiry_parser_emits_typed_chapter_override",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic entry-into-force XML names a chapter and sections under one fixed expiry date",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "the expiry parser emits a typed chapter override with exact date and rule identity without attaching section scope to the chapter row",
+      "independence": "expected override fields follow the temporal parser contract and do not derive authority from a rendered consolidation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_timeline_partition_keeps_exact_descendant_and_renumber_families_distinct",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic typed insert and renumber operations are partitioned at the timeline export seam",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "exact descendant and renumber operation families remain separate and the mixed-family flag is explicit",
+      "independence": "the partition follows the typed operation-family contract and does not use oracle text or list order as precedence",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_real_2004_983_chapter_expires_before_1996_1094_pit_cutoff",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 1996/1094 replay is materialized after the 2004/983 temporary chapter expiry",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "chapter 2a is temporary, emits an authored expire event, and is absent after its effective expiry without hiding active descendants",
+      "independence": "real historical replay and timeline evidence; no rendered oracle or alternate compiler is consulted",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_real_2013_588_move_uses_typed_destination_chapter",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2013/588 replay is followed through the 2019/108 chapter move and migration ledger",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "same-labelled section 76 follows the source-owned typed destination chapter and leaves a matching migration/timeline witness",
+      "independence": "the destination and migration event are inspected on the production path from the pinned source witness, not an oracle consolidation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_real_2002_1295_chapter_qualified_section_expiry_removes_5a",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2002/1295 replay is materialized across the 2004/1050 qualified section expiry",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "only the source-owned chapter-7 section 5a insertion expires, with matching typed timeline and temporal events",
+      "independence": "real replay, timeline rows, and expiry events are the witness; no rendered oracle or alternate implementation is used",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_real_2002_1295_new_11_7_follows_live_chapter_part",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2002/1295 replay follows the 2010/312 section 11/7 insertion through the live part/chapter owner",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "the new section lands under the live part-IV chapter with its typed owner witness and does not remain under the stale part-II address",
+      "independence": "production compiled operations and timeline rows are checked against the pinned source witness, not official-text overlap",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_chapter_expiry.py::test_real_1997_1286_mixed_subsection_group_keeps_inserted_moment",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 1996/1094 replay preserves an inserted moment while accounting for a paired explicit renumber and failed/no-op residual",
+      "source_or_reviewer": "E1 FI temporary-chapter expiry review by complexity-reduction/test-evidence",
+      "proposition": "exact descendant export remains owned by the insertion receipt, the explicit renumber stays a conserved failed operation, and the inserted text survives",
+      "independence": "real materialized tree, timeline, pathology, and failed-op evidence are inspected on the production path without oracle rewriting",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
