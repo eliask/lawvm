@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError
 from typing import Any, cast
 
 import pytest
+import lawvm.core.timeline as timeline_module
 
 from lawvm.core.ir import (
     IRNode,
@@ -340,6 +341,53 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
     assert observed_plan[0].declared_population_status == "unavailable"
     assert observed_plan[0].execution_observation_status == "not_observed"
     assert [residual.code for residual in observed_plan[0].input_residuals] == [
+        "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
+    ]
+
+
+def test_compile_timelines_ex_isolates_observer_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/wrapper-observer-failure",
+        title="Wrapper observer failure",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="wrapper-observer-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/wrapper-observer"),
+    )
+
+    real_plan_type = timeline_module.TimelineCompilationPlan
+
+    def fail_plan_construction(**kwargs: Any) -> Any:
+        if kwargs.get("operations"):
+            raise ValueError("synthetic observer plan failure")
+        return real_plan_type(**kwargs)
+
+    monkeypatch.setattr(
+        timeline_module,
+        "TimelineCompilationPlan",
+        fail_plan_construction,
+    )
+    observed = compile_timelines_ex(base, [operation], include_plan=True)
+    ordinary = compile_timelines_ex(base, [operation], include_plan=False)
+
+    assert observed.timelines == ordinary.timelines
+    assert observed.issues == ordinary.issues
+    assert observed.timeline_plan is not None
+    assert observed.timeline_plan.observation_status == "unavailable"
+    assert observed.timeline_plan.declared_population_status == "complete"
+    assert observed.timeline_plan.input_account_root == observed.input_account.account_root
+    assert [residual.code for residual in observed.timeline_plan.input_residuals] == [
         "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
     ]
 

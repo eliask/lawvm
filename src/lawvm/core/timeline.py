@@ -3356,12 +3356,19 @@ def compile_timelines(
         try:
             plan_out.append(factory())
         except (TypeError, ValueError) as exc:
+            fallback_input_root = (
+                plan_input_account_root
+                if plan_input_account_root.startswith("sha256:")
+                else ""
+            )
             plan_out.clear()
             plan_out.append(
                 TimelineCompilationPlan(
-                    input_account_root="",
+                    input_account_root=fallback_input_root,
                     observation_status="unavailable",
-                    declared_population_status="unavailable",
+                    declared_population_status=(
+                        "complete" if fallback_input_root else "unavailable"
+                    ),
                     identity_capture_status="unavailable",
                     # The observer does not own per-attempt receipts or
                     # before/after state.  Issue-sink availability alone must

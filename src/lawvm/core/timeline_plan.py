@@ -516,7 +516,11 @@ class TimelineCompilationPlan:
     The field names deliberately distinguish observation status, declared
     input-population totality, identity-capture availability, and whether the
     incumbent execution was actually observed.  This carrier is not a future
-    pre-execution plan or a replay authority.
+    pre-execution plan or a replay authority.  ``observation_status="complete"``
+    means only that this bounded observer account was constructed without a
+    blocking observer residual; it does not claim execution completeness or
+    legal correctness.  The historical ``Plan`` class/schema name is retained
+    only as a private transitional diagnostic surface.
     """
 
     input_account_root: str
