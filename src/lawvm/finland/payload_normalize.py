@@ -4451,17 +4451,17 @@ def _split_final_list_item_trailing_subsection(
     """
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
         return muutos_ir, None
-    whole_section_ops = [
-        op
-        for op in group_ops
+    whole_section_ops = []
+    for op in group_ops:
+        target = _payload_target_view(op)
         if (
             op.op_type in {OpType.INSERT, OpType.REPLACE}
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-        )
-    ]
+            and target.target_unit_kind == "section"
+            and target.target_paragraph is None
+            and not target.target_item
+            and not target.target_special
+        ):
+            whole_section_ops.append(op)
     if len(whole_section_ops) != 1 or len(group_ops) != 1:
         return muutos_ir, None
 
@@ -4578,21 +4578,31 @@ def _fold_split_omission_subsection_prefix_into_following_intro_list(
     if not any(child.kind is IRNodeKind.OMISSION for child in muutos_ir.children):
         return muutos_ir
 
-    plain_subsection_ops = [
-        op
-        for op in group_ops
-        if (op.target_cols.target_paragraph is not None and not op.target_cols.target_item and op.op_type in (OpType.REPLACE, OpType.INSERT))
-    ]
+    plain_subsection_ops = []
+    for op in group_ops:
+        target = _payload_target_view(op)
+        if (
+            target.target_paragraph is not None
+            and not target.target_item
+            and op.op_type in (OpType.REPLACE, OpType.INSERT)
+        ):
+            plain_subsection_ops.append(op)
     plain_subsection_targets = sorted(
-        {int(op.target_cols.target_paragraph) for op in plain_subsection_ops if op.target_cols.target_paragraph is not None}
+        {
+            target.target_paragraph
+            for op in plain_subsection_ops
+            for target in (_payload_target_view(op),)
+            if target.target_paragraph is not None
+        }
     )
     if len(plain_subsection_targets) >= 2:
         return muutos_ir
     item_subsection_targets = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            target.target_paragraph
             for op in group_ops
-            if op.target_cols.target_paragraph is not None and bool(op.target_cols.target_item)
+            for target in (_payload_target_view(op),)
+            if target.target_paragraph is not None and bool(target.target_item)
         }
     )
     if (
@@ -4703,12 +4713,13 @@ def _prune_carried_subsections_outside_single_target_moment_ir(
 
     plain_targets = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            target.target_paragraph
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
-                op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
                 and op.op_type in (OpType.REPLACE, OpType.INSERT)
             )
         }
@@ -4718,11 +4729,12 @@ def _prune_carried_subsections_outside_single_target_moment_ir(
     target_paragraph = plain_targets[0]
 
     item_targets = {
-        int(op.target_cols.target_paragraph)
+        target.target_paragraph
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph is not None
-            and bool(op.target_cols.target_item)
+            target.target_paragraph is not None
+            and bool(target.target_item)
             and op.op_type in (OpType.REPLACE, OpType.INSERT)
         )
     }
