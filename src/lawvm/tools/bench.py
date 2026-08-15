@@ -2543,6 +2543,8 @@ def _sv_base_source_oracle_omission_candidate(
     source_effects: tuple[EffectRef, ...],
     commensurability: Any,
     source_sections: Mapping[str, IRNode],
+    operation_action_type: str = "",
+    segmentation_displaced: bool = False,
 ) -> SvBaseSourceOracleOmissionCandidate | None:
     """Build evidence for a base unit omitted by the selected oracle.
 
@@ -2559,6 +2561,8 @@ def _sv_base_source_oracle_omission_candidate(
     if getattr(commensurability, "status", None) is not OracleCommensurabilityStatus.EXACT_COMMENSURATE:
         return None
     if str(event.get("kind") or "").strip().lower() != "unit_missing_right":
+        return None
+    if segmentation_displaced:
         return None
     event_path_raw = event.get("semantic_path")
     if not isinstance(event_path_raw, (tuple, list)):
@@ -2592,6 +2596,11 @@ def _sv_base_source_oracle_omission_candidate(
     if len(matches) != 1:
         return None
     source_path, source_text = matches[0]
+    if source_path != replay_path and operation_action_type.strip().lower() not in {
+        "renumber",
+        "move",
+    }:
+        return None
     pair = getattr(master, "base_expression_source_pair", None)
     payload_bytes = getattr(pair, "payload_bytes", None)
     if not isinstance(payload_bytes, bytes) or not payload_bytes:
@@ -3002,6 +3011,12 @@ def _semantic_section_score(
                     work_id=sid,
                     source_effects=source_effects,
                 )
+                event_id = str(event.get("event_id") or "").strip()
+                segmentation_displacement_witness = (
+                    segmentation_witnesses_by_event_id.get(event_id)
+                    if event_id
+                    else None
+                )
                 base_source_oracle_candidate = _sv_base_source_oracle_candidate(
                     sid=sid,
                     master=master,
@@ -3028,13 +3043,13 @@ def _semantic_section_score(
                         source_effects=tuple(source_effects),
                         commensurability=commensurability,
                         source_sections=base_payload_source_sections,
+                        operation_action_type=str(
+                            terminal_evidence.get("operation_action_type") or ""
+                        ),
+                        segmentation_displaced=(
+                            segmentation_displacement_witness is not None
+                        ),
                     )
-                )
-                event_id = str(event.get("event_id") or "").strip()
-                segmentation_displacement_witness = (
-                    segmentation_witnesses_by_event_id.get(event_id)
-                    if event_id
-                    else None
                 )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
