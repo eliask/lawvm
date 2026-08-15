@@ -45,6 +45,7 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
     SectionPathResolutionReason,
 )
+from lawvm.finland.target_selector_facades import fi_chapter_target
 from lawvm.finland.source_language import (
     FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
 )
@@ -641,9 +642,7 @@ def _source_complete_chapter_heading_fixture() -> tuple[
     op = AmendmentOp(
         op_id="replace-chapter-7-heading",
         op_type=OpType.REPLACE,
-        target_unit_kind="chapter",
-        target_section="7",
-        target_special="otsikko",
+        **fi_chapter_target("7", special_raw="otsikko"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -750,8 +749,7 @@ def _source_complete_chapter_replace_fixture() -> tuple[
     op = AmendmentOp(
         op_id="replace-chapter-7",
         op_type=OpType.REPLACE,
-        target_unit_kind="chapter",
-        target_section="7",
+        **fi_chapter_target("7"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -1861,8 +1859,7 @@ def _source_complete_chapter_parent_landing_fixture() -> tuple[
     op = AmendmentOp(
         op_id="insert-chapter-7-through-part",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="7",
+        **fi_chapter_target("7"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -2075,8 +2072,7 @@ def _source_complete_chapter_base_merge_fixture() -> tuple[
     op = AmendmentOp(
         op_id="insert-chapter-7-base-merge",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="7",
+        **fi_chapter_target("7"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -2292,8 +2288,7 @@ def _source_complete_chapter_occupied_fixture() -> tuple[
     op = AmendmentOp(
         op_id="insert-chapter-7-occupied",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="7",
+        **fi_chapter_target("7"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -2496,8 +2491,7 @@ def _unscoped_chapter_repeal_parent_landing_fixture() -> tuple[
     op = AmendmentOp(
         op_id="repeal-chapter-7-through-part",
         op_type=OpType.REPEAL,
-        target_unit_kind="chapter",
-        target_section="7",
+        **fi_chapter_target("7"),
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
