@@ -115,6 +115,21 @@ from lawvm.finland.target_kind import TargetKind
 _DRILL_STRICT_PROFILE = StrictProfile(name="guard_liveness_drill_strict")
 
 
+def _target_chapter(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.scope.path
+            if segment.kind == "chapter"
+        ),
+        None,
+    )
+
+
+def _target_section(op: AmendmentOp) -> str:
+    return op.target_selector.relative_path[0].label
+
+
 def _drill_replay_plan() -> ReplayPlan:
     """Minimal but real ReplayPlan for driving ``execute_replay_plan``.
 
@@ -886,7 +901,7 @@ def drill_body_chapter_descendant_scope_correction_compile_group_recovery() -> N
     assert finding.detail["body_chapter"] == "2a"
     # The guard genuinely retargeted: the descendant op rebounds onto the body chapter.
     assert result.output.effective_target_chapter == "2a"
-    assert result.output.group_ops[0].target_cols.target_chapter == "2a"
+    assert _target_chapter(result.output.group_ops[0]) == "2a"
 
 
 def drill_restore_heading_for_explicit_facet_group_elaboration() -> None:
@@ -1343,7 +1358,7 @@ def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
         parent_id="1985/336",
         source_model=source_model,
     )
-    ops = [op for op in phase.output if str(op.target_cols.target_section) in {"29", "31"}]
+    ops = [op for op in phase.output if _target_section(op) in {"29", "31"}]
 
     result = compile_amendment_ops(
         before.state,
