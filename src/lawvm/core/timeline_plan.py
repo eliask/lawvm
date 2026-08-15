@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal, Optional, cast
 
 from lawvm.contracts import WireValue
+from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalAddress
 from lawvm.substrate.canonical_json import semantic_hash
 
@@ -69,6 +70,39 @@ TimelinePlanDependencyDisposition = Literal[
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanApplicability:
+    """One applicability predicate retained by the timeline owner."""
+
+    dimension: str
+    includes: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_text(self.dimension, "TimelinePlanApplicability.dimension")
+        if type(self.includes) is not tuple or any(
+            type(value) is not str or not value.strip() for value in self.includes
+        ):
+            raise TypeError(
+                "TimelinePlanApplicability.includes must be a tuple of non-blank strings"
+            )
+        if tuple(sorted(self.includes)) != self.includes:
+            raise ValueError(
+                "TimelinePlanApplicability.includes must be canonically sorted"
+            )
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {"dimension": self.dimension, "includes": list(self.includes)}
+
+
+def _branch_context_wire(context: BranchContext) -> dict[str, WireValue]:
+    return {
+        "authority_layer": context.authority_layer,
+        "legal_status": context.legal_status,
+        "branch_id": context.branch_id,
+        "scenario_id": context.scenario_id,
+    }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelinePlanOperationRef:
     """Intrinsic operation reference used by plan order and dependency rows."""
 
@@ -105,6 +139,9 @@ class TimelinePlanOperation:
     selected_event_ids: tuple[str, ...] = ()
     claimed_event_ids: tuple[str, ...] = ()
     invalid_event_ids: tuple[str, ...] = ()
+    applicability: tuple[TimelinePlanApplicability, ...] = ()
+    unsupported_applicability_dimensions: tuple[str, ...] = ()
+    authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT
 
     def __post_init__(self) -> None:
         if type(self.reference) is not TimelinePlanOperationRef:
@@ -122,6 +159,31 @@ class TimelinePlanOperation:
                 raise TypeError(f"TimelinePlanOperation.{name} must be a tuple of strings")
             if tuple(sorted(values)) != values:
                 raise ValueError(f"TimelinePlanOperation.{name} must be canonically sorted")
+        if type(self.applicability) is not tuple or any(
+            type(value) is not TimelinePlanApplicability for value in self.applicability
+        ):
+            raise TypeError(
+                "TimelinePlanOperation.applicability must contain exact applicability carriers"
+            )
+        if tuple(
+            sorted(self.applicability, key=lambda value: (value.dimension, value.includes))
+        ) != self.applicability:
+            raise ValueError("TimelinePlanOperation.applicability must be canonically sorted")
+        if type(self.unsupported_applicability_dimensions) is not tuple or any(
+            type(value) is not str or not value.strip()
+            for value in self.unsupported_applicability_dimensions
+        ):
+            raise TypeError(
+                "TimelinePlanOperation.unsupported_applicability_dimensions must be a tuple of non-blank strings"
+            )
+        if tuple(sorted(set(self.unsupported_applicability_dimensions))) != (
+            self.unsupported_applicability_dimensions
+        ):
+            raise ValueError(
+                "TimelinePlanOperation.unsupported_applicability_dimensions must be unique and sorted"
+            )
+        if type(self.authority_context) is not BranchContext:
+            raise TypeError("TimelinePlanOperation.authority_context must be BranchContext")
 
     def to_wire(self) -> dict[str, WireValue]:
         return {
@@ -132,6 +194,11 @@ class TimelinePlanOperation:
             "selected_event_ids": list(self.selected_event_ids),
             "claimed_event_ids": list(self.claimed_event_ids),
             "invalid_event_ids": list(self.invalid_event_ids),
+            "applicability": [value.to_wire() for value in self.applicability],
+            "unsupported_applicability_dimensions": list(
+                self.unsupported_applicability_dimensions
+            ),
+            "authority_context": _branch_context_wire(self.authority_context),
         }
 
 
@@ -148,6 +215,7 @@ class TimelinePlanEvent:
     selected: bool
     standalone: bool
     excluded_authority_context: bool
+    authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT
 
     def __post_init__(self) -> None:
         _require_text(self.event_id, "TimelinePlanEvent.event_id")
@@ -163,6 +231,8 @@ class TimelinePlanEvent:
         ):
             if type(value) is not bool:
                 raise TypeError(f"TimelinePlanEvent.{name} must be bool")
+        if type(self.authority_context) is not BranchContext:
+            raise TypeError("TimelinePlanEvent.authority_context must be BranchContext")
 
     def to_wire(self) -> dict[str, WireValue]:
         return {
@@ -175,6 +245,7 @@ class TimelinePlanEvent:
             "selected": self.selected,
             "standalone": self.standalone,
             "excluded_authority_context": self.excluded_authority_context,
+            "authority_context": _branch_context_wire(self.authority_context),
         }
 
 

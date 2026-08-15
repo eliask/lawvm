@@ -107,6 +107,7 @@ from lawvm.core.timeline_plan import (
     TimelinePlanDependency,
     TimelinePlanEvent,
     TimelinePlanMigration,
+    TimelinePlanApplicability,
     TimelinePlanOperation,
     TimelinePlanOperationRef,
 )
@@ -3206,12 +3207,23 @@ def compile_timelines(
         for operation in ops:
             reference = _plan_ref(operation)
             row = row_by_object_id.get(id(operation))
+            operation_context = branch_context_from_operation(operation)
             if row is None:
                 disposition = "excluded_authority_context"
                 effective = ""
                 selected_ids: tuple[str, ...] = ()
                 claimed_ids: tuple[str, ...] = ()
                 invalid_ids: tuple[str, ...] = ()
+                applicability_predicates = operation.applicability
+                unsupported_applicability_dimensions = tuple(
+                    sorted(
+                        {
+                            predicate.dimension
+                            for predicate in applicability_predicates
+                            if predicate.dimension != "territory"
+                        }
+                    )
+                )
             else:
                 disposition = (
                     "planned"
@@ -3222,6 +3234,21 @@ def compile_timelines(
                 selected_ids = tuple(sorted(row.selected_event_ids))
                 claimed_ids = tuple(sorted(row.claimed_event_ids))
                 invalid_ids = tuple(sorted(row.invalid_event_ids))
+                applicability_predicates = (
+                    row.resolution.applicability
+                    if row.resolution.applicability
+                    else operation.applicability
+                )
+                unsupported_applicability_dimensions = tuple(
+                    sorted(
+                        set(row.resolution.unsupported_applicability_dimensions)
+                        | {
+                            predicate.dimension
+                            for predicate in operation.applicability
+                            if predicate.dimension != "territory"
+                        }
+                    )
+                )
             operation_rows.append(
                 TimelinePlanOperation(
                     reference=reference,
@@ -3231,6 +3258,22 @@ def compile_timelines(
                     selected_event_ids=selected_ids,
                     claimed_event_ids=claimed_ids,
                     invalid_event_ids=invalid_ids,
+                    applicability=tuple(
+                        sorted(
+                            (
+                                TimelinePlanApplicability(
+                                    dimension=predicate.dimension,
+                                    includes=tuple(sorted(predicate.includes)),
+                                )
+                                for predicate in applicability_predicates
+                            ),
+                            key=lambda value: (value.dimension, value.includes),
+                        )
+                    ),
+                    unsupported_applicability_dimensions=(
+                        unsupported_applicability_dimensions
+                    ),
+                    authority_context=operation_context,
                 )
             )
             dependency = operation.target_version_dependency
@@ -3286,6 +3329,7 @@ def compile_timelines(
                     selected=event.event_id in selected_event_ids,
                     standalone=event.event_id in standalone_event_ids,
                     excluded_authority_context=id(event) not in executable_event_ids,
+                    authority_context=branch_context_from_source(event.source),
                 )
             )
 

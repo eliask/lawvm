@@ -12,6 +12,7 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     ProvisionTimeline,
+    ScopePredicate,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -61,6 +62,10 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
         target=address,
         payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
         source=OperationSource(statute_id="2024/1"),
+        applicability=(
+            ScopePredicate(dimension="territory", includes=frozenset({"FI"})),
+            ScopePredicate(dimension="authority", includes=frozenset({"pilot"})),
+        ),
         group_id="g-1",
     )
     event = TemporalEvent(
@@ -82,6 +87,12 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
         temporal_events=(event,),
         include_plan=True,
     )
+    with_plan_again = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        include_plan=True,
+    )
 
     assert with_plan.timelines == without_plan.timelines
     assert with_plan.issues == without_plan.issues
@@ -96,16 +107,71 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert plan.operations[0].reference.operation_id == "op-1"
     assert plan.operations[0].disposition == "planned"
     assert plan.operations[0].effective == "2024-01-01"
+    applicability_by_dimension = {
+        value.dimension: value for value in plan.operations[0].applicability
+    }
+    assert applicability_by_dimension["territory"].includes == ("FI",)
+    assert applicability_by_dimension["authority"].includes == ("pilot",)
+    assert plan.operations[0].unsupported_applicability_dimensions == ("authority",)
+    assert plan.operations[0].authority_context.is_enacted_default
     assert plan.events[0].event_id == "event-1"
     assert plan.events[0].selected is True
     assert plan.selected_operation_order == (plan.operations[0].reference,)
     assert plan.plan_root.startswith("sha256:")
     assert plan.to_wire()["plan_root"] == plan.plan_root
+    assert with_plan_again.timeline_plan is not None
+    assert with_plan_again.timeline_plan.plan_root == plan.plan_root
 
 
 def test_timeline_issue_rejects_unknown_kind() -> None:
     with pytest.raises(ValueError, match="kind"):
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
+
+
+def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/branch-plan",
+        title="Branch plan",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    branch_operation = LegalOperation(
+        op_id="proposal-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="proposal"),
+        source=OperationSource(
+            statute_id="2024/proposal",
+            authority_layer="proposal",
+            legal_status="pending_condition",
+            branch_id="branch-1",
+            scenario_id="scenario-a",
+        ),
+    )
+
+    result = compile_timelines_ex(base, [branch_operation], include_plan=True)
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert plan.plan_status == "degraded"
+    operation = plan.operations[0]
+    assert operation.disposition == "excluded_authority_context"
+    assert operation.authority_context.authority_layer == "proposal"
+    assert operation.authority_context.legal_status == "pending_condition"
+    assert operation.authority_context.branch_id == "branch-1"
+    assert operation.authority_context.scenario_id == "scenario-a"
+    assert operation.to_wire()["authority_context"] == {
+        "authority_layer": "proposal",
+        "legal_status": "pending_condition",
+        "branch_id": "branch-1",
+        "scenario_id": "scenario-a",
+    }
+    assert operation.reference.operation_id == "proposal-op"
+    assert plan.replay_authorized is False
 
 
 def test_timeline_issue_is_a_non_positional_frozen_carrier() -> None:
