@@ -30,6 +30,7 @@ from lawvm.finland.source_model import (
     SourceMetadataSeed,
     strip_expression_payload_projection_markers,
 )
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 import lawvm.finland.source_model as source_model_module
 from lawvm.finland.source_structure_artifact import (
     FiSourceStructureArtifactCodec,
@@ -1379,8 +1380,7 @@ def test_source_model_owns_op_enrichment_xml_adapter() -> None:
     op = AmendmentOp(
         op_id="replace_5",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="5",
+        **fi_section_target("5"),
     )
     calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
@@ -2083,21 +2083,17 @@ def test_source_model_content_authorization_uses_typed_selector(monkeypatch) -> 
     section_op = AmendmentOp(
         op_id="section_content",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="4",
+        **fi_section_target("4"),
     )
     chapter_op = AmendmentOp(
         op_id="chapter_content",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="2",
+        **fi_chapter_target("2"),
     )
     heading_op = AmendmentOp(
         op_id="heading_content",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="4",
-        target_special="otsikko",
+        **fi_section_target("4", special_raw="otsikko"),
     )
     unknown_facet_op = AmendmentOp(
         op_id="unknown_facet_content",
@@ -2133,8 +2129,7 @@ def test_source_model_builds_uncovered_recovery_context() -> None:
     op = AmendmentOp(
         op_id="insert_4",
         op_type=OpType.INSERT,
-        target_unit_kind="section",
-        target_section="4",
+        **fi_section_target("4"),
     )
 
     context = model.build_uncovered_recovery_context(
