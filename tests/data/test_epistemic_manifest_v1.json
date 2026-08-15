@@ -33771,17 +33771,836 @@
     "reviewed_on": "2026-08-15"
   },
     {
-    "test_id": "tests/test_fi_effect_terminal_account.py::test_canonical_structural_address_preserves_typed_address_metadata",
-    "phase": "target_resolution",
-    "categories": [
-      "independent_semantic",
-      "public_contract"
-    ],
-    "basis": "synthetic typed-account witness exercises canonical structural address preserves typed address metadata",
-    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
-    "proposition": "the typed terminal-account contract preserves canonical structural address preserves typed address metadata without collapsing evidence or granting replay authority",
-    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
-    "reviewed_on": "2026-08-15"
-  }
+      "test_id": "tests/test_fi_effect_terminal_account.py::test_canonical_structural_address_preserves_typed_address_metadata",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic",
+        "public_contract"
+      ],
+      "basis": "synthetic typed-account witness exercises canonical structural address preserves typed address metadata",
+      "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+      "proposition": "the typed terminal-account contract preserves canonical structural address preserves typed address metadata without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_product_tree_normalization_preserves_materialization_issues",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises product tree normalization preserves materialization issues",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves product tree normalization preserves materialization issues without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_known_source_effect_empty_excerpt_is_canonicalized_from_operation_source",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises known source effect empty excerpt is canonicalized from operation source",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves known source effect empty excerpt is canonicalized from operation source without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_effect_lifecycle_builder_returns_named_projection",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises effect lifecycle builder returns named projection",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves effect lifecycle builder returns named projection without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_temporal_event_projects_to_effect_lifecycle_event",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland temporal event projects to effect lifecycle event",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland temporal event projects to effect lifecycle event without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_temporal_event_reuses_matching_operation_effect_identity",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises temporal event reuses matching operation effect identity",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves temporal event reuses matching operation effect identity without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_known_temporal_projection_uses_exact_event_to_operation_effect_crosswalk",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises known temporal projection uses exact event to operation effect crosswalk",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves known temporal projection uses exact event to operation effect crosswalk without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_scoped_group_rewrite_emits_exact_temporal_event_migration",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises scoped group rewrite emits exact temporal event migration",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves scoped group rewrite emits exact temporal event migration without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_scoped_group_rewrite_banks_ambiguous_operation_unchanged",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises scoped group rewrite banks ambiguous operation unchanged",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves scoped group rewrite banks ambiguous operation unchanged without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_temporal_projection_crosswalk_preserves_ambiguous_same_group_ops",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises temporal projection crosswalk preserves ambiguous same group ops",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves temporal projection crosswalk preserves ambiguous same group ops without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_canonical_op_mints_source_effect_identity",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland canonical op mints source effect identity",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland canonical op mints source effect identity without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_repeal_op_mints_repeal_source_effect_identity",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland repeal op mints repeal source effect identity",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland repeal op mints repeal source effect identity without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_known_source_effect_context_rejects_conflicting_duplicate_ids",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises known source effect context rejects conflicting duplicate ids",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves known source effect context rejects conflicting duplicate ids without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_temporal_projection_reuses_known_source_effect_identity_without_reminting",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises temporal projection reuses known source effect identity without reminting",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves temporal projection reuses known source effect identity without reminting without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_duplicate_operation_ids_use_full_effect_discriminator",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises duplicate operation ids use full effect discriminator",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves duplicate operation ids use full effect discriminator without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_colliding_operation_effect_ids_use_occurrence_discriminator",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises colliding operation effect ids use occurrence discriminator",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves colliding operation effect ids use occurrence discriminator without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_duplicate_temporal_group_ids_use_event_and_target_discriminator",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises duplicate temporal group ids use event and target discriminator",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves duplicate temporal group ids use event and target discriminator without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_section_lifecycle_scope_is_not_an_exact_address",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises section lifecycle scope is not an exact address",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves section lifecycle scope is not an exact address without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_mixed_lifecycle_scope_keeps_labels_and_addresses_distinct",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises mixed lifecycle scope keeps labels and addresses distinct",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves mixed lifecycle scope keeps labels and addresses distinct without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_lifecycle_scope_rejects_untyped_exact_addresses",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises lifecycle scope rejects untyped exact addresses",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves lifecycle scope rejects untyped exact addresses without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_lifecycle_scope_rejects_address_values_in_section_label_lane",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises lifecycle scope rejects address values in section label lane",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves lifecycle scope rejects address values in section label lane without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_pending_amendment_relation_signal_is_authority_input",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland pending amendment relation signal is authority input",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland pending amendment relation signal is authority input without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_relation_signal_duplicate_id_conflict_is_not_silently_skipped",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises relation signal duplicate id conflict is not silently skipped",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves relation signal duplicate id conflict is not silently skipped without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_unresolved_relation_signal_duplicate_event_conflict_is_not_silently_skipped",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises unresolved relation signal duplicate event conflict is not silently skipped",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves unresolved relation signal duplicate event conflict is not silently skipped without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_pending_amendment_relation_signal_binds_known_effect",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland pending amendment relation signal binds known effect",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland pending amendment relation signal binds known effect without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_pending_amendment_signal_does_not_bind_multiple_effects_by_instrument",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland pending amendment signal does not bind multiple effects by instrument",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland pending amendment signal does not bind multiple effects by instrument without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_meta_repeal_relation_signal_is_authority_input",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland meta repeal relation signal is authority input",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland meta repeal relation signal is authority input without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_meta_repeal_relation_signal_binds_known_effect",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland meta repeal relation signal binds known effect",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland meta repeal relation signal binds known effect without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_meta_repeal_signal_does_not_bind_multiple_effects_by_instrument",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland meta repeal signal does not bind multiple effects by instrument",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland meta repeal signal does not bind multiple effects by instrument without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_meta_repeal_lifecycle_uses_source_rule_id_not_detail_metadata",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises meta repeal lifecycle uses source rule id not detail metadata",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves meta repeal lifecycle uses source rule id not detail metadata without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_meta_repeal_unresolved_signal_emits_nonexecuting_lifecycle",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland meta repeal unresolved signal emits nonexecuting lifecycle",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland meta repeal unresolved signal emits nonexecuting lifecycle without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_commencement_expiry_override_without_effect_stays_unresolved",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland commencement expiry override without effect stays unresolved",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland commencement expiry override without effect stays unresolved without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_commencement_expiry_override_matching_effect_is_executable",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland commencement expiry override matching effect is executable",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland commencement expiry override matching effect is executable without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_commencement_effective_override_projects_executable_lifecycle",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland commencement effective override projects executable lifecycle",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland commencement effective override projects executable lifecycle without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_override_stays_unresolved_without_candidate_population_proof",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act override stays unresolved without candidate population proof",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act override stays unresolved without candidate population proof without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_rejected_disposition_cannot_carry_authorized_status",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act rejected disposition cannot carry authorized status",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act rejected disposition cannot carry authorized status without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_exact_commencement_override_with_multiple_effects_stays_unresolved",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises exact commencement override with multiple effects stays unresolved",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves exact commencement override with multiple effects stays unresolved without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_commencement_default_date_mismatch_stays_unresolved",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act commencement default date mismatch stays unresolved",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act commencement default date mismatch stays unresolved without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_candidate_alone_never_becomes_executable",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act candidate alone never becomes executable",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act candidate alone never becomes executable without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_default_proof_covers_non_target_sibling_effects",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act default proof covers non target sibling effects",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act default proof covers non target sibling effects without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_default_proof_includes_wrong_date_repeal_effect",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act default proof includes wrong date repeal effect",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act default proof includes wrong date repeal effect without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycle",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act authorizer banks temporal inventory but cannot prove lifecycle",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act authorizer banks temporal inventory but cannot prove lifecycle without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_blocking_target_stage_finding",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects blocking target stage finding",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects blocking target stage finding without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_out_of_target_mutation_path",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects out of target mutation path",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects out of target mutation path without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_stale_cross_act_disposition_is_rejected_against_final_operations",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises stale cross act disposition is rejected against final operations",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves stale cross act disposition is rejected against final operations without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_stale_cross_act_disposition_is_rejected_against_temporal_stream",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises stale cross act disposition is rejected against temporal stream",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves stale cross act disposition is rejected against temporal stream without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_stage_match_requires_intrinsic_operation_and_payload_identity",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act stage match requires intrinsic operation and payload identity",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act stage match requires intrinsic operation and payload identity without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_residual_only_target_stage",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects residual only target stage",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects residual only target stage without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_accounts_for_emitted_repeal_candidate",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises cross act authorizer accounts for emitted repeal candidate",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves cross act authorizer accounts for emitted repeal candidate without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_failed_mutation_blocks_cross_act_at_production_assembly_seam",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises failed mutation blocks cross act at production assembly seam",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves failed mutation blocks cross act at production assembly seam without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_real_2018_826_preserves_prior_state_without_producer_crosswalk",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real FI commencement/lifecycle replay witness exercises real 2018 826 preserves prior state without producer crosswalk",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the production lifecycle projection preserves real 2018 826 preserves prior state without producer crosswalk with typed temporal and residual accounting",
+      "independence": "the production replay/lifecycle product is inspected directly; source unavailability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_real_2015_711_binds_typed_commencement_to_column_only_ops",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real FI commencement/lifecycle replay witness exercises real 2015 711 binds typed commencement to column only ops",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the production lifecycle projection preserves real 2015 711 binds typed commencement to column only ops with typed temporal and residual accounting",
+      "independence": "the production replay/lifecycle product is inspected directly; source unavailability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_real_2018_826_unresolved_receipt_survives_light_products",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real FI commencement/lifecycle replay witness exercises real 2018 826 unresolved receipt survives light products",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the production lifecycle projection preserves real 2018 826 unresolved receipt survives light products with typed temporal and residual accounting",
+      "independence": "the production replay/lifecycle product is inspected directly; source unavailability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_commencement_override_does_not_revive_repeal_effect",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland commencement override does not revive repeal effect",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland commencement override does not revive repeal effect without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_known_generic_repeal_effect_is_canonicalized_before_commencement_matching",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland known generic repeal effect is canonicalized before commencement matching",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland known generic repeal effect is canonicalized before commencement matching without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_repeal_override_projects_executable_lifecycle_when_effect_matches",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland repeal override projects executable lifecycle when effect matches",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland repeal override projects executable lifecycle when effect matches without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_lifecycle_projection_rejects_serialized_override_meta",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland lifecycle projection rejects serialized override meta",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland lifecycle projection rejects serialized override meta without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_lifecycle_projection_rejects_untyped_primary_lanes",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland lifecycle projection rejects untyped primary lanes",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland lifecycle projection rejects untyped primary lanes without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_lifecycle_override_rejects_untyped_string_fields",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland lifecycle override rejects untyped string fields",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland lifecycle override rejects untyped string fields without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_finland_relation_signal_rejects_untyped_string_fields",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises finland relation signal rejects untyped string fields",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves finland relation signal rejects untyped string fields without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_result_builder_preserves_effect_lifecycle_side_channels",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process result builder preserves effect lifecycle side channels",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process result builder preserves effect lifecycle side channels without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_result_builder_projects_pending_relation_from_typed_signal",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process result builder projects pending relation from typed signal",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process result builder projects pending relation from typed signal without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_result_builder_rejects_conflicting_projected_relation_id",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process result builder rejects conflicting projected relation id",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process result builder rejects conflicting projected relation id without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_frontend_normalization_preserves_phase_effect_relation_lane",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises frontend normalization preserves phase effect relation lane",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves frontend normalization preserves phase effect relation lane without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_compile_signals_rejects_conflicting_source_effect_id",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process compile signals rejects conflicting source effect id",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process compile signals rejects conflicting source effect id without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_compile_signals_rejects_untyped_source_pathology_detail",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process compile signals rejects untyped source pathology detail",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process compile signals rejects untyped source pathology detail without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_process_compile_signals_defers_temporal_lifecycle_until_canonical_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises process compile signals defers temporal lifecycle until canonical ops",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves process compile signals defers temporal lifecycle until canonical ops without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_build_finland_effect_lifecycle_merges_final_graph_lanes",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises build finland effect lifecycle merges final graph lanes",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves build finland effect lifecycle merges final graph lanes without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_build_finland_effect_lifecycle_rejects_conflicting_final_graph_lanes",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed lifecycle witness exercises build finland effect lifecycle rejects conflicting final graph lanes",
+      "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
+      "proposition": "the typed lifecycle projection contract preserves build finland effect lifecycle rejects conflicting final graph lanes without collapsing evidence or granting replay authority",
+      "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    }
   ]
 }
