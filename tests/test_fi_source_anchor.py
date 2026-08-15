@@ -56,6 +56,7 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 # ---------------------------------------------------------------------------
@@ -423,8 +424,7 @@ def _resolved_op_with_anchor(op_id: str, anchor: SourceAnchor | None) -> Resolve
     op = AmendmentOp(
         op_id=op_id,
         op_type=cast("Any", "REPLACE"),
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
         source_statute="2020/1",
     )
     source = OperationSource(statute_id="2020/1", source_anchor=anchor)
