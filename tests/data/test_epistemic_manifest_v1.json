@@ -32847,6 +32847,86 @@
       "proposition": "duplicate relation keys remain visible as a join-collision residual instead of overwriting a prior relation",
       "independence": "the expected collision follows the typed conservation contract and does not depend on replay output or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_review_status_mutation_preserves_claim_id",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a manual claim is held constant while its separate ClaimState review status changes",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "review-state mutation does not alter the immutable claim identity or fold review status into the claim hash",
+      "independence": "the expected identity separation follows the typed claim/state contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_claim_id_includes_schema_version_in_hash_domain",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "otherwise identical manual claims are constructed under two schema versions and verified against their own hashes",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "schema version is part of the claim identity domain and cannot be changed without producing a distinct claim id",
+      "independence": "the expected hash-domain separation follows the named claim-id contract, not a second implementation or rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_load_time_hash_mismatch_rejected",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a persisted claim is tampered with after writing and reloaded through ClaimStore",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "load-time identity mismatch is rejected rather than silently accepting a modified persisted claim",
+      "independence": "the failure follows the storage and hash-verification contract and does not derive legal state or oracle agreement",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_event_log_is_append_only",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a temporary ClaimStore receives a sequence of claim-state events and its JSONL history is inspected before and after append",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "manual-claim state is reconstructed from an append-only event log without rewriting prior evidence",
+      "independence": "the ordering and prefix invariants follow the storage contract and do not use replay output or an independent state machine",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_self_authorization_impossible",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a claim requests a strict profile while its initial proposed event is projected into ClaimState",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "requested profile or claim content cannot self-promote a manual claim to verified or executable status",
+      "independence": "the non-authorization result follows the separate claim/state carrier contract and does not consult confidence, replay, or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_enum_values_round_trip",
+      "phase": "source_pathology_authorization",
+      "categories": ["public_contract"],
+      "basis": "all governed manual-claim enums are projected to and reconstructed from their explicit string values",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "manual-claim vocabulary retains stable explicit wire values without relying on incidental enum ordering",
+      "independence": "the round-trip expectation is the public vocabulary contract, not replay or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_claim_is_frozen",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a constructed ManualCompilationClaim is subjected to an attempted attribute mutation",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "the durable manual-claim carrier is immutable after construction",
+      "independence": "the expected mutation refusal follows the carrier contract and does not use legal-state or oracle behavior",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_manual_claims_primitive.py::test_state_is_frozen",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a constructed ClaimState is subjected to an attempted status mutation",
+      "source_or_reviewer": "E1 FI manual-claims primitive review by complexity-reduction/test-evidence",
+      "proposition": "the projected manual-claim state carrier is immutable and must be replaced through an explicit event",
+      "independence": "the expected mutation refusal follows the typed state contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
