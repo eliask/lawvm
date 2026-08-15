@@ -76,6 +76,28 @@ def _ctx(
     )
 
 
+def _target_paragraph(op: AmendmentOp) -> int | None:
+    return next(
+        (
+            int(segment.label)
+            for segment in op.target_selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+
+
+def _target_item(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.relative_path
+            if segment.kind == "item"
+        ),
+        None,
+    )
+
+
 def _assignment_for_op(op: AmendmentOp, sub: IRNode) -> SubsectionSlotAssignmentResult:
     return SubsectionSlotAssignmentResult(
         subsec_map=SubsectionSlotMap({id(op): sub}),
@@ -83,9 +105,9 @@ def _assignment_for_op(op: AmendmentOp, sub: IRNode) -> SubsectionSlotAssignment
             SparsePayloadSlotBinding(
                 op_description=op.description(),
                 op_type=str(op.op_type or ""),
-                target_paragraph=op.target_cols.target_paragraph,
-                target_item=op.target_cols.target_item,
-                target_special=op.target_cols.target_special,
+                target_paragraph=_target_paragraph(op),
+                target_item=_target_item(op),
+                target_special=op.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
@@ -103,9 +125,9 @@ def _assignment_for_ops(*pairs: tuple[AmendmentOp, IRNode]) -> SubsectionSlotAss
             SparsePayloadSlotBinding(
                 op_description=op.description(),
                 op_type=str(op.op_type or ""),
-                target_paragraph=op.target_cols.target_paragraph,
-                target_item=op.target_cols.target_item,
-                target_special=op.target_cols.target_special,
+                target_paragraph=_target_paragraph(op),
+                target_item=_target_item(op),
+                target_special=op.target_selector.special_raw,
                 payload_slot_index=idx,
                 payload_slot_label=sub.label or "",
             )
@@ -604,7 +626,7 @@ def test_c_replace_when_insert_drops_only_when_same_payload_subsection_is_mapped
             SparsePayloadSlotBinding(
                 op_description=insert_op.description(),
                 op_type=str(insert_op.op_type or ""),
-                target_paragraph=insert_op.target_cols.target_paragraph,
+                target_paragraph=_target_paragraph(insert_op),
                 target_item=None,
                 target_special=None,
                 payload_slot_index=1,
@@ -613,7 +635,7 @@ def test_c_replace_when_insert_drops_only_when_same_payload_subsection_is_mapped
             SparsePayloadSlotBinding(
                 op_description=replace_op.description(),
                 op_type=str(replace_op.op_type or ""),
-                target_paragraph=replace_op.target_cols.target_paragraph,
+                target_paragraph=_target_paragraph(replace_op),
                 target_item=None,
                 target_special=None,
                 payload_slot_index=1,
@@ -768,27 +790,27 @@ def test_c_language_variant_plain_replace_shadowed_by_sparse_item_payload_drops_
             SparsePayloadSlotBinding(
                 op_description=replace1.description(),
                 op_type=str(replace1.op_type or ""),
-                target_paragraph=replace1.target_cols.target_paragraph,
-                target_item=replace1.target_cols.target_item,
-                target_special=replace1.target_cols.target_special,
+                target_paragraph=_target_paragraph(replace1),
+                target_item=_target_item(replace1),
+                target_special=replace1.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
             SparsePayloadSlotBinding(
                 op_description=replace3.description(),
                 op_type=str(replace3.op_type or ""),
-                target_paragraph=replace3.target_cols.target_paragraph,
-                target_item=replace3.target_cols.target_item,
-                target_special=replace3.target_cols.target_special,
+                target_paragraph=_target_paragraph(replace3),
+                target_item=_target_item(replace3),
+                target_special=replace3.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
             SparsePayloadSlotBinding(
                 op_description=item3_2.description(),
                 op_type=str(item3_2.op_type or ""),
-                target_paragraph=item3_2.target_cols.target_paragraph,
-                target_item=item3_2.target_cols.target_item,
-                target_special=item3_2.target_cols.target_special,
+                target_paragraph=_target_paragraph(item3_2),
+                target_item=_target_item(item3_2),
+                target_special=item3_2.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
@@ -837,18 +859,18 @@ def test_c_language_variant_plain_replace_shadowed_by_sparse_item_payload_keeps_
             SparsePayloadSlotBinding(
                 op_description=replace3.description(),
                 op_type=str(replace3.op_type or ""),
-                target_paragraph=replace3.target_cols.target_paragraph,
-                target_item=replace3.target_cols.target_item,
-                target_special=replace3.target_cols.target_special,
+                target_paragraph=_target_paragraph(replace3),
+                target_item=_target_item(replace3),
+                target_special=replace3.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
             SparsePayloadSlotBinding(
                 op_description=item3_2.description(),
                 op_type=str(item3_2.op_type or ""),
-                target_paragraph=item3_2.target_cols.target_paragraph,
-                target_item=item3_2.target_cols.target_item,
-                target_special=item3_2.target_cols.target_special,
+                target_paragraph=_target_paragraph(item3_2),
+                target_item=_target_item(item3_2),
+                target_special=item3_2.target_selector.special_raw,
                 payload_slot_index=1,
                 payload_slot_label=sub.label or "",
             ),
@@ -1155,7 +1177,7 @@ def test_c_phantom_subsection_keeps_when_op_id_in_subsec_map() -> None:
             SparsePayloadSlotBinding(
                 op_description=op.description(),
                 op_type=str(op.op_type or ""),
-                target_paragraph=op.target_cols.target_paragraph,
+                target_paragraph=_target_paragraph(op),
                 target_item=None,
                 target_special=None,
                 payload_slot_index=1,
@@ -1179,7 +1201,7 @@ def test_filter_ctx_derives_subsec_map_from_slot_assignment() -> None:
             SparsePayloadSlotBinding(
                 op_description=op.description(),
                 op_type=str(op.op_type or ""),
-                target_paragraph=op.target_cols.target_paragraph,
+                target_paragraph=_target_paragraph(op),
                 target_item=None,
                 target_special=None,
                 payload_slot_index=1,
