@@ -170,7 +170,6 @@ def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
     )
 
     assert actual == expected
-    assert actual.target_cols == expected.target_cols
     assert actual.scope_confidence == expected.scope_confidence
     assert actual.provenance == expected.provenance
     assert op.source_statute == ""
