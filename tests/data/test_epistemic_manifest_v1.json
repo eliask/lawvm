@@ -36703,6 +36703,46 @@
   "proposition": "reduced products remain explicitly unavailable and cannot silently qualify selection or authorize replay",
   "independence": "liveness evidence only; it does not claim independent legal interpretation",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_payload_binding_alias.py::test_unscoped_sv_reference_selects_one_payload_unit_for_fi_scoped_target",
+  "phase": "elaboration",
+  "categories": ["independent_semantic"],
+  "basis": "a synthetic paired FI/SV source proves the unique source-address alias and payload-unit binding",
+  "source_or_reviewer": "E1 FI-SV payload-binding cache review by complexity-reduction/test-evidence",
+  "proposition": "an unscoped payload reference binds exactly one payload unit to the explicit FI target without widening scope",
+  "independence": "the expected alias and unique lookup follow the typed binding contract and do not use oracle text or replay output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_payload_binding_alias.py::test_explicit_conflicting_sv_scope_is_not_an_alias",
+  "phase": "elaboration",
+  "categories": ["independent_semantic"],
+  "basis": "a synthetic paired FI/SV source supplies an explicit conflicting payload chapter",
+  "source_or_reviewer": "E1 FI-SV payload-binding cache review by complexity-reduction/test-evidence",
+  "proposition": "an explicit payload-scope contradiction remains a typed blocking residual and never becomes replay-authorized aliasing",
+  "independence": "the expected contradiction and non-authority flag follow the typed binding contract, not oracle overlap",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_payload_binding_alias.py::test_payload_johtolause_is_extracted_once_per_source_model",
+  "phase": "elaboration",
+  "categories": ["static_implementation_pin"],
+  "basis": "a source-model probe counts paired-clause extraction across reference and binding calls",
+  "source_or_reviewer": "E1 FI-SV payload-binding cache review by complexity-reduction/test-evidence",
+  "proposition": "the source-model cache owns one mutation-safe paired-clause extraction per amendment and does not rescan the source root for repeated evidence probes",
+  "independence": "the assertion pins the cache seam directly and does not derive legal state, target authority, or oracle agreement",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_payload_binding_alias.py::test_real_1995_1171_uses_sv_chapter_four_for_fi_chapter_three_section",
+  "phase": "elaboration",
+  "categories": ["historical_corpus_witness", "production_path_liveness"],
+  "basis": "the pinned 1995/1171 FI/SV pair drives the real payload-binding lane and its corrected chapter-scope witness",
+  "source_or_reviewer": "E1 FI-SV payload-binding cache review by complexity-reduction/test-evidence",
+  "proposition": "the real paired source preserves the explicit FI target while proving the language-local SV payload address and corrected operation-body scope",
+  "independence": "historical source and production-path evidence; no official consolidation or rival parser is used as authority",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
