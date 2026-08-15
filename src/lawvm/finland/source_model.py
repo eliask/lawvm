@@ -645,6 +645,21 @@ def _project_lettered_tail_children(
     if not basic_shape:
         return _LetteredTailProjection(status="not_applicable")
 
+    operation_labels = tuple(
+        _norm_num_token(str(child.label or "")) for child in operation_paragraphs
+    )
+    payload_labels = tuple(
+        _norm_num_token(str(child.label or "")) for child in payload_paragraphs
+    )
+    if (
+        len(set(operation_labels)) != len(operation_labels)
+        or len(set(payload_labels)) != len(payload_labels)
+    ):
+        return _LetteredTailProjection(
+            status="unresolved",
+            residual="lettered paragraph labels are duplicated after normalization",
+        )
+
     parent_operation = operation_paragraphs[len(payload_paragraphs) - 1]
     parent_payload = payload_paragraphs[-1]
     operation_nested = tuple(
@@ -886,7 +901,9 @@ def _project_lettered_tail_children(
             )
         elif operation_child.kind is IRNodeKind.PARAGRAPH:
             key = _norm_num_token(str(operation_child.label or ""))
-            projected = projected_prefix.get(key) or projected_tail.get(key)
+            projected = projected_prefix.get(key)
+            if projected is None:
+                projected = projected_tail.get(key)
             if projected is None:
                 return _LetteredTailProjection(
                     status="unresolved",
