@@ -35818,6 +35818,84 @@
   "proposition": "typed OpType values preserve legacy string membership and inequality behavior",
   "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_op_coverage_gap_code_is_registered_non_blocking",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "synthetic canonical-op lowering witness exercises the typed coverage certificate and residual contract",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "the canonical-op coverage-gap finding is registered as a non-blocking observation with the declared residual kind",
+  "independence": "the expected partition or residual follows the typed lowering contract and does not authorize replay from raw text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_clean_lowering_is_a_partition_with_no_gap",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "synthetic canonical-op lowering witness exercises the typed coverage certificate and residual contract",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "clean canonical-op lowering accounts every candidate operation in the owned partition with no gap residual",
+  "independence": "the expected partition or residual follows the typed lowering contract and does not authorize replay from raw text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_declined_lowering_is_a_partition_with_no_gap",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "synthetic canonical-op lowering witness exercises the typed coverage certificate and residual contract",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "declined candidate operations remain counted as typed candidate-effect residuals in the canonical-op partition",
+  "independence": "the expected partition or residual follows the typed lowering contract and does not authorize replay from raw text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_non_partition_coverage_surfaces_op_coverage_gap",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "synthetic canonical-op lowering witness exercises the typed coverage certificate and residual contract",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "a forced non-partition at the lowering waist emits one self-evidencing non-blocking OP_COVERAGE_GAP residual",
+  "independence": "the expected partition or residual follows the typed lowering contract and does not authorize replay from raw text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_gap_residual_is_not_a_decline_carrier",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "synthetic canonical-op lowering witness exercises the typed coverage certificate and residual contract",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "an accounting gap residual remains separate from the carrier-backed strict-decline channel",
+  "independence": "the expected partition or residual follows the typed lowering contract and does not authorize replay from raw text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_op_coverage_totality.py::test_corpus_canonical_op_stage_is_a_partition",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "production_path_liveness"
+  ],
+  "basis": "real FI replay population witness aggregates canonical-op StageResults and checks the typed coverage account",
+  "source_or_reviewer": "E2 FI op-coverage totality review by complexity-reduction/test-evidence",
+  "proposition": "real FI replay canonical-op stages preserve candidate-operation partition totality with zero gap residuals",
+  "independence": "the production replay population and typed coverage account are inspected directly; a zero gap is not inferred from oracle text",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
