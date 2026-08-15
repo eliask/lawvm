@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, final
 
 from lawvm.core.elaboration_context import TargetUnitKind
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RepealTargetRef:
     """Typed repeal-target carrier for future-repeal suppression bookkeeping."""
 
@@ -18,15 +19,19 @@ class RepealTargetRef:
 
     @classmethod
     def section(cls, target_norm: str, target_chapter: Optional[str] = None) -> "RepealTargetRef":
-        return cls("section", target_norm, target_chapter)
+        return cls(
+            target_unit_kind="section",
+            target_norm=target_norm,
+            target_chapter=target_chapter,
+        )
 
     @classmethod
     def chapter(cls, target_norm: str) -> "RepealTargetRef":
-        return cls("chapter", target_norm, None)
+        return cls(target_unit_kind="chapter", target_norm=target_norm)
 
     @classmethod
     def part(cls, target_norm: str) -> "RepealTargetRef":
-        return cls("part", target_norm, None)
+        return cls(target_unit_kind="part", target_norm=target_norm)
 
 
 def build_future_repeal_suffix(

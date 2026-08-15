@@ -44,6 +44,15 @@ def test_future_repeal_prescan_carriers_are_keyword_only_and_slotted() -> None:
         cast(Any, PreScanRepealTargetsSinks)([])
 
 
+def test_future_repeal_target_ref_is_keyword_only_and_slotted() -> None:
+    target = RepealTargetRef.section("4a", "7")
+
+    assert not hasattr(target, "__dict__")
+    assert not hasattr(type(target), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, RepealTargetRef)("section", "4a", "7")
+
+
 def test_build_future_repeal_suffix_indexes_later_repeals_only() -> None:
     repeal_1 = RepealTargetRef.section("1")
     repeal_2 = RepealTargetRef.section("2")
