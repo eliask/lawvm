@@ -32697,6 +32697,56 @@
       "proposition": "item relabel preserves semantic and storage migration lineage with the declared migration rule and no hidden failure residual",
       "independence": "real historical corpus and production timeline/receipt evidence; the expected migration pairs are stated from the pinned source witness",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qualified_jolloin_renumber.py::test_parse_clause_handles_qualified_jolloin_chapter_renumber",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish jolloin clause is parsed into a typed SIIRTAA verb group with a chapter target and renumber tail",
+      "source_or_reviewer": "E1 FI qualified-jolloin renumber review by complexity-reduction/test-evidence",
+      "proposition": "qualified jolloin syntax retains both the authored chapter target and its explicit new label in one typed surface clause",
+      "independence": "the expected verb, target, and tail follow the parser contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qualified_jolloin_renumber.py::test_1990_811_compiles_the_qualified_jolloin_chapter_renumber",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 1978/38 and 1990/811 amendment bundle is compiled through the legal-pit production path",
+      "source_or_reviewer": "E1 FI qualified-jolloin renumber review by complexity-reduction/test-evidence",
+      "proposition": "the qualified chapter renumber retains both the new chapter insertion and the authored renumber operation",
+      "independence": "real source compilation and production-path evidence; expected operation descriptions are the pinned source witness, not an oracle comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qualified_jolloin_renumber.py::test_2007_349_compiles_siirtaa_current_section_renumber_tail",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2007/349 to 2010/322 amendment bundle is compiled through the legal-pit production path",
+      "source_or_reviewer": "E1 FI qualified-jolloin renumber review by complexity-reduction/test-evidence",
+      "proposition": "a siirtaa current-section tail lowers the authored section renumber operations for both named sections",
+      "independence": "real source compilation and production-path evidence; the expected operation descriptions are stated from the source witness",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qualified_jolloin_renumber.py::test_1978_38_accounts_for_new_chapter_8_after_1990_811",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 1978/38 replay is materialized up to 1994/16 with source-pathology accounting enabled",
+      "source_or_reviewer": "E1 FI qualified-jolloin renumber review by complexity-reduction/test-evidence",
+      "proposition": "the chapter-8 insertion and renumber leave both chapter 8 and chapter 9 present without an unresolved timeline-export authority residual",
+      "independence": "real historical replay and production timeline evidence; no rendered oracle or alternate replay is consulted",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qualified_jolloin_renumber.py::test_1978_38_consumer_credit_chapter_7_not_mislabelled_as_12",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the official-consolidation replay of 1978/38 is inspected at the reborn consumer-credit and miscellaneous-provisions chapters",
+      "source_or_reviewer": "E1 FI qualified-jolloin renumber review by complexity-reduction/test-evidence",
+      "proposition": "a reborn chapter 7 retains its substantive sections and is not misfiled under the stale chapter-12 renumber lineage",
+      "independence": "real historical replay and tree-state evidence; the chapter labels and section placement are the pinned regression witness, not oracle overlap",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
