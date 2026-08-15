@@ -5338,11 +5338,18 @@ def _show_summary(
     _nonscored = [(sid, st) for sid, sim, st in flat if sim < 0]
     _crashed_n = sum(1 for _, st in _nonscored if st not in _NONSCORED_STATUSES)
     _excluded_n = len(_nonscored) - _crashed_n
+    status_counts = Counter(st for _, _sim, st in flat)
     print()
     print(f"=== BENCHMARK SUMMARY  label={label} ===")
     print(
         f"  Statutes   : {stats['n']} scored  "
         f"crashed: {_crashed_n}  excluded(no oracle/source): {_excluded_n}"
+    )
+    print(
+        "  Row statuses: "
+        + ", ".join(
+            f"{status}={count}" for status, count in sorted(status_counts.items())
+        )
     )
     if oracle_stale_adjusted is not None:
         if oracle_stale_adjusted["mean"] is None:

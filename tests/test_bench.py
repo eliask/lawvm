@@ -3593,7 +3593,7 @@ def test_show_summary_prints_oracle_aware_headline(capsys) -> None:
     bench._show_summary(
         [
             (1, "2004/1037", 0.55, "OK", 0.1),
-            (2, "2012/916", 0.68, "OK", 0.1),
+            (2, "2012/916", -1.0, "SV_ORACLE_NEWER", 0.1),
         ],
         "demo",
         oracle_stale_adjusted={"mean": 0.68, "excluded": ["2004/1037"], "n": 1},
@@ -3602,6 +3602,7 @@ def test_show_summary_prints_oracle_aware_headline(capsys) -> None:
     out = capsys.readouterr().out
     assert "Oracle-aware mean error" in out
     assert "Raw mean error" in out
+    assert "Row statuses: OK=1, SV_ORACLE_NEWER=1" in out
 
 
 def test_show_summary_does_not_report_zero_scored_rows_as_100_percent_error(capsys) -> None:
