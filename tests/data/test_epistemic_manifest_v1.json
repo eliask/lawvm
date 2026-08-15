@@ -32347,6 +32347,66 @@
       "proposition": "a masking report is reproducible and cannot be reused after its equivalence specification identity changes",
       "independence": "the report identity and spec binding are projection contracts, not legal-state authority or oracle agreement",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_payload_adjudicate_fail_loud.py::test_pdf_read_failure_is_retained_by_residual_pair_scan",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the HE payload residual-pair production scan retains a typed PDF-read failure",
+      "source_or_reviewer": "E1 HE payload fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a PDF acquisition failure remains a bounded residual with rule and stage identity instead of disappearing from adjudication accounting",
+      "independence": "the real residual-pair scan is driven directly and no replay, oracle, or alternate PDF reader supplies the expected failure",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_payload_adjudicate_fail_loud.py::test_adjudication_failure_is_retained_in_run_output",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the production HE payload adjudication runner emits a typed failure row when its adjudicator transport fails",
+      "source_or_reviewer": "E1 HE payload fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an adjudication transport failure is retained in both the run output and persisted JSONL account",
+      "independence": "the runner, output projection, and failure row are exercised directly without oracle text or a rival adjudicator",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_payload_adjudicate_fail_loud.py::test_failure_witness_fields_are_bounded",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "oversized HE adjudication failure fields exercise the bounded typed witness carrier",
+      "source_or_reviewer": "E1 HE payload fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "adjudication failure witnesses truncate each diagnostic field without dropping its rule or label identity",
+      "independence": "the limits are asserted from the typed residual-carrier contract, not a replay result or alternate formatter",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_rx_audit_packet_fail_loud.py::test_band_geometry_failure_is_retained",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the HE RX packet geometry helper retains a typed band-geometry failure and bounded fallback location",
+      "source_or_reviewer": "E1 HE RX fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unreadable band geometry remains a named residual and does not silently become an unqualified coordinate",
+      "independence": "the production helper is exercised directly with malformed PDF bytes and no oracle or alternate geometry reader",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_rx_audit_packet_fail_loud.py::test_page_geometry_failure_is_retained",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the HE RX packet page-size helper retains a typed page-geometry failure",
+      "source_or_reviewer": "E1 HE RX fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unreadable page geometry remains a named residual and does not authorize an invented page size",
+      "independence": "the production helper is exercised directly with malformed PDF bytes and no oracle or second geometry implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_rx_audit_packet_fail_loud.py::test_failure_witness_fields_are_bounded",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "oversized HE RX failure fields exercise the bounded packet residual carrier",
+      "source_or_reviewer": "E1 HE RX fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "RX failure witnesses preserve page identity and bounded diagnostic fields across the packet evidence seam",
+      "independence": "the bounds are asserted from the typed carrier contract without replay, oracle, or alternate packet formatter",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
