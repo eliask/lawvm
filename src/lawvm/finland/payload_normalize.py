@@ -8649,11 +8649,12 @@ def _rewrite_internal_ordered_list_inserts(
     if len(group_ops) != 1:
         return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
     [op] = group_ops
+    target = _payload_target_view(op)
     if (
         op.op_type != OpType.REPLACE
-        or op.target_cols.target_paragraph is not None
-        or op.target_cols.target_item
-        or op.target_cols.target_special
+        or target.target_paragraph is not None
+        or target.target_item
+        or target.target_special
         or not _source_targets_internal_ordered_list(op)
     ):
         return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
@@ -8685,7 +8686,7 @@ def _rewrite_internal_ordered_list_inserts(
                 source_op=op.description(),
                 amendment_op_id=op.op_id,
                 legal_operation_id=source_lo.op_id if source_lo is not None else "",
-                target_section=op.target_cols.target_section or "",
+                target_section=target.target_section or "",
                 target_subsection=live_subsection_label,
                 inserted_item_targets=list(targets),
                 blocking=True,
@@ -8700,11 +8701,11 @@ def _rewrite_internal_ordered_list_inserts(
                     description=op.description(),
                     reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
                     reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
-                    target_section=str(op.target_cols.target_section or ""),
-                    target_unit_kind=op.target_cols.target_unit_kind,
-                    target_chapter=op.target_cols.target_chapter,
+                    target_section=str(target.target_section or ""),
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=target.target_chapter,
                     target_subsection=live_subsection_label,
-                    target_item=op.target_cols.target_item,
+                    target_item=target.target_item,
                 ),
             ),
         )
@@ -8726,7 +8727,7 @@ def _rewrite_internal_ordered_list_inserts(
                 source_op=op.description(),
                 amendment_op_id=op.op_id,
                 legal_operation_id=source_lo.op_id,
-                target_section=op.target_cols.target_section or "",
+                target_section=target.target_section or "",
                 target_subsection=live_subsection_label,
                 inserted_item_targets=list(targets),
                 blocking=True,
@@ -8740,11 +8741,11 @@ def _rewrite_internal_ordered_list_inserts(
                     description=op.description(),
                     reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
                     reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
-                    target_section=str(op.target_cols.target_section or ""),
-                    target_unit_kind=op.target_cols.target_unit_kind,
-                    target_chapter=op.target_cols.target_chapter,
+                    target_section=str(target.target_section or ""),
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=target.target_chapter,
                     target_subsection=live_subsection_label,
-                    target_item=op.target_cols.target_item,
+                    target_item=target.target_item,
                 ),
             ),
         )
@@ -8800,7 +8801,7 @@ def _rewrite_internal_ordered_list_inserts(
             _INTERNAL_ORDERED_LIST_INSERT_RULE,
             "payload_elaboration",
             source_op=op.description(),
-            target_section=op.target_cols.target_section or "",
+            target_section=target.target_section or "",
             target_subsection=live_subsection_label,
             inserted_item_targets=list(targets),
             inserted_member_op_ids=list(member_op_ids),
@@ -8832,15 +8833,17 @@ def _rewrite_named_row_table_repeals(
         return TableRowRewriteResult(tuple(group_ops), muutos_ir, False)
 
     def _is_named_row_repeal(op: AmendmentOp) -> bool:
+        target = _payload_target_view(op)
         return (
             op.op_type == OpType.REPEAL
-            and op.target_cols.target_paragraph is None
-            and op.target_cols.target_item is None
-            and not op.target_cols.target_special
+            and target.target_paragraph is None
+            and target.target_item is None
+            and not target.target_special
             and any(op.named_row_targets)
         )
 
     def _failed(op: AmendmentOp) -> FailedOp:
+        target = _payload_target_view(op)
         attempted_rows = tuple(
             row for row in op.named_row_targets if row
         )
@@ -8852,11 +8855,11 @@ def _rewrite_named_row_table_repeals(
                 f"named_row_targets={attempted_rows!r}"
             ),
             reason_code="UNRESOLVED_NAMED_ROW_REPEAL",
-            target_section=str(op.target_cols.target_section or ""),
-            target_unit_kind=op.target_cols.target_unit_kind,
-            target_chapter=op.target_cols.target_chapter,
+            target_section=str(target.target_section or ""),
+            target_unit_kind=target.target_unit_kind,
+            target_chapter=target.target_chapter,
             target_subsection=_op_target_subsection_label(op),
-            target_item=op.target_cols.target_item,
+            target_item=target.target_item,
         )
 
     def _reject_all_unresolved() -> TableRowRewriteResult:
@@ -8896,11 +8899,12 @@ def _rewrite_named_row_table_repeals(
             return None
         replacement_candidates: list[tuple[IRNode, str, str]] = []
         for replacement in group_ops:
+            replacement_target_view = _payload_target_view(replacement)
             if not (
                 replacement.op_type == OpType.REPLACE
-                and replacement.target_cols.target_paragraph is None
-                and replacement.target_cols.target_item is None
-                and not replacement.target_cols.target_special
+                and replacement_target_view.target_paragraph is None
+                and replacement_target_view.target_item is None
+                and not replacement_target_view.target_special
                 and replacement.named_row_targets
             ):
                 continue
@@ -8985,8 +8989,12 @@ def _rewrite_named_row_table_repeals(
     changed = False
     bridge_details: list[dict[str, str]] = []
     for op in group_ops:
+        target = _payload_target_view(op)
         if not (
-            op.op_type == OpType.REPEAL and op.target_cols.target_paragraph is None and op.target_cols.target_item is None and not op.target_cols.target_special
+            op.op_type == OpType.REPEAL
+            and target.target_paragraph is None
+            and target.target_item is None
+            and not target.target_special
         ):
             rewritten_ops.append(op)
             continue
@@ -9103,13 +9111,14 @@ def _detect_sparse_subsection_tail_preservation_risk(
 
     plain_subsec_targets = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            target.target_paragraph
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
                 op.op_type in (OpType.REPLACE, OpType.INSERT)
-                and op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         }
     )
@@ -9366,8 +9375,10 @@ def elaborate_payload_against_live(
         expected_heading_only=_container_pruning_is_expected_heading_only(group_ops),
         preserve_dense_new_container_payload=any(
             op.op_type == OpType.INSERT
-            and op.target_cols.target_unit_kind == target_unit_kind
-            and _norm_num_token(op.target_cols.target_section or op.target_cols.target_chapter or op.target_cols.target_part or "")
+            and (target := _payload_target_view(op)).target_unit_kind == target_unit_kind
+            and _norm_num_token(
+                target.target_section or target.target_chapter or target.target_part or ""
+            )
             == target_norm
             for op in group_ops
         )
@@ -9579,8 +9590,8 @@ def elaborate_payload_against_live(
             normalized_item_like_target_rewrites.append(
                 {
                     "op_description": normalized.description(),
-                    "target_paragraph": normalized.target_cols.target_paragraph,
-                    "target_item": normalized.target_cols.target_item,
+                    "target_paragraph": _payload_target_view(normalized).target_paragraph,
+                    "target_item": _payload_target_view(normalized).target_item,
                 }
             )
     group_ops = normalized_group_ops
