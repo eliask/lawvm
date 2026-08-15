@@ -521,6 +521,49 @@ def test_descendant_sibling_loss_detector_ignores_single_descendant_deletion() -
     assert run_descendant_sibling_loss_detector(before, (op,)) == []
 
 
+def test_descendant_sibling_loss_detector_ignores_complete_snapshot_with_omission_rows() -> None:
+    """A complete parent snapshot owns descendants explicitly repealed below it."""
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="10",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1"),
+                    IRNode(kind=IRNodeKind.SECTION, label="2"),
+                    IRNode(kind=IRNodeKind.SECTION, label="3"),
+                ),
+            ),
+        ),
+    )
+    complete_snapshot = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="10",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+    )
+    parent = LegalOperation(
+        op_id="source_complete_chapter_replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "10"),)),
+        payload=complete_snapshot,
+    )
+    omission = LegalOperation(
+        op_id="source_complete_chapter_replace_omission_section_2",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("chapter", "10"), ("section", "2"))),
+    )
+
+    assert run_descendant_sibling_loss_detector(before, (parent, omission)) == []
+
+
 def test_same_source_descendant_snapshot_shadow_detector_flags_conflicting_child_payload() -> None:
     source = OperationSource(statute_id="2022/1029")
     ancestor_snapshot = LegalOperation(
