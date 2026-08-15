@@ -2480,6 +2480,74 @@ def _normalize_source_oracle_witness(text: str) -> str:
     return re.sub(r"\s+([,.;:!?])", r"\1", collapsed)
 
 
+def _semantic_path_node(
+    source_node: SemanticStructureNode,
+    path: tuple[str, ...],
+) -> SemanticStructureNode | None:
+    """Resolve one structural node in an existing semantic tree.
+
+    Composite units such as a subsection containing an intro and items have no
+    direct ``text`` field.  The comparison seam still owns their typed node,
+    so callers must resolve that node rather than falling back to rendered
+    text or a positional label.
+    """
+
+    if not path:
+        return None
+    node_key = f"{source_node.kind}:{source_node.label or ''}"
+    if node_key != path[0]:
+        return None
+    if len(path) == 1:
+        return source_node
+    next_key = path[1]
+    for child in source_node.children:
+        child_key = f"{child.kind}:{child.label or ''}"
+        if child_key == next_key:
+            return _semantic_path_node(child, path[1:])
+    return None
+
+
+def _semantic_subtree_witness(
+    source_node: SemanticStructureNode,
+) -> tuple[tuple[str, str], ...]:
+    """Return a label-independent witness for one typed structural subtree.
+
+    Labels are intentionally omitted: a duplicate oracle unit is expected to
+    occur at a different address.  Node/facet kinds and normalized wording
+    remain in source order, making the witness exact while keeping it a
+    comparison-only digest input.
+    """
+
+    rows: list[tuple[str, str]] = [("node", source_node.kind)]
+    node_text = _normalize_source_oracle_witness(source_node.text)
+    if node_text:
+        rows.append(("text", node_text))
+    for facet in source_node.facets:
+        rows.append(("facet", str(facet.kind)))
+        facet_text = _normalize_source_oracle_witness(facet.text)
+        if facet_text:
+            rows.append(("facet_text", facet_text))
+    for child in source_node.children:
+        rows.extend(_semantic_subtree_witness(child))
+    return tuple(rows)
+
+
+def _semantic_nodes(
+    source_node: SemanticStructureNode,
+    prefix: tuple[str, ...] = (),
+) -> tuple[tuple[tuple[str, ...], SemanticStructureNode], ...]:
+    """Enumerate structural nodes and their typed semantic paths."""
+
+    current_path = prefix or (f"{source_node.kind}:{source_node.label or ''}",)
+    rows: list[tuple[tuple[str, ...], SemanticStructureNode]] = [
+        (current_path, source_node)
+    ]
+    for child in source_node.children:
+        child_path = current_path + (f"{child.kind}:{child.label or ''}",)
+        rows.extend(_semantic_nodes(child, child_path))
+    return tuple(rows)
+
+
 def _source_effect_touches_event_path(
     effect: EffectRef,
     event_path: tuple[str, ...],
@@ -2608,15 +2676,17 @@ def _sv_base_source_oracle_duplicate_candidate(
     source_effects: tuple[EffectRef, ...],
     commensurability: Any,
     source_sections: Mapping[str, IRNode],
+    oracle_semantic: SemanticStructureNode | None = None,
 ) -> SvBaseSourceOracleDuplicateCandidate | None:
     """Build a candidate for an oracle-only duplicate of a base unit.
 
-    Admission requires one exact typed base-text match and an oracle event at
-    a disjoint path.  When an effect covers the source path it must not also
-    cover the oracle-only path; when no effect touches either path, the
-    untouched-base case is admitted as the same evidence family.  This
-    deliberately remains a comparison candidate: it cannot delete the oracle
-    unit or alter the replay fold.
+    Admission requires one exact typed base-unit witness and an oracle event at
+    a disjoint path.  Leaf wording uses the existing text witness; composite
+    units use an exact label-independent typed-subtree witness.  When an
+    effect covers the source path it must not also cover the oracle-only path;
+    when no effect touches either path, the untouched-base case is admitted as
+    the same evidence family.  This deliberately remains a comparison
+    candidate: it cannot delete the oracle unit or alter the replay fold.
     """
 
     from lawvm.replay_adjudication import OracleCommensurabilityStatus
@@ -2635,9 +2705,6 @@ def _sv_base_source_oracle_duplicate_candidate(
     event_path = tuple(str(token) for token in event_path_raw)
     if not event_path:
         return None
-    right_text = _normalize_source_oracle_witness(str(event.get("right_text") or ""))
-    if not right_text:
-        return None
     source_section = source_sections.get(event_path[0])
     if source_section is None:
         suffix_matches = tuple(
@@ -2652,15 +2719,38 @@ def _sv_base_source_oracle_duplicate_candidate(
     source_semantic = semantic_structure_from_ir(source_section)
     if source_semantic is None:
         return None
-    matches = tuple(
-        (path, _normalize_source_oracle_witness(text))
-        for path, text in _semantic_text_paths(source_semantic)
-        if path[-1] not in {"heading", "intro", "wording", "wrapUp"}
-        if _normalize_source_oracle_witness(text) == right_text
-    )
+    right_text = _normalize_source_oracle_witness(str(event.get("right_text") or ""))
+    oracle_witness: tuple[tuple[str, str], ...] | None = None
+    if right_text:
+        matches = tuple(
+            (path, _normalize_source_oracle_witness(text))
+            for path, text in _semantic_text_paths(source_semantic)
+            if path[-1] not in {"heading", "intro", "wording", "wrapUp"}
+            if _normalize_source_oracle_witness(text) == right_text
+        )
+    else:
+        # A composite oracle unit (for example a subsection with an intro and
+        # item children) has no direct text.  Compare its typed subtree against
+        # exactly one disjoint base-source subtree; labels are deliberately not
+        # part of the witness because the duplicate is expected at a new path.
+        if oracle_semantic is None:
+            return None
+        oracle_node = _semantic_path_node(oracle_semantic, event_path)
+        if oracle_node is None:
+            return None
+        oracle_witness = _semantic_subtree_witness(oracle_node)
+        if not any(kind == "text" or kind == "facet_text" for kind, _ in oracle_witness):
+            return None
+        matches = tuple(
+            (path, _semantic_subtree_witness(node))
+            for path, node in _semantic_nodes(source_semantic)
+            if path[-1] not in {"heading", "intro", "wording", "wrapUp"}
+            if node.kind == oracle_node.kind
+            if _semantic_subtree_witness(node) == oracle_witness
+        )
     if len(matches) != 1:
         return None
-    source_path, source_text = matches[0]
+    source_path, source_witness = matches[0]
     if source_path == event_path:
         return None
     covering_effects = tuple(
@@ -2710,8 +2800,18 @@ def _sv_base_source_oracle_duplicate_candidate(
         ).encode()
     ).hexdigest()
     source_digest = hashlib.sha256(payload_bytes).hexdigest()
-    source_text_digest = hashlib.sha256(source_text.encode()).hexdigest()
-    oracle_text_digest = hashlib.sha256(right_text.encode()).hexdigest()
+    if oracle_witness is None:
+        source_text_material = str(source_witness)
+        oracle_text_material = right_text
+    else:
+        source_text_material = json.dumps(
+            source_witness, ensure_ascii=False, separators=(",", ":")
+        )
+        oracle_text_material = json.dumps(
+            oracle_witness, ensure_ascii=False, separators=(",", ":")
+        )
+    source_text_digest = hashlib.sha256(source_text_material.encode()).hexdigest()
+    oracle_text_digest = hashlib.sha256(oracle_text_material.encode()).hexdigest()
     return SvBaseSourceOracleDuplicateCandidate(
         source_artifact_id=f"base-expression:{sid}:sv",
         source_artifact_digest=source_digest,
@@ -3253,6 +3353,7 @@ def _semantic_section_score(
                         source_effects=tuple(source_effects),
                         commensurability=commensurability,
                         source_sections=base_payload_source_sections,
+                        oracle_semantic=oracle_sem,
                     )
                 )
                 base_source_oracle_omission_candidate = (

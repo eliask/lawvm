@@ -41,6 +41,7 @@ from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
 from lawvm.tools import cli
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
+from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
 
 class _DummyReplay:
@@ -2650,6 +2651,110 @@ def test_sv_base_payload_omission_candidate_rejects_ambiguous_text() -> None:
     assert candidate is None
 
 
+def test_sv_base_oracle_duplicate_candidate_matches_composite_subtree_only_once() -> None:
+    """Composite oracle units are matched by typed subtree, never by position."""
+
+    def source_subsection(label: str, intro: str, wording: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=label,
+            children=(
+                IRNode(kind=IRNodeKind.INTRO, text=intro),
+                IRNode(
+                    kind=IRNodeKind.ITEM,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.CONTENT, text=wording),),
+                ),
+            ),
+        )
+
+    def oracle_subsection(
+        label: str, intro: str, wording: str
+    ) -> SemanticStructureNode:
+        return SemanticStructureNode(
+            kind="subsection",
+            label=label,
+            facets=(SemanticStructureFacet(kind="intro", text=intro),),
+            children=(
+                SemanticStructureNode(
+                    kind="item",
+                    label="1",
+                    text=wording,
+                    facets=(SemanticStructureFacet(kind="wording", text=wording),),
+                ),
+            ),
+        )
+
+    source = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="12",
+        children=(
+            source_subsection("1", "first intro", "first wording"),
+            source_subsection("2", "duplicate intro", "duplicate wording"),
+        ),
+    )
+    oracle = SemanticStructureNode(
+        kind="section",
+        label="12",
+        children=(
+            oracle_subsection("1", "first intro", "first wording"),
+            oracle_subsection("2", "duplicate intro", "duplicate wording"),
+            oracle_subsection("3", "duplicate intro", "duplicate wording"),
+        ),
+    )
+    checkpoint = SimpleNamespace(
+        status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+        observed_manifestation_id="oracle",
+        keeper_date_consolidated="2020-01-01",
+        checkpoint_proof=SimpleNamespace(proof_id="checkpoint"),
+    )
+    master = SimpleNamespace(
+        base_expression_source_pair=SimpleNamespace(payload_bytes=b"payload")
+    )
+    event = {
+        "kind": "unit_missing_left",
+        "semantic_path": ["section:12", "subsection:3"],
+    }
+
+    candidate = bench._sv_base_source_oracle_duplicate_candidate(
+        sid="synthetic/1",
+        master=master,
+        event=event,
+        source_effects=(),
+        commensurability=checkpoint,
+        source_sections={"section:12": source},
+        oracle_semantic=oracle,
+    )
+    assert candidate is not None
+    assert candidate.source_unit_path == "section:12/subsection:2"
+    assert candidate.oracle_unit_path == "section:12/subsection:3"
+    assert candidate.source_text_digest == candidate.oracle_text_digest
+
+    # A second identical base subtree is ambiguous; no positional tie-breaker
+    # may promote either source unit into an oracle claim.
+    ambiguous_source = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="12",
+        children=(
+            source_subsection("1", "first intro", "first wording"),
+            source_subsection("2", "duplicate intro", "duplicate wording"),
+            source_subsection("4", "duplicate intro", "duplicate wording"),
+        ),
+    )
+    assert (
+        bench._sv_base_source_oracle_duplicate_candidate(
+            sid="synthetic/1",
+            master=master,
+            event=event,
+            source_effects=(),
+            commensurability=checkpoint,
+            source_sections={"section:12": ambiguous_source},
+            oracle_semantic=oracle,
+        )
+        is None
+    )
+
+
 @pytest.mark.skipif(
     not Path("data/finlex.farchive").exists(),
     reason="Finlex corpus is not available",
@@ -2739,6 +2844,50 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
         "fi.sv.base_source_oracle_duplicate_candidate.v1",
     )
     assert row.candidate_witness_refs
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_oracle_composite_duplicate_is_evidence_only() -> None:
+    """2010/756 exposes a duplicate subsection with no direct node text."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2010/756",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2010/756",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.section_key == "section:12"
+        and row.semantic_path == ("section:12", "subsection:3")
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+    assert row.candidate_rule_ids == (
+        "fi.sv.base_source_oracle_duplicate_candidate.v1",
+    )
+    assert row.candidate_witness_refs == (
+        "base_source_duplicate:base-expression:2010/756:sv:"
+        "section:12/subsection:2->section:12/subsection:3",
+    )
 
 
 @pytest.mark.skipif(
