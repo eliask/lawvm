@@ -34,6 +34,7 @@ from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 # ---------------------------------------------------------------------------
@@ -698,8 +699,7 @@ class TestMigrationLedgerUnit:
         op = AmendmentOp(
             op_id="amendment",
             op_type=OpType.REPLACE,
-            target_unit_kind="section",
-            target_section="1",
+            **fi_section_target("1"),
         )
         assert migration_lower_bound_for_op(op) == ""
 
@@ -937,8 +937,7 @@ class TestMigrationLedgerIntegration:
         op2 = AmendmentOp(
             op_id="relabel_2",
             op_type=OpType.RENUMBER,
-            target_section="5a",
-            target_unit_kind="section",
+            **fi_section_target("5a"),
             source_statute="2022/300",
             source_issue_date=dt.date(2022, 1, 1),
         )
