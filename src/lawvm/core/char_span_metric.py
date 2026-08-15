@@ -49,7 +49,7 @@ produces.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, TypeAlias, TypeVar
+from typing import Optional, Protocol, TypeAlias, TypeVar, overload
 
 from lawvm.core.ir import LegalOperation
 
@@ -98,6 +98,20 @@ class CharSpanState:
 CharSpanText: TypeAlias = CharSpanState | str
 
 
+class _CharSpanMetricInput(Protocol):
+    """Opaque state accepted at the generic :class:`RegionMetric` seam.
+
+    The core seam is deliberately state-agnostic, so its protocol supplies an
+    opaque input rather than a legal-state shape.  The char-span metric narrows
+    that boundary for callers through the overloads below and validates the
+    two supported runtime values (``CharSpanState`` or ``str``) before doing
+    any arithmetic.  This marker keeps the generic plug-in contract typed
+    without leaking a bare ``object`` annotation into the concrete metric.
+    """
+
+    pass
+
+
 class _RegionMetricProtocol(Protocol[Region]):
     """The full §3.4 region-metric protocol (declared/observed/within/disjoint).
 
@@ -113,12 +127,17 @@ class _RegionMetricProtocol(Protocol[Region]):
         self, op: LegalOperation | None, state: CharSpanState
     ) -> Optional[Region]: ...
 
-    def observed_region(self, before: CharSpanText, after: CharSpanText) -> Region: ...
+    def observed_region(
+        self, before: _CharSpanMetricInput, after: _CharSpanMetricInput
+    ) -> Region: ...
 
     def within(self, observed: Region, declared: Region) -> bool: ...
 
     def disjoint_elsewhere(
-        self, before: CharSpanText, after: CharSpanText, declared: Region
+        self,
+        before: _CharSpanMetricInput,
+        after: _CharSpanMetricInput,
+        declared: Region,
     ) -> bool: ...
 
 
@@ -178,7 +197,7 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
     return (idx, idx + len(fragment))
 
 
-def _section_text(value: CharSpanText, *, operation: str) -> str:
+def _section_text(value: _CharSpanMetricInput, *, operation: str) -> str:
     """Project a char-span state (or legacy raw text) to section text.
 
     ``apply_op`` threads the metric's typed state carrier, while the standalone
@@ -230,7 +249,17 @@ class CharSpanRegionMetric:
             return (0, len(state.section_text))
         return _locate_span_in(state.section_text, state.located_node_text)
 
-    def observed_region(self, before: CharSpanText, after: CharSpanText) -> Span:
+    @overload
+    def observed_region(self, before: CharSpanText, after: CharSpanText) -> Span: ...
+
+    @overload
+    def observed_region(
+        self, before: _CharSpanMetricInput, after: _CharSpanMetricInput
+    ) -> Span: ...
+
+    def observed_region(
+        self, before: _CharSpanMetricInput, after: _CharSpanMetricInput
+    ) -> Span:
         """The minimal char span that changed between before/after section text."""
         return _minimal_changed_span(
             _section_text(before, operation="observed_region"),
@@ -256,7 +285,10 @@ class CharSpanRegionMetric:
         return d_start <= o_start and o_end <= d_end
 
     def disjoint_elsewhere(
-        self, before: CharSpanText, after: CharSpanText, declared: Span
+        self,
+        before: _CharSpanMetricInput,
+        after: _CharSpanMetricInput,
+        declared: Span,
     ) -> bool:
         """True iff NOTHING outside ``declared`` changed (the text is identical).
 
