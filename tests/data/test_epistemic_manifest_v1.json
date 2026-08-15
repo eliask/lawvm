@@ -36473,6 +36473,46 @@
   "proposition": "the five newly observed dead rows remain visible as accounted residuals rather than disappearing from the role ledger",
   "independence": "static inventory conservation is asserted directly from the role ledger and ownership table, without legal-state or oracle semantics",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_timeline_adjudication_dossiers.py::test_gb6_fixture_builds_two_ordered_read_only_dossiers",
+  "phase": "timeline",
+  "categories": ["independent_semantic"],
+  "basis": "the GB6 fixture constructs the typed dossier projection with ordered rows, roots, reviewer handoff, and explicit non-authorizing flags",
+  "source_or_reviewer": "P2 timeline-dossier review by complexity-reduction/test-evidence",
+  "proposition": "timeline adjudication dossiers remain comparison/evidence projections rather than timeline or replay inputs",
+  "independence": "the contract is asserted from the dossier carrier and fixture invariants, not from official oracle text or replay output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_timeline_adjudication_dossiers.py::test_gb6_dossier_population_is_permutation_invariant",
+  "phase": "timeline",
+  "categories": ["metamorphic_state_machine_bounded_exhaustive"],
+  "basis": "permuting the same GB6 dossier rows must preserve the canonical population root",
+  "source_or_reviewer": "P2 timeline-dossier review by complexity-reduction/test-evidence",
+  "proposition": "dossier population identity is canonical and order-independent while retaining row evidence",
+  "independence": "the metamorphic relation is defined over the typed population constructor and does not use an oracle comparison",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_timeline_adjudication_dossiers.py::test_gb6_unknown_or_duplicate_rows_are_not_silently_dropped",
+  "phase": "timeline",
+  "categories": ["independent_semantic"],
+  "basis": "unknown and duplicate fixture rows must remain typed failures/residuals instead of being discarded",
+  "source_or_reviewer": "P2 timeline-dossier review by complexity-reduction/test-evidence",
+  "proposition": "dossier construction preserves total accounting for malformed or duplicate adjudication rows",
+  "independence": "the expected refusal follows the carrier conservation contract and is not inferred from rendered text",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_timeline_adjudication_dossiers.py::test_gb6_dossier_identity_changes_on_witness_tamper_without_authority",
+  "phase": "timeline",
+  "categories": ["independent_semantic"],
+  "basis": "tampering a witness changes the dossier root while the explicit non-authorizing flags remain unchanged",
+  "source_or_reviewer": "P2 timeline-dossier review by complexity-reduction/test-evidence",
+  "proposition": "witness identity is integrity-bearing evidence and cannot become replay or timeline authority through mutation",
+  "independence": "the assertion compares typed root/flag behavior directly and does not use an oracle or legal-state result",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
