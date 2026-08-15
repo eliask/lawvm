@@ -35,6 +35,7 @@ from lawvm.finland.recovery_authorization_registry import (
     recovery_authorization_rule,
 )
 from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _body_recovered() -> Recovered:
@@ -465,8 +466,7 @@ def test_amendment_op_provenance_is_replace_durable() -> None:
     from lawvm.finland.ops import AmendmentOp
 
     op = AmendmentOp(
-        target_unit_kind="section",
-        target_section="5",
+        **fi_section_target("5"),
         extraction_provenance_tags=("extraction_fallback_heuristic",),
         _from_fallback=True,
     )
@@ -486,7 +486,7 @@ def test_amendment_op_provenance_is_replace_durable() -> None:
     )
 
     # A non-recovery op has no stamp, and the absence carries too.
-    plain = AmendmentOp(target_unit_kind="section", target_section="7")
+    plain = AmendmentOp(**fi_section_target("7"))
     assert plain.provenance is None
     assert dc_replace(plain, op_id="x").provenance is None
 
