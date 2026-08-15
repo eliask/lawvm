@@ -556,6 +556,37 @@ def canonical_structural_address(address: LegalAddress | None) -> LegalAddress |
     )
 
 
+_STRUCTURAL_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
+_STRUCTURAL_ADDRESS_KINDS = frozenset({"part", "chapter", "section"})
+
+
+def canonical_structural_address_text(value: str) -> str:
+    """Canonicalize structural labels in a rendered FI address key.
+
+    This is a presentation-boundary helper only.  It does not resolve a
+    target, infer a scope, or grant replay authority.  Callers that receive a
+    persisted semantic address must compare the returned value with the input
+    and reject a mismatch; source spellings such as ``chapter:7kap`` are not
+    silently admitted as semantic addresses.
+    """
+
+    if type(value) is not str:
+        raise TypeError("address text must be str")
+    tokens: list[str] = []
+    for token in value.split("/"):
+        stripped = token.strip()
+        match = _STRUCTURAL_ADDRESS_TOKEN_RE.match(stripped)
+        if match is None:
+            tokens.append(stripped)
+            continue
+        kind = match.group("kind").lower()
+        label = match.group("label")
+        if kind in _STRUCTURAL_ADDRESS_KINDS:
+            label = canonical_structural_label(kind, label)
+        tokens.append(f"{kind}:{label}")
+    return "/".join(tokens)
+
+
 def _fi_label_postprocessor(tag: str, norm: str) -> str:
     """Strip Finnish structural keyword suffixes from normalised AKN label text.
 

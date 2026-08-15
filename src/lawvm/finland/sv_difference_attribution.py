@@ -27,7 +27,7 @@ from lawvm.core.ctsf import (
     CTSFElisionWitness,
     CTSFResidual,
 )
-from lawvm.finland.helpers import canonical_structural_label
+from lawvm.finland.helpers import canonical_structural_address_text
 from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticDiffEvent
@@ -653,26 +653,12 @@ class SvDifferenceAttribution:
         }
 
 
-_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
-_STRUCTURAL_KINDS = frozenset({"part", "chapter", "section"})
 _DIGIT_RE = re.compile(r"\d")
 
 
 def _canonical_address(value: str) -> str:
     """Canonicalize only structural path presentation in an evidence key."""
-
-    tokens: list[str] = []
-    for token in str(value or "").split("/"):
-        match = _ADDRESS_TOKEN_RE.match(token.strip())
-        if match is None:
-            tokens.append(token.strip())
-            continue
-        kind = match.group("kind").lower()
-        label = match.group("label")
-        if kind in _STRUCTURAL_KINDS:
-            label = canonical_structural_label(kind, label)
-        tokens.append(f"{kind}:{label}")
-    return "/".join(tokens)
+    return canonical_structural_address_text(value)
 
 
 def _coerce_event(event: Mapping[str, object] | SemanticDiffEvent) -> SemanticDiffEvent:

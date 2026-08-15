@@ -59,6 +59,12 @@ def test_supplied_raw_witness_hash_must_be_canonical_sha256() -> None:
     assert comparison.raw_hash == f"sha256:{'ab' * 32}"
 
 
+def test_census_row_rejects_source_shaped_structural_address() -> None:
+    comparison = _comparison(address="chapter:7kap/section:3")
+    with pytest.raises(ValueError, match="canonical structural labels"):
+        census_untouched_sv_units((comparison,))
+
+
 def test_unresolved_untouched_difference_remains_visible_without_event() -> None:
     rows, events = census_untouched_sv_units(
         (

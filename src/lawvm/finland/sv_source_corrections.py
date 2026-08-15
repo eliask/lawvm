@@ -15,6 +15,7 @@ import hashlib
 from typing import TypeAlias
 
 from lawvm.substrate.hashes import is_sha256_identifier
+from lawvm.finland.helpers import canonical_structural_address_text
 from lawvm.substrate.source import (
     ExtractionCorrectionAssertion,
     KeeperCorrectionEvent,
@@ -130,6 +131,12 @@ class SvSourceCorrectionCensusRow:
                 raise TypeError(f"{field_name} must be text")
         if not self.work_id.strip() or not self.address.strip():
             raise ValueError("source correction census row requires work/address")
+        canonical_address = canonical_structural_address_text(self.address)
+        if canonical_address != self.address:
+            raise ValueError(
+                "source correction census address must use canonical structural "
+                f"labels; got {self.address!r}, expected {canonical_address!r}"
+            )
         if type(self.disposition) is not SvSourceUnitDisposition:
             raise TypeError("disposition must be SvSourceUnitDisposition")
         if type(self.correction_kind) is not SvSourceCorrectionKind:
