@@ -4662,6 +4662,11 @@ class AmendmentSourceModel:
             )
         ):
             return result("not_applicable")
+        if not self._fi_effect_target_owns_section(
+            operation_address,
+            fi_target_proof,
+        ):
+            return result("not_applicable")
         if (
             tuple(child.kind for child in operation_ir.children)
             != tuple(child.kind for child in payload_ir.children)
