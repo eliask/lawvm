@@ -162,9 +162,12 @@ def test_corpus_slice_exercises_descendant_and_scope_shapes(monkeypatch: pytest.
     """
     ops = _harvest_ops(monkeypatch)
 
-    has_scope = any(op.target_cols.target_chapter or op.target_cols.target_part for op in ops)
+    has_scope = any(
+        any(segment.kind in {"chapter", "part"} for segment in op.target_selector.scope.path)
+        for op in ops
+    )
     has_descendant = any(
-        op.target_cols.target_paragraph is not None or op.target_cols.target_item is not None
+        any(segment.kind in {"subsection", "item"} for segment in op.target_selector.relative_path)
         for op in ops
     )
 
