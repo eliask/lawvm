@@ -91,6 +91,48 @@ def test_sm2_changed_bytes_without_relation_update_is_blocked() -> None:
     assert FiSM2IssueCode.RELATION_ENDPOINT in {item.code for item in checked.issues}
 
 
+def test_sm2_fixed_profile_rejects_coherent_foreign_source_record_hint() -> None:
+    observation = fi_sm2_sdk_100_2013_observation()
+    foreign_record = replace(
+        observation.source_record,
+        work_id_hint="fi:statute:other/1",
+    )
+    foreign_account = replace(observation.source_account, records=(foreign_record,))
+    foreign = replace(
+        observation,
+        source_record=foreign_record,
+        source_account=foreign_account,
+        root="",
+    )
+
+    checked = check_fi_sm2_official_correction_observation(foreign)
+
+    assert checked.observation_status is FiSM2ObservationStatus.BLOCKED
+    assert FiSM2IssueCode.PROFILE_BINDING in {item.code for item in checked.issues}
+
+
+def test_sm2_fixed_profile_rejects_foreign_manifestation_metadata() -> None:
+    observation = fi_sm2_sdk_100_2013_observation()
+    original = next(
+        item
+        for item in observation.manifestations
+        if item.role is FiSM2ManifestationRole.ORIGINAL_STATUTORY_SURFACE
+    )
+    foreign = replace(original, expression_id="fi:expression:foreign")
+    altered = replace(
+        observation,
+        manifestations=tuple(
+            foreign if item is original else item for item in observation.manifestations
+        ),
+        root="",
+    )
+
+    checked = check_fi_sm2_official_correction_observation(altered)
+
+    assert checked.observation_status is FiSM2ObservationStatus.BLOCKED
+    assert FiSM2IssueCode.PROFILE_BINDING in {item.code for item in checked.issues}
+
+
 def test_sm2_redirect_is_retained_and_domain_mismatch_is_blocked() -> None:
     observation = fi_sm2_sdk_100_2013_observation()
     original = next(

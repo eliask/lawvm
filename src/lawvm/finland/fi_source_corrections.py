@@ -45,6 +45,16 @@ FI_SM2_OFFICIAL_CORRECTION_RULE_ID: Final[str] = (
 FI_SM2_OFFICIAL_RELATION: Final[str] = "official_correction_notice"
 FI_SM2_NOT_COMPUTED: Final[str] = "not_computed"
 FI_SM2_SDK_100_2013_WORK_ID: Final[str] = "fi:statute:100/2013"
+FI_SM2_SDK_100_2013_EXPRESSION_ID: Final[str] = "fi:expression:100/2013:fin"
+FI_SM2_SDK_100_2013_ORIGINAL_HASH: Final[str] = (
+    "sha256:f5971480c96b8bdd8938838d0b624318a1be92c2add3b8097df3ca5b6d3af2f4"
+)
+FI_SM2_SDK_100_2013_CORRECTED_HASH: Final[str] = (
+    "sha256:29de07a4735abb54aa48094d8dcdc4e7c3531c140846058254a7eb59c59b6cbe"
+)
+FI_SM2_SDK_100_2013_NOTICE_HASH: Final[str] = (
+    "sha256:c4676655957a6df398cc044095ef5592b55cd0aff50ce09e8d74aa5ebf3210b7"
+)
 
 
 class FiSM2ManifestationRole(StrEnum):
@@ -73,6 +83,7 @@ class FiSM2IssueCode(StrEnum):
     RELATION_STATUS = "fi_sm2_relation_status"
     EVENT_BINDING = "fi_sm2_event_binding"
     SOURCE_ACCOUNT = "fi_sm2_source_account"
+    PROFILE_BINDING = "fi_sm2_fixed_profile_binding"
     ROOT_MISMATCH = "fi_sm2_root_mismatch"
     AUTHORITY_FLAG = "fi_sm2_authority_flag"
 
@@ -526,9 +537,44 @@ def check_fi_sm2_official_correction_observation(
                 record_id,
             )
         )
+    if (
+        observation.source_record.jurisdiction != "FI"
+        or observation.source_record.keeper != "finlex"
+        or observation.source_record.logical_kind != "official_correction_vertical"
+        or observation.source_record.logical_key != "sdk:100/2013"
+        or observation.source_record.work_id_hint != FI_SM2_SDK_100_2013_WORK_ID
+    ):
+        issues.append(
+            _fi_sm2_issue(
+                FiSM2IssueCode.PROFILE_BINDING,
+                "SM2 fixed witness must remain bound to the Finlex SDK 100/2013 correction profile",
+                record_id,
+            )
+        )
 
     allowed_hosts = {"data.finlex.fi", "www.finlex.fi"}
     for item in observation.manifestations:
+        expected_hash = {
+            FiSM2ManifestationRole.ORIGINAL_STATUTORY_SURFACE: FI_SM2_SDK_100_2013_ORIGINAL_HASH,
+            FiSM2ManifestationRole.CORRECTED_KEEPER_SURFACE: FI_SM2_SDK_100_2013_CORRECTED_HASH,
+            FiSM2ManifestationRole.OFFICIAL_CORRECTION_NOTICE: FI_SM2_SDK_100_2013_NOTICE_HASH,
+        }.get(item.role)
+        if (
+            item.jurisdiction != "FI"
+            or item.work_id != FI_SM2_SDK_100_2013_WORK_ID
+            or item.expression_id != FI_SM2_SDK_100_2013_EXPRESSION_ID
+            or item.language != "fin"
+            or item.source_role != item.role.value
+            or expected_hash is None
+            or item.manifestation.raw_witness_hash != expected_hash
+        ):
+            issues.append(
+                _fi_sm2_issue(
+                    FiSM2IssueCode.PROFILE_BINDING,
+                    "SM2 manifestation metadata or raw witness is outside the fixed SDK 100/2013 profile",
+                    item.manifestation_id,
+                )
+            )
         requested = urlsplit(item.requested_locator)
         final = urlsplit(item.final_locator)
         if requested.scheme != "https" or final.scheme != "https":
@@ -596,6 +642,20 @@ def check_fi_sm2_official_correction_observation(
             )
         )
     else:
+        expected_final_locators = {
+            FiSM2ManifestationRole.ORIGINAL_STATUTORY_SURFACE: "https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/2013/100",
+            FiSM2ManifestationRole.CORRECTED_KEEPER_SURFACE: "https://www.finlex.fi/api/media/statute/704807/mainPdf/main.pdf?timestamp=2013-01-30T22%3A00%3A00.000Z",
+            FiSM2ManifestationRole.OFFICIAL_CORRECTION_NOTICE: "https://data.finlex.fi/assets/oikaisu_fi.pdf",
+        }
+        for item in (original, corrected, notice):
+            if item.final_locator != expected_final_locators[item.role]:
+                issues.append(
+                    _fi_sm2_issue(
+                        FiSM2IssueCode.PROFILE_BINDING,
+                        "SM2 final locator is outside the fixed SDK 100/2013 official evidence profile",
+                        item.manifestation_id,
+                    )
+                )
         if relation.source_record_id != record_id or (
             relation.from_manifestation_id != original.manifestation_id
             or relation.to_manifestation_id != corrected.manifestation_id
@@ -632,6 +692,22 @@ def check_fi_sm2_official_correction_observation(
                 record_id,
             )
         )
+    else:
+        manifestation_by_id = {
+            item.manifestation_id: item for item in observation.manifestations
+        }
+        if any(
+            manifestation_by_id[event.manifestation_id].final_locator
+            not in event.source_evidence_refs
+            for event in observation.events
+        ):
+            issues.append(
+                _fi_sm2_issue(
+                    FiSM2IssueCode.EVENT_BINDING,
+                    "SM2 observation events must retain the final locator as source evidence",
+                    record_id,
+                )
+            )
     if relation.legal_effect != FI_SM2_NOT_COMPUTED or relation.currentness != FI_SM2_NOT_COMPUTED:
         issues.append(
             _fi_sm2_issue(
@@ -724,7 +800,7 @@ def _fi_sm2_fixed_manifestation(
         byte_length=byte_length,
         jurisdiction="FI",
         work_id=FI_SM2_SDK_100_2013_WORK_ID,
-        expression_id="fi:expression:100/2013:fin",
+        expression_id=FI_SM2_SDK_100_2013_EXPRESSION_ID,
         language="fin",
         source_role=source_role,
     )
@@ -744,7 +820,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         record.source_record_id,
         role=FiSM2ManifestationRole.ORIGINAL_STATUTORY_SURFACE,
         locator="https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/2013/100",
-        digest="sha256:f5971480c96b8bdd8938838d0b624318a1be92c2add3b8097df3ca5b6d3af2f4",
+        digest=FI_SM2_SDK_100_2013_ORIGINAL_HASH,
         byte_length=775518,
         media_type="text/html; charset=utf-8",
         etag='"v96rbohxl0ggeg"',
@@ -757,7 +833,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         record.source_record_id,
         role=FiSM2ManifestationRole.CORRECTED_KEEPER_SURFACE,
         locator="https://www.finlex.fi/api/media/statute/704807/mainPdf/main.pdf?timestamp=2013-01-30T22%3A00%3A00.000Z",
-        digest="sha256:29de07a4735abb54aa48094d8dcdc4e7c3531c140846058254a7eb59c59b6cbe",
+        digest=FI_SM2_SDK_100_2013_CORRECTED_HASH,
         byte_length=94057,
         media_type="application/pdf",
         etag=None,
@@ -770,7 +846,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         record.source_record_id,
         role=FiSM2ManifestationRole.OFFICIAL_CORRECTION_NOTICE,
         locator="https://data.finlex.fi/assets/oikaisu_fi.pdf",
-        digest="sha256:c4676655957a6df398cc044095ef5592b55cd0aff50ce09e8d74aa5ebf3210b7",
+        digest=FI_SM2_SDK_100_2013_NOTICE_HASH,
         byte_length=708567,
         media_type="application/pdf",
         etag='W/"acfd7-19fa3a5d108"',
@@ -1162,6 +1238,10 @@ __all__ = [
     "FI_SM2_NOT_COMPUTED",
     "FI_SM2_OFFICIAL_CORRECTION_RULE_ID",
     "FI_SM2_OFFICIAL_RELATION",
+    "FI_SM2_SDK_100_2013_CORRECTED_HASH",
+    "FI_SM2_SDK_100_2013_EXPRESSION_ID",
+    "FI_SM2_SDK_100_2013_NOTICE_HASH",
+    "FI_SM2_SDK_100_2013_ORIGINAL_HASH",
     "FI_SM2_SDK_100_2013_WORK_ID",
     "FiSM2CorrectionRelation",
     "FiSM2HttpObservation",
