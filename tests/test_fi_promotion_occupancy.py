@@ -2464,8 +2464,15 @@ def test_prior_noop_proposition_does_not_mint_for_present_wrapped_parent() -> No
         terminal_residuals=(),
     )
 
-    assert type(result) is FiPromotionApplyBatchClosed
-    assert result.idempotent_no_write_observations == ()
+    # The mutation event claims an idempotent target-absent repeal, but the
+    # exact live subject/before-state frame cannot reproduce the required
+    # prior proposition for this wrapped-parent shape.  The batch must remain
+    # fail-closed rather than manufacture a no-write closure.
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION
+    )
+    assert result.carrier_path == "terminals[0].prior_noop_proposition"
 
 
 def test_prior_noop_proposition_accepts_absent_parent_under_body_wrapper() -> None:
