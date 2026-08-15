@@ -57,6 +57,21 @@ def test_certificate_production_result_is_keyword_only_and_slotted() -> None:
         cast(Any, CertificateProductionResult)((), ())
 
 
+def test_decree_search_result_is_keyword_only_and_slotted() -> None:
+    result = DecreeSearchResult(
+        statute_id="2024/100",
+        search_performed=True,
+        matching_decree_id=None,
+        search_summary="searched 0 children",
+        searched_candidate_count=0,
+    )
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, DecreeSearchResult)("2024/100", True, None, "summary", 0)
+
+
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:
     setattr(obj, name, value)
 

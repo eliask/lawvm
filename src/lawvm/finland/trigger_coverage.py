@@ -228,7 +228,8 @@ FINLAND_DECREE_SET_TRIGGER_CLASS = "finland_decree_set_commencement"
 FINLAND_SIMULTANEOUS_TRIGGER_CLASS = "finland_simultaneous_commencement"
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DecreeSearchResult:
     """Result of searching the amendment index for a commencement decree.
 
