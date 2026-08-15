@@ -2018,6 +2018,30 @@ def _bench_semantic_event_row(
     )
 
 
+def _editorial_event_attribution(
+    event: Mapping[str, object],
+    *,
+    language: str,
+) -> tuple[tuple[str, ...], int, int]:
+    """Attribute a non-penalized editorial event without granting authority.
+
+    Editorial-only sections bypass the ordinary event classifier because they
+    are excluded from the structural denominator.  Swedish event accounting
+    still needs to own those observations: a Finlex repeal shell is a typed
+    tombstone/presentation residual, not an unclassified event.  The returned
+    zero masses are deliberate; these events do not contribute to the legal
+    text edit-distance denominator.
+    """
+
+    if language == "sv" and str(event.get("kind") or "").strip().lower() in {
+        "editorial_repeal_notice",
+        "empty_oracle_shell",
+        "editorial_only",
+    }:
+        return (("SV_TOMBSTONE_PRESENTATION",), 0, 0)
+    return ((), 0, 0)
+
+
 def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
     """Read a typed structural path from a finding/address projection."""
 
@@ -3206,6 +3230,13 @@ def _semantic_section_score(
             if collect_event_rows:
                 for event in events:
                     if isinstance(event, Mapping):
+                        editorial_attribution = _editorial_event_attribution(
+                            event,
+                            language=lang,
+                        )
+                        if editorial_attribution[0]:
+                            for cause in editorial_attribution[0]:
+                                sv_attribution_cause_counts[cause] += 1
                         event_rows.append(
                             _bench_semantic_event_row(
                                 work_id=sid,
@@ -3216,6 +3247,7 @@ def _semantic_section_score(
                                 right_root_digest=event_identity_context.right_root_digest,
                                 event=event,
                                 comparison_disposition="editorial",
+                                attribution=editorial_attribution,
                             )
                         )
             continue

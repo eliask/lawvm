@@ -171,6 +171,24 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert unknown_evidence["sv_payload_binding_status"] == "unresolved"
 
 
+def test_sv_editorial_event_attribution_owns_tombstone_observation() -> None:
+    event = {
+        "kind": "editorial_repeal_notice",
+        "semantic_path": ["section:4", "subsection:2"],
+    }
+
+    assert bench._editorial_event_attribution(event, language="sv") == (
+        ("SV_TOMBSTONE_PRESENTATION",),
+        0,
+        0,
+    )
+    assert bench._editorial_event_attribution(event, language="fi") == (
+        (),
+        0,
+        0,
+    )
+
+
 def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
     instrument = SourceInstrumentRef(instrument_id="2011/250", effective="2011-04-01")
     effect = EffectRef(
@@ -3072,6 +3090,7 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     ]
     assert len(rows) == 1
     assert rows[0].kind == "editorial_repeal_notice"
+    assert rows[0].attribution_causes == ("SV_TOMBSTONE_PRESENTATION",)
     assert not any(
         row.section_key == "chapter:7/section:48"
         and row.semantic_path[-1] == "subsection:1"
