@@ -1386,10 +1386,13 @@ def _supplement_named_table_row_mixed_clause_ops(
         and sectionless_body_payload.query.unit_kind == "section"
         and len(supplemented) == 1
         and supplemented[0].op_type in {OpType.REPLACE, OpType.INSERT}
-        and supplemented[0].target_cols.target_unit_kind == "section"
-        and supplemented[0].target_cols.target_paragraph is None
-        and supplemented[0].target_cols.target_item is None
-        and not supplemented[0].target_cols.target_special
+        and (
+            (supplemented_target := _supplement_target_view(supplemented[0])).target_unit_kind
+            == "section"
+        )
+        and supplemented_target.target_paragraph is None
+        and supplemented_target.target_item is None
+        and not supplemented_target.target_special
     )
     if sectionless_shape_is_admissible:
         broad = supplemented[0]
@@ -1400,7 +1403,7 @@ def _supplement_named_table_row_mixed_clause_ops(
                 != sectionless_body_payload.query.label
             ):
                 continue
-            if broad.target_cols.target_section != clause.replace_section:
+            if _supplement_target_view(broad).target_section != clause.replace_section:
                 continue
             replacement = _with_mixed_rows(
                 broad,
@@ -1429,14 +1432,15 @@ def _supplement_named_table_row_mixed_clause_ops(
     for idx, clause in enumerate(clauses):
         tagged_repeal = False
         for pos, op in enumerate(supplemented):
+            target = _supplement_target_view(op)
             if (
                 op.op_type == OpType.REPEAL
-                and op.target_cols.target_section
+                and target.target_section
                 == clause.repeal_section
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_paragraph is None
-                and op.target_cols.target_item is None
-                and not op.target_cols.target_special
+                and target.target_unit_kind == "section"
+                and target.target_paragraph is None
+                and target.target_item is None
+                and not target.target_special
                 and _in_action_span(
                     op,
                     start=clause.source_start,
@@ -1454,14 +1458,15 @@ def _supplement_named_table_row_mixed_clause_ops(
 
         tagged_replace = False
         for pos, op in enumerate(supplemented):
+            target = _supplement_target_view(op)
             if (
                 op.op_type == OpType.REPLACE
-                and op.target_cols.target_section
+                and target.target_section
                 == clause.replace_section
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_paragraph is None
-                and op.target_cols.target_item is None
-                and not op.target_cols.target_special
+                and target.target_unit_kind == "section"
+                and target.target_paragraph is None
+                and target.target_item is None
+                and not target.target_special
                 and _in_action_span(
                     op,
                     start=clause.replace_source_start,
@@ -1557,13 +1562,14 @@ def _tag_named_table_row_single_clause_ops(
         action = StructuralAction(clause.action)
         tagged = False
         for pos, op in enumerate(supplemented):
+            target = _supplement_target_view(op)
             if (
                 op.op_type.lower() == action.value
-                and op.target_cols.target_section == clause.section
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_paragraph is None
-                and op.target_cols.target_item is None
-                and not op.target_cols.target_special
+                and target.target_section == clause.section
+                and target.target_unit_kind == "section"
+                and target.target_paragraph is None
+                and target.target_item is None
+                and not target.target_special
                 and _belongs_to_clause(
                     op,
                     clause.source_start,
@@ -2270,27 +2276,32 @@ def _supplement_item_and_moment_clause_ops(
             continue
         converted = False
         for pos, op in enumerate(supplemented):
+            target = _supplement_target_view(op)
             if (
                 op.op_type == OpType.INSERT
-                and op.target_cols.target_unit_kind == "section"
-                and (not op.target_cols.target_section or op.target_cols.target_section == clause.section)
-                and (clause.chapter is None or not op.target_cols.target_chapter or op.target_cols.target_chapter == clause.chapter)
-                and op.target_cols.target_paragraph == clause.moment
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_unit_kind == "section"
+                and (not target.target_section or target.target_section == clause.section)
+                and (
+                    clause.chapter is None
+                    or not target.target_chapter
+                    or target.target_chapter == clause.chapter
+                )
+                and target.target_paragraph == clause.moment
+                and not target.target_item
+                and not target.target_special
             ):
                 supplemented[pos] = dc_replace(
                     op,
                     **replace_target(
                         op,
                         target_section=clause.section,
-                        target_chapter=clause.chapter or op.target_cols.target_chapter,
+                        target_chapter=clause.chapter or target.target_chapter,
                         target_item=clause.item_label,
                     ),
                     lo=(
                         _lo_with_path_update(
                             op.lo,
-                            chapter=clause.chapter or op.target_cols.target_chapter,
+                            chapter=clause.chapter or target.target_chapter,
                             section=clause.section,
                             subsection=str(clause.moment),
                             item=clause.item_label,
@@ -2397,13 +2408,17 @@ def _supplement_sparse_osalta_row_omission_repeals(
     supplemented = list(ops)
     findings: list[Finding] = []
     for idx, clause in enumerate(clauses):
-        duplicate = any(
-            op.op_type == OpType.REPEAL
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section == clause.section
-            and tuple(op.named_row_targets) == (clause.row_target,)
-            for op in supplemented
-        )
+        duplicate = False
+        for op in supplemented:
+            target = _supplement_target_view(op)
+            if (
+                op.op_type == OpType.REPEAL
+                and target.target_unit_kind == "section"
+                and target.target_section == clause.section
+                and tuple(op.named_row_targets) == (clause.row_target,)
+            ):
+                duplicate = True
+                break
         if duplicate:
             continue
         supplemented_op = AmendmentOp(
