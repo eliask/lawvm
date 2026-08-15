@@ -1985,6 +1985,8 @@ def test_wording_attribution_suffix_normalized() -> None:
         ("40 §: n mukainen lupa", "40 §:n mukainen lupa"),
         ("lämpötila on 20 o C", "lämpötila on 20°C"),
         ("lämpötila on 20˚C", "lämpötila on 20°C"),
+        ("vinkeln är minst 60° framåt", "vinkeln är minst 60ø framåt"),
+        ("avvikelsen är ±3º", "avvikelsen är ±3°"),
         ("EU - asianajaja", "EU-asianajaja"),
         ("''vakuutuskassa''", '"vakuutuskassa"'),
     ],
@@ -1994,6 +1996,14 @@ def test_wording_presentation_artifact_variants_normalized(left: str, right: str
     from lawvm.semantic.diff import _normalize_wording_for_diff
 
     assert _normalize_wording_for_diff(left) == _normalize_wording_for_diff(right)
+
+
+def test_wording_degree_glyph_guard_does_not_rewrite_ordinary_o_stem() -> None:
+    """The degree fold is bounded to a digit/token boundary."""
+    from lawvm.semantic.diff import _normalize_wording_for_diff
+
+    assert _normalize_wording_for_diff("øverste organ") == "øverste organ"
+    assert _normalize_wording_for_diff("20øret") == "20øret"
 
 
 # ---------------------------------------------------------------------------

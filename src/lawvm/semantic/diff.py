@@ -28,6 +28,13 @@ _CHEMICAL_LIST_QUALIFIER_TAIL_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _DEGREE_C_SPACING_RE = re.compile(r"(?<=\d)\s*[oº˚°]\s*C\b")
+# Historical Finlex exports occasionally serialize the degree sign as the
+# Scandinavian ``ø`` glyph (for example ``60ø framåt``) alongside the usual
+# ``º``/``˚`` variants.  Keep this comparison-only and bounded to a glyph
+# immediately following a digit and ending at a token boundary; an ordinary
+# ``ø`` in a word must never be rewritten.  This helper owns presentation
+# equality only and is not used by parsing, payload normalization, or replay.
+_DEGREE_GLYPH_RE = re.compile(r"(?<=\d)[º˚°ø](?=\s|[.,;:!?()\[\]{}]|$)")
 _DOUBLE_QUOTE_VARIANTS_RE = re.compile(r'[\u201c\u201d\u201e\u201f\u2033\u2036]')
 _SINGLE_QUOTE_VARIANTS_RE = re.compile(r"[\u2018\u2019\u201a\u201b\u2032\u2035]")
 _SPACE_BEFORE_PUNCTUATION_RE = re.compile(r"\s+([.,;:)])")
@@ -120,6 +127,7 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
     # substance lists (salts, preparations notes). FI oracle presentation.
     text = _CHEMICAL_LIST_QUALIFIER_TAIL_RE.sub("", text)
     text = _DEGREE_C_SPACING_RE.sub("°C", text)
+    text = _DEGREE_GLYPH_RE.sub("°", text)
     text = _DOUBLE_QUOTE_VARIANTS_RE.sub('"', text)  # curly/fancy → ASCII "
     text = _SINGLE_QUOTE_VARIANTS_RE.sub("'", text)  # curly single → ASCII '
     text = text.replace("''", '"')
