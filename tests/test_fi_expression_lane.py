@@ -4887,6 +4887,14 @@ def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
             == "UNSUPPORTED_PAYLOAD_DESTRUCTIVE_SHAPE_LOSS_RISK"
             for finding in result.findings
         )
+        # Lettered FI/SV item runs are not the embedded-numeric recognizer's
+        # family.  They must decline to that recognizer rather than manufacture
+        # a paired-structure blocker for 1996/965.
+        assert not any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+            and finding.source_statute == "1996/965"
+            for finding in result.findings
+        )
     finally:
         store.close()
 

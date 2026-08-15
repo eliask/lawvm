@@ -5353,6 +5353,28 @@ class AmendmentSourceModel:
         ):
             return result("not_applicable")
 
+        # This recognizer owns only the embedded *numeric* item family.  A
+        # normal lettered item run (``a)``, ``b)``, …) is already a typed
+        # operation/payload shape; declining here lets the exact structural
+        # projection or subsection-boundary recognizer own it.  Returning an
+        # unresolved result for that family manufactured a replay blocker even
+        # though FI and SV exposed the same labelled item slots.
+        operation_labels = tuple(str(paragraph.label or "") for paragraph in operation_paragraphs)
+        payload_labels = tuple(str(paragraph.label or "") for paragraph in payload_paragraphs)
+        embedded_label_witnesses = tuple(
+            str(label)
+            for paragraph in operation_paragraphs
+            for label in paragraph.attrs.get(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, ())
+        )
+        if (
+            not embedded_label_witnesses
+            and operation_labels
+            and payload_labels
+            and all(not label.isdigit() for label in operation_labels)
+            and all(not label.isdigit() for label in payload_labels)
+        ):
+            return result("not_applicable")
+
         def paragraph_parts(paragraph: IRNode) -> tuple[str, IRNode, IRNode] | None:
             label = str(paragraph.label or "")
             nums = tuple(child for child in paragraph.children if child.kind is IRNodeKind.NUM)
@@ -5373,11 +5395,7 @@ class AmendmentSourceModel:
             return result("unresolved", residual="paired numeric projection requires typed NUM/CONTENT paragraphs")
         operation_parts_all = tuple(part for part in operation_parts_all if part is not None)
         payload_parts = tuple(part for part in payload_parts if part is not None)
-        embedded_labels = tuple(
-            str(label)
-            for paragraph in operation_paragraphs
-            for label in paragraph.attrs.get(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, ())
-        )
+        embedded_labels = embedded_label_witnesses
         if any(not label.isdigit() for label in embedded_labels):
             return result("unresolved", residual="FI embedded-item witness has a non-numeric label")
         if len(set(embedded_labels)) != len(embedded_labels):
