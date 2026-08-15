@@ -46,6 +46,7 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.target_selector import AddressSegment
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
@@ -69,6 +70,7 @@ from lawvm.finland.apply_structure_ops import (
     _normalize_subsection_target_hint_ir,
     _apply_whole_section_op,
     _insert_or_replace_same_labeled_child,
+    _structure_apply_view_for_op,
 )
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
@@ -305,6 +307,52 @@ def test_item_apply_view_reads_amendment_selector_without_legacy_projection(monk
     assert view.target_paragraph == 2
     assert view.target_item == "b"
     assert view.target_special == "otsikko_edella"
+
+
+def test_structure_apply_view_reads_amendment_selector_without_legacy_projection(monkeypatch) -> None:
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="22a",
+        target_chapter="4",
+        target_part="II",
+        target_paragraph=2,
+        target_item="b",
+        target_special="otsikko_edella",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("structure apply view must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    view = _structure_apply_view_for_op(op)
+
+    assert view.target_unit_kind == "section"
+    assert view.target_section == "22a"
+    assert view.target_chapter == "4"
+    assert view.target_part == "II"
+    assert view.target_paragraph == 2
+    assert view.target_item == "b"
+    assert view.target_special == "otsikko_edella"
+
+
+def test_normalize_subsection_target_hint_reads_amendment_selector_without_legacy_projection(monkeypatch) -> None:
+    op = _op(op_type=OpType.REPLACE, target_section="1", target_paragraph=2)
+    master_subsecs = [_sub("1", _para("1", "only item"))]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("subsection target hint must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    normalized = _normalize_subsection_target_hint_ir(op, master_subsecs, None, "1 §")
+
+    assert isinstance(normalized, AmendmentOp)
+    assert normalized.target_selector.relative_path == (
+        AddressSegment("section", "1"),
+        AddressSegment("subsection", "1"),
+        AddressSegment("item", "2"),
+    )
 
 
 @pytest.mark.parametrize(

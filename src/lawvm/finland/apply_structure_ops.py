@@ -24,6 +24,7 @@ from lawvm.core.tree_ops import Path, default_label_sort_key, normalized_label_k
 from lawvm.core.ir_helpers import _kind_str, structural_subtree_hash
 from lawvm.core.resolver_binding import RUNG_SCOPED_FIND, ResolverBinding, binding_id_for
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.core.target_selector import AddressSegment
 
 from lawvm.finland.op_provenance import OpProvenance, RecognizerId, has_recognizer
 from lawvm.finland.ops import (
@@ -69,7 +70,6 @@ from lawvm.finland.source_pathology import (
     build_temporary_section_rebase_pathology,
     build_unique_payload_insert_under_live_duplicates_pathology,
 )
-from lawvm.finland.target_selector_facades import replace_target
 from lawvm.finland.apply_ir_ops import (
     _build_repeal_placeholder_ir,
     _build_repeal_placeholder_from_label_ir,
@@ -1426,14 +1426,36 @@ def _structure_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _StructureAppl
         op_type = op.op_type
         target_address = op.lo.target if op.lo is not None else None
         source_effective = op.lo.source.effective if op.lo is not None and op.lo.source is not None else ""
-        target_section = op.target_cols.target_section or ""
-        target_paragraph = op.target_cols.target_paragraph
-        target_item = op.target_cols.target_item
-        target_special = op.target_cols.target_special
-        target_chapter = op.target_cols.target_chapter
-        target_part = op.target_cols.target_part
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        target_section = focus.label or ""
+        target_paragraph = next(
+            (
+                int(segment.label)
+                for segment in selector.relative_path
+                if segment.kind == "subsection"
+            ),
+            None,
+        )
+        target_item = next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        )
+        target_special = selector.special_raw
+        target_chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
+        target_part = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        )
     return _StructureApplyView(
-        target_unit_kind=op.target_unit_kind if isinstance(op, ResolvedOp) else op.target_cols.target_unit_kind,
+        target_unit_kind=(
+            op.target_unit_kind
+            if isinstance(op, ResolvedOp)
+            else cast(TargetUnitKind, op.target_selector.relative_path[0].kind)
+        ),
         target_section=target_section,
         op_type=op_type,
         provenance=op.provenance,
@@ -4340,8 +4362,22 @@ def _normalize_subsection_target_hint_ir(
     ctx_label: str,
 ) -> AmendmentOp | ResolvedOp:
     """Normalize subsection target hint using IRNode data."""
-    target_paragraph = op.effective_target_paragraph if isinstance(op, ResolvedOp) else op.target_cols.target_paragraph
-    target_item = op.effective_target_item_label if isinstance(op, ResolvedOp) else op.target_cols.target_item
+    if isinstance(op, ResolvedOp):
+        target_paragraph = op.effective_target_paragraph
+        target_item = op.effective_target_item_label
+    else:
+        target_paragraph = next(
+            (
+                int(segment.label)
+                for segment in op.target_selector.relative_path
+                if segment.kind == "subsection"
+            ),
+            None,
+        )
+        target_item = next(
+            (segment.label for segment in op.target_selector.relative_path if segment.kind == "item"),
+            None,
+        )
     if not target_paragraph or not master_subsecs:
         return op
     if target_paragraph > len(master_subsecs) and len(master_subsecs) == 1 and not target_item:
@@ -4367,10 +4403,30 @@ def _normalize_subsection_target_hint_ir(
                     target_special=None,
                 )
             new_lo = _lo_with_path_update(op.lo, subsection="1", item=str(target_paragraph)) if op.lo else None
-            updated_legacy = dc_replace(
+            focus = op.target_selector.relative_path[0]
+            target_subitem = next(
+                (
+                    segment.label
+                    for segment in op.target_selector.relative_path
+                    if segment.kind == "subitem"
+                ),
+                None,
+            )
+            relative_path = [
+                focus,
+                AddressSegment("subsection", "1"),
+                AddressSegment("item", str(target_paragraph)),
+            ]
+            if target_subitem is not None:
+                relative_path.append(AddressSegment("subitem", target_subitem))
+            updated_selector = dc_replace(
+                op.target_selector,
+                relative_path=tuple(relative_path),
+            )
+            updated_op = dc_replace(
                 op,
-                **replace_target(op, target_paragraph=1, target_item=str(target_paragraph)),
+                target_selector=updated_selector,
                 lo=new_lo,
             )
-            return updated_legacy
+            return updated_op
     return op
