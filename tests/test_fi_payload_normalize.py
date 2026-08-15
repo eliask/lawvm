@@ -9622,10 +9622,12 @@ def test_payload_completeness_paired_expression_witness_admits_exact_sparse_slot
         for observation in _observations(got)
         if observation.kind == "ELAB.PAIRED_EXPRESSION_SPARSE_RECOVERY"
     )
-    assert recovery.detail["payload_slot_labels"] == ["1", "3"]
-    assert recovery.detail["recovery_kinds"]
-    assert isinstance(recovery.detail["payload_slot_labels"], list)
-    assert isinstance(recovery.detail["recovery_kinds"], list)
+    assert recovery.detail is not None
+    detail = recovery.detail
+    assert detail["payload_slot_labels"] == ["1", "3"]
+    assert detail["recovery_kinds"]
+    assert isinstance(detail["payload_slot_labels"], list)
+    assert isinstance(detail["recovery_kinds"], list)
 
 def test_drop_redundant_case3_keeps_insert_when_lettered_item_not_in_live() -> None:
     """INSERT '3a' alongside REPLACE '3' must be kept when '3a' is new (not in live).
