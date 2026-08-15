@@ -3119,6 +3119,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/uk_divergence_account.py",
         "src/lawvm/tools/uk_causal_baseline.py",
         "src/lawvm/tools/uk_coordinate_manifest.py",
+        "src/lawvm/tools/uk_operation_account_residual_portfolio.py",
     ),
     ("uk", "tools_cli_debug"): (
         "src/lawvm/tools/uk_acquire.py",

@@ -96,6 +96,15 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "(test_uk_pdf_marginal_notes.py); production wiring is INTENTIONALLY "
         "deferred to the bulk tier-1 PDF acquisition lane (the #177 follow-up)."
     ),
+    "lawvm.tools.uk_operation_account_residual_portfolio": (
+        "UK-R1 read-only residual-owner portfolio over the canonical operation "
+        "account; exercised by the UK account tests and intentionally not "
+        "production-imported because it must remain an audit projection. "
+        "Banked artifact: the post-environment implementation plan; stop if a "
+        "consumer would resolve effects, lower operations, or grant replay "
+        "authority. Delete or replace it when the canonical UK account exposes "
+        "the same owner partition directly."
+    ),
     # #186 load-bearing follow-up: sweden/norway/finland ``totalization_table`` are
     # no longer here — the grafters now statically import them and dispatch on
     # ``table.lookup(...)`` at their off-domain sites, so the tables (and the

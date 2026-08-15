@@ -23,6 +23,11 @@ from lawvm.uk_legislation.uk_operation_account import (
     build_uk_operation_account_evidence,
     qualify_uk_e1_two_witnesses,
 )
+from lawvm.tools.uk_operation_account_residual_portfolio import (
+    UKOperationAccountResidualPortfolio,
+    UKResidualPortfolioOwner,
+    build_uk_operation_account_residual_portfolio,
+)
 from lawvm.uk_legislation.replay_target_lookup import (
     uk_body_crossheading_p1group_path_matches_target,
 )
@@ -827,3 +832,51 @@ def test_terminal_account_carrier_rejects_untyped_lanes() -> None:
         replace(account, terminals=[])
     with pytest.raises(TypeError, match="violations must be a tuple"):
         replace(account, violations=[])
+
+
+def test_uk_residual_portfolio_retains_each_residual_once_and_classifies_primary_owner() -> None:
+    account = _synthetic_e1_account()
+    residual_row = replace(
+        account.rows[0],
+        row_status=UKOperationAccountRowStatus.RESIDUAL,
+        reason_codes=(
+            "uk_operation_account_binding:uk_effect_operation_binding_effect_missing",
+            "uk_operation_account_occurrence_anchor_source_mismatch",
+        ),
+    )
+    residual_account = replace(
+        account,
+        rows=(residual_row, account.rows[1]),
+        violations=("row:0:uk_operation_account_binding:effect_missing",),
+    )
+
+    portfolio = build_uk_operation_account_residual_portfolio(residual_account)
+
+    assert type(portfolio) is UKOperationAccountResidualPortfolio
+    assert portfolio.complete is False
+    assert len(portfolio.residual_rows) == 1
+    assert portfolio.residual_rows[0].input_index == residual_row.input_index
+    assert portfolio.residual_rows[0].primary_owner is UKResidualPortfolioOwner.MULTI
+    assert portfolio.residual_rows[0].reason_codes == residual_row.reason_codes
+    assert portfolio.replay_authorized is False
+    assert portfolio.authorizes_mutation is False
+    assert portfolio.portfolio_root == portfolio._recompute_root()
+    assert portfolio.to_canonical_dict()["residual_rows"]
+
+
+def test_uk_residual_portfolio_rejects_row_root_tamper_and_preserves_unknown_owner() -> None:
+    account = _synthetic_e1_account()
+    residual_row = replace(
+        account.rows[0],
+        row_status=UKOperationAccountRowStatus.RESIDUAL,
+        reason_codes=("UK_UNKNOWN_RESIDUAL",),
+    )
+    residual_account = replace(account, rows=(residual_row, account.rows[1]))
+    portfolio = build_uk_operation_account_residual_portfolio(residual_account)
+
+    assert portfolio.residual_rows[0].primary_owner is UKResidualPortfolioOwner.UNCLASSIFIED
+    assert portfolio.unclassified_rows == portfolio.residual_rows
+    with pytest.raises(ValueError, match="row_root"):
+        replace(portfolio.residual_rows[0], row_root="sha256:" + "a" * 64)
+    with pytest.raises(ValueError, match="portfolio_root"):
+        replace(portfolio, portfolio_root="sha256:" + "b" * 64)

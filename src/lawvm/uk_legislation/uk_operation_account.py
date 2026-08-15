@@ -228,6 +228,16 @@ class UKOperationAccountRow:
 
     replay_authorized: ClassVar[bool] = False
 
+    def to_projection(self) -> JsonValue:
+        """Return the complete typed row projection for downstream audits.
+
+        The operation-account row remains the canonical source of this
+        evidence.  Read-only portfolios may carry this projection, but they
+        must not reconstruct a row from its producer id or a residual code.
+        """
+
+        return _operation_account_row_projection(self)
+
     def __post_init__(self) -> None:
         if type(self.input_index) is not int or self.input_index < 0:
             raise ValueError("input_index must be a non-negative int")
