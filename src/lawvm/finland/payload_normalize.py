@@ -1238,10 +1238,12 @@ def _item_slot_share_is_authorized(
     the item-prefix matcher sees their own slots.
     """
 
-    target_item = str(op.target_cols.target_item or "").strip()
+    target = _payload_target_view(op)
+    owner_target = _payload_target_view(owner)
+    target_item = str(target.target_item or "").strip()
     if not target_item:
         return True
-    if not owner.target_cols.target_item:
+    if not owner_target.target_item:
         return allow_plain_owner
     return _slot_ir_has_omission(shared) or _slot_ir_has_item(shared, target_item)
 
@@ -1340,12 +1342,20 @@ def _assign_duplicate_target_slot_ops(
         insert_ops = [
             op
             for op in slot_inputs.payload_subsec_ops
-            if op.target_cols.target_paragraph == target and op.op_type == OpType.INSERT and not op.target_cols.target_item
+            if (
+                _payload_target_view(op).target_paragraph == target
+                and op.op_type == OpType.INSERT
+                and not _payload_target_view(op).target_item
+            )
         ]
         replace_ops = [
             op
             for op in slot_inputs.payload_subsec_ops
-            if op.target_cols.target_paragraph == target and op.op_type == OpType.REPLACE and not op.target_cols.target_item
+            if (
+                _payload_target_view(op).target_paragraph == target
+                and op.op_type == OpType.REPLACE
+                and not _payload_target_view(op).target_item
+            )
         ]
         if len(insert_ops) != 1 or len(replace_ops) != 1:
             continue
@@ -1384,23 +1394,26 @@ def _assign_insert_before_moved_same_target_slot_ops(
     owns the following slot.
     """
     occupied_targets = {
-        int(op.target_cols.target_paragraph)
+        int(target.target_paragraph)
         for op in slot_inputs.payload_subsec_ops
-        if op.target_cols.target_paragraph is not None
+        for target in (_payload_target_view(op),)
+        if target.target_paragraph is not None
     }
     renumber_destinations = {
-        int(op.target_cols.target_paragraph): int(destination)
+        int(target.target_paragraph): int(destination)
         for op in slot_inputs.renumber_subsec_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph is not None
+            target.target_paragraph is not None
             and _renumber_consumes_source_payload(op)
             and (destination := _destination_subsection_label_for_renumber(op)).isdigit()
         )
     }
     intro_reserved_targets = {
-        int(op.target_cols.target_paragraph)
+        int(target.target_paragraph)
         for op in slot_inputs.intro_subsec_ops
-        if op.target_cols.target_paragraph is not None and op.target_cols.target_special == "johd"
+        for target in (_payload_target_view(op),)
+        if target.target_paragraph is not None and target.target_special == "johd"
     }
     for target in slot_inputs.duplicate_targets:
         if renumber_destinations.get(target) != target + 1:
@@ -1408,12 +1421,20 @@ def _assign_insert_before_moved_same_target_slot_ops(
         insert_ops = [
             op
             for op in slot_inputs.payload_subsec_ops
-            if op.target_cols.target_paragraph == target and op.op_type == OpType.INSERT and not op.target_cols.target_item
+            if (
+                _payload_target_view(op).target_paragraph == target
+                and op.op_type == OpType.INSERT
+                and not _payload_target_view(op).target_item
+            )
         ]
         replace_ops = [
             op
             for op in slot_inputs.payload_subsec_ops
-            if op.target_cols.target_paragraph == target and op.op_type == OpType.REPLACE and not op.target_cols.target_item
+            if (
+                _payload_target_view(op).target_paragraph == target
+                and op.op_type == OpType.REPLACE
+                and not _payload_target_view(op).target_item
+            )
         ]
         if len(insert_ops) != 1 or len(replace_ops) != 1:
             continue
@@ -1460,13 +1481,14 @@ def _assign_insert_before_moved_same_target_slot_ops(
         )
 
     renumber_source_targets = {
-        int(op.target_cols.target_paragraph)
+        int(target.target_paragraph)
         for op in slot_inputs.renumber_subsec_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph is not None
+            target.target_paragraph is not None
             and _renumber_consumes_source_payload(op)
             and _destination_subsection_label_for_renumber(op).isdigit()
-            and int(_destination_subsection_label_for_renumber(op)) == int(op.target_cols.target_paragraph) + 1
+            and int(_destination_subsection_label_for_renumber(op)) == int(target.target_paragraph) + 1
         )
     }
     for target in sorted(renumber_source_targets):
@@ -1474,17 +1496,18 @@ def _assign_insert_before_moved_same_target_slot_ops(
             op
             for op in slot_inputs.payload_subsec_ops
             if (
-                op.target_cols.target_paragraph == target
+                _payload_target_view(op).target_paragraph == target
                 and op.op_type == OpType.INSERT
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and not _payload_target_view(op).target_item
+                and not _payload_target_view(op).target_special
                 and op not in state.subsec_map
             )
         ]
         renumber_ops = [
             op
             for op in slot_inputs.renumber_subsec_ops
-            if op.target_cols.target_paragraph == target and op not in state.subsec_map
+            if _payload_target_view(op).target_paragraph == target
+            and op not in state.subsec_map
         ]
         if len(insert_ops) != 1 or len(renumber_ops) != 1:
             continue

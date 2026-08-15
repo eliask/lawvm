@@ -49,6 +49,7 @@ from lawvm.finland.payload_normalize import (
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.table_target_merge import merge_numbered_table_targets_into_live_section
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 
 
 def _observations(
@@ -9866,7 +9867,9 @@ def test_assign_subsection_slots_keeps_intro_replacement_from_stealing_insert_bo
     assert assignment.unassigned_payload_slots == ()
 
 
-def test_assign_subsection_slots_binds_same_target_insert_before_moved_replace() -> None:
+def test_assign_subsection_slots_binds_same_target_insert_before_moved_replace(
+    monkeypatch,
+) -> None:
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,
         label="45",
@@ -9917,6 +9920,11 @@ def test_assign_subsection_slots_binds_same_target_insert_before_moved_replace()
         [replace_item, renumber3, insert3, replace3],
     )
     assert slot_inputs is not None
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("slot assignment must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     assignment = _assign_subsection_slots(slot_inputs)
     replace_item_slot = assignment.for_op(replace_item)
