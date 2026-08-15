@@ -3778,18 +3778,22 @@ def _normalize_heading_tagged_subsection_payload(
         return HeadingTaggedSubsectionPayloadResult(muutos_ir=muutos_ir)
     if not any(child.kind is IRNodeKind.OMISSION for child in muutos_ir.children):
         return HeadingTaggedSubsectionPayloadResult(muutos_ir=muutos_ir)
-    if any(op.target_cols.target_special in {"otsikko", "otsikko_edella"} for op in group_ops):
+    if any(
+        _payload_target_view(op).target_special in {"otsikko", "otsikko_edella"}
+        for op in group_ops
+    ):
         return HeadingTaggedSubsectionPayloadResult(muutos_ir=muutos_ir)
 
     subsection_ops = [
         op
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_unit_kind == "section"
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
         )
     ]
     if len(subsection_ops) != 1:
@@ -3807,7 +3811,7 @@ def _normalize_heading_tagged_subsection_payload(
     if len(heading_children) != 1:
         return HeadingTaggedSubsectionPayloadResult(muutos_ir=muutos_ir)
 
-    target_paragraph = subsection_ops[0].target_cols.target_paragraph
+    target_paragraph = _payload_target_view(subsection_ops[0]).target_paragraph
     heading = heading_children[0]
     heading_text = " ".join(irnode_to_text(heading).split())
     subsection = _with_payload_normalization_rule(
@@ -3885,17 +3889,21 @@ def _normalize_leading_subsection_heading_payload(
     """
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
         return LeadingSubsectionHeadingPayloadResult(muutos_ir=muutos_ir)
-    if any(op.target_cols.target_special in {"otsikko", "otsikko_edella"} for op in group_ops):
+    if any(
+        _payload_target_view(op).target_special in {"otsikko", "otsikko_edella"}
+        for op in group_ops
+    ):
         return LeadingSubsectionHeadingPayloadResult(muutos_ir=muutos_ir)
     whole_section_ops = [
         op
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
             op.op_type in {OpType.INSERT, OpType.REPLACE}
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_unit_kind == "section"
+            and target.target_paragraph is None
+            and not target.target_item
+            and not target.target_special
         )
     ]
     if len(whole_section_ops) != 1 or len(group_ops) != 1:
@@ -3972,18 +3980,20 @@ def _collapse_intro_list_subsections_inside_section_ir(
         return muutos_ir
     has_whole_section_replace = any(
         op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == target_unit_kind
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
+        and target.target_unit_kind == target_unit_kind
+        and target.target_paragraph is None
+        and not target.target_item
         for op in group_ops
+        for target in (_payload_target_view(op),)
     )
     has_first_subsection_replace = any(
         op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == target_unit_kind
-        and op.target_cols.target_paragraph == 1
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and target.target_unit_kind == target_unit_kind
+        and target.target_paragraph == 1
+        and not target.target_item
+        and not target.target_special
         for op in group_ops
+        for target in (_payload_target_view(op),)
     )
     if not has_whole_section_replace and not has_first_subsection_replace:
         return muutos_ir
@@ -4116,11 +4126,13 @@ def _single_item_tail_matches_explicit_target(
     if not paragraph_label:
         return False
     return any(
-        op.target_cols.target_paragraph == int(child_label)
-        and bool(op.target_cols.target_item)
-        and leaf_label_identity_key(str(op.target_cols.target_item), "item") == leaf_label_identity_key(paragraph_label, "item")
+        target.target_paragraph == int(child_label)
+        and bool(target.target_item)
+        and leaf_label_identity_key(str(target.target_item), "item")
+        == leaf_label_identity_key(paragraph_label, "item")
         and op.op_type in (OpType.REPLACE, OpType.INSERT)
         for op in group_ops
+        for target in (_payload_target_view(op),)
     )
 
 
@@ -4190,17 +4202,20 @@ def _fold_split_target_subsection_intro_list_tail(
     plain_replace_ops = [
         op
         for op in group_ops
+        for target_view in (_payload_target_view(op),)
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target_view.target_unit_kind == "section"
+            and target_view.target_paragraph is not None
+            and not target_view.target_item
+            and not target_view.target_special
         )
     ]
     if len(plain_replace_ops) != 1 or len(group_ops) != 1:
         return muutos_ir, False, empty_detail
-    target = int(plain_replace_ops[0].target_cols.target_paragraph or 0)
+    target = int(
+        _payload_target_view(plain_replace_ops[0]).target_paragraph or 0
+    )
 
     live_target = ctx.subsection_by_label.get(str(target))
     if live_target is None or not _has_numbered_paragraph_sequence(live_target):
@@ -4273,12 +4288,13 @@ def _fold_multi_target_subsection_list_wrapups(
     plain_replace_ops = [
         op
         for op in group_ops
+        for target_view in (_payload_target_view(op),)
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target_view.target_unit_kind == "section"
+            and target_view.target_paragraph is not None
+            and not target_view.target_item
+            and not target_view.target_special
         )
     ]
     if len(plain_replace_ops) < 2:
@@ -4288,17 +4304,22 @@ def _fold_multi_target_subsection_list_wrapups(
         or (
             op.op_type == OpType.REPLACE
             and (
-                op.target_cols.target_unit_kind != "section"
-                or op.target_cols.target_paragraph is None
-                or bool(op.target_cols.target_item)
-                or bool(op.target_cols.target_special)
+                _payload_target_view(op).target_unit_kind != "section"
+                or _payload_target_view(op).target_paragraph is None
+                or bool(_payload_target_view(op).target_item)
+                or bool(_payload_target_view(op).target_special)
             )
         )
         for op in group_ops
     ):
         return muutos_ir, None
 
-    targets = sorted({int(op.target_cols.target_paragraph or 0) for op in plain_replace_ops})
+    targets = sorted(
+        {
+            int(_payload_target_view(op).target_paragraph or 0)
+            for op in plain_replace_ops
+        }
+    )
     if len(targets) != len(plain_replace_ops):
         return muutos_ir, None
     if targets != list(range(targets[0], targets[-1] + 1)):
