@@ -4058,36 +4058,37 @@ def test_real_1997_671_projects_nested_swedish_section_32a_moments() -> None:
             child.kind is IRNodeKind.OMISSION
             for child in projection.payload_ir.children[-1].children
         )
-        result = replay_xml(
-            request=ReplayXmlRequest(
-                parent_id="1992/1256",
-                mode="legal_pit",
-                as_of="2018-06-27",
-                corpus=store,
-                quiet=True,
-                build_full_products=True,
-                expression_lane=lane,
+        for as_of in ("2018-06-27", "2026-02-01"):
+            result = replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="1992/1256",
+                    mode="legal_pit",
+                    as_of=as_of,
+                    corpus=store,
+                    quiet=True,
+                    build_full_products=True,
+                    expression_lane=lane,
+                )
             )
-        )
-        strict_32a = [
-            finding
-            for finding in result.findings
-            if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
-            and finding.source_statute == "1997/671"
-            and "section:32a" in str(finding.detail.get("target") or "")
-        ]
-        assert not strict_32a, [
-            (finding.detail.get("target"), finding.detail.get("reason_code"))
-            for finding in strict_32a
-        ]
-        assert any(
-            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
-            and finding.source_statute == "1997/671"
-            and finding.detail.get("projection_status") == "proved"
-            and finding.detail.get("operation_source_address")
-            == "chapter:5/section:32a"
-            for finding in result.findings
-        )
+            strict_32a = [
+                finding
+                for finding in result.findings
+                if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+                and finding.source_statute == "1997/671"
+                and "section:32a" in str(finding.detail.get("target") or "")
+            ]
+            assert not strict_32a, [
+                (finding.detail.get("target"), finding.detail.get("reason_code"))
+                for finding in strict_32a
+            ]
+            assert any(
+                finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+                and finding.source_statute == "1997/671"
+                and finding.detail.get("projection_status") == "proved"
+                and finding.detail.get("operation_source_address")
+                == "chapter:5/section:32a"
+                for finding in result.findings
+            )
     finally:
         store.close()
 
