@@ -14,6 +14,7 @@ from enum import StrEnum
 import hashlib
 from typing import TypeAlias
 
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.source import (
     ExtractionCorrectionAssertion,
     KeeperCorrectionEvent,
@@ -78,6 +79,18 @@ class SvUntouchedSourceComparison:
             raise TypeError("amendment_touched must be bool")
         if type(self.correction_kind) is not SvSourceCorrectionKind:
             raise TypeError("correction_kind must be SvSourceCorrectionKind")
+        if self.raw_witness_hash:
+            if not is_sha256_identifier(self.raw_witness_hash):
+                raise ValueError(
+                    "raw_witness_hash must be a bare or sha256:-prefixed "
+                    "lower-case SHA-256 identifier"
+                )
+            if not self.raw_witness_hash.startswith("sha256:"):
+                object.__setattr__(
+                    self,
+                    "raw_witness_hash",
+                    f"sha256:{self.raw_witness_hash}",
+                )
 
     @property
     def raw_hash(self) -> str:
@@ -121,10 +134,13 @@ class SvSourceCorrectionCensusRow:
             raise TypeError("disposition must be SvSourceUnitDisposition")
         if type(self.correction_kind) is not SvSourceCorrectionKind:
             raise TypeError("correction_kind must be SvSourceCorrectionKind")
-        if not self.raw_witness_hash.startswith("sha256:"):
-            raise ValueError("raw_witness_hash must be a sha256 witness")
-        if not self.corrected_text_hash.startswith("sha256:"):
-            raise ValueError("corrected_text_hash must be a sha256 witness")
+        for field_name in ("raw_witness_hash", "corrected_text_hash"):
+            value = getattr(self, field_name)
+            if not is_sha256_identifier(value) or not value.startswith("sha256:"):
+                raise ValueError(
+                    f"{field_name} must be a sha256:-prefixed lower-case "
+                    "SHA-256 witness"
+                )
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
@@ -206,7 +222,10 @@ def census_untouched_sv_units(
             kind = SvSourceCorrectionKind.UNRESOLVED
         elif comparison.amendment_touched:
             disposition = SvSourceUnitDisposition.TOUCHED_BY_AMENDMENT
-            kind = comparison.correction_kind
+            # A source-correction claim cannot explain a unit that the typed
+            # amendment account already owns.  Keep the difference visible,
+            # but do not project the unverified claim into the census kind.
+            kind = SvSourceCorrectionKind.UNRESOLVED
         else:
             disposition = SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE
             kind = comparison.correction_kind

@@ -1,5 +1,7 @@
 from typing import Any, cast
 
+import pytest
+
 from lawvm.finland.sv_source_corrections import (
     SvSourceCorrectionKind,
     SvSourceUnitDisposition,
@@ -44,8 +46,17 @@ def test_touched_difference_is_not_relabelled_as_source_correction() -> None:
     )
 
     assert rows[0].disposition is SvSourceUnitDisposition.TOUCHED_BY_AMENDMENT
+    assert rows[0].correction_kind is SvSourceCorrectionKind.UNRESOLVED
     assert rows[0].correction_event_id == ""
     assert events == ()
+
+
+def test_supplied_raw_witness_hash_must_be_canonical_sha256() -> None:
+    with pytest.raises(ValueError, match="raw_witness_hash"):
+        _comparison(raw_witness_hash="sha256:not-a-digest")
+
+    comparison = _comparison(raw_witness_hash="ab" * 32)
+    assert comparison.raw_hash == f"sha256:{'ab' * 32}"
 
 
 def test_unresolved_untouched_difference_remains_visible_without_event() -> None:
