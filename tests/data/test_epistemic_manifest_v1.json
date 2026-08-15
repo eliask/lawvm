@@ -31917,6 +31917,56 @@
       "proposition": "CNF hash identity is deterministic across map order while changing when normative content changes",
       "independence": "the hash properties follow the named helper contract, not an oracle or replay output",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_ref_legacy_regex_residue_census.py::test_construction_lane_pivots_two_digit_year_causally",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic two-digit-year citation checks the canonical construction lane's citing-statute pivot",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed construction lane resolves the cited act to the causally correct century and does not mint the future-dated id",
+      "independence": "the expected ids follow the source-language pivot contract, not the demoted regex recognizer or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_ref_legacy_regex_residue_census.py::test_legacy_regex_recognizer_mispivots_two_digit_year",
+      "phase": "citation_routing",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic audit witness pins the known acausal behavior of the non-authoritative legacy recognizer",
+      "source_or_reviewer": "regex-residue disposition reviewed by complexity-reduction/test-evidence",
+      "proposition": "the retained audit recognizer remains explicitly non-authoritative and exhibits the documented wrong-century pivot",
+      "independence": "this is a disposition pin for a shadow/audit recognizer, not a replay-authority or oracle-agreement claim",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_ref_legacy_regex_residue_census.py::test_production_emits_no_plain_text_fallback_on_residue_witness",
+      "phase": "citation_routing",
+      "categories": ["production_path_liveness"],
+      "basis": "synthetic statute drives the production reference extractor through the former regex-residue shape",
+      "source_or_reviewer": "production-path witness inspected by complexity-reduction/test-evidence",
+      "proposition": "production emits the canonical construction citation and no plain_text_fallback residue after the legacy lane deletion",
+      "independence": "the expected target and absence are derived from the typed production contract, not a rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_ref_legacy_regex_residue_census.py::test_symbol_is_de_deprecated",
+      "phase": "citation_routing",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic symbol inspection checks that the demoted audit recognizer is not reintroduced as a deprecated production fallback",
+      "source_or_reviewer": "regex-residue disposition reviewed by complexity-reduction/test-evidence",
+      "proposition": "the legacy recognizer remains measurement-only and carries no production-fallback deprecation lane",
+      "independence": "the assertion pins the ownership boundary directly, without replay output or oracle comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_ref_legacy_regex_residue_census.py::test_corpus_production_emits_zero_plain_text_fallback",
+      "phase": "citation_routing",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "archive-gated whole-corpus census checks that the deleted regex residue does not reappear",
+      "source_or_reviewer": "historical FI corpus disposition reviewed by complexity-reduction/test-evidence",
+      "proposition": "the production corpus scan emits zero plain_text_fallback mentions after the residue lane retirement",
+      "independence": "the census is a bounded liveness and historical-residue witness, not an oracle source of legal text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
