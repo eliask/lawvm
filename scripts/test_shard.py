@@ -926,6 +926,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_history_adapter.py",
         "test_fi_r4a_selection_owner_audit.py",
         "test_fi_r6b_archive_history_census.py",
+        # FI-C0 creation-witness census: real replay occurrence population plus
+        # synthetic exact ABSENT -> SUBSTANTIVE falsifiers.
+        "test_fi_creation_witness_census.py",
         # A3a banked ordinary-candidate population scaffold; evidence-only and
         # intentionally not wired to replay/apply authority.
         "test_fi_ordinary_candidate_population.py",
@@ -2880,6 +2883,10 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # replay via compile_fi_facade to collect the emitted finding, then a
         # pure deterministic grouping). Test is hermetic in tools_cli_debug.
         "src/lawvm/tools/fi_scope_confidence_gap_census.py",
+        # FI-C0 creation-witness census is a read-only projection over the
+        # existing occurrence sink; its focused tests drive a real replay and
+        # must remain in the Finland tools shard.
+        "src/lawvm/tools/fi_creation_witness_census.py",
         "src/lawvm/tools/fi_source_label_audit.py",
         "src/lawvm/tools/fi_timeline_robust_sweep.py",
         "src/lawvm/tools/finland_rulebook.py",

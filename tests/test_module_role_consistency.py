@@ -105,6 +105,14 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "authority. Delete or replace it when the canonical UK account exposes "
         "the same owner partition directly."
     ),
+    "lawvm.tools.fi_creation_witness_census": (
+        "FI-C0 read-only creation-witness census over the existing apply-occurrence "
+        "sink; exercised by real replay and synthetic occupancy tests, but "
+        "intentionally not production-imported until a real eligible INSERT and "
+        "apply-owner review clear FI-C1. It must never authorize replay or mint "
+        "identity; delete or replace it when the canonical observation owner "
+        "emits the same complete population."
+    ),
     # #186 load-bearing follow-up: sweden/norway/finland ``totalization_table`` are
     # no longer here — the grafters now statically import them and dispatch on
     # ``table.lookup(...)`` at their off-domain sites, so the tables (and the
