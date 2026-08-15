@@ -24,6 +24,7 @@ from lxml import etree
 
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 from lawvm.semantic.projection import semantic_structure_from_oracle
+from lawvm.finland.labels import roman_to_arabic
 
 
 # These are deliberately Finlex-neutral transport recognizers.  They are
@@ -42,6 +43,11 @@ _HEADING_PRINTED_RE = re.compile(
     r"(?:\.(?P<leaf>\d+))?\.\s*(?P<body>.*?)\s*$",
     re.DOTALL,
 )
+_LETTERED_OWNER_INTRO_RE = re.compile(
+    r"^\s*(?P<label>[a-zäöå])\)\s+(?P<body>.+?)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+_LETTER_LABEL_RE = re.compile(r"^[a-zäöå]$", re.IGNORECASE)
 
 
 def _wording_text(node: SemanticStructureNode) -> str:
@@ -447,6 +453,152 @@ def _normalize_subsection_children(
     return replace(simple_node, children=tuple(rewritten)), rules
 
 
+def _lettered_owner_marker(node: SemanticStructureNode) -> tuple[str, str] | None:
+    """Return a typed lettered-item owner and its intro body.
+
+    Finlex's Swedish publication occasionally emits ``b)``/``d)`` as an
+    intro marker on an ordinal-fallback item (or emits the body as a wording
+    facet on an explicitly lettered item), then leaves the Roman children as
+    direct item peers.  The marker and the typed label family are the source
+    witness for this comparison projection; no raw XML is scanned here.
+    """
+
+    if node.kind != "item":
+        return None
+    if _LETTER_LABEL_RE.fullmatch(node.label or ""):
+        body = _wording_text(node).strip()
+        if body:
+            return node.label.lower(), body
+        for facet in node.facets:
+            if facet.kind != "intro":
+                continue
+            body = facet.text.strip()
+            if body:
+                return node.label.lower(), body
+        return None
+    wording_match = _LETTERED_OWNER_INTRO_RE.fullmatch(_wording_text(node).strip())
+    if wording_match is not None:
+        return (
+            wording_match.group("label").lower(),
+            wording_match.group("body").strip(),
+        )
+    for facet in node.facets:
+        if facet.kind != "intro":
+            continue
+        match = _LETTERED_OWNER_INTRO_RE.fullmatch(facet.text)
+        if match is not None:
+            return match.group("label").lower(), match.group("body").strip()
+    return None
+
+
+def _lettered_owner_body(node: SemanticStructureNode, body: str) -> SemanticStructureNode:
+    """Move a lettered owner body into the typed intro facet."""
+
+    facets: list[SemanticStructureFacet] = []
+    intro_written = False
+    for facet in node.facets:
+        if facet.kind == "wording":
+            continue
+        if facet.kind == "intro":
+            facets.append(replace(facet, text=body))
+            intro_written = True
+        else:
+            facets.append(facet)
+    if not intro_written:
+        facets.insert(0, SemanticStructureFacet(kind="intro", text=body))
+    return replace(node, text="", facets=tuple(facets))
+
+
+def _normalize_lettered_subitem_peers(
+    node: SemanticStructureNode,
+) -> tuple[SemanticStructureNode, set[str]]:
+    """Nest a proven Roman tail under its printed lettered owner.
+
+    The rule is deliberately narrow: an owner must be a typed ``item`` with
+    either a single-letter label or an intro whose printed marker is a single
+    letter; its existing children (if any) must be a contiguous Roman run;
+    following direct items must continue that run and carry their own text.
+    This covers the bilingual 1992/1256 ``b)``/``d)`` shape without absorbing
+    an unrelated sibling or changing replay state.
+    """
+
+    if node.kind != "subsection":
+        return node, set()
+    children = list(node.children)
+    rewritten: list[SemanticStructureNode] = []
+    rules: set[str] = set()
+    index = 0
+    while index < len(children):
+        owner = children[index]
+        marker = _lettered_owner_marker(owner)
+        if marker is None:
+            rewritten.append(owner)
+            index += 1
+            continue
+        owner_label, owner_body = marker
+        existing = list(owner.children)
+        if existing and any(
+            child.kind != "subitem"
+            or roman_to_arabic(child.label) is None
+            for child in existing
+        ):
+            rewritten.append(owner)
+            index += 1
+            continue
+        existing_values = [roman_to_arabic(child.label) for child in existing]
+        if any(value is None for value in existing_values):
+            rewritten.append(owner)
+            index += 1
+            continue
+        existing_numbers = [value for value in existing_values if value is not None]
+        if existing_numbers and existing_numbers != list(
+            range(existing_numbers[0], existing_numbers[0] + len(existing_numbers))
+        ):
+            rewritten.append(owner)
+            index += 1
+            continue
+        expected = (existing_numbers[-1] + 1) if existing_numbers else 1
+        tail: list[SemanticStructureNode] = []
+        scan = index + 1
+        while scan < len(children):
+            candidate = children[scan]
+            candidate_value = roman_to_arabic(candidate.label)
+            if (
+                candidate.kind != "item"
+                or candidate_value != expected
+                or candidate.children
+                or not _wording_text(candidate).strip()
+            ):
+                break
+            tail.append(replace(candidate, kind="subitem"))
+            expected += 1
+            scan += 1
+        # A fresh owner needs two direct Roman peers to prove a list; an owner
+        # with an existing contiguous run needs at least one continuation.
+        if (not existing and len(tail) < 2) or (existing and not tail):
+            rewritten.append(owner)
+            index += 1
+            continue
+        normalized_owner = _lettered_owner_body(owner, owner_body)
+        normalized_owner = replace(
+            normalized_owner,
+            label=owner_label,
+            visible_label=owner_label,
+            label_basis=(
+                "transport_recovery"
+                if owner_label != owner.label
+                else normalized_owner.label_basis
+            ),
+            children=tuple(existing + tail),
+        )
+        rewritten.append(normalized_owner)
+        rules.add("ORACLE_STRUCTURAL_TRANSPORT_NORMALIZED:finlex_lettered_subitem_peer_v1")
+        index = scan
+    if rewritten == children and not rules:
+        return node, set()
+    return replace(node, children=tuple(rewritten)), rules
+
+
 def _normalize_transport_node(
     node: SemanticStructureNode,
     editorial_slot_resolver: Callable[[SemanticStructureNode], tuple[str, ...]] | None,
@@ -468,6 +620,8 @@ def _normalize_transport_node(
             current, editorial_slot_resolver
         )
         rules.update(subsection_rules)
+        current, lettered_rules = _normalize_lettered_subitem_peers(current)
+        rules.update(lettered_rules)
     return current, rules
 
 

@@ -5,6 +5,45 @@ from lxml import etree
 from lawvm.semantic.projection import semantic_structure_from_oracle
 
 
+def test_fi_structural_projector_nests_lettered_roman_peer_tail() -> None:
+    """A printed letter marker owns a contiguous flattened Roman tail."""
+
+    import lawvm.finland.oracle_comparison  # noqa: F401
+
+    node = etree.fromstring(
+        """
+        <section xmlns="urn:akn">
+          <num>12 §</num>
+          <subsection>
+            <num>2</num>
+            <paragraph><num>2.</num><content><p>2. Ett fordon.</p></content></paragraph>
+            <paragraph><num>2.</num><content><p>b) den uppfyller följande tre villkor:</p></content>
+              <subparagraph><num>i)</num><content><p>första villkoret,</p></content></subparagraph>
+              <subparagraph><num>ii)</num><content><p>andra villkoret,</p></content></subparagraph>
+            </paragraph>
+            <paragraph><num>iii)</num><content><p>tredje villkoret.</p></content></paragraph>
+          </subsection>
+        </section>
+        """
+    )
+
+    projected = semantic_structure_from_oracle(node, jurisdiction="sv")
+    assert projected is not None
+    subsection = projected.children[0]
+    owner = subsection.children[1]
+    assert owner.kind == "item"
+    assert owner.label == "b"
+    assert [child.kind for child in owner.children] == ["subitem", "subitem", "subitem"]
+    assert [child.label for child in owner.children] == ["i", "ii", "iii"]
+    assert owner.facets[0].kind == "intro"
+    assert owner.facets[0].text == "den uppfyller följande tre villkor:"
+    assert [child.label for child in subsection.children] == ["2", "b"]
+    assert (
+        "ORACLE_STRUCTURAL_TRANSPORT_NORMALIZED:finlex_lettered_subitem_peer_v1"
+        in projected.defects
+    )
+
+
 def _repeated_source_num_section() -> etree._Element:
     return etree.fromstring(
         """
