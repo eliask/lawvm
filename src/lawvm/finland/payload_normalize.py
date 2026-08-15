@@ -5704,10 +5704,11 @@ def _rebase_item_targets_to_sparse_slot_labels(
     rebased: List[AmendmentOp] = []
     for op in group_ops:
         mapped = assignment.for_op(op)
+        target = _payload_target_view(op)
         if (
             mapped is not None
-            and op.target_cols.target_item
-            and op.target_cols.target_paragraph is not None
+            and target.target_item
+            and target.target_paragraph is not None
         ):
             binding = next(
                 (
@@ -5715,9 +5716,9 @@ def _rebase_item_targets_to_sparse_slot_labels(
                     for candidate in assignment.sparse_slot_bindings
                     if (
                         candidate.op_type == str(op.op_type or "")
-                        and candidate.target_paragraph == op.target_cols.target_paragraph
-                        and (candidate.target_item or "") == str(op.target_cols.target_item or "")
-                        and (candidate.target_special or "") == str(op.target_cols.target_special or "")
+                        and candidate.target_paragraph == target.target_paragraph
+                        and (candidate.target_item or "") == str(target.target_item or "")
+                        and (candidate.target_special or "") == str(target.target_special or "")
                     )
                 ),
                 None,
@@ -5743,7 +5744,7 @@ def _rebase_item_targets_to_sparse_slot_labels(
             if not has_recognizer(op.provenance, RecognizerId.NORMALIZE_ITEM_LIKE_TARGET):
                 rebased.append(op)
                 continue
-            if len(sibling_plain_targets) != 1 or sibling_plain_targets[0] == int(op.target_cols.target_paragraph):
+            if len(sibling_plain_targets) != 1 or sibling_plain_targets[0] == int(target.target_paragraph):
                 rebased.append(op)
                 continue
             new_paragraph = sibling_plain_targets[0]
@@ -5777,6 +5778,7 @@ def _rebase_numbered_table_offset_targets_to_sparse_slot_labels(
     details: list[dict[str, object]] = []
     for op in group_ops:
         mapped = assignment.for_op(op)
+        target = _payload_target_view(op)
         mapped_label = _norm_num_token(mapped.label or "") if mapped is not None else ""
         original_sparse_label = (
             _norm_num_token(str(mapped.attrs.get("original_sparse_subsection_label") or ""))
@@ -5786,13 +5788,13 @@ def _rebase_numbered_table_offset_targets_to_sparse_slot_labels(
         if (
             mapped is None
             or not op.numbered_table_targets
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            or target.target_paragraph is None
+            or target.target_item
+            or target.target_special
         ):
             rebased.append(op)
             continue
-        source_target = int(op.target_cols.target_paragraph)
+        source_target = int(target.target_paragraph)
         new_paragraph: int | None = None
         if mapped_label.isdigit() and int(mapped_label) == source_target + 1:
             new_paragraph = int(mapped_label)
@@ -5823,7 +5825,7 @@ def _rebase_numbered_table_offset_targets_to_sparse_slot_labels(
         details.append(
             {
                 "op_description": op.description(),
-                "source_target_paragraph": int(op.target_cols.target_paragraph),
+                "source_target_paragraph": int(target.target_paragraph),
                 "structural_target_paragraph": new_paragraph,
                 "payload_slot_label": str(mapped.label or ""),
                 "original_sparse_subsection_label": original_sparse_label,
