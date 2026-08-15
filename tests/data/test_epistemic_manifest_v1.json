@@ -36333,6 +36333,126 @@
   "proposition": "non-insert occurrences and tampered census row roots remain visible as typed residual or integrity failures",
   "independence": "the production replay occurrence and typed census account are inspected directly; eligibility and residuals do not derive authority from rendered text or an oracle",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_witnessed_downgrade_passes",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic witnessed downgrade record exercises the required rule and reason contract",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a blocking bug-kind downgraded to an observation is accepted only when both witness fields are present",
+  "independence": "expected acceptance follows the named downgrade-witness invariant and does not use replay or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_witnessless_downgrade_fires",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic witnessless downgrade is the negative guard witness",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a witnessless blocking downgrade emits a named violation and raises in the checking path",
+  "independence": "the expected failure is stated by the invariant contract, not inferred from another implementation",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_downgrade_missing_only_reason_fires",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic partial witness isolates the missing-reason branch",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a downgrade with a rule id but no reason remains rejected as incompletely witnessed",
+  "independence": "asserts the field-level invariant directly without an oracle or replay comparison",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_downgrade_missing_only_rule_id_fires",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic partial witness isolates the missing-rule branch",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a downgrade with a reason but no rule id remains rejected as incompletely witnessed",
+  "independence": "asserts the field-level invariant directly without an oracle or replay comparison",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_finding_that_stays_blocking_needs_no_witness",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic non-downgrade record pins the no-witness benign arm",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a blocking finding that remains blocking does not require a downgrade witness",
+  "independence": "the expected benign arm follows the typed transition predicate, not a rendered result",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_non_bug_observation_needs_no_witness",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic informational observation pins the non-bug exception",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "a non-bug informational observation does not become a witness-required downgrade merely because it is non-blocking",
+  "independence": "the category distinction is asserted from the invariant contract and not from an oracle",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_violations_collects_only_witnessless",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic mixed record set checks conservation of only the witnessless violation",
+  "source_or_reviewer": "P0 downgrade-witness review by complexity-reduction/test-evidence",
+  "proposition": "violation collection retains exactly the witnessless downgrade and does not report witnessed or non-downgraded records",
+  "independence": "the expected partition follows the typed predicate and does not use replay output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_uk_source_pathology_downgrade_is_witnessed",
+  "phase": "source_pathology_authorization",
+  "categories": ["production_path_liveness"],
+  "basis": "the real UK source-pathology downgrade function is driven through its production helper with a blocking rejection",
+  "source_or_reviewer": "P0 downgrade-witness production-path review by complexity-reduction/test-evidence",
+  "proposition": "the UK source-pathology nonblocking reclassification carries both typed witness fields",
+  "independence": "liveness evidence only; the downgrade remains an evidence classification and does not grant replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness.py::test_uk_out_of_scope_source_pathology_does_not_downgrade",
+  "phase": "source_pathology_authorization",
+  "categories": ["production_path_liveness"],
+  "basis": "the real UK source-pathology helper is driven with an out-of-scope pathology negative witness",
+  "source_or_reviewer": "P0 downgrade-witness production-path review by complexity-reduction/test-evidence",
+  "proposition": "an unclassified source pathology leaves the rejection blocking and does not invent a downgrade witness",
+  "independence": "liveness and negative-boundary evidence only; no legal-state or oracle meaning is inferred",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness_lint.py::test_no_witnessless_blocking_downgrade",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "the source-wide AST lint pins the witness-required downgrade pattern",
+  "source_or_reviewer": "P0 downgrade-witness lint review by complexity-reduction/test-evidence",
+  "proposition": "every literal blocking=False downgrade in production source has a recorded reclassification witness",
+  "independence": "static guard evidence only; it does not claim semantic correctness from syntax alone",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness_lint.py::test_gate_detects_synthetic_witnessless_downgrade",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "synthetic AST function proves the lint is live and detects the banned shape",
+  "source_or_reviewer": "P0 downgrade-witness lint review by complexity-reduction/test-evidence",
+  "proposition": "the static guard does not become vacuous when a witnessless blocking flip is introduced",
+  "independence": "production-path guard-liveness witness for the lint itself, not a legal interpretation",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_downgrade_witness_lint.py::test_gate_passes_a_witnessed_downgrade",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "synthetic AST function proves the lint accepts the named witness shape",
+  "source_or_reviewer": "P0 downgrade-witness lint review by complexity-reduction/test-evidence",
+  "proposition": "the static guard accepts a blocking flip accompanied by a reclassification reason",
+  "independence": "static guard behavior only; no replay, oracle, or authority is inferred",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
