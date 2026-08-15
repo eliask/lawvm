@@ -32217,6 +32217,66 @@
       "proposition": "no named fallback-residue class grows beyond its pinned baseline without deliberate review",
       "independence": "historical corpus and production-path evidence; this is a residual-accounting guard rather than oracle overlap",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_cli.py::test_section_label_extracts_from_provision_ref",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic provision references exercise the HE branch section-label projection",
+      "source_or_reviewer": "E1 FI HE branch CLI slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "section-label extraction retains the explicit section component and returns an empty residual when absent",
+      "independence": "the expected labels follow the helper contract and do not use replay output, an oracle, or an external provider",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_cli.py::test_pdf_absent_is_a_typed_finding_not_a_crash",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production HE branch runner receives a missing farchive and returns its typed empty package/finding result",
+      "source_or_reviewer": "E1 FI HE branch CLI slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a missing manifestation remains a retained typed finding and never fabricates branches or execution authority",
+      "independence": "the real runner path and typed package fields are checked without replay, oracle text, or a rival loader",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_cli.py::test_render_text_reports_the_acquire_hint",
+      "phase": "source_pathology_authorization",
+      "categories": ["public_contract"],
+      "basis": "the HE branch human-readable projection retains the proposal identity, empty-branch count, and acquisition hint",
+      "source_or_reviewer": "E1 FI HE branch CLI slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the CLI rendering names the retained missing-source condition without hiding it behind an empty result",
+      "independence": "the public rendering assertions are derived from the projection contract and not from legal-state or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_fail_loud.py::test_manifestation_load_failure_is_typed_and_retained",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the production HE branch runner retains the manifestation-load failure carrier and its stage/rule identity",
+      "source_or_reviewer": "E1 FI HE branch fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a source manifestation load failure remains a bounded typed residual rather than a crash or silent empty success",
+      "independence": "the production path is driven directly and its failure carrier is checked without replay, oracle, or alternate implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_fail_loud.py::test_materialization_failure_is_typed_and_retained",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the production HE branch materialization path is forced to fail after a typed candidate package is present",
+      "source_or_reviewer": "E1 FI HE branch fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "materialization failure remains attached to its stage, rule, and bounded detail while the candidate package is not promoted",
+      "independence": "the real runner and typed failure rows are exercised directly without an oracle or second materializer",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_fail_loud.py::test_failure_witness_fields_are_bounded",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "oversized failure witness fields exercise the named truncation limits on the typed residual carrier",
+      "source_or_reviewer": "E1 FI HE branch fail-loud slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "failure witness fields retain bounded diagnostic shape instead of allowing unbounded source payloads across the evidence seam",
+      "independence": "the field limits are asserted from the carrier contract with no replay, oracle, or alternate formatter",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
