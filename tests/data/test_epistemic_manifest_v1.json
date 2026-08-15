@@ -36753,6 +36753,16 @@
   "proposition": "the real paired source preserves the explicit FI target while proving the language-local SV payload address and corrected operation-body scope",
   "independence": "historical source and production-path evidence; no official consolidation or rival parser is used as authority",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_future_repeal.py::test_future_repeal_prescan_carriers_are_keyword_only_and_slotted",
+  "phase": "elaboration",
+  "categories": ["static_implementation_pin"],
+  "basis": "the three future-repeal pre-scan carriers are inspected at their public Python waist for keyword-only and slotted shape",
+  "source_or_reviewer": "Python-audit L2 carrier review by complexity-reduction/test-evidence",
+  "proposition": "future-repeal pre-scan diagnostic, request, and sink carriers reject positional construction and do not expose instance dictionaries or positional pattern matching",
+  "independence": "the assertion checks representation and construction shape directly; it does not derive target selection, replay state, timeline behavior, or oracle agreement",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Literal, Mapping, Optional, final
 
 import lxml.etree as etree
 
@@ -33,7 +33,8 @@ PreScanRepealDiagnosticReason = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PreScanRepealDiagnostic:
     """Typed visibility record for future-repeal pre-scan blind spots."""
 
@@ -67,7 +68,8 @@ class PreScanRepealDiagnostic:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PreScanRepealTargetsRequest:
     """Inputs for lightweight future-repeal pre-scan over an amendment schedule."""
 
@@ -79,7 +81,8 @@ class PreScanRepealTargetsRequest:
     effective_dates_by_amendment: Mapping[str, dt.date] = field(default_factory=dict)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PreScanRepealTargetsSinks:
     """Diagnostic channels for VTS extraction during future-repeal pre-scan."""
 

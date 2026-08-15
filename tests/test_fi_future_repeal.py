@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.target_selector import (
@@ -9,7 +11,37 @@ from lawvm.core.target_selector import (
     TargetSelector,
 )
 from lawvm.finland.future_repeal import RepealTargetRef, build_future_repeal_suffix
-from lawvm.finland.future_repeal_prescan import _repeal_target_ref_from_selector
+from lawvm.finland.future_repeal_prescan import (
+    PreScanRepealDiagnostic,
+    PreScanRepealTargetsRequest,
+    PreScanRepealTargetsSinks,
+    _repeal_target_ref_from_selector,
+)
+
+
+def test_future_repeal_prescan_carriers_are_keyword_only_and_slotted() -> None:
+    instances = (
+        PreScanRepealDiagnostic(
+            rule_id="rule",
+            reason_code="missing_source",
+            source_reason="reason",
+            source_statute="1991/1",
+        ),
+        PreScanRepealTargetsRequest(muutoslait=[], corpus_store=cast(Any, object())),
+        PreScanRepealTargetsSinks(),
+    )
+    for instance in instances:
+        carrier = type(instance)
+        assert hasattr(carrier, "__slots__")
+        assert not hasattr(instance, "__dict__")
+        assert not hasattr(carrier, "__match_args__")
+
+    with pytest.raises(TypeError):
+        cast(Any, PreScanRepealDiagnostic)("rule", "missing_source", "reason", "1991/1")
+    with pytest.raises(TypeError):
+        cast(Any, PreScanRepealTargetsRequest)([], cast(Any, object()))
+    with pytest.raises(TypeError):
+        cast(Any, PreScanRepealTargetsSinks)([])
 
 
 def test_build_future_repeal_suffix_indexes_later_repeals_only() -> None:
