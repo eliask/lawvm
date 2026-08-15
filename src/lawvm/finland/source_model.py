@@ -97,6 +97,12 @@ FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
 FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID = (
     "fi.payload_binding.unscoped_scope_reconciled.v1"
 )
+FI_EFFECT_TARGET_SCOPE_DEDUP_RULE_ID = (
+    "fi.effect_target.scope_deduplication.v1"
+)
+FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF = (
+    "fi_effect_target_scoped_canonical_witness"
+)
 EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.operation_structure_projection.v1"
 )
@@ -2596,9 +2602,53 @@ class AmendmentSourceModel:
 
         # These are the same FI supplement functions consumed by frontend
         # lowering.  Their carriers are evidence-only and retain the witness
-        # rule that produced each recovered target.
+        # rule that produced each recovered target.  A supplement is run over
+        # the raw clause text, while the canonical parser already owns the
+        # carried chapter scope in a mixed list (``19 luvun 3 § ja 4 §:n``).
+        # Re-adding the descendant as an unscoped target would manufacture a
+        # second source container and make the paired payload binding appear
+        # contradictory.  Join an unscoped supplement to exactly one existing
+        # scoped canonical witness by typed address suffix; retain the
+        # supplement rule as proof on that canonical address.  If the join is
+        # absent or ambiguous, keep the supplement visible as evidence rather
+        # than guessing a scope.
+        canonical_evidence = tuple(evidence)
         for supplemented in supplemented_fi_effect_target_evidence(johto):
-            add_target(supplemented.address, supplemented.proof_refs)
+            address = supplemented.address
+            scoped_canonical = tuple(
+                item
+                for item in canonical_evidence
+                if len(item.address.path) > len(address.path)
+                and item.address.path[-len(address.path) :] == address.path
+                and any(
+                    kind in {"part", "chapter"}
+                    for kind, _label in item.address.path[: -len(address.path)]
+                )
+            )
+            if len(scoped_canonical) == 1:
+                canonical = scoped_canonical[0]
+                index = next(
+                    index
+                    for index, item in enumerate(evidence)
+                    if item.address == canonical.address
+                )
+                current = evidence[index]
+                merged_refs = tuple(
+                    dict.fromkeys(
+                        (
+                            *current.proof_refs,
+                            *supplemented.proof_refs,
+                            FI_EFFECT_TARGET_SCOPE_DEDUP_RULE_ID,
+                            FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF,
+                        )
+                    )
+                )
+                evidence[index] = _FIEffectTargetEvidence(
+                    address=current.address,
+                    proof_refs=merged_refs,
+                )
+                continue
+            add_target(address, supplemented.proof_refs)
 
         self._fi_effect_target_evidence_cache = tuple(evidence)
         self._fi_effect_targets_cache = tuple(item.address for item in evidence)

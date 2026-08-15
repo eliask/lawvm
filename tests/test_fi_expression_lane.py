@@ -50,6 +50,7 @@ from lawvm.finland.replay_history_emission import (
     _paired_source_payload_exact_timeline_rule_id,
 )
 from lawvm.finland.source_model import (
+    FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF,
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
@@ -2810,6 +2811,112 @@ def test_fi_supplement_target_evidence_binds_mixed_sv_payload_targets() -> None:
     assert bindings["section:19"].binding_status is PayloadRealizationBindingStatus.PROVED
     assert bindings["section:16"].binding_status is PayloadRealizationBindingStatus.PROVED
     assert "fi.mixed_explicit_target_supplement.v1" in bindings["section:19"].proof_refs
+
+
+def test_fi_target_evidence_joins_carried_chapter_scope_to_canonical_target() -> None:
+    """A carried FI chapter must not mint a second unscoped payload target."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>
+      muutetaan 8 luvun 1 §, 19 luvun 3 § ja 4 §:n 2 momentti,
+      24 luvun 4 §:n 1 momentti, 7 §:n 4 momentti ja 9 §:n 2 momentti,
+      seuraavasti:
+    </p></formula></preamble><body>
+      <chapter><num>8 luku</num><section><num>1 §</num><content><p>8</p></content></section></chapter>
+      <chapter><num>19 luku</num>
+        <section><num>3 §</num><content><p>3</p></content></section>
+        <section><num>4 §</num><subsection><num>2 mom.</num><content><p>4</p></content></subsection></section>
+      </chapter>
+      <chapter><num>24 luku</num>
+        <section><num>4 §</num><subsection><num>1 mom.</num><content><p>4</p></content></subsection></section>
+        <section><num>7 §</num><subsection><num>4 mom.</num><content><p>7</p></content></subsection></section>
+        <section><num>9 §</num><subsection><num>2 mom.</num><content><p>9</p></content></subsection></section>
+      </chapter>
+    </body></act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 8 kap. 1 §, 19 kap. 3 § och 4 § 2 mom.,
+      24 kap. 4 § 1 mom., 7 § 4 mom. och 9 § 2 mom. som följer:
+    </p></formula></preamble><body/></act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1995/1691",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    targets = {str(target) for target in model.fi_effect_target_addresses()}
+    assert "chapter:19/section:4/subsection:2" in targets
+    assert "section:4/subsection:2" not in targets
+    evidence = next(
+        item
+        for item in model._fi_effect_target_evidence()
+        if str(item.address) == "chapter:19/section:4/subsection:2"
+    )
+    assert FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF in evidence.proof_refs
+
+
+def test_real_1995_1691_does_not_emit_unscoped_carried_chapter_target() -> None:
+    """The corpus witness keeps ``19 luvun ... 4 §`` on chapter 19."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1995/1691")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1995/1691 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1995/1691",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        targets = {str(target) for target in model.fi_effect_target_addresses()}
+        assert "chapter:19/section:4/subsection:2" in targets
+        assert "section:4/subsection:2" not in targets
+    finally:
+        store.close()
+
+
+def test_real_1997_677_keeps_ambiguous_unscoped_renumber_evidence() -> None:
+    """A destination shared by two chapters remains an explicit residual."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1997/677")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1997/677 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1997/677",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        targets = {str(target) for target in model.fi_effect_target_addresses()}
+        assert "section:1/subsection:2" in targets
+        assert "chapter:18/section:1/subsection:2" in targets
+    finally:
+        store.close()
 
 
 def test_fi_supplement_target_evidence_does_not_promote_non_insert_moment_text() -> None:
