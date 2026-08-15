@@ -32747,6 +32747,106 @@
       "proposition": "a reborn chapter 7 retains its substantive sections and is not misfiled under the stale chapter-12 renumber lineage",
       "independence": "real historical replay and tree-state evidence; the chapter labels and section placement are the pinned regression witness, not oracle overlap",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_real_sink_is_total_and_authority_free",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 2021/978 replay drives the real S2 account sink and inspects its conserved source/canonical coverage and blocked residuals",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "an S2 account with a live canonical-profile mismatch remains blocked, total, and replay-neutral instead of being relabelled as qualified",
+      "independence": "real production replay and typed evidence-account invariants; no oracle overlap or alternate compiler grants authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_group_apply_account_retains_missing_apply_terminals",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real S2 account is passed through group-apply accounting with no occupancy-owned occurrences",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "missing per-member apply terminals remain explicit residuals and do not become manufactured executable occurrences",
+      "independence": "the expected blocked account follows the typed terminal-conservation contract on a production-derived witness, not a rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_group_apply_account_keeps_foreign_occurrence_as_surplus",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a foreign occurrence-shaped object is supplied to the typed group-account boundary",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "an occurrence with the wrong type is retained as a typed residual and cannot widen the apply account",
+      "independence": "the rejection follows the explicit account input contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_group_apply_sink_is_live_on_real_replay_and_neutral",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real replay is run with and without the group-account sink and all terminal/residual rows are inspected",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "the S2 evidence sink is live on the production path yet leaves IR, products, findings, and receipts unchanged",
+      "independence": "sink-on/off equality is a replay-neutrality witness, not an oracle comparison or execution permit",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_r3b_three_member_insert_group_is_complete_but_stays_non_executable",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 2022/526 INSERT group is inspected through the production account join while its unmatched appendix member remains present",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "a locally complete three-member join remains a blocked evidence account when outer coverage and apply terminals are incomplete",
+      "independence": "the source member identities and residual reason are pinned from the real witness; no partial join is promoted to replay authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_profile_rejects_appendix_removal_and_payload_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic AST, operation-payload, and source-artifact mutations are sent through the S2 profile builder",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "appendix loss, payload loss, and foreign source artifacts remain blocked by named profile residuals instead of being silently accepted",
+      "independence": "the expected refusals follow typed profile-census contracts and do not derive authority from replay or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_account_is_permutation_stable_and_parser_fallback_blocks",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "canonical operations are permuted and the parser lane is replaced with an unqualified legacy fallback",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "account identity is permutation-stable while an unqualified parser lane remains explicitly blocked",
+      "independence": "the result follows deterministic account hashing and parser-lane admission rules, not list order as legal precedence or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_sink_on_off_does_not_change_replay_state",
+      "phase": "apply",
+      "categories": ["metamorphic_state_machine_bounded_exhaustive", "production_path_liveness"],
+      "basis": "the production replay is executed with and without the observation sink and the resulting state and receipts are compared",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "adding an observation-only S2 sink is a replay-preserving metamorphic transformation",
+      "independence": "the invariant compares the same production lane under a diagnostic toggle and does not consult an independent implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_account_retains_unsupported_nodes_and_slot_profile_residual",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "unsupported source nodes and missing slot findings are injected into the typed S2 account inputs",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "unsupported source members and incomplete slot profiles remain counted as residual coverage and keep the account blocked",
+      "independence": "the conservation and residual kinds are asserted from the account contract, not inferred from rendered text or replay authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_s2_member_account.py::test_s2_account_does_not_overwrite_duplicate_relation_keys",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a duplicate source relation is introduced into the S2 AST before account construction",
+      "source_or_reviewer": "E1 FI S2 conservative-account review by complexity-reduction/test-evidence",
+      "proposition": "duplicate relation keys remain visible as a join-collision residual instead of overwriting a prior relation",
+      "independence": "the expected collision follows the typed conservation contract and does not depend on replay output or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
