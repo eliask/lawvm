@@ -567,6 +567,349 @@ class ExpressionPayloadStructureProjection:
 
 
 @dataclass(frozen=True, slots=True)
+class _LetteredTailProjection:
+    """Result of the shared FI/SV lettered-tail shape recognizer.
+
+    The two expression-payload seams differ only in their surrounding
+    section/subsection transport.  Their lettered paragraph ownership is one
+    source-language construction, so it must have one recognizer and one
+    typed projection result rather than two drifting copies.
+    """
+
+    status: Literal["not_applicable", "proved", "unresolved"]
+    projected_children: tuple[IRNode, ...] = ()
+    payload_parent_omission_consumed: bool = False
+    intro_preserved: bool = False
+    residual: str = ""
+
+
+def _project_lettered_tail_children(
+    operation_children: tuple[IRNode, ...],
+    payload_children: tuple[IRNode, ...],
+    *,
+    require_parent_intro: bool,
+    require_parent_num: bool,
+    allow_payload_parent_omission: bool,
+) -> _LetteredTailProjection:
+    """Project one FI lettered paragraph tail onto Swedish body children.
+
+    FI supplies paragraph/subparagraph identity and ``NUM`` carriers; the
+    paired payload supplies body text.  This helper is deliberately ignorant
+    of section targets and omission-boundary transport, which remain owned by
+    the two callers.  It therefore cannot resolve a LegalAddress or create a
+    sibling outside the already-proved FI child sequence.
+    """
+
+    operation_paragraphs = tuple(
+        child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
+    )
+    payload_paragraphs = tuple(
+        child for child in payload_children if child.kind is IRNodeKind.PARAGRAPH
+    )
+    operation_intros = tuple(
+        child for child in operation_children if child.kind is IRNodeKind.INTRO
+    )
+    payload_intros = tuple(
+        child for child in payload_children if child.kind is IRNodeKind.INTRO
+    )
+    operation_omissions = tuple(
+        child for child in operation_children if child.kind is IRNodeKind.OMISSION
+    )
+    payload_omissions = tuple(
+        child for child in payload_children if child.kind is IRNodeKind.OMISSION
+    )
+    basic_shape = (
+        len(operation_intros) == len(payload_intros) == 1
+        and len(operation_paragraphs) > len(payload_paragraphs) >= 2
+        and len(operation_omissions) == 1
+        and operation_children[-1] is operation_omissions[0]
+        and len(payload_omissions) <= 1
+        and (
+            not payload_omissions
+            or payload_children[-1] is payload_omissions[0]
+        )
+        and all(
+            child.kind in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION}
+            for child in operation_children
+        )
+        and all(
+            child.kind in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION}
+            for child in payload_children
+        )
+        and tuple(str(child.label or "") for child in payload_paragraphs)
+        == tuple(
+            str(child.label or "")
+            for child in operation_paragraphs[: len(payload_paragraphs)]
+        )
+    )
+    if not basic_shape:
+        return _LetteredTailProjection(status="not_applicable")
+
+    parent_operation = operation_paragraphs[len(payload_paragraphs) - 1]
+    parent_payload = payload_paragraphs[-1]
+    operation_nested = tuple(
+        child
+        for child in parent_operation.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    )
+    payload_nested = tuple(
+        child
+        for child in parent_payload.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    )
+    operation_parent_intros = tuple(
+        child
+        for child in parent_operation.children
+        if child.kind is IRNodeKind.INTRO
+    )
+    payload_parent_intros = tuple(
+        child
+        for child in parent_payload.children
+        if child.kind is IRNodeKind.INTRO
+    )
+    operation_tail = operation_paragraphs[len(payload_paragraphs) :]
+    payload_parent_omissions = tuple(
+        child
+        for child in parent_payload.children
+        if child.kind is IRNodeKind.OMISSION
+    )
+    operation_parent_nums = tuple(
+        child
+        for child in parent_operation.children
+        if child.kind is IRNodeKind.NUM
+    )
+    payload_parent_nums = tuple(
+        child
+        for child in parent_payload.children
+        if child.kind is IRNodeKind.NUM
+    )
+    allowed_parent_kinds = {IRNodeKind.INTRO, IRNodeKind.SUBPARAGRAPH}
+    if require_parent_num:
+        allowed_parent_kinds.add(IRNodeKind.NUM)
+    allowed_payload_parent_kinds = set(allowed_parent_kinds)
+    if allow_payload_parent_omission:
+        allowed_payload_parent_kinds.add(IRNodeKind.OMISSION)
+    if (
+        len(payload_nested) != len(operation_nested) + len(operation_tail)
+        or len(operation_parent_intros) != len(payload_parent_intros)
+        or (require_parent_intro and len(operation_parent_intros) != 1)
+        or len(operation_parent_intros) > 1
+        or len(payload_parent_intros) > 1
+        or len(payload_parent_omissions) > 1
+        or (
+            payload_parent_omissions
+            and (
+                not allow_payload_parent_omission
+                or parent_payload.children[-1] is not payload_parent_omissions[0]
+            )
+        )
+        or any(child.kind not in allowed_parent_kinds for child in parent_operation.children)
+        or any(
+            child.kind not in allowed_payload_parent_kinds
+            for child in parent_payload.children
+        )
+        or (
+            require_parent_num
+            and (
+                len(operation_parent_nums) != 1
+                or len(payload_parent_nums) != 1
+                or _norm_num_token(str(operation_parent_nums[0].label or ""))
+                != _norm_num_token(str(payload_parent_nums[0].label or ""))
+            )
+        )
+    ):
+        return _LetteredTailProjection(
+            status="unresolved",
+            residual="lettered parent intro, NUM, or tail is not structurally typed",
+        )
+
+    operation_nested_labels = tuple(
+        _norm_num_token(str(child.label or "")) for child in operation_nested
+    )
+    payload_nested_labels = tuple(
+        _norm_num_token(str(child.label or "")) for child in payload_nested
+    )
+    operation_tail_labels = tuple(
+        _norm_num_token(str(child.label or "")) for child in operation_tail
+    )
+    if (
+        payload_nested_labels[: len(operation_nested_labels)]
+        != operation_nested_labels
+        or payload_nested_labels[len(operation_nested_labels) :]
+        != operation_tail_labels
+        or len(set(operation_nested_labels + operation_tail_labels))
+        != len(operation_nested_labels + operation_tail_labels)
+    ):
+        return _LetteredTailProjection(
+            status="unresolved",
+            residual="lettered parent nested labels are not aligned",
+        )
+
+    def num_content_parts(node: IRNode) -> tuple[IRNode, IRNode] | None:
+        nums = tuple(child for child in node.children if child.kind is IRNodeKind.NUM)
+        contents = tuple(
+            child for child in node.children if child.kind is IRNodeKind.CONTENT
+        )
+        if (
+            len(nums) != 1
+            or len(contents) != 1
+            or any(
+                child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+                for child in node.children
+            )
+            or not irnode_to_text(contents[0]).strip()
+        ):
+            return None
+        return nums[0], contents[0]
+
+    projected_nested: dict[str, IRNode] = {}
+    for operation_node, payload_node in zip(
+        operation_nested,
+        payload_nested[: len(operation_nested)],
+        strict=True,
+    ):
+        operation_parts = num_content_parts(operation_node)
+        payload_parts = num_content_parts(payload_node)
+        if (
+            operation_node.kind is not IRNodeKind.SUBPARAGRAPH
+            or payload_node.kind is not IRNodeKind.SUBPARAGRAPH
+            or operation_parts is None
+            or payload_parts is None
+            or _norm_num_token(str(operation_node.label or ""))
+            != _norm_num_token(str(payload_node.label or ""))
+        ):
+            return _LetteredTailProjection(
+                status="unresolved",
+                residual="lettered nested subparagraph is not aligned",
+            )
+        projected_nested[_norm_num_token(str(operation_node.label or ""))] = IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label=operation_node.label,
+            text=operation_node.text,
+            attrs=_expression_payload_projection_attrs(operation_node.attrs),
+            children=(operation_parts[0], payload_parts[1]),
+        )
+
+    projected_parent_children: list[IRNode] = []
+    for child in parent_operation.children:
+        if child.kind is IRNodeKind.NUM:
+            projected_parent_children.append(child)
+        elif child.kind is IRNodeKind.INTRO:
+            if not payload_parent_intros:
+                return _LetteredTailProjection(
+                    status="unresolved",
+                    residual="lettered parent intro is not retained",
+                )
+            projected_parent_children.append(
+                IRNode(
+                    kind=IRNodeKind.INTRO,
+                    label=child.label,
+                    text=payload_parent_intros[0].text,
+                    attrs=_expression_payload_projection_attrs(child.attrs),
+                    children=payload_parent_intros[0].children,
+                )
+            )
+        elif child.kind is IRNodeKind.SUBPARAGRAPH:
+            nested = projected_nested.get(_norm_num_token(str(child.label or "")))
+            if nested is None:
+                return _LetteredTailProjection(
+                    status="unresolved",
+                    residual="lettered operation subparagraph is not retained",
+                )
+            projected_parent_children.append(nested)
+    projected_parent = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=parent_operation.label,
+        text=parent_operation.text,
+        attrs=_expression_payload_projection_attrs(parent_operation.attrs),
+        children=tuple(projected_parent_children),
+    )
+
+    projected_prefix: dict[str, IRNode] = {}
+    for operation_node, payload_node in zip(
+        operation_paragraphs[: len(payload_paragraphs)],
+        payload_paragraphs,
+        strict=True,
+    ):
+        if operation_node is parent_operation:
+            projected_prefix[_norm_num_token(str(operation_node.label or ""))] = (
+                projected_parent
+            )
+            continue
+        operation_parts = num_content_parts(operation_node)
+        payload_parts = num_content_parts(payload_node)
+        if operation_parts is None or payload_parts is None:
+            return _LetteredTailProjection(
+                status="unresolved",
+                residual="lettered item is not a typed NUM/CONTENT carrier",
+            )
+        projected_prefix[_norm_num_token(str(operation_node.label or ""))] = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label=operation_node.label,
+            text=operation_node.text,
+            attrs=_expression_payload_projection_attrs(operation_node.attrs),
+            children=(operation_parts[0], payload_parts[1]),
+        )
+
+    projected_tail: dict[str, IRNode] = {}
+    for operation_node, payload_node in zip(
+        operation_tail,
+        payload_nested[len(operation_nested) :],
+        strict=True,
+    ):
+        operation_parts = num_content_parts(operation_node)
+        payload_parts = num_content_parts(payload_node)
+        if operation_parts is None or payload_parts is None:
+            return _LetteredTailProjection(
+                status="unresolved",
+                residual="lettered tail item is not a typed NUM/CONTENT carrier",
+            )
+        projected_tail[_norm_num_token(str(operation_node.label or ""))] = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label=operation_node.label,
+            text=operation_node.text,
+            attrs=_expression_payload_projection_attrs(operation_node.attrs),
+            children=(operation_parts[0], payload_parts[1]),
+        )
+
+    projected_children: list[IRNode] = []
+    for operation_child in operation_children:
+        if operation_child.kind is IRNodeKind.INTRO:
+            projected_children.append(
+                IRNode(
+                    kind=IRNodeKind.INTRO,
+                    label=operation_child.label,
+                    text=payload_intros[0].text,
+                    attrs=_expression_payload_projection_attrs(operation_child.attrs),
+                    children=payload_intros[0].children,
+                )
+            )
+        elif operation_child.kind is IRNodeKind.PARAGRAPH:
+            key = _norm_num_token(str(operation_child.label or ""))
+            projected = projected_prefix.get(key) or projected_tail.get(key)
+            if projected is None:
+                return _LetteredTailProjection(
+                    status="unresolved",
+                    residual="lettered operation paragraph is not retained",
+                )
+            projected_children.append(projected)
+        elif operation_child.kind is IRNodeKind.OMISSION:
+            projected_children.append(operation_child)
+        else:
+            return _LetteredTailProjection(
+                status="unresolved",
+                residual="lettered subsection contains unsupported child",
+            )
+
+    return _LetteredTailProjection(
+        status="proved",
+        projected_children=tuple(projected_children),
+        payload_parent_omission_consumed=bool(payload_parent_omissions),
+        intro_preserved=bool(payload_parent_intros),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class SourcePayloadTextLookupResult:
     """Typed text lookup verdict for source payload text consumers."""
 
@@ -5117,9 +5460,6 @@ class AmendmentSourceModel:
         payload_section_omissions = tuple(
             child for child in payload_ir.children if child.kind is IRNodeKind.OMISSION
         )
-        operation_subsection_omissions = tuple(
-            child for child in operation_children if child.kind is IRNodeKind.OMISSION
-        )
         payload_subsection_omissions = tuple(
             child for child in payload_children if child.kind is IRNodeKind.OMISSION
         )
@@ -5140,39 +5480,6 @@ class AmendmentSourceModel:
             ):
                 return None
             return nums[0], contents[0]
-
-        def project_num_content(
-            operation_node: IRNode,
-            payload_node: IRNode,
-            *,
-            label: str | None = None,
-        ) -> IRNode | None:
-            operation_parts = typed_num_content(operation_node)
-            payload_parts = typed_num_content(payload_node)
-            if operation_parts is None or payload_parts is None:
-                return None
-            operation_num, _operation_content = operation_parts
-            _payload_num, payload_content = payload_parts
-            return IRNode(
-                kind=operation_node.kind,
-                label=operation_node.label if label is None else label,
-                text=operation_node.text,
-                attrs=_expression_payload_projection_attrs(operation_node.attrs),
-                children=(operation_num, payload_content),
-            )
-
-        def project_subparagraph(
-            operation_node: IRNode,
-            payload_node: IRNode,
-        ) -> IRNode | None:
-            if (
-                operation_node.kind is not IRNodeKind.SUBPARAGRAPH
-                or payload_node.kind is not IRNodeKind.SUBPARAGRAPH
-                or _norm_num_token(str(operation_node.label or ""))
-                != _norm_num_token(str(payload_node.label or ""))
-            ):
-                return None
-            return project_num_content(operation_node, payload_node)
 
         def payload_section_with_fi_structure(
             projected_subsection: IRNode,
@@ -5247,228 +5554,28 @@ class AmendmentSourceModel:
 
         # Family A: the payload keeps a lettered tail (v, vi, …) nested under
         # the preceding item while FI exposes those labels as item siblings.
-        operation_paragraphs = tuple(
-            child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
-        )
-        payload_paragraphs = tuple(
-            child for child in payload_children if child.kind is IRNodeKind.PARAGRAPH
-        )
-        operation_intros = tuple(
-            child for child in operation_children if child.kind is IRNodeKind.INTRO
-        )
-        payload_intros = tuple(
-            child for child in payload_children if child.kind is IRNodeKind.INTRO
+        # The paragraph/subparagraph recognizer is shared with the unlabelled
+        # subsection seam below; only the surrounding omission transport stays
+        # local to this projector.
+        lettered_tail = _project_lettered_tail_children(
+            operation_children,
+            payload_children,
+            require_parent_intro=False,
+            require_parent_num=False,
+            allow_payload_parent_omission=True,
         )
         if (
-            len(operation_intros) == len(payload_intros) == 1
-            and len(operation_paragraphs) > len(payload_paragraphs) >= 2
-            and len(operation_subsection_omissions) == 1
-            and operation_children[-1] is operation_subsection_omissions[0]
+            lettered_tail.status == "proved"
             and not operation_section_omissions
             and not payload_section_omissions
             and not payload_subsection_omissions
-            and all(
-                child.kind in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION}
-                for child in operation_children
-            )
-            and all(
-                child.kind in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION}
-                for child in payload_children
-            )
-            and tuple(
-                str(child.label or "") for child in payload_paragraphs
-            ) == tuple(
-                str(child.label or "")
-                for child in operation_paragraphs[: len(payload_paragraphs)]
-            )
         ):
-            # The payload's final paragraph is the shared parent whose nested
-            # run may carry FI's later sibling labels; the FI tail itself is
-            # intentionally excluded from this parent selection.
-            parent = operation_paragraphs[len(payload_paragraphs) - 1]
-            payload_parent = payload_paragraphs[-1]
-            operation_nested = tuple(
-                child for child in parent.children if child.kind is IRNodeKind.SUBPARAGRAPH
+            branch = "lettered_tail"
+            projected_subsection_children = lettered_tail.projected_children
+            lettered_tail_omission_relocated = (
+                lettered_tail.payload_parent_omission_consumed
             )
-            payload_nested = tuple(
-                child
-                for child in payload_parent.children
-                if child.kind is IRNodeKind.SUBPARAGRAPH
-            )
-            operation_tail = operation_paragraphs[len(payload_paragraphs) :]
-            operation_nested_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in operation_nested
-            )
-            payload_nested_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in payload_nested
-            )
-            payload_parent_omissions = tuple(
-                child
-                for child in payload_parent.children
-                if child.kind is IRNodeKind.OMISSION
-            )
-            operation_parent_intros = tuple(
-                child
-                for child in parent.children
-                if child.kind is IRNodeKind.INTRO
-            )
-            payload_parent_intros = tuple(
-                child
-                for child in payload_parent.children
-                if child.kind is IRNodeKind.INTRO
-            )
-            operation_tail_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in operation_tail
-            )
-            if (
-                tuple(payload_nested_labels[: len(operation_nested_labels)])
-                == operation_nested_labels
-                and tuple(payload_nested_labels[len(operation_nested_labels) :])
-                == operation_tail_labels
-                and all(
-                    project_subparagraph(
-                        operation_node,
-                        payload_node,
-                    )
-                    is not None
-                    for operation_node, payload_node in zip(
-                        operation_nested,
-                        payload_nested[: len(operation_nested)],
-                        strict=True,
-                    )
-                )
-                and all(typed_num_content(child) is not None for child in operation_tail)
-                and all(
-                    typed_num_content(child) is not None
-                    for child in payload_nested[len(operation_nested) :]
-                )
-                and all(
-                    child.kind in {IRNodeKind.INTRO, IRNodeKind.SUBPARAGRAPH}
-                    for child in parent.children
-                )
-                and all(
-                    child.kind
-                    in {IRNodeKind.INTRO, IRNodeKind.SUBPARAGRAPH, IRNodeKind.OMISSION}
-                    for child in payload_parent.children
-                )
-                and len(payload_parent_omissions) <= 1
-                # A parent intro is a typed body facet, not transport noise.
-                # Preserve it only when the FI structural witness has the
-                # corresponding single intro; otherwise this family is not
-                # proved and must remain visible as an unresolved shape.
-                and len(operation_parent_intros) == len(payload_parent_intros) <= 1
-                and (
-                    not payload_parent_omissions
-                    or payload_parent.children[-1] is payload_parent_omissions[0]
-                )
-            ):
-                payload_nested_by_label = {
-                    _norm_num_token(str(child.label or "")): child
-                    for child in payload_nested
-                }
-                projected_children_list: list[IRNode] = []
-                for operation_child in operation_children:
-                    if operation_child.kind is IRNodeKind.INTRO:
-                        projected_children_list.append(
-                            IRNode(
-                                kind=IRNodeKind.INTRO,
-                                label=operation_child.label,
-                                text=payload_intros[0].text,
-                                attrs=_expression_payload_projection_attrs(
-                                    operation_child.attrs
-                                ),
-                                children=payload_intros[0].children,
-                            )
-                        )
-                    elif operation_child.kind is IRNodeKind.PARAGRAPH:
-                        label = _norm_num_token(str(operation_child.label or ""))
-                        if label in operation_tail_labels:
-                            nested = payload_nested_by_label.get(label)
-                            projected = (
-                                None
-                                if nested is None
-                                else project_num_content(operation_child, nested)
-                            )
-                        else:
-                            payload_node = next(
-                                (
-                                    child
-                                    for child in payload_paragraphs
-                                    if _norm_num_token(str(child.label or "")) == label
-                                ),
-                                None,
-                            )
-                            if payload_node is None:
-                                projected = None
-                            elif label == _norm_num_token(
-                                str(parent.label or "")
-                            ):
-                                projected_nested: list[IRNode] = []
-                                for operation_nested_node in operation_nested:
-                                    payload_nested_node = payload_nested_by_label.get(
-                                        _norm_num_token(
-                                            str(operation_nested_node.label or "")
-                                        )
-                                    )
-                                    if payload_nested_node is None:
-                                        projected_nested = []
-                                        break
-                                    projected_nested_node = project_subparagraph(
-                                        operation_nested_node,
-                                        payload_nested_node,
-                                    )
-                                    if projected_nested_node is None:
-                                        projected_nested = []
-                                        break
-                                    projected_nested.append(projected_nested_node)
-                                projected_parent_children: list[IRNode] = []
-                                if payload_parent_intros:
-                                    operation_parent_intro = operation_parent_intros[0]
-                                    payload_parent_intro = payload_parent_intros[0]
-                                    projected_parent_children.append(
-                                        IRNode(
-                                            kind=IRNodeKind.INTRO,
-                                            label=operation_parent_intro.label,
-                                            text=payload_parent_intro.text,
-                                            attrs=_expression_payload_projection_attrs(
-                                                operation_parent_intro.attrs
-                                            ),
-                                            children=payload_parent_intro.children,
-                                        )
-                                    )
-                                    lettered_tail_intro_preserved = True
-                                projected_parent_children.extend(projected_nested)
-                                projected = (
-                                    IRNode(
-                                        kind=operation_child.kind,
-                                        label=operation_child.label,
-                                        text=operation_child.text,
-                                        attrs=_expression_payload_projection_attrs(
-                                            operation_child.attrs
-                                        ),
-                                        children=tuple(projected_parent_children),
-                                    )
-                                    if projected_parent_children
-                                    else None
-                                )
-                            else:
-                                projected = project_num_content(
-                                    operation_child,
-                                    payload_node,
-                                )
-                        if projected is None:
-                            projected_children_list = []
-                            break
-                        projected_children_list.append(projected)
-                    elif operation_child.kind is IRNodeKind.OMISSION:
-                        projected_children_list.append(operation_child)
-                    else:
-                        projected_children_list = []
-                        break
-                if projected_children_list:
-                    branch = "lettered_tail"
-                    projected_subsection_children = tuple(projected_children_list)
-                    lettered_tail_omission_relocated = bool(payload_parent_omissions)
+            lettered_tail_intro_preserved = lettered_tail.intro_preserved
 
         # Family B: FI's direct-content subsection is serialized as one
         # Swedish numbered paragraph; the terminal omission remains FI-owned.
@@ -5755,51 +5862,6 @@ class AmendmentSourceModel:
             if terminal_omission_relocated
             else payload_children
         )
-        lettered_tail_intro_preserved = False
-        operation_paragraphs = tuple(
-            child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
-        )
-        payload_paragraphs = tuple(
-            child
-            for child in payload_children_for_projection
-            if child.kind is IRNodeKind.PARAGRAPH
-        )
-        operation_intros = tuple(
-            child for child in operation_children if child.kind is IRNodeKind.INTRO
-        )
-        payload_intros = tuple(
-            child
-            for child in payload_children_for_projection
-            if child.kind is IRNodeKind.INTRO
-        )
-        lettered_tail_shape_possible = (
-            not positional_intro_content
-            and len(operation_intros) == len(payload_intros) == 1
-            and len(operation_paragraphs) > len(payload_paragraphs) >= 2
-            and len(operation_subsection_omissions) == 1
-            and operation_children[-1] is operation_subsection_omissions[0]
-            and len(payload_subsection_omissions) <= 1
-            and (
-                not payload_subsection_omissions
-                or payload_children[-1] is payload_subsection_omissions[0]
-            )
-            and tuple(str(child.label or "") for child in payload_paragraphs)
-            == tuple(
-                str(child.label or "")
-                for child in operation_paragraphs[: len(payload_paragraphs)]
-            )
-        )
-        if (
-            not positional_intro_content
-            and tuple(child.kind for child in operation_children)
-            != tuple(child.kind for child in payload_children_for_projection)
-            and not lettered_tail_shape_possible
-        ):
-            return result(
-                "unresolved",
-                residual="unlabelled subsection payload does not match FI child shape",
-            )
-
         operation_paragraphs = tuple(
             child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
         )
@@ -5823,245 +5885,32 @@ class AmendmentSourceModel:
             and operation_children[0].kind is IRNodeKind.CONTENT
             and payload_children_for_projection[0].kind is IRNodeKind.CONTENT
         )
-        lettered_tail_projection: list[IRNode] | None = None
-        if lettered_tail_shape_possible:
-            parent_operation = operation_paragraphs[len(payload_paragraphs) - 1]
-            parent_payload = payload_paragraphs[-1]
-            operation_nested = tuple(
-                child
-                for child in parent_operation.children
-                if child.kind is IRNodeKind.SUBPARAGRAPH
+        lettered_tail = _project_lettered_tail_children(
+            operation_children,
+            payload_children_for_projection,
+            require_parent_intro=True,
+            require_parent_num=True,
+            allow_payload_parent_omission=False,
+        )
+        lettered_tail_shape_possible = lettered_tail.status != "not_applicable"
+        if (
+            not positional_intro_content
+            and tuple(child.kind for child in operation_children)
+            != tuple(child.kind for child in payload_children_for_projection)
+            and not lettered_tail_shape_possible
+        ):
+            return result(
+                "unresolved",
+                residual="unlabelled subsection payload does not match FI child shape",
             )
-            payload_nested = tuple(
-                child
-                for child in parent_payload.children
-                if child.kind is IRNodeKind.SUBPARAGRAPH
-            )
-            operation_parent_intros = tuple(
-                child
-                for child in parent_operation.children
-                if child.kind is IRNodeKind.INTRO
-            )
-            payload_parent_intros = tuple(
-                child
-                for child in parent_payload.children
-                if child.kind is IRNodeKind.INTRO
-            )
-            operation_tail = operation_paragraphs[len(payload_paragraphs) :]
-            if (
-                len(operation_parent_intros) != 1
-                or len(payload_parent_intros) != 1
-                or len(payload_nested)
-                != len(operation_nested) + len(operation_tail)
-                or any(
-                    child.kind
-                    not in {IRNodeKind.NUM, IRNodeKind.INTRO, IRNodeKind.SUBPARAGRAPH}
-                    for child in parent_operation.children
-                )
-                or any(
-                    child.kind
-                    not in {IRNodeKind.NUM, IRNodeKind.INTRO, IRNodeKind.SUBPARAGRAPH}
-                    for child in parent_payload.children
-                )
-            ):
-                return result(
-                    "unresolved",
-                    residual="lettered parent intro or tail is not structurally typed",
-                )
-
-            def num_content_parts(node: IRNode) -> tuple[IRNode, IRNode] | None:
-                nums = tuple(child for child in node.children if child.kind is IRNodeKind.NUM)
-                contents = tuple(
-                    child for child in node.children if child.kind is IRNodeKind.CONTENT
-                )
-                if (
-                    len(nums) != 1
-                    or len(contents) != 1
-                    or any(
-                        child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
-                        for child in node.children
-                    )
-                    or not irnode_to_text(contents[0]).strip()
-                ):
-                    return None
-                return nums[0], contents[0]
-
-            operation_nested_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in operation_nested
-            )
-            payload_nested_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in payload_nested
-            )
-            operation_tail_labels = tuple(
-                _norm_num_token(str(child.label or "")) for child in operation_tail
-            )
-            if (
-                payload_nested_labels[: len(operation_nested_labels)]
-                != operation_nested_labels
-                or payload_nested_labels[len(operation_nested_labels) :]
-                != operation_tail_labels
-            ):
-                return result(
-                    "unresolved",
-                    residual="lettered parent nested labels are not aligned",
-                )
-
-            parent_operation_nums = tuple(
-                child
-                for child in parent_operation.children
-                if child.kind is IRNodeKind.NUM
-            )
-            parent_payload_nums = tuple(
-                child for child in parent_payload.children if child.kind is IRNodeKind.NUM
-            )
-            if (
-                len(parent_operation_nums) != 1
-                or len(parent_payload_nums) != 1
-                or _norm_num_token(str(parent_operation_nums[0].label or ""))
-                != _norm_num_token(str(parent_payload_nums[0].label or ""))
-            ):
-                return result(
-                    "unresolved",
-                    residual="lettered parent is not a typed NUM carrier",
-                )
-            projected_nested: dict[str, IRNode] = {}
-            for operation_node, payload_node in zip(
-                operation_nested,
-                payload_nested[: len(operation_nested)],
-                strict=True,
-            ):
-                operation_parts = num_content_parts(operation_node)
-                payload_parts = num_content_parts(payload_node)
-                if (
-                    operation_node.kind is not IRNodeKind.SUBPARAGRAPH
-                    or payload_node.kind is not IRNodeKind.SUBPARAGRAPH
-                    or operation_parts is None
-                    or payload_parts is None
-                    or _norm_num_token(str(operation_node.label or ""))
-                    != _norm_num_token(str(payload_node.label or ""))
-                ):
-                    return result(
-                        "unresolved",
-                        residual="lettered nested subparagraph is not aligned",
-                    )
-                projected_nested[_norm_num_token(str(operation_node.label or ""))] = IRNode(
-                    kind=IRNodeKind.SUBPARAGRAPH,
-                    label=operation_node.label,
-                    text=operation_node.text,
-                    attrs=_expression_payload_projection_attrs(operation_node.attrs),
-                    children=(operation_parts[0], payload_parts[1]),
-                )
-
-            projected_parent_children: list[IRNode] = []
-            for child in parent_operation.children:
-                if child.kind is IRNodeKind.NUM:
-                    projected_parent_children.append(child)
-                elif child.kind is IRNodeKind.INTRO:
-                    projected_parent_children.append(
-                        IRNode(
-                            kind=IRNodeKind.INTRO,
-                            label=child.label,
-                            text=payload_parent_intros[0].text,
-                            attrs=_expression_payload_projection_attrs(child.attrs),
-                            children=payload_parent_intros[0].children,
-                        )
-                    )
-                elif child.kind is IRNodeKind.SUBPARAGRAPH:
-                    nested = projected_nested.get(
-                        _norm_num_token(str(child.label or ""))
-                    )
-                    if nested is None:
-                        return result(
-                            "unresolved",
-                            residual="lettered operation subparagraph is not retained",
-                        )
-                    projected_parent_children.append(nested)
-            projected_parent = IRNode(
-                kind=IRNodeKind.PARAGRAPH,
-                label=parent_operation.label,
-                text=parent_operation.text,
-                attrs=_expression_payload_projection_attrs(parent_operation.attrs),
-                children=tuple(projected_parent_children),
-            )
-
-            projected_prefix: dict[str, IRNode] = {}
-            for operation_node, payload_node in zip(
-                operation_paragraphs[: len(payload_paragraphs)],
-                payload_paragraphs,
-                strict=True,
-            ):
-                operation_parts = num_content_parts(operation_node)
-                payload_parts = num_content_parts(payload_node)
-                if operation_node is parent_operation:
-                    projected_prefix[str(operation_node.label or "")] = projected_parent
-                elif operation_parts is None or payload_parts is None:
-                    return result(
-                        "unresolved",
-                        residual="lettered item is not a typed NUM/CONTENT carrier",
-                    )
-                else:
-                    projected_prefix[str(operation_node.label or "")] = IRNode(
-                        kind=IRNodeKind.PARAGRAPH,
-                        label=operation_node.label,
-                        text=operation_node.text,
-                        attrs=_expression_payload_projection_attrs(operation_node.attrs),
-                        children=(operation_parts[0], payload_parts[1]),
-                    )
-
-            projected_tail: dict[str, IRNode] = {}
-            for operation_node, payload_node in zip(
-                operation_tail,
-                payload_nested[len(operation_nested) :],
-                strict=True,
-            ):
-                operation_parts = num_content_parts(operation_node)
-                payload_parts = num_content_parts(payload_node)
-                if operation_parts is None or payload_parts is None:
-                    return result(
-                        "unresolved",
-                        residual="lettered tail item is not a typed NUM/CONTENT carrier",
-                    )
-                projected_tail[str(operation_node.label or "")] = IRNode(
-                    kind=IRNodeKind.PARAGRAPH,
-                    label=operation_node.label,
-                    text=operation_node.text,
-                    attrs=_expression_payload_projection_attrs(operation_node.attrs),
-                    children=(operation_parts[0], payload_parts[1]),
-                )
-
-            projected_subsection_children = []
-            for operation_child in operation_children:
-                if operation_child.kind is IRNodeKind.INTRO:
-                    projected_subsection_children.append(
-                        IRNode(
-                            kind=IRNodeKind.INTRO,
-                            label=operation_child.label,
-                            text=payload_intros[0].text,
-                            attrs=_expression_payload_projection_attrs(
-                                operation_child.attrs
-                            ),
-                            children=payload_intros[0].children,
-                        )
-                    )
-                elif operation_child.kind is IRNodeKind.PARAGRAPH:
-                    projected = projected_prefix.get(str(operation_child.label or ""))
-                    if projected is None:
-                        projected = projected_tail.get(str(operation_child.label or ""))
-                    if projected is None:
-                        return result(
-                            "unresolved",
-                            residual="lettered operation paragraph is not retained",
-                        )
-                    projected_subsection_children.append(projected)
-                elif operation_child.kind is IRNodeKind.OMISSION:
-                    projected_subsection_children.append(operation_child)
-                else:
-                    return result(
-                        "unresolved",
-                        residual="lettered subsection contains unsupported child",
-                    )
-            lettered_tail_projection = projected_subsection_children
-            lettered_tail_intro_preserved = True
+        if lettered_tail.status == "unresolved":
+            return result("unresolved", residual=lettered_tail.residual)
+        lettered_tail_projection: list[IRNode] | None = (
+            list(lettered_tail.projected_children)
+            if lettered_tail.status == "proved"
+            else None
+        )
+        lettered_tail_intro_preserved = lettered_tail.intro_preserved
 
         if lettered_tail_projection is not None:
             projected_subsection_children = lettered_tail_projection
