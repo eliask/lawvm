@@ -24,6 +24,7 @@ from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.expression_lane import FinlandExpressionSourceGap
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
@@ -117,6 +118,9 @@ class ApplyOpsRequest:
     target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
         default_factory=TargetVersionRecoveryBindingSet,
     )
+    # When the selected expression payload is absent, supplemental recovery
+    # must not mine Finnish source text for replacement bodies.
+    expression_source_gap: Optional[FinlandExpressionSourceGap] = None
 
 
 @dataclass(frozen=True, slots=True)

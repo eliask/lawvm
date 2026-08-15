@@ -2210,6 +2210,37 @@ def build_fi_sv_effect_terminal_account(
         ):
             matching = audit_candidates
         if len(matching) != 1:
+            operation_findings = finding_index.for_operation(
+                source_statute=source_statute,
+                op_id=op_id,
+            )
+            # An operation withheld at the expression source seam has no
+            # apply audit by design.  Its typed source-missing finding is the
+            # conservation receipt; do not misclassify that deliberate
+            # non-application as an unrelated target-binding absence.
+            if _sv_source_missing(
+                operation_findings,
+                source_statute=source_statute,
+                op_id=op_id,
+            ):
+                rows.append(
+                    FiSvEffectTerminal(
+                        source_statute=source_statute,
+                        op_id=op_id,
+                        action_type=action,
+                        target_norm=operation_target,
+                        disposition="SOURCE_MISSING",
+                        status=FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
+                        payload_mode="missing",
+                        reason=(
+                            "typed source-gap finding withheld the operation "
+                            "before apply"
+                        ),
+                        witness_rule_id=witness_rule_id,
+                        target_address=target_address,
+                    )
+                )
+                continue
             status = (
                 FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
                 if not matching

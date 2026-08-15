@@ -75,7 +75,10 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import SourceMetadataSeed
-from lawvm.finland.expression_lane import FinlandExpressionSourcePair
+from lawvm.finland.expression_lane import (
+    FinlandExpressionSourceGap,
+    FinlandExpressionSourcePair,
+)
 from lawvm.finland.statute import ReplayState, StatuteContext
 
 
@@ -113,6 +116,7 @@ class ResolvedProcessAmendmentCall:
     processed_amendment_titles: Optional[Dict[str, str]]
     selection_metadata: Optional[SourceMetadataSeed]
     expression_source_pair: Optional["FinlandExpressionSourcePair"]
+    expression_source_gap: Optional[FinlandExpressionSourceGap]
     amendment_edge_kind: str
     # WAIST #6 carrier: the per-amendment canonical-op StageResult sink (see
     # ``ProcessAmendmentSinks.canonical_op_stages_out``).
@@ -185,6 +189,11 @@ def resolve_process_amendment_call(
 ) -> ResolvedProcessAmendmentCall:
     """Project the public typed boundary into the internal runtime carrier."""
     sinks = sinks or ProcessAmendmentSinks()
+    if request.expression_source_pair is not None and request.expression_source_gap is not None:
+        raise ValueError(
+            "FI_EXPRESSION_SOURCE_PAIR_GAP_CONFLICT: an amendment may carry "
+            "either an exact paired source or an operation-only source gap, not both"
+        )
 
     return ResolvedProcessAmendmentCall(
         amendment_id=request.amendment_id,
@@ -217,6 +226,7 @@ def resolve_process_amendment_call(
         processed_amendment_titles=request.processed_amendment_titles,
         selection_metadata=request.selection_metadata,
         expression_source_pair=request.expression_source_pair,
+        expression_source_gap=request.expression_source_gap,
         amendment_edge_kind=request.amendment_edge_kind,
         canonical_op_stages_out=sinks.canonical_op_stages_out,
         source_group_binding_results_out=(

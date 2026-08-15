@@ -18,6 +18,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
+from lawvm.core.timeline_addresses import _iter_nodes_with_address
 from lawvm.finland.expression_lane import (
     FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID,
     FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID,
@@ -27,6 +28,7 @@ from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
+    FinlandExpressionSourceGap,
     FinlandExpressionSourceReader,
     require_expression_source_reader,
 )
@@ -135,6 +137,30 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b'FRBRname value="Finnish"' in projected
     assert b"svensk text" in projected
     assert b"finsk text" not in projected
+
+
+def test_operation_only_source_gap_is_payload_language_specific() -> None:
+    gap = FinlandExpressionSourceGap(
+        statute_id="2026/480",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        missing_language=FinlandExpressionLanguage.SV,
+        operation_digest="0" * 64,
+    )
+
+    detail = gap.as_detail()
+    assert detail["disposition"] == "retain_payload_free_operations_only"
+    assert detail["operation_language"] == "fi"
+    assert detail["payload_language"] == "sv"
+    assert detail["operation_digest"] == "0" * 64
+    with pytest.raises(ValueError, match="payload expression"):
+        FinlandExpressionSourceGap(
+            statute_id="2026/480",
+            operation_language=FinlandExpressionLanguage.FI,
+            payload_language=FinlandExpressionLanguage.SV,
+            missing_language=FinlandExpressionLanguage.FI,
+            operation_digest="0" * 64,
+        )
 
 
 def test_swedish_source_reference_owns_language_qualified_coordinate() -> None:
@@ -4944,6 +4970,71 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+@pytest.mark.slow
+def test_real_301_2004_sv_gap_retains_typed_renumber_without_fi_payload() -> None:
+    """A missing SV act keeps FI structural migration but never FI body text."""
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+        allow_missing_payload_source=True,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2026/480")
+        except ExpressionLaneSourceMissing:
+            pass
+        else:
+            pytest.skip("the local archive has a Swedish 2026/480 expression")
+        failed_ops: list[object] = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2004/301",
+                mode="legal_pit",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(failed_ops_out=failed_ops),
+        )
+        assert any(
+            str(event.from_address) == "chapter:4/section:40/subsection:5"
+            and str(event.to_address) == "chapter:4/section:40/subsection:6"
+            and event.source_statute == "2026/480"
+            for event in result.products.migration_events
+        )
+        assert any(
+            finding.kind == "SOURCE.EXPRESSION_SOURCE_MISSING"
+            and finding.source_statute == "2026/480"
+            and finding.detail.get("code") == "SV_SOURCE_MISSING"
+            for finding in result.findings
+        )
+        assert any(
+            getattr(operation, "reason_code", "") == "FI_EXPRESSION_SV_SOURCE_MISSING"
+            for operation in failed_ops
+        )
+        assert any(
+            row.source_statute == "2026/480"
+            and row.status is FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING
+            for row in result.products.fi_sv_effect_terminal_account
+        )
+        materialized = result.products.materialized_state.ir
+        section_40_subsection_5 = next(
+            irnode_to_text(node)
+            for address, node in _iter_nodes_with_address(materialized)
+            if str(address) == "chapter:4/section:40/subsection:5"
+        )
+        assert "utlänningars" in section_40_subsection_5
+        assert "Ulkomaalaisen" not in section_40_subsection_5
     finally:
         store.close()
 

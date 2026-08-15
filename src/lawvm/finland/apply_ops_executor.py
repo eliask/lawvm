@@ -1447,64 +1447,65 @@ def _apply_ops_to_tree_typed(
         amendment_id=amendment_id,
     )
 
-    supplemental_result = run_apply_supplemental_recovery(
-        ApplySupplementalRecoveryRequest(
-            state=state,
-            ctx=ctx,
-            ops=ops,
-            source_model=source_model,
-            johto=johto,
-            amendment_id=amendment_id,
-            source_title=source_title,
-            amendment_issue_date=amendment_issue_date,
-            amendment_effective_date=amendment_effective_date,
-            amendment_expiry_date=amendment_expiry_date,
-            replay_mode=replay_mode,
-            strict_profile=strict_profile,
-            vts_ops_enrich_done=_vts_ops_enrich_done,
-            future_repeals=future_repeals,
-            base_ir=base_ir,
-            pre_real_chapter_refs=_pre_real_chapter_refs,
-            pre_pseudo_chapter_refs=_pre_pseudo_chapter_refs,
-            pre_chapter_membership_migrations=(
-                _precreate_chapters.membership_migrations
+    if request.expression_source_gap is None:
+        supplemental_result = run_apply_supplemental_recovery(
+            ApplySupplementalRecoveryRequest(
+                state=state,
+                ctx=ctx,
+                ops=ops,
+                source_model=source_model,
+                johto=johto,
+                amendment_id=amendment_id,
+                source_title=source_title,
+                amendment_issue_date=amendment_issue_date,
+                amendment_effective_date=amendment_effective_date,
+                amendment_expiry_date=amendment_expiry_date,
+                replay_mode=replay_mode,
+                strict_profile=strict_profile,
+                vts_ops_enrich_done=_vts_ops_enrich_done,
+                future_repeals=future_repeals,
+                base_ir=base_ir,
+                pre_real_chapter_refs=_pre_real_chapter_refs,
+                pre_pseudo_chapter_refs=_pre_pseudo_chapter_refs,
+                pre_chapter_membership_migrations=(
+                    _precreate_chapters.membership_migrations
+                ),
+                ch_to_part_before=_ch_to_part_before,
+                parts_before=_parts_before,
+                executed_restructure_plan_ids=executed_restructure_plan_ids,
+                standalone_section_targets=_standalone_section_targets,
+                migration_ledger=migration_ledger,
+                primary_timeline_ownership=amendment_primary_ownership,
+                target_version_recovery_bindings=target_version_recovery_bindings,
+                replay_history_ops=(
+                    replay_history_ops
+                    if isinstance(
+                        replay_history_ops,
+                        ReplayLegalOperationCaptureList,
+                    )
+                    else (
+                        tuple(replay_history_ops)
+                        if replay_history_ops is not None
+                        else None
+                    )
+                ),
             ),
-            ch_to_part_before=_ch_to_part_before,
-            parts_before=_parts_before,
-            executed_restructure_plan_ids=executed_restructure_plan_ids,
-            standalone_section_targets=_standalone_section_targets,
-            migration_ledger=migration_ledger,
-            primary_timeline_ownership=amendment_primary_ownership,
-            target_version_recovery_bindings=target_version_recovery_bindings,
-            replay_history_ops=(
-                replay_history_ops
-                if isinstance(
-                    replay_history_ops,
-                    ReplayLegalOperationCaptureList,
-                )
-                else (
-                    tuple(replay_history_ops)
-                    if replay_history_ops is not None
-                    else None
-                )
+            ApplySupplementalRecoverySinks(
+                compiled_ops_out=compiled_ops_out,
+                lo_ops_out=lo_ops_out,
+                canonical_op_stages_out=sinks.canonical_op_stages_out,
+                failed_ops_out=failed_ops_out,
+                source_pathologies_out=source_pathologies_out,
+                mutation_events_out=mutation_events_out,
+                restructure_plans_out=restructure_plans_out,
+                observations_out=observations_out,
+                findings_out=findings_out,
+                observed_touch_results_out=observed_touch_results_out,
+                write_audits_out=write_audits_out,
+                write_receipts_out=write_receipts_out,
             ),
-        ),
-        ApplySupplementalRecoverySinks(
-            compiled_ops_out=compiled_ops_out,
-            lo_ops_out=lo_ops_out,
-            canonical_op_stages_out=sinks.canonical_op_stages_out,
-            failed_ops_out=failed_ops_out,
-            source_pathologies_out=source_pathologies_out,
-            mutation_events_out=mutation_events_out,
-            restructure_plans_out=restructure_plans_out,
-            observations_out=observations_out,
-            findings_out=findings_out,
-            observed_touch_results_out=observed_touch_results_out,
-            write_audits_out=write_audits_out,
-            write_receipts_out=write_receipts_out,
-        ),
-    )
-    state = supplemental_result.state
+        )
+        state = supplemental_result.state
 
     if pilot_prewrite_commit is not None:
         from lawvm.core.promotion_chain_carriers.state_snapshot import (

@@ -67,6 +67,68 @@ FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID = (
 FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID = (
     "fi.expression_lane.direct_section_chapter_projection.v1"
 )
+FI_EXPRESSION_OPERATION_ONLY_SOURCE_GAP_RULE_ID = (
+    "fi.expression_lane.operation_only_source_gap.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandExpressionSourceGap:
+    """Typed account for an absent payload expression with FI operations present.
+
+    This carrier does not authorize a fallback body.  It records the exact
+    source seam and lets the ordinary FI compiler retain only operations whose
+    typed legal operation has no payload-bearing Swedish realization.  Payload
+    operations remain blocked and individually accounted for downstream.
+    """
+
+    statute_id: str
+    operation_language: FinlandExpressionLanguage
+    payload_language: FinlandExpressionLanguage
+    missing_language: FinlandExpressionLanguage
+    operation_digest: str
+    rule_id: str = FI_EXPRESSION_OPERATION_ONLY_SOURCE_GAP_RULE_ID
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("source gap statute_id must be non-empty text")
+        if any(
+            type(language) is not FinlandExpressionLanguage
+            for language in (
+                self.operation_language,
+                self.payload_language,
+                self.missing_language,
+            )
+        ):
+            raise TypeError("source gap languages must be FinlandExpressionLanguage")
+        if self.missing_language is not self.payload_language:
+            raise ValueError(
+                "operation-only source gap requires the payload expression to be "
+                "the missing language"
+            )
+        if self.operation_language is self.payload_language:
+            raise ValueError(
+                "operation-only source gap requires distinct operation/payload languages"
+            )
+        if (
+            type(self.operation_digest) is not str
+            or len(self.operation_digest) != 64
+            or any(character not in "0123456789abcdef" for character in self.operation_digest)
+        ):
+            raise ValueError("source gap operation_digest must be a lowercase SHA-256 hex digest")
+        if self.rule_id != FI_EXPRESSION_OPERATION_ONLY_SOURCE_GAP_RULE_ID:
+            raise ValueError("source gap rule_id is not the registered operation-only rule")
+
+    def as_detail(self) -> dict[str, WireValue]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "operation_language": self.operation_language.value,
+            "payload_language": self.payload_language.value,
+            "missing_language": self.missing_language.value,
+            "operation_digest": self.operation_digest,
+            "disposition": "retain_payload_free_operations_only",
+        }
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -1812,9 +1874,11 @@ def _first_child(element: etree._Element, local_name: str) -> etree._Element | N
 __all__ = [
     "FI_JOHTO_PAYLOAD_BODY_RULE_ID",
     "FI_JOHTO_SV_BODY_RULE_ID",
+    "FI_EXPRESSION_OPERATION_ONLY_SOURCE_GAP_RULE_ID",
     "FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID",
     "ExpressionLaneSourceMalformed",
     "ExpressionLaneSourceMissing",
+    "FinlandExpressionSourceGap",
     "ExpressionDirectSectionProjection",
     "ExpressionSectionStructure",
     "ExpressionSectionStructureDivergence",

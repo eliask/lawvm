@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace as dataclasses_replace
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
@@ -98,6 +99,7 @@ from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMissing,
     ExpressionStructureProjection,
     FinlandExpressionLane,
+    FinlandExpressionSourceGap,
     FinlandExpressionSourcePair,
     require_expression_source_reader,
 )
@@ -1322,7 +1324,7 @@ def execute_replay_plan(
     # applied (the Swedish corpus had 30-second source-unavailable rows). The
     # typed gap is carried into the existing per-amendment pathology emission;
     # no fallback expression is admitted and no replay authority is created.
-    expression_source_gaps: dict[str, ExpressionLaneSourceMissing] = {}
+    expression_source_gaps: dict[str, FinlandExpressionSourceGap] = {}
     if plan.expression_lane is not None:
         expression_source_reader = require_expression_source_reader(corpus)
         for amendment_id in plan.amendment_ids:
@@ -1334,7 +1336,28 @@ def execute_replay_plan(
             except ExpressionLaneSourceMissing as exc:
                 if not plan.expression_lane.allow_missing_payload_source:
                     raise
-                expression_source_gaps[amendment_id] = exc
+                # A missing FI operation expression cannot be replayed safely.
+                # When only the selected payload expression is absent, retain
+                # the exact FI source seam for a typed operation-only pass;
+                # payload-bearing operations are blocked later by the canonical
+                # LegalOperation payload carrier.
+                if exc.language is not plan.expression_lane.payload_language:
+                    continue
+                operation_bytes = expression_source_reader.read_source_expression(
+                    plan.expression_lane.expression_ref(
+                        amendment_id,
+                        plan.expression_lane.operation_language,
+                    )
+                )
+                if operation_bytes is None:
+                    continue
+                expression_source_gaps[amendment_id] = FinlandExpressionSourceGap(
+                    statute_id=amendment_id,
+                    operation_language=plan.expression_lane.operation_language,
+                    payload_language=plan.expression_lane.payload_language,
+                    missing_language=exc.language,
+                    operation_digest=hashlib.sha256(operation_bytes).hexdigest(),
+                )
 
     chapter_seed_diagnostics: list[ChapterSeedDiagnostic] = []
     seeded_ir, chapter_seed_skip = seed_missing_chapters(
@@ -1427,6 +1450,7 @@ def execute_replay_plan(
             )
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
         expression_source_pair = None
+        expression_source_gap = None
         if plan.expression_lane is not None:
             preflight_gap = expression_source_gaps.get(mid)
             if preflight_gap is not None:
@@ -1454,45 +1478,52 @@ def execute_replay_plan(
                             "strict_disposition": "record_gap",
                             "source_exception": str(preflight_gap),
                             "preflight": True,
+                            **preflight_gap.as_detail(),
                         },
                     )
                 )
-                continue
-            try:
-                expression_source_pair = plan.expression_lane.source_pair(
-                    require_expression_source_reader(corpus),
-                    mid,
-                )
-            except ExpressionLaneSourceMissing as exc:
-                if not plan.expression_lane.allow_missing_payload_source:
-                    raise
-                record = plan.amendment_records[idx]
-                effective_date = str(record.get("effective_date") or "")
-                signals.source_pathologies.append(
-                    SourcePathology(
-                        code="fi.expression_lane.amendment_payload_source_gap",
-                        message=(
-                            "Paired expression replay left one amendment as an "
-                            "explicit gap because its payload-language source XML "
-                            "is absent; no other language was substituted."
-                        ),
-                        source_statute=mid,
-                        detail={
-                            "rule_id": "fi.expression_lane.amendment_payload_source_gap.v1",
-                            "family": "source_pathology",
-                            "phase": "amendment_source_acquisition",
-                            "parent_statute": plan.parent_id,
-                            "language": plan.expression_lane.payload_language.value,
-                            "effective_date": effective_date,
-                            "operation_language": (
-                                plan.expression_lane.operation_language.value
+                # Keep the FI operation source available to the ordinary
+                # compiler.  The process boundary receives a typed gap and
+                # authorizes only payload-free legal operations.
+                expression_source_gap = preflight_gap
+            else:
+                expression_source_gap = None
+            if expression_source_gap is None:
+                try:
+                    expression_source_pair = plan.expression_lane.source_pair(
+                        require_expression_source_reader(corpus),
+                        mid,
+                    )
+                except ExpressionLaneSourceMissing as exc:
+                    if not plan.expression_lane.allow_missing_payload_source:
+                        raise
+                    record = plan.amendment_records[idx]
+                    effective_date = str(record.get("effective_date") or "")
+                    signals.source_pathologies.append(
+                        SourcePathology(
+                            code="fi.expression_lane.amendment_payload_source_gap",
+                            message=(
+                                "Paired expression replay left one amendment as an "
+                                "explicit gap because its payload-language source XML "
+                                "is absent; no other language was substituted."
                             ),
-                            "strict_disposition": "record_gap",
-                            "source_exception": str(exc),
-                        },
+                            source_statute=mid,
+                            detail={
+                                "rule_id": "fi.expression_lane.amendment_payload_source_gap.v1",
+                                "family": "source_pathology",
+                                "phase": "amendment_source_acquisition",
+                                "parent_statute": plan.parent_id,
+                                "language": plan.expression_lane.payload_language.value,
+                                "effective_date": effective_date,
+                                "operation_language": (
+                                    plan.expression_lane.operation_language.value
+                                ),
+                                "strict_disposition": "record_gap",
+                                "source_exception": str(exc),
+                            },
+                        )
                     )
-                )
-                continue
+                    continue
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id=mid,
@@ -1509,6 +1540,7 @@ def execute_replay_plan(
                 processed_amendment_titles=processed_amendment_titles,
                 selection_metadata=record_metadata.get(str(mid)),
                 expression_source_pair=expression_source_pair,
+                expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
                 pilot_label_trust_policy=(
                     pilot_evidence_inputs.label_trust_policy

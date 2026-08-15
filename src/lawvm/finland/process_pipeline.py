@@ -34,6 +34,7 @@ from lawvm.core.invariant_surface_matrix import (
 )
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.semantic_types import StructuralAction, is_text_patch_delete
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_ir_projection,
 )
@@ -91,7 +92,7 @@ from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_FULL,
     PARSE_TOTALITY_SAMPLED,
 )
-from lawvm.finland.ops import AmendmentOp, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
 from lawvm.finland.process_apply_projection import ProcessApplyProjectionContext
@@ -156,6 +157,29 @@ from lawvm.finland.vts import extract_vts_repeals_fallback
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def _payload_free_operation_for_expression_gap(rop: ResolvedOp) -> bool:
+    """Return whether a typed FI operation needs no missing body payload.
+
+    The decision is made only from the canonical ``LegalOperation`` carried by
+    ``ResolvedOp``.  Raw Finnish text, rendered descriptions, and operation
+    labels are deliberately not consulted at this late boundary.
+    """
+
+    legal_op = rop.op.lo
+    if legal_op is None:
+        return False
+    if legal_op.action is StructuralAction.REPEAL:
+        payload = legal_op.payload
+        return payload is None or payload.attrs.get("lawvm_repeal_placeholder") == "1"
+    if legal_op.action in {
+        StructuralAction.RENUMBER,
+        StructuralAction.MOVE,
+        StructuralAction.META,
+    }:
+        return legal_op.payload is None
+    return legal_op.action is StructuralAction.TEXT_PATCH and is_text_patch_delete(legal_op)
 
 
 def _run_process_stage(
@@ -1090,6 +1114,16 @@ def process_muutoslaki_resolved(
                 read_witness=source_read_witness,
                 admission=source_admission,
             )
+            expression_source_gap = process_call.expression_source_gap
+            if expression_source_gap is not None:
+                observed_operation_digest = hashlib.sha256(xml_bytes).hexdigest()
+                if observed_operation_digest != expression_source_gap.operation_digest:
+                    raise ValueError(
+                        "FI_EXPRESSION_OPERATION_ONLY_GAP_SOURCE_MISMATCH: "
+                        f"{amendment_id}: operation source digest "
+                        f"{observed_operation_digest} does not match the "
+                        f"preflight witness {expression_source_gap.operation_digest}"
+                    )
         except FiStagedSourceBindingInvalid as exc:
             diagnostic_source_ref = (
                 f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
@@ -1674,6 +1708,95 @@ def process_muutoslaki_resolved(
                 parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
+        expression_source_gap = process_call.expression_source_gap
+        if expression_source_gap is not None:
+            if expression_source_gap.statute_id != amendment_id:
+                raise ValueError(
+                    "FI_EXPRESSION_OPERATION_ONLY_GAP_STATUTE_MISMATCH: "
+                    "the source-gap carrier must bind the current amendment"
+                )
+            allowed_resolved: list[ResolvedOp] = []
+            blocked_resolved: list[ResolvedOp] = []
+            for resolved_op in resolved:
+                if _payload_free_operation_for_expression_gap(resolved_op):
+                    allowed_resolved.append(resolved_op)
+                else:
+                    blocked_resolved.append(resolved_op)
+            allowed_ids = {
+                resolved_op.op_id or resolved_op.op.op_id
+                for resolved_op in allowed_resolved
+            }
+            blocked_ids = tuple(
+                resolved_op.op_id or resolved_op.op.op_id
+                for resolved_op in blocked_resolved
+            )
+            ops = [op for op in ops if op.op_id in allowed_ids]
+            resolved = allowed_resolved
+            process_findings.append(
+                Finding(
+                    kind="SOURCE.EXPRESSION_OPERATION_ONLY_GAP",
+                    role="observation",
+                    stage="amendment_source_acquisition",
+                    blocking=False,
+                    source_statute=amendment_id,
+                    detail={
+                        **expression_source_gap.as_detail(),
+                        "accepted_operation_ids": tuple(sorted(allowed_ids)),
+                        "blocked_operation_ids": blocked_ids,
+                        "accepted_operation_count": len(allowed_resolved),
+                        "blocked_operation_count": len(blocked_resolved),
+                        "strict_disposition": (
+                            "retain_payload_free_and_reject_payload_bound"
+                        ),
+                    },
+                )
+            )
+            for blocked_op in blocked_resolved:
+                op_id = blocked_op.op_id or blocked_op.op.op_id
+                process_findings.append(
+                    Finding(
+                        kind="SOURCE.EXPRESSION_SOURCE_MISSING",
+                        role="obligation",
+                        stage="amendment_source_acquisition",
+                        blocking=True,
+                        source_statute=amendment_id,
+                        detail={
+                            **expression_source_gap.as_detail(),
+                            "code": "SV_SOURCE_MISSING",
+                            "op_id": op_id,
+                            "action": blocked_op.op.lo.action.value
+                            if blocked_op.op.lo is not None
+                            else "unknown",
+                            "reason": (
+                                "payload-bearing FI operation withheld because "
+                                "the selected Swedish expression is absent"
+                            ),
+                        },
+                    )
+                )
+                if compat_failed_ops is not None:
+                    compat_failed_ops.append(
+                        FailedOp.from_scope(
+                            amendment_id=amendment_id,
+                            description=blocked_op.description(),
+                            reason=(
+                                "selected Swedish payload expression is absent; "
+                                "payload-bearing operation was withheld"
+                            ),
+                            reason_code="FI_EXPRESSION_SV_SOURCE_MISSING",
+                            target_section=(
+                                blocked_op.resolved_target_section_label
+                                or blocked_op.resolved_target_label
+                            ),
+                            target_chapter=(
+                                blocked_op.resolved_target_scope_chapter_label
+                            ),
+                            target_part=blocked_op.resolved_target_scope_part_label,
+                            target_subsection=blocked_op.resolved_target_subsection_label,
+                            target_item=blocked_op.resolved_target_item_label,
+                            target_unit_kind=blocked_op.target_unit_kind,
+                        )
+                    )
         if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
             fi_s2_member_account_for_apply = (
                 build_fi_s2_member_slot_scope_account(
@@ -2067,6 +2190,7 @@ def process_muutoslaki_resolved(
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
                 fi_s2_member_account=fi_s2_member_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
+                expression_source_gap=process_call.expression_source_gap,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
