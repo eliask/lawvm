@@ -75,7 +75,7 @@ from lawvm.finland.uncovered_recovery_iteration import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record, TargetSelectorCodecV1
-from lawvm.finland.target_selector_facades import fi_section_target
+from lawvm.finland.target_selector_facades import fi_part_target, fi_section_target
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 
 
@@ -261,9 +261,7 @@ def test_payload_free_whole_chapter_replace_does_not_hide_child_by_label_collisi
     other_section = AmendmentOp(
         op_id="replace_section_2",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="2",
-        target_chapter="18",
+        **fi_section_target("2", chapter="18"),
     )
 
     owned = peg_owned_section_targets([chapter_replace, other_section])
@@ -1116,8 +1114,7 @@ def test_uncovered_recovery_context_collects_part_insert_labels(
     op = AmendmentOp(
         op_id="insert_part_5",
         op_type=OpType.INSERT,
-        target_unit_kind="part",
-        target_section="5",
+        **fi_part_target("5"),
     )
 
     def _forbidden_projection(_selector: Any) -> Any:
