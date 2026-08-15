@@ -40,6 +40,7 @@ from lawvm.finland.source_history_qualification import (
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.replay_products import (
     FiMaterializedTimelinePopulationProjection,
+    MaterializationSpec,
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
@@ -72,6 +73,11 @@ FI_R4B_SELECTION_DATES = (
     FI_R4B_SELECTION_PRECEDING_DATE,
     FI_R4B_SELECTION_EFFECTIVE_DATE,
 )
+_FI_R4B_PIT_INPUT_SOURCE_BY_LINEAGE_MODE = {
+    "raw_with_migrations": "raw",
+    "rekeyed_with_migrations": "rekeyed",
+    "rekeyed_only": "rekeyed",
+}
 
 _BOUNDARY_GUARD_FINDING = "fi_r4b.temporal_boundary_owner_not_qualified"
 
@@ -117,6 +123,41 @@ def build_fi_2026_87_relative_selection_account(
     population_projection = replay.products.materialized_timeline_population
     if population_projection is not None and type(population_projection) is not FiMaterializedTimelinePopulationProjection:
         raise TypeError("ReplayProducts carries an untyped materialized timeline population")
+    population_input_mismatch = ""
+    if population_projection is not None and population_projection.available:
+        materialization_spec = replay.products.materialization_spec
+        expected_source = _FI_R4B_PIT_INPUT_SOURCE_BY_LINEAGE_MODE.get(
+            population_projection.lineage_mode
+        )
+        if type(materialization_spec) is not MaterializationSpec:
+            population_input_mismatch = (
+                "materializer-owned population has no exact materialization "
+                "specification for its PIT input provenance"
+            )
+        elif (
+            expected_source is None
+            or population_projection.pit_input_source != expected_source
+            or population_projection.lineage_mode != materialization_spec.lineage_mode
+            or population_projection.lineage_reason != materialization_spec.lineage_reason
+            or population_projection.query_type != materialization_spec.query_type
+            or population_projection.as_of != materialization_spec.as_of
+            or population_projection.pit_input_adjustment
+            != materialization_spec.pit_input_adjustment
+        ):
+            population_input_mismatch = (
+                "materializer-owned population PIT input provenance does not match "
+                "the replay materialization specification (source="
+                f"{population_projection.pit_input_source!r}, expected="
+                f"{expected_source!r}; mode={population_projection.lineage_mode!r}, "
+                f"spec_mode={materialization_spec.lineage_mode!r}; "
+                f"adjustment={population_projection.pit_input_adjustment!r}, "
+                f"spec_adjustment={materialization_spec.pit_input_adjustment!r})"
+            )
+            # Do not let a provenance-mismatched but otherwise complete carrier
+            # become a positive finite-selection account.  Treat it exactly like
+            # an unavailable owner denominator; the account builder then emits
+            # the existing typed missing-population residuals.
+            population_projection = None
     if population_projection is None:
         # Legacy/manual products have no owner denominator.  Keep the account
         # typed and blocked rather than re-enumerating ReplayResult.timelines.
@@ -135,7 +176,7 @@ def build_fi_2026_87_relative_selection_account(
             migration_context_root=unavailable_context_root,
             source_policy_id="fi.timeline_selection.materializer_population.missing.v1",
         )
-        population_owner_reason = (
+        population_owner_reason = population_input_mismatch or (
             "replay products did not emit the materializer-owned timeline population"
         )
         population_context_root = unavailable_context_root

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
@@ -263,6 +264,23 @@ class MaterializationSpec:
         "destination_occupancy_collision",
         "scope_changing_migration_fallback",
     ] = _FI_LINEAGE_REASON_DEFAULT
+    # Provenance of the exact mapping supplied to ``materialize_pit_ex``.
+    # This is deliberately a materialization fact, not a selection or
+    # authority flag; the FI evidence adapter uses it to reject a detached or
+    # relabelled population projection.
+    pit_input_adjustment: Literal[
+        "none", "oracle_reflected_section_versions"
+    ] = "none"
+
+    def __post_init__(self) -> None:
+        if self.pit_input_adjustment not in {
+            "none",
+            "oracle_reflected_section_versions",
+        }:
+            raise ValueError(
+                "pit_input_adjustment must be none or "
+                "oracle_reflected_section_versions"
+            )
 
     @property
     def lineage_mode(self) -> Literal[
@@ -277,25 +295,31 @@ FI_MATERIALIZED_TIMELINE_POPULATION_SCHEMA = (
     "lawvm.fi.materialized_timeline_population.v1"
 )
 FI_MATERIALIZED_TIMELINE_POPULATION_RULE_ID = (
-    "fi.timeline_selection.materializer_population.v1"
+    "fi.timeline_selection.materializer_population.exact_pit_input.v1"
 )
 _FI_MATERIALIZED_TIMELINE_BRANCH_ID = "actual"
 _FI_MATERIALIZED_TIMELINE_LANGUAGE_ID = "fi"
 _FI_UNAVAILABLE_SOURCE_POLICY_ID = (
     "fi.timeline_selection.materializer_population.unavailable.v1"
 )
+_FI_PIT_INPUT_SOURCES = frozenset({"raw", "rekeyed", "unavailable"})
+_FI_PIT_INPUT_ADJUSTMENTS = frozenset(
+    {"none", "oracle_reflected_section_versions"}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class FiMaterializedTimelinePopulationProjection:
-    """Complete replay-owned timeline population before finite selection.
+    """Complete replay-owned population for the exact PIT input mapping.
 
     This carrier is produced by the materialization owner and consumed by the
     FI selection adapter.  It deliberately carries no selected cell, winner,
-    or replay authorization.  ``available=False`` is an explicit terminal for
-    reduced/error product paths; an absent carrier is reserved for legacy
-    manually assembled ``ReplayProducts`` and is treated as unavailable by the
-    adapter.
+    or replay authorization.  Its rows are the exact mapping handed to
+    ``materialize_pit_ex`` after lineage choice and any explicitly named
+    official-consolidation rewrite.  ``available=False`` is an explicit
+    terminal for reduced/error product paths; an absent carrier is reserved
+    for legacy manually assembled ``ReplayProducts`` and is treated as
+    unavailable by the adapter.
     """
 
     work_id: str
@@ -309,6 +333,8 @@ class FiMaterializedTimelinePopulationProjection:
     source_policy_id: str
     lineage_mode: str
     lineage_reason: str
+    pit_input_source: Literal["raw", "rekeyed", "unavailable"]
+    pit_input_adjustment: Literal["none", "oracle_reflected_section_versions"]
     available: bool = True
     unavailable_reason: str = ""
 
@@ -327,6 +353,14 @@ class FiMaterializedTimelinePopulationProjection:
             value = getattr(self, name)
             if type(value) is not str or not value.strip():
                 raise TypeError(f"{name} must be non-empty text")
+        if self.pit_input_source not in _FI_PIT_INPUT_SOURCES:
+            raise ValueError("pit_input_source must be raw, rekeyed, or unavailable")
+        if self.pit_input_adjustment not in _FI_PIT_INPUT_ADJUSTMENTS:
+            raise ValueError(
+                "pit_input_adjustment must be none or oracle_reflected_section_versions"
+            )
+        if self.available and self.pit_input_source == "unavailable":
+            raise ValueError("available population must identify its exact PIT input source")
         if self.query_type not in {"governing", "in_force"}:
             raise ValueError("query_type must be governing or in_force")
         if type(self.available) is not bool:
@@ -412,6 +446,8 @@ class FiMaterializedTimelinePopulationProjection:
             "source_policy_id": self.source_policy_id,
             "lineage_mode": self.lineage_mode,
             "lineage_reason": self.lineage_reason,
+            "pit_input_source": self.pit_input_source,
+            "pit_input_adjustment": self.pit_input_adjustment,
             "available": self.available,
             "unavailable_reason": self.unavailable_reason,
             "replay_authorized": False,
@@ -421,11 +457,13 @@ class FiMaterializedTimelinePopulationProjection:
 def _build_fi_materialized_timeline_population_projection(
     *,
     statute_id: str,
-    timelines: Timelines | None,
+    timelines: Mapping["LegalAddress", "ProvisionTimeline"] | None,
     migration_events: tuple[MigrationEvent, ...],
     materialization_spec: MaterializationSpec | None,
     query_type: Literal["governing", "in_force"],
     as_of: str,
+    pit_input_source: Literal["raw", "rekeyed", "unavailable"],
+    pit_input_adjustment: Literal["none", "oracle_reflected_section_versions"],
 ) -> FiMaterializedTimelinePopulationProjection:
     """Build the producer-owned population after timeline materialization."""
 
@@ -435,6 +473,13 @@ def _build_fi_materialized_timeline_population_projection(
         type(event) is not MigrationEvent for event in migration_events
     ):
         raise TypeError("migration_events must contain exact MigrationEvent records")
+    if (
+        materialization_spec is not None
+        and materialization_spec.pit_input_adjustment != pit_input_adjustment
+    ):
+        raise ValueError(
+            "materialization specification and exact PIT input adjustment differ"
+        )
     has_opaque_migration_witness = any(
         event.witness is not None for event in migration_events
     )
@@ -469,11 +514,13 @@ def _build_fi_materialized_timeline_population_projection(
             source_policy_id=_FI_UNAVAILABLE_SOURCE_POLICY_ID,
             lineage_mode="unavailable",
             lineage_reason="materialization_unavailable",
+            pit_input_source=pit_input_source,
+            pit_input_adjustment=pit_input_adjustment,
             available=False,
             unavailable_reason=reason,
         )
-    if not isinstance(timelines, dict):
-        raise TypeError("timelines must be a concrete mapping")
+    if not isinstance(timelines, Mapping):
+        raise TypeError("timelines must be a typed mapping")
     rows = tuple(
         sorted(
             timelines.items(),
@@ -517,6 +564,8 @@ def _build_fi_materialized_timeline_population_projection(
             "migration_events": migration_projection,
             "lineage_mode": lineage_plan.mode,
             "lineage_reason": materialization_spec.lineage_reason,
+            "pit_input_source": pit_input_source,
+            "pit_input_adjustment": pit_input_adjustment,
         },
     )
     migration_context_root = leaf_hash(
@@ -545,6 +594,8 @@ def _build_fi_materialized_timeline_population_projection(
         source_policy_id=source_policy_id,
         lineage_mode=lineage_plan.mode,
         lineage_reason=materialization_spec.lineage_reason,
+        pit_input_source=pit_input_source,
+        pit_input_adjustment=pit_input_adjustment,
     )
 
 
@@ -3370,6 +3421,8 @@ def build_replay_products(
                     materialization_spec=None,
                     query_type=query_type,
                     as_of=as_of,
+                    pit_input_source="unavailable",
+                    pit_input_adjustment="none",
                 )
             ),
             temporal_events=resolved_temporal_events,
@@ -3570,11 +3623,17 @@ def build_replay_products(
         bridge_classification=bridge_classification,
     )
     materialize_timelines = lineage_decision.timelines
+    pit_input_adjustment: Literal[
+        "none", "oracle_reflected_section_versions"
+    ] = "none"
     if oracle_reflected_section_versions:
-        materialize_timelines = _retain_oracle_reflected_section_temporary_versions(
+        adjusted_timelines = _retain_oracle_reflected_section_temporary_versions(
             materialize_timelines,
             oracle_reflected_section_versions=oracle_reflected_section_versions,
         )
+        if adjusted_timelines != materialize_timelines:
+            pit_input_adjustment = "oracle_reflected_section_versions"
+        materialize_timelines = adjusted_timelines
     materialization_result = materialize_pit_ex(
         materialize_timelines,
         as_of=as_of,
@@ -3665,15 +3724,18 @@ def build_replay_products(
             ],
             lineage_decision.reason,
         ),
+        pit_input_adjustment=pit_input_adjustment,
     )
     materialized_timeline_population = (
         _build_fi_materialized_timeline_population_projection(
             statute_id=statute_id,
-            timelines=timelines,
+            timelines=materialize_timelines,
             migration_events=migration_events,
             materialization_spec=materialization_spec,
             query_type=query_type,
             as_of=as_of,
+            pit_input_source=lineage_decision.timeline_source,
+            pit_input_adjustment=pit_input_adjustment,
         )
     )
 

@@ -36523,6 +36523,36 @@
   "proposition": "unsupported source-effect families remain typed terminal evidence and are not misclassified as expression contradictions or promoted into replay authority",
   "independence": "the assertion inspects the typed terminal status directly and does not use oracle overlap, raw-text reclassification, or mutation authorization",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_temporal.py::test_finland_ops_temporary_signal_is_coarse_and_live",
+  "phase": "timeline",
+  "categories": ["independent_semantic"],
+  "basis": "a typed section target exercises the coarse temporary-operation signal contract",
+  "source_or_reviewer": "E1 C1 fixture review by complexity-reduction/test-evidence",
+  "proposition": "temporary operation signaling remains a coarse typed observation and does not mint a temporal activation authority",
+  "independence": "the expected boolean and absent legacy helper names follow the operation contract directly, not replay or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_source_anchor.py::test_landed_receipt_carries_source_anchor_to_production_consumer",
+  "phase": "apply",
+  "categories": ["production_path_liveness"],
+  "basis": "the production receipt consumer receives a typed source anchor through a resolved operation",
+  "source_or_reviewer": "E1 C1 fixture review by complexity-reduction/test-evidence",
+  "proposition": "source-anchor evidence survives the production receipt seam without becoming replay, identity, or authority state",
+  "independence": "the receipt and anchor fields are checked at the typed consumer boundary and do not use oracle overlap",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_source_anchor.py::test_landed_receipt_without_anchor_stays_none",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "the negative source-anchor witness preserves explicit absence at the receipt seam",
+  "source_or_reviewer": "E1 C1 fixture review by complexity-reduction/test-evidence",
+  "proposition": "missing source-anchor evidence remains None rather than being guessed or synthesized during receipt construction",
+  "independence": "the absence contract is asserted directly on typed receipt output and does not depend on replay or oracle text",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
