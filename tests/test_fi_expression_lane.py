@@ -4183,16 +4183,22 @@ def test_real_2023_216_projects_swedish_section_186_onto_fi_boundaries() -> None
             payload_source_bytes=pair.payload_bytes,
             payload_language=LanguageTag(value="sv"),
         )
+        # This source-model seam is intentionally keyed by the structural
+        # coordinates carried by the two authentic amendment expressions.
+        # Both XML bodies place section 186 under chapter 5.  The replay
+        # compiler later resolves the legal target to chapter 12 from the
+        # base statute's typed scope witness; asking this source-only model
+        # for that live target would conflate source and legal-state planes.
         payload = model.lookup_payload_ir(
             "section",
             "186",
-            target_chapter="12",
+            target_chapter="5",
         ).payload_ir
         assert payload is not None
         projection = model.project_expression_payload_operation_structure(
             "section",
             "186",
-            "12",
+            "5",
             None,
             "",
             payload,
@@ -6126,6 +6132,25 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
             ]
             assert len(versions) == 1
             assert versions[0].content is not None
+
+        # The source expressions above are chapter-5-shaped, but the
+        # canonical replay target is chapter 12 in the base statute.  Keep
+        # that source-to-legal-state distinction pinned at the real replay
+        # seam rather than teaching the source lookup to guess a chapter.
+        section_186 = timelines[
+            LegalAddress(path=(("chapter", "12"), ("section", "186")))
+        ]
+        version_186 = next(
+            version
+            for version in section_186.versions
+            if version.effective == "2023-02-23"
+            and version.source is not None
+            and version.source.statute_id == "2023/216"
+        )
+        assert version_186.content is not None
+        assert "Straffansvaret för en arbetsgivare" in irnode_to_text(
+            version_186.content
+        )
 
         section_76 = timelines[
             LegalAddress(path=(("chapter", "5"), ("section", "76")))
