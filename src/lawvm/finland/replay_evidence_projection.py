@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
+from typing import final
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.mutation_accounting import MutationInvariantReport as ApplyMutationInvariantReport
@@ -59,7 +60,8 @@ class ReplayEvidenceProjectionRequest:
     mutation_invariant_reports: list[ApplyMutationInvariantReport] | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayEvidenceProjectionResult:
     """Derived replay evidence used by later product construction."""
 

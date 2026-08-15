@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
@@ -16,8 +18,21 @@ from lawvm.finland.effect_terminal_account import (
 )
 from lawvm.finland.replay_evidence_projection import (
     ReplayEvidenceProjectionRequest,
+    ReplayEvidenceProjectionResult,
     project_replay_evidence,
 )
+
+
+def test_replay_evidence_projection_result_is_keyword_only_and_slotted() -> None:
+    result = ReplayEvidenceProjectionResult(
+        mutation_invariant_reports=(),
+        apply_mutation_boundary_violations=(),
+    )
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, ReplayEvidenceProjectionResult)((), ())
 
 
 def test_uncovered_candidate_audit_projects_to_replay_meta() -> None:
