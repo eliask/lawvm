@@ -8,10 +8,12 @@ from lawvm.core.ir import LegalAddress
 from lawvm.finland.sv_difference_attribution import (
     SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID,
     SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID,
+    SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID,
     SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
     SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvBaseSourceOracleCandidate,
     SvBaseSourceOracleDuplicateCandidate,
+    SvBaseSourceOracleOmissionCandidate,
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
@@ -99,6 +101,49 @@ def test_base_source_oracle_duplicate_candidate_is_evidence_only() -> None:
     serialized = cast(dict[str, object], rows[0].to_dict())
     serialized_candidate = cast(
         dict[str, object], serialized["base_source_oracle_duplicate_candidate"]
+    )
+    assert serialized_candidate["replay_authorized"] is False
+
+
+def test_base_source_oracle_omission_candidate_is_evidence_only() -> None:
+    candidate = SvBaseSourceOracleOmissionCandidate(
+        source_artifact_id="base-expression:1988/460:sv",
+        source_artifact_digest="a" * 64,
+        source_unit_path="section:19/subsection:2",
+        replay_unit_path="section:19/subsection:3",
+        source_text_digest="b" * 64,
+        replay_text_digest="b" * 64,
+        oracle_manifestation_id="finlex://sd-cons/1988/460/swe@20151217/main.xml",
+        oracle_cutoff_date="2015-12-17",
+        oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:1988/460:test",
+        effect_scope_digest="c" * 64,
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1988/460",
+            address="section:19",
+            operation_action_type="renumber",
+            operation_terminal_status="APPLIED_PAYLOAD_FREE",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            base_source_oracle_omission_candidate=candidate,
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:19", "subsection:3"],
+                "left_text": "Base source wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+    assert rows[0].candidate_rule_ids == (
+        SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID,
+    )
+    assert rows[0].base_source_oracle_omission_candidate == candidate
+    serialized = cast(dict[str, object], rows[0].to_dict())
+    serialized_candidate = cast(
+        dict[str, object], serialized["base_source_oracle_omission_candidate"]
     )
     assert serialized_candidate["replay_authorized"] is False
 

@@ -40,6 +40,7 @@ from lawvm.substrate.verification_identity import (
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
 from lawvm.tools import cli
+from lawvm.replay_adjudication import OracleCommensurabilityStatus
 
 
 class _DummyReplay:
@@ -2543,6 +2544,46 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
 
 
+def test_sv_base_payload_omission_candidate_rejects_ambiguous_text() -> None:
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="19",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="same base wording"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="same base wording"),),
+            ),
+        ),
+    )
+    candidate = bench._sv_base_source_oracle_omission_candidate(
+        sid="1988/460",
+        master=SimpleNamespace(
+            base_expression_source_pair=SimpleNamespace(payload_bytes=b"payload")
+        ),
+        event={
+            "kind": "unit_missing_right",
+            "semantic_path": ["section:19", "subsection:3"],
+            "left_text": "same base wording",
+        },
+        source_effects=(),
+        commensurability=SimpleNamespace(
+            status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            observed_manifestation_id="oracle",
+            keeper_date_consolidated="2015-12-17",
+            checkpoint_proof=SimpleNamespace(proof_id="checkpoint"),
+        ),
+        source_sections={"section:19": section},
+    )
+
+    assert candidate is None
+
+
 @pytest.mark.skipif(
     not Path("data/finlex.farchive").exists(),
     reason="Finlex corpus is not available",
@@ -2674,6 +2715,56 @@ def test_real_sv_base_payload_duplicate_is_evidence_only() -> None:
     )
     assert row.candidate_witness_refs
     assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_base_payload_omission_is_evidence_only() -> None:
+    """1988/460 keeps a Swedish base unit after a typed FI renumber.
+
+    The official Swedish consolidation omits that exact old base wording at
+    the selected checkpoint.  The candidate records the source/oracle seam;
+    it must not remove the replay unit or authorize a mutation.
+    """
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1988/460",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1988/460",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.section_key == "section:19"
+        and row.semantic_path == ("section:19", "subsection:3")
+        and row.candidate_rule_ids
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+    assert row.candidate_rule_ids == (
+        "fi.sv.base_source_oracle_omission_candidate.v1",
+    )
+    assert row.candidate_witness_refs == (
+        "base_source_omission:base-expression:1988/460:sv:"
+        "section:19/subsection:2->section:19/subsection:3",
+    )
 
 
 @pytest.mark.skipif(

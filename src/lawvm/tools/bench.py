@@ -83,6 +83,7 @@ from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_
 from lawvm.finland.sv_difference_attribution import (
     SvBaseSourceOracleCandidate,
     SvBaseSourceOracleDuplicateCandidate,
+    SvBaseSourceOracleOmissionCandidate,
 )
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
@@ -2534,6 +2535,118 @@ def _sv_base_source_oracle_duplicate_candidate(
     )
 
 
+def _sv_base_source_oracle_omission_candidate(
+    *,
+    sid: str,
+    master: Any,
+    event: Mapping[str, object],
+    source_effects: tuple[EffectRef, ...],
+    commensurability: Any,
+    source_sections: Mapping[str, IRNode],
+) -> SvBaseSourceOracleOmissionCandidate | None:
+    """Build evidence for a base unit omitted by the selected oracle.
+
+    This is deliberately comparison-only.  The helper joins one replay-only
+    missing-right event to exactly one Swedish base-payload text unit and
+    carries the typed effect scope/checkpoint as proof material.  It never
+    changes the replay tree, and ambiguity (including repeated wording) is
+    rejected rather than guessed.
+    """
+
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+    from lawvm.semantic.structure import semantic_structure_from_ir
+
+    if getattr(commensurability, "status", None) is not OracleCommensurabilityStatus.EXACT_COMMENSURATE:
+        return None
+    if str(event.get("kind") or "").strip().lower() != "unit_missing_right":
+        return None
+    event_path_raw = event.get("semantic_path")
+    if not isinstance(event_path_raw, (tuple, list)):
+        return None
+    replay_path = tuple(str(token) for token in event_path_raw)
+    if not replay_path:
+        return None
+    replay_text = _normalize_source_oracle_witness(str(event.get("left_text") or ""))
+    if not replay_text:
+        return None
+    source_section = source_sections.get(replay_path[0])
+    if source_section is None:
+        suffix_matches = tuple(
+            node
+            for key, node in source_sections.items()
+            if key.endswith("/" + replay_path[0])
+        )
+        if len(suffix_matches) == 1:
+            source_section = suffix_matches[0]
+    if source_section is None:
+        return None
+    source_semantic = semantic_structure_from_ir(source_section)
+    if source_semantic is None:
+        return None
+    matches = tuple(
+        (path, _normalize_source_oracle_witness(text))
+        for path, text in _semantic_text_paths(source_semantic)
+        if path[-1] not in {"heading", "intro", "wording", "wrapUp"}
+        if _normalize_source_oracle_witness(text) == replay_text
+    )
+    if len(matches) != 1:
+        return None
+    source_path, source_text = matches[0]
+    pair = getattr(master, "base_expression_source_pair", None)
+    payload_bytes = getattr(pair, "payload_bytes", None)
+    if not isinstance(payload_bytes, bytes) or not payload_bytes:
+        return None
+    oracle_manifestation_id = str(
+        getattr(commensurability, "observed_manifestation_id", "") or ""
+    ).strip()
+    oracle_cutoff_date = str(
+        getattr(commensurability, "keeper_date_consolidated", "") or ""
+    ).strip()
+    checkpoint_proof_id = str(
+        getattr(getattr(commensurability, "checkpoint_proof", None), "proof_id", "")
+        or ""
+    ).strip()
+    if not oracle_manifestation_id or not oracle_cutoff_date or not checkpoint_proof_id:
+        return None
+    relevant_effects = tuple(
+        effect
+        for effect in source_effects
+        if _source_effect_touches_event_path(effect, source_path)
+        or _source_effect_touches_event_path(effect, replay_path)
+    )
+    effect_scope = relevant_effects if relevant_effects else source_effects
+    effect_scope_digest = hashlib.sha256(
+        json.dumps(
+            [
+                {
+                    "effect_id": effect.effect_id,
+                    "target": str(effect.target_address),
+                    "effective": effect.source_instrument.effective,
+                }
+                for effect in effect_scope
+            ],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    source_digest = hashlib.sha256(payload_bytes).hexdigest()
+    source_text_digest = hashlib.sha256(source_text.encode()).hexdigest()
+    replay_text_digest = hashlib.sha256(replay_text.encode()).hexdigest()
+    return SvBaseSourceOracleOmissionCandidate(
+        source_artifact_id=f"base-expression:{sid}:sv",
+        source_artifact_digest=source_digest,
+        source_unit_path="/".join(source_path),
+        replay_unit_path="/".join(replay_path),
+        source_text_digest=source_text_digest,
+        replay_text_digest=replay_text_digest,
+        oracle_manifestation_id=oracle_manifestation_id,
+        oracle_cutoff_date=oracle_cutoff_date,
+        oracle_checkpoint_proof_id=checkpoint_proof_id,
+        effect_scope_digest=effect_scope_digest,
+    )
+
+
 def _semantic_section_score(
     sid: str,
     master: Any,
@@ -2907,6 +3020,16 @@ def _semantic_section_score(
                         source_sections=base_payload_source_sections,
                     )
                 )
+                base_source_oracle_omission_candidate = (
+                    _sv_base_source_oracle_omission_candidate(
+                        sid=sid,
+                        master=master,
+                        event=event,
+                        source_effects=tuple(source_effects),
+                        commensurability=commensurability,
+                        source_sections=base_payload_source_sections,
+                    )
+                )
                 event_id = str(event.get("event_id") or "").strip()
                 segmentation_displacement_witness = (
                     segmentation_witnesses_by_event_id.get(event_id)
@@ -2942,6 +3065,9 @@ def _semantic_section_score(
                         base_source_oracle_candidate=base_source_oracle_candidate,
                         base_source_oracle_duplicate_candidate=(
                             base_source_oracle_duplicate_candidate
+                        ),
+                        base_source_oracle_omission_candidate=(
+                            base_source_oracle_omission_candidate
                         ),
                         segmentation_displacement_witness=(
                             segmentation_displacement_witness
@@ -3004,6 +3130,17 @@ def _semantic_section_score(
                                 for candidate in (
                                     (row.base_source_oracle_duplicate_candidate,)
                                     if row.base_source_oracle_duplicate_candidate
+                                    is not None
+                                    else ()
+                                )
+                            ),
+                            *(
+                                f"base_source_omission:{candidate.source_artifact_id}:"
+                                f"{candidate.source_unit_path}->{candidate.replay_unit_path}"
+                                for row in attribution_rows
+                                for candidate in (
+                                    (row.base_source_oracle_omission_candidate,)
+                                    if row.base_source_oracle_omission_candidate
                                     is not None
                                     else ()
                                 )

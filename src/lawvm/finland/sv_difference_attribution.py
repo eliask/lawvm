@@ -52,6 +52,12 @@ SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID = "fi.sv.base_source_oracle_candidate.v1
 SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID = (
     "fi.sv.base_source_oracle_duplicate_candidate.v1"
 )
+# A selected consolidated manifestation can omit an immutable base-source
+# wording unit even though a typed FI renumber/move keeps that wording in the
+# replay. This is evidence only: it cannot authorize deleting replay state.
+SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID = (
+    "fi.sv.base_source_oracle_omission_candidate.v1"
+)
 # A paired FI→SV checkpoint can be identity-exact while the exact FI effect
 # joined to one event enters into force after that checkpoint.  This is a
 # comparison-only temporal witness: it explains why the Swedish manifestation
@@ -313,6 +319,87 @@ class SvBaseSourceOracleDuplicateCandidate:
 
 
 @dataclass(frozen=True, slots=True)
+class SvBaseSourceOracleOmissionCandidate:
+    """Candidate for a base-source wording unit omitted by the oracle.
+
+    Admission is limited to an exact commensurate checkpoint, one unique
+    Swedish base-payload text witness, and one replay-only missing-right event.
+    The typed effect scope is carried as a digest for later adjudication; it
+    never grants replay authority and never neutralizes a comparison by itself.
+    """
+
+    source_artifact_id: str
+    source_artifact_digest: str
+    source_unit_path: str
+    replay_unit_path: str
+    source_text_digest: str
+    replay_text_digest: str
+    oracle_manifestation_id: str
+    oracle_cutoff_date: str
+    oracle_checkpoint_proof_id: str
+    effect_scope_digest: str
+    rule_id: str = SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_artifact_id",
+            "source_artifact_digest",
+            "source_unit_path",
+            "replay_unit_path",
+            "source_text_digest",
+            "replay_text_digest",
+            "oracle_manifestation_id",
+            "oracle_cutoff_date",
+            "oracle_checkpoint_proof_id",
+            "effect_scope_digest",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if self.rule_id != SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID:
+            raise ValueError("unsupported Swedish base-source omission rule id")
+        if type(self.replay_authorized) is not bool:
+            raise TypeError("replay_authorized must be bool")
+        if self.replay_authorized:
+            raise ValueError(
+                "base-source oracle omission candidates are never replay-authorized"
+            )
+        try:
+            date.fromisoformat(self.oracle_cutoff_date)
+        except ValueError as exc:
+            raise ValueError(
+                "oracle cutoff date must use ISO-8601 YYYY-MM-DD text"
+            ) from exc
+        for field_name in (
+            "source_artifact_digest",
+            "source_text_digest",
+            "replay_text_digest",
+            "effect_scope_digest",
+        ):
+            digest = getattr(self, field_name)
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
+
+    def to_dict(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_artifact_digest": self.source_artifact_digest,
+            "source_unit_path": self.source_unit_path,
+            "replay_unit_path": self.replay_unit_path,
+            "source_text_digest": self.source_text_digest,
+            "replay_text_digest": self.replay_text_digest,
+            "oracle_manifestation_id": self.oracle_manifestation_id,
+            "oracle_cutoff_date": self.oracle_cutoff_date,
+            "oracle_checkpoint_proof_id": self.oracle_checkpoint_proof_id,
+            "effect_scope_digest": self.effect_scope_digest,
+            "replay_authorized": self.replay_authorized,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class SvOracleSuspectCandidate:
     """A bounded source/oracle inconsistency candidate.
 
@@ -416,6 +503,9 @@ class SvDifferenceEvidence:
     base_source_oracle_duplicate_candidate: (
         SvBaseSourceOracleDuplicateCandidate | None
     ) = None
+    base_source_oracle_omission_candidate: (
+        SvBaseSourceOracleOmissionCandidate | None
+    ) = None
     segmentation_displacement_witness: SvSegmentationDisplacementWitness | None = None
 
     def __post_init__(self) -> None:
@@ -483,6 +573,13 @@ class SvDifferenceEvidence:
                 "base_source_oracle_duplicate_candidate must be "
                 "SvBaseSourceOracleDuplicateCandidate or None"
             )
+        if self.base_source_oracle_omission_candidate is not None and type(
+            self.base_source_oracle_omission_candidate
+        ) is not SvBaseSourceOracleOmissionCandidate:
+            raise TypeError(
+                "base_source_oracle_omission_candidate must be "
+                "SvBaseSourceOracleOmissionCandidate or None"
+            )
         if self.segmentation_displacement_witness is not None and type(
             self.segmentation_displacement_witness
         ) is not SvSegmentationDisplacementWitness:
@@ -519,6 +616,9 @@ class SvDifferenceAttribution:
     base_source_oracle_candidate: SvBaseSourceOracleCandidate | None = None
     base_source_oracle_duplicate_candidate: (
         SvBaseSourceOracleDuplicateCandidate | None
+    ) = None
+    base_source_oracle_omission_candidate: (
+        SvBaseSourceOracleOmissionCandidate | None
     ) = None
     segmentation_displacement_witness: SvSegmentationDisplacementWitness | None = None
 
@@ -577,6 +677,13 @@ class SvDifferenceAttribution:
             raise TypeError(
                 "base_source_oracle_duplicate_candidate must be "
                 "SvBaseSourceOracleDuplicateCandidate or None"
+            )
+        if self.base_source_oracle_omission_candidate is not None and type(
+            self.base_source_oracle_omission_candidate
+        ) is not SvBaseSourceOracleOmissionCandidate:
+            raise TypeError(
+                "base_source_oracle_omission_candidate must be "
+                "SvBaseSourceOracleOmissionCandidate or None"
             )
         if self.segmentation_displacement_witness is not None and type(
             self.segmentation_displacement_witness
@@ -639,6 +746,11 @@ class SvDifferenceAttribution:
             "base_source_oracle_duplicate_candidate": (
                 self.base_source_oracle_duplicate_candidate.to_dict()
                 if self.base_source_oracle_duplicate_candidate is not None
+                else None
+            ),
+            "base_source_oracle_omission_candidate": (
+                self.base_source_oracle_omission_candidate.to_dict()
+                if self.base_source_oracle_omission_candidate is not None
                 else None
             ),
             "segmentation_displacement_witness": (
@@ -1032,6 +1144,16 @@ def _classify_event(
     if terminal_cause is not None:
         return terminal_cause
     if (
+        evidence.base_source_oracle_omission_candidate is not None
+        and event.kind.strip().lower() == "unit_missing_right"
+        and evidence.operation_action_type.strip().lower() in {"renumber", "move"}
+    ):
+        # A typed relocation/renumber terminal plus an exact raw-SV base
+        # witness explains why replay retains the unit while the selected
+        # oracle omits it.  This remains a comparison candidate; no replay
+        # state is changed and a mixed section is not neutralized here.
+        return SvDifferenceCause.SV_ORACLE_SUSPECT
+    if (
         evidence.segmentation_displacement_witness is not None
         and event.kind.strip().lower()
         in {"unit_missing_left", "unit_missing_right"}
@@ -1245,6 +1367,12 @@ def attribute_sv_difference_events(
             in {"unit_missing_left", "empty_oracle_shell"}
             else ()
         )
+        base_source_omission_candidates = (
+            (evidence.base_source_oracle_omission_candidate,)
+            if evidence.base_source_oracle_omission_candidate is not None
+            and event.kind.strip().lower() == "unit_missing_right"
+            else ()
+        )
         candidate_rule_ids = tuple(
             sorted(
                 {
@@ -1258,6 +1386,10 @@ def attribute_sv_difference_events(
                     *(
                         candidate.rule_id
                         for candidate in base_source_duplicate_candidates
+                    ),
+                    *(
+                        candidate.rule_id
+                        for candidate in base_source_omission_candidates
                     ),
                 }
             )
@@ -1291,6 +1423,11 @@ def attribute_sv_difference_events(
                     if base_source_duplicate_candidates
                     else None
                 ),
+                base_source_oracle_omission_candidate=(
+                    base_source_omission_candidates[0]
+                    if base_source_omission_candidates
+                    else None
+                ),
                 segmentation_displacement_witness=(
                     evidence.segmentation_displacement_witness
                 ),
@@ -1305,6 +1442,7 @@ __all__ = [
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID",
+    "SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID",
     "SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID",
     "SV_SPARSE_EVENT_MAPPING_RULE_ID",
     "SvDifferenceCause",
@@ -1313,6 +1451,7 @@ __all__ = [
     "SvOracleSuspectCandidate",
     "SvBaseSourceOracleCandidate",
     "SvBaseSourceOracleDuplicateCandidate",
+    "SvBaseSourceOracleOmissionCandidate",
     "SvSegmentationDisplacementWitness",
     "attribute_sv_difference_events",
 ]
