@@ -35300,6 +35300,459 @@
       "proposition": "the production fixed-term temporal seam preserves corpus 482 2024 expired after term with typed expiry and residual accounting",
       "independence": "the production temporal seam is inspected directly; corpus availability remains an explicit skip and no oracle text authorizes mutation",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_empty_ledger",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_empty_ledger",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migration_preserves_original_address_when_only_normalization_changes",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migration_preserves_original_address_when_only_normalization_changes",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_record_renumber",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_record_renumber",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_record_move",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_record_move",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_bind_timeline_operation_sequence_is_explicit_and_idempotent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_bind_timeline_operation_sequence_is_explicit_and_idempotent",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_record_renumber_strips_empty_label_wrappers",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_record_renumber_strips_empty_label_wrappers",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_structural_roman_labels_normalize_for_prefix_migrations",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_structural_roman_labels_normalize_for_prefix_migrations",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_branch_is_rejected_through_frontend_migration_ledger",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_branch_is_rejected_through_frontend_migration_ledger",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_cycle_is_rejected_through_frontend_migration_ledger",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_cycle_is_rejected_through_frontend_migration_ledger",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_item_letter_i_is_not_roman_normalized",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_item_letter_i_is_not_roman_normalized",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_normalize_address_path_reuses_cached_result",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_normalize_address_path_reuses_cached_result",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migration_signature_cache_reused_and_invalidated",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migration_signature_cache_reused_and_invalidated",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_unmatched_prefix_migration_query_skips_core_resolver",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_unmatched_prefix_migration_query_skips_core_resolver",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_unmatched_signature_prefix_query_skips_core_resolver",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_unmatched_signature_prefix_query_skips_core_resolver",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_query_lineage_both_directions",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_query_lineage_both_directions",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_query_lineage_no_match",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_query_lineage_no_match",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_current_address_follows_chain",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_current_address_follows_chain",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_current_address_respects_as_of_date",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_current_address_respects_as_of_date",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_current_address_no_match",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_current_address_no_match",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_deterministic_event_id",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_deterministic_event_id",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_multiple_events_accumulate",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_multiple_events_accumulate",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_bool_truthiness",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_bool_truthiness",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_do_not_chain_across_same_wave_siblings",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_do_not_chain_across_same_wave_siblings",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_combine_specific_and_ancestor_same_wave",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_combine_specific_and_ancestor_same_wave",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_follow_specific_destination_source_frame_parent",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_follow_specific_destination_source_frame_parent",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_chain_across_later_waves",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_chain_across_later_waves",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_same_wave_section_chain_uses_pre_act_frame",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_same_wave_section_chain_uses_pre_act_frame",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_not_before_skips_pre_birth_renumber",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_not_before_skips_pre_birth_renumber",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_prefix_migrations_not_before_keeps_same_wave_follow",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_prefix_migrations_not_before_keeps_same_wave_follow",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_migration_lower_bound_for_op_prefers_resolved_source",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_migration_lower_bound_for_op_prefers_resolved_source",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_migration_lower_bound_for_op_falls_back_to_lo_source",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_migration_lower_bound_for_op_falls_back_to_lo_source",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerUnit::test_migration_lower_bound_for_op_empty_when_unknown",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed-address and migration-event witness exercises the named MigrationLedger contract",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the typed Finland migration ledger preserves its explicit lineage, address, temporal, or cache contract for test_migration_lower_bound_for_op_empty_when_unknown",
+      "independence": "the expected result follows the typed migration-ledger contract and does not derive identity or semantics from rendered text or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerIntegration::test_section_relabel_emits_migration_event",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-state witness drives apply_op with a typed Relabel intent and inspects the migration side channel",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_section_relabel_emits_migration_event",
+      "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerIntegration::test_section_relabel_skipped_does_not_emit",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-state witness drives apply_op with a typed Relabel intent and inspects the migration side channel",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_section_relabel_skipped_does_not_emit",
+      "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerIntegration::test_no_ledger_does_not_raise",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-state witness drives apply_op with a typed Relabel intent and inspects the migration side channel",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_no_ledger_does_not_raise",
+      "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerIntegration::test_chapter_relabel_emits_migration_event",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-state witness drives apply_op with a typed Relabel intent and inspects the migration side channel",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_chapter_relabel_emits_migration_event",
+      "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_migration_ledger.py::TestMigrationLedgerIntegration::test_lineage_query_after_replay",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-state witness drives apply_op with a typed Relabel intent and inspects the migration side channel",
+      "source_or_reviewer": "E1 FI migration-ledger/TCA review by complexity-reduction/test-evidence",
+      "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_lineage_query_after_replay",
+      "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
