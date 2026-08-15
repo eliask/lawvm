@@ -33087,6 +33087,176 @@
       "proposition": "exact descendant export remains owned by the insertion receipt, the explicit renumber stays a conserved failed operation, and the inserted text survives",
       "independence": "real materialized tree, timeline, pathology, and failed-op evidence are inspected on the production path without oracle rewriting",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_audit_rejects_unknown_disposition",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an unknown apply disposition is sent through the typed per-operation audit carrier",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "an unregistered apply disposition fails loudly instead of entering the audit trail as an implicit status",
+      "independence": "the rejection follows the audit-carrier contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_audit_accepts_each_known_disposition",
+      "phase": "apply",
+      "categories": ["public_contract"],
+      "basis": "each governed apply disposition is constructed through the public audit carrier",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "the apply audit vocabulary retains exactly its declared applied, failed, and no-apply-pass statuses",
+      "independence": "the expected status values follow the named carrier contract and do not derive legal state or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_fresh_state_opens_a_boundary_for_any_key",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a fresh ApplyGroupState receives its first typed group key",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "an uninitialized group state treats any explicit key as a new boundary without relying on a default legal address level",
+      "independence": "the boundary result follows the state-machine contract and does not use collection order as legal precedence",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_start_group_resets_per_group_accumulators",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "two typed group boundaries are driven through ApplyGroupState after an operation and path hint are recorded",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "starting a new group resets only per-group operations and hints while retaining the total audit trail",
+      "independence": "the reset footprint follows the named state-machine contract and does not infer sibling deletion from equality",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_append_rop_records_one_audit_per_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "three resolved operations with distinct dispositions are appended across two groups",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "every appended operation produces exactly one durable audit while group-local operation storage resets at the next boundary",
+      "independence": "the conservation and ordering expectations follow the state carrier contract, not Python iteration accident or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_set_path_hint_updates_live_slot",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a group path hint is set and cleared through the live state carrier",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "the path-hint slot carries only the current group hint and can be explicitly cleared without leaking prior scope",
+      "independence": "the slot behavior follows the typed state contract and does not use raw-text target inference",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_primary_ownership_closes_over_full_resolved_population",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a typed resolved repeal operation is projected through PrimaryTimelineOwnership",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "primary timeline ownership preserves the operation id, action, and exact target for every resolved operation",
+      "independence": "the expected ownership tuple follows the typed timeline contract and does not use a rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_final_timeline_candidate_identity_gate_totalizes_invalid_population",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a candidate population with a blank id and duplicate ids is passed through the final identity gate",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "invalid timeline candidates are all retained as rejected items with explicit blank/duplicate identity findings",
+      "independence": "the total accounting and blocking finding follow the typed gate contract and do not authorize replay",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_final_timeline_candidate_identity_gate_admits_valid_population",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a single fully identified timeline candidate is passed through the final identity gate",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "a valid candidate population is admitted with no rejected item or finding while remaining an evidence result rather than a permit",
+      "independence": "the accepted/rejected partition follows the typed gate contract and does not consult an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_final_timeline_candidate_identity_admission_cannot_be_forged",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a timeline admission carrier is forged with an identity account for a different operation",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "candidate admission rejects an account that does not cover the exact input population instead of trusting an author-carried validity flag",
+      "independence": "the rejection follows exact-subject validation and does not use replay output or confidence",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_amendment_operation_id_account_cannot_forge_derived_validity",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "an AmendmentOpIdPopulationAccount is constructed with inconsistent derived fields",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "identity-account validity must be derived from its operation ids and cannot be asserted by forged blank-position data",
+      "independence": "the failure follows the typed account invariant and does not derive authority from a status field",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_amendment_operation_id_account_rejects_mutable_op_ids",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a mutable list is supplied where the exact operation-id tuple carrier is required",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "identity accounting rejects mutable dynamic shape at the timeline waist",
+      "independence": "the exact-type rejection follows the carrier contract and does not use replay or oracle behavior",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_candidate_admission_rejects_duck_typed_identity_account",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a duck-typed object is supplied in place of the named timeline identity account",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "timeline admission requires the exact typed identity carrier and cannot authorize through structural lookalikes",
+      "independence": "the rejection follows the nominal waist contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_invalid_candidate_admission_rejects_noncanonical_finding",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a rejected candidate is paired with a finding whose kind is not the canonical identity-unresolved finding",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "invalid candidate admission rejects noncanonical findings rather than accepting a semantically unrelated diagnostic as proof",
+      "independence": "the exact finding-kind check follows the typed gate contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_candidate_identity_rejection_reason_cannot_be_forged",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a candidate rejection is constructed with an accepted reason code",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "candidate rejection carriers accept only canonical rejection reasons and cannot encode acceptance as a rejection",
+      "independence": "the failure follows the closed reason vocabulary and does not depend on replay or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_candidate_identity_rejection_rejects_string_subclass_reason",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a string subclass that forges equality is supplied as a candidate rejection reason",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "identity-rejection reason validation uses exact canonical values rather than attacker-controlled equality behavior",
+      "independence": "the nominal/value check follows the typed carrier contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_apply_loop_state.py::test_rollback_projection_preserves_typed_migration_witness_fields",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed migration event with SourcePathology witness is projected through AmendmentTransactionRollback.as_detail",
+      "source_or_reviewer": "E1 FI apply-loop-state identity/conservation review by complexity-reduction/test-evidence",
+      "proposition": "rollback evidence preserves migration witness type, code, and frozen detail fields in its explicit projection",
+      "independence": "the projection shape follows the named evidence contract and does not grant replay authority or consult an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
