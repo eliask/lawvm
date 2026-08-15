@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 import re
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set, cast
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -262,16 +262,29 @@ def _item_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _ItemApplyView:
             source.effective or source.enacted if source is not None else ""
         )
         op_type = op.op_type
-        target_section = op.target_cols.target_section or ""
-        target_paragraph = op.target_cols.target_paragraph
-        target_item = op.target_cols.target_item
-        target_subitem = op.target_cols.target_subitem
-        target_special = op.target_cols.target_special
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        target_section = focus.label
+        target_paragraph: int | None = None
+        target_item: str | None = None
+        target_subitem: str | None = None
+        for segment in selector.relative_path[1:]:
+            if segment.kind == "subsection":
+                target_paragraph = int(segment.label)
+            elif segment.kind == "item":
+                target_item = segment.label
+            elif segment.kind == "subitem":
+                target_subitem = segment.label
+        target_special = selector.special_raw
     return _ItemApplyView(
         op_type=op_type,
         source_statute=source_statute,
         source_effective=source_effective,
-        target_unit_kind=op.target_unit_kind if isinstance(op, ResolvedOp) else op.target_cols.target_unit_kind,
+        target_unit_kind=(
+            op.target_unit_kind
+            if isinstance(op, ResolvedOp)
+            else cast(TargetUnitKind, op.target_selector.relative_path[0].kind)
+        ),
         target_section=target_section,
         target_paragraph=target_paragraph,
         target_item=target_item,

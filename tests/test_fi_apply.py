@@ -281,6 +281,32 @@ def test_occupancy_transition_uses_typed_selector_without_legacy_projection(monk
     )
 
 
+def test_item_apply_view_reads_amendment_selector_without_legacy_projection(monkeypatch) -> None:
+    from lawvm.finland.apply_item_ops import _item_apply_view_for_op
+
+    op = _op(
+        op_type=OpType.REPEAL,
+        target_section="22a",
+        target_chapter="4",
+        target_paragraph=2,
+        target_item="b",
+        target_special="otsikko_edella",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("item apply view must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    view = _item_apply_view_for_op(op)
+
+    assert view.target_unit_kind == "section"
+    assert view.target_section == "22a"
+    assert view.target_paragraph == 2
+    assert view.target_item == "b"
+    assert view.target_special == "otsikko_edella"
+
+
 @pytest.mark.parametrize(
     ("target_item", "paragraph_label", "expected_label"),
     (("2", None, "2"), (None, "existing", "existing")),
