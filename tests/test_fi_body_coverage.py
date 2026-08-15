@@ -22,6 +22,7 @@ from lawvm.finland.body_coverage import (
 )
 from lawvm.finland.op_provenance import RecognizerId
 from lawvm.finland.ops import AmendmentOp, OpType, TargetKind
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 
 
 # ---------------------------------------------------------------------------
@@ -57,12 +58,16 @@ def _op(
     fallback_provenance: bool = False,
     body_root_replace_fallback: bool = False,
 ) -> AmendmentOp:
+    target_kwargs = (
+        fi_chapter_target(target_section)
+        if target_kind == TargetKind.CHAPTER
+        else fi_section_target(target_section, chapter=target_chapter)
+    )
     return AmendmentOp(
         op_id=op_id,
         op_type=cast(OpType, op_type),
-        target_section=target_section,
         target_kind=cast(TargetKind, target_kind),
-        target_chapter=target_chapter,
+        **target_kwargs,
         _from_fallback=fallback_provenance,
         _stamped_recognizers=(
             frozenset({RecognizerId.BODY_ROOT_REPLACE})
