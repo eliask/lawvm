@@ -6867,7 +6867,9 @@ def test_group_surface_keeps_coordinated_item_operations_with_ordinary_elaborato
     )
 
 
-def test_group_surface_preserves_paired_local_slots_for_late_intro_target() -> None:
+def test_group_surface_preserves_paired_local_slots_for_late_intro_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Paired payload slots stay distinct when FI targets a later moment."""
     from lawvm.core.expression_account import LanguageTag
     from lawvm.finland.compile_group_surface import (
@@ -6875,6 +6877,12 @@ def test_group_surface_preserves_paired_local_slots_for_late_intro_target() -> N
         build_group_surface,
     )
     from lawvm.finland.source_model import AmendmentSourceModel
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("group surface must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     def _body(first_text: str, intro_text: str) -> etree._Element:
         return etree.fromstring(

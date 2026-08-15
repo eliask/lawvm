@@ -60,6 +60,67 @@ _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION = (
 _FLAT_DOTTED_BODY_PAYLOAD_SURFACE = "ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE"
 
 
+@dataclass(frozen=True, slots=True)
+class _GroupSurfaceTargetView:
+    """Typed target fields used by compile-group surface projections."""
+
+    target_unit_kind: str
+    target_part: str | None
+    target_chapter: str | None
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_subitem: str | None
+    target_special: str | None
+
+
+def _group_surface_target_view(op: AmendmentOp) -> _GroupSurfaceTargetView:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_paragraph_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    return _GroupSurfaceTargetView(
+        target_unit_kind=selector.major_kind,
+        target_part=next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        ),
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_section=focus.label,
+        target_paragraph=(
+            int(target_paragraph_label)
+            if target_paragraph_label is not None
+            else None
+        ),
+        target_item=next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        ),
+        target_subitem=next(
+            (
+                segment.label
+                for segment in selector.relative_path
+                if segment.kind == "subitem"
+            ),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
+
+
 def _flat_dotted_group_target_addresses(
     group_ops: list[AmendmentOp],
     *,
@@ -71,12 +132,12 @@ def _flat_dotted_group_target_addresses(
 
     addresses: list[LegalAddress] = []
     for op in group_ops:
-        cols = op.target_cols
+        target = _group_surface_target_view(op)
         if (
-            cols.target_unit_kind != "section"
-            or cols.target_paragraph is None
-            or not cols.target_item
-            or cols.target_special
+            target.target_unit_kind != "section"
+            or target.target_paragraph is None
+            or not target.target_item
+            or target.target_special
             or op.op_type not in {OpType.REPLACE, OpType.INSERT}
         ):
             continue
@@ -88,12 +149,12 @@ def _flat_dotted_group_target_addresses(
         path.extend(
             (
                 ("section", _norm_num_token(target_norm)),
-                ("subsection", str(cols.target_paragraph)),
-                ("item", str(cols.target_item)),
+                ("subsection", str(target.target_paragraph)),
+                ("item", str(target.target_item)),
             )
         )
-        if cols.target_subitem:
-            path.append(("subitem", str(cols.target_subitem)))
+        if target.target_subitem:
+            path.append(("subitem", str(target.target_subitem)))
         address = LegalAddress(path=tuple(path))
         if address not in addresses:
             addresses.append(address)
@@ -133,24 +194,24 @@ def _paired_payload_requires_explicit_subsection_boundaries(
         return False
 
     item_ops = tuple(
-        op
+        (op, _group_surface_target_view(op))
         for op in group_ops
         if (
-            op.target_cols.target_paragraph is not None
-            and op.target_cols.target_item
-            and not op.target_cols.target_special
+            _group_surface_target_view(op).target_paragraph is not None
+            and _group_surface_target_view(op).target_item
+            and not _group_surface_target_view(op).target_special
             and op.op_type in {OpType.REPLACE, OpType.INSERT}
         )
     )
     if not item_ops:
         return False
 
-    for op in item_ops:
+    for op, target in item_ops:
         matches = tuple(
             slot
             for slot in source_slots
             if payload_slot_contains_typed_item(
-                slot, str(op.target_cols.target_item or "")
+                slot, str(target.target_item or "")
             )
         )
         if len(matches) != 1:
@@ -162,9 +223,9 @@ def _paired_payload_requires_explicit_subsection_boundaries(
         if _norm_num_token(str(slot.label or ""))
     }
     target_paragraphs = {
-        str(op.target_cols.target_paragraph)
-        for op in item_ops
-        if op.target_cols.target_paragraph is not None
+        str(target.target_paragraph)
+        for _op, target in item_ops
+        if target.target_paragraph is not None
     }
     # The rule is needed only when the legal target numbering is not the
     # local payload numbering.  Same-numbered dense lists remain eligible for
@@ -181,13 +242,14 @@ def _single_plain_subsection_target(
     """Return one explicit plain-subsection target, or keep the shape unresolved."""
 
     targets = tuple(
-        str(op.target_cols.target_paragraph or "")
+        str(target.target_paragraph or "")
         for op in group_ops
+        for target in (_group_surface_target_view(op),)
         if (
             op.op_type in {OpType.REPLACE, OpType.INSERT}
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
         )
     )
     if len(targets) != 1 or not targets[0].strip():
@@ -225,12 +287,12 @@ def _project_typed_descendant_item_payload(
         return payload, None
 
     item_ops = [
-        op
+        (op, _group_surface_target_view(op))
         for op in group_ops
         if (
-            op.target_cols.target_paragraph is not None
-            and op.target_cols.target_item
-            and not op.target_cols.target_special
+            _group_surface_target_view(op).target_paragraph is not None
+            and _group_surface_target_view(op).target_item
+            and not _group_surface_target_view(op).target_special
             and op.op_type in {OpType.REPLACE, OpType.INSERT}
         )
     ]
@@ -238,9 +300,9 @@ def _project_typed_descendant_item_payload(
     # through the ordinary sparse-slot elaborator.
     if not item_ops or any(
         op.op_type in {OpType.REPLACE, OpType.INSERT}
-        and op.target_cols.target_paragraph is not None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and (target := _group_surface_target_view(op)).target_paragraph is not None
+        and not target.target_item
+        and not target.target_special
         for op in group_ops
     ):
         return payload, None
@@ -261,8 +323,8 @@ def _project_typed_descendant_item_payload(
         return payload, None
 
     matching: dict[str, tuple[tuple[int, IRNode], ...]] = {}
-    for op in item_ops:
-        item_key = str(op.target_cols.target_item or "")
+    for op, target in item_ops:
+        item_key = str(target.target_item or "")
         matching[item_key] = tuple(
             (index, slot)
             for index, slot in source_slots
@@ -281,7 +343,7 @@ def _project_typed_descendant_item_payload(
                 "target_unit_kind": target_unit_kind,
                 "target_norm": target_norm,
                 "target_chapter": target_chapter or "",
-                "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+                "op_ids": tuple(str(op.op_id or "") for op, _target in item_ops),
                 "target_items": tuple(sorted(matching)),
                 "candidate_slot_labels": {
                     item: tuple(str(slot.label or "") for _index, slot in slots)
@@ -314,7 +376,7 @@ def _project_typed_descendant_item_payload(
                 "target_unit_kind": target_unit_kind,
                 "target_norm": target_norm,
                 "target_chapter": target_chapter or "",
-                "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+                "op_ids": tuple(str(op.op_id or "") for op, _target in item_ops),
                 "unsupported_section_children": tuple(child.kind.value for child in non_structural_children),
                 "strict_disposition": "record_and_require_adjudication",
             },
@@ -361,9 +423,9 @@ def _project_typed_descendant_item_payload(
             str(op.op_id or "")
             for op in amendment_group_ops
             if (
-                op.target_cols.target_section == target_norm
-                and op.target_cols.target_item
-                and str(op.target_cols.target_item) in slot_items
+                _group_surface_target_view(op).target_section == target_norm
+                and _group_surface_target_view(op).target_item
+                and str(_group_surface_target_view(op).target_item) in slot_items
             )
         )
         excluded_claims.append(
@@ -390,7 +452,7 @@ def _project_typed_descendant_item_payload(
             "target_unit_kind": target_unit_kind,
             "target_norm": target_norm,
             "target_chapter": target_chapter or "",
-            "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+            "op_ids": tuple(str(op.op_id or "") for op, _target in item_ops),
             "target_items": tuple(sorted(matching)),
             "selected_payload_slot_labels": tuple(str(slot.label or "") for slot in selected_slots),
             "excluded_payload_slots": tuple(excluded_claims),
@@ -408,7 +470,7 @@ def _group_claims_preceding_cross_heading(
     """Return whether a typed operation owns the preceding cross-heading."""
 
     return any(
-        op.target_cols.target_special == "otsikko_edella"
+        _group_surface_target_view(op).target_special == "otsikko_edella"
         for op in group_ops
     )
 
@@ -526,8 +588,8 @@ def collect_recodification_omission_only_section_shell_pathologies(
         return ()
     has_destination_payload_op = any(
         op.op_type != OpType.RENUMBER
-        and op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(op.target_cols.target_section or "") == _norm_num_token(destination_section)
+        and (target := _group_surface_target_view(op)).target_unit_kind == "section"
+        and _norm_num_token(target.target_section or "") == _norm_num_token(destination_section)
         for op in group_ops
     )
     if has_destination_payload_op:
@@ -557,12 +619,13 @@ def _is_explicit_whole_section_replace_group(group_ops: list[AmendmentOp]) -> bo
     if len(group_ops) != 1:
         return False
     op = group_ops[0]
+    target = _group_surface_target_view(op)
     return (
         op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and target.target_unit_kind == "section"
+        and target.target_paragraph is None
+        and not target.target_item
+        and not target.target_special
         and (
             not isinstance(op.provenance, Recovered)
             or op.provenance.surface is RecoverySurface.SCOPE
@@ -577,12 +640,13 @@ def _is_single_whole_section_payload_op(group_ops: list[AmendmentOp]) -> bool:
     if len(group_ops) != 1:
         return False
     op = group_ops[0]
+    target = _group_surface_target_view(op)
     return (
         op.op_type in {OpType.REPLACE, OpType.INSERT}
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and target.target_unit_kind == "section"
+        and target.target_paragraph is None
+        and not target.target_item
+        and not target.target_special
     )
 
 
@@ -601,17 +665,17 @@ def _is_named_row_sectionless_payload_group(group_ops: list[AmendmentOp]) -> boo
     if op_types != {OpType.REPEAL, OpType.REPLACE}:
         return False
     sections = {
-        _norm_num_token(op.target_cols.target_section or "")
+        _norm_num_token(_group_surface_target_view(op).target_section or "")
         for op in group_ops
     }
     return (
         len(sections) == 1
         and "" not in sections
         and all(
-            op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            _group_surface_target_view(op).target_unit_kind == "section"
+            and _group_surface_target_view(op).target_paragraph is None
+            and not _group_surface_target_view(op).target_item
+            and not _group_surface_target_view(op).target_special
             and bool(op.named_row_targets)
             for op in group_ops
         )
@@ -659,9 +723,10 @@ def _single_conflicting_section_payload(
     if not observed_label or observed_label == target_label:
         return None
     if any(
-        _norm_num_token(op.target_cols.target_section or "") == observed_label
+        _norm_num_token(target.target_section or "") == observed_label
         for op in amendment_group_ops
-        if op.target_cols.target_section
+        for target in (_group_surface_target_view(op),)
+        if target.target_section
     ):
         return None
     unit_chapter = _norm_num_token(unit.chapter_label) if unit.chapter_label else None
@@ -714,7 +779,8 @@ def _relabel_section_payload_root(payload: IRNode, target_norm: str) -> IRNode:
 
 def _is_pure_section_renumber_group(group_ops: list[AmendmentOp]) -> bool:
     return bool(group_ops) and all(
-        op.op_type == OpType.RENUMBER and op.target_cols.target_unit_kind == "section"
+        op.op_type == OpType.RENUMBER
+        and _group_surface_target_view(op).target_unit_kind == "section"
         for op in group_ops
     )
 
@@ -802,7 +868,7 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         source_payload.payload_ir is None
         and target_unit_kind == "section"
         and any(
-            op.target_cols.target_special in {"otsikko", "otsikko_edella"}
+            _group_surface_target_view(op).target_special in {"otsikko", "otsikko_edella"}
             for op in group_ops
         )
     ):
@@ -913,10 +979,10 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             1
             for op in group_ops
             if (
-                op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_paragraph is not None
-                and op.target_cols.target_item
-                and not op.target_cols.target_special
+                _group_surface_target_view(op).target_unit_kind == "section"
+                and _group_surface_target_view(op).target_paragraph is not None
+                and _group_surface_target_view(op).target_item
+                and not _group_surface_target_view(op).target_special
                 and op.op_type in {OpType.REPLACE, OpType.INSERT}
             )
         )
@@ -1098,16 +1164,16 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         has_same_group_relabel = any(op.op_type == OpType.RENUMBER for op in group_ops)
         has_followup_payload_op = any(
             op.op_type != OpType.RENUMBER
-            and op.target_cols.target_unit_kind == "section"
+            and (target := _group_surface_target_view(op)).target_unit_kind == "section"
             and not (
                 has_same_group_relabel
                 and op.op_type == OpType.REPLACE
-                and _norm_num_token(op.target_cols.target_section or "") == target_norm
-                and op.target_cols.target_paragraph is None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
-                and op.target_cols.target_chapter == target_chapter
-                and op.target_cols.target_part == target_part
+                and _norm_num_token(target.target_section or "") == target_norm
+                and target.target_paragraph is None
+                and not target.target_item
+                and not target.target_special
+                and target.target_chapter == target_chapter
+                and target.target_part == target_part
             )
             for op in group_ops
         )
