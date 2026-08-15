@@ -24,7 +24,7 @@ from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Mapping, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Mapping, Optional, Set, Tuple, cast
 
 from lawvm.core.compile_result import AdmissibleBindingCoverage, SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -114,6 +114,66 @@ _SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
         "ELAB.CONTAINER_PRUNED_SHADOWED",
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _PayloadTargetView:
+    """Typed target fields used by payload ownership and completeness checks."""
+
+    target_unit_kind: TargetUnitKind
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _payload_target_view(op: AmendmentOp) -> _PayloadTargetView:
+    """Read payload-planning fields from the owned typed selector."""
+
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    subsection_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    return _PayloadTargetView(
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_section=focus.label,
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_part=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "part"
+            ),
+            None,
+        ),
+        target_paragraph=(
+            int(subsection_label) if subsection_label is not None else None
+        ),
+        target_item=next(
+            (
+                segment.label
+                for segment in selector.relative_path
+                if segment.kind == "item"
+            ),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
 
 
 def _has_exact_instance_keys(value: object, expected: frozenset[str]) -> bool:
@@ -756,14 +816,15 @@ def _normalize_exact_subsection_terminal_omission(
         return unchanged
 
     op = group_ops[0]
+    target = _payload_target_view(op)
     op_id = str(op.op_id or "").strip()
-    target_paragraph = op.target_cols.target_paragraph
+    target_paragraph = target.target_paragraph
     if (
         op.op_type != OpType.REPLACE
         or not op_id
         or target_paragraph is None
-        or op.target_cols.target_item
-        or op.target_cols.target_special
+        or target.target_item
+        or target.target_special
         or not assignment.has_owned_bound_payload_for_stable_op_id(op_id)
     ):
         return unchanged
@@ -852,14 +913,22 @@ def _classify_payload_completeness(
     detail: dict[str, Any] = {}
     pathology_codes = {str(pathology.code or "") for pathology in source_pathologies}
     observation_kinds = {str(obs.kind or "") for obs in observations}
-    targets_item_level = any(bool(op.target_cols.target_item) for op in group_ops)
+    targets_item_level = any(
+        bool(_payload_target_view(op).target_item) for op in group_ops
+    )
     has_whole_section_op = any(
-        op.target_cols.target_paragraph is None and not op.target_cols.target_item and not op.target_cols.target_special
+        target.target_paragraph is None
+        and not target.target_item
+        and not target.target_special
         for op in group_ops
+        for target in (_payload_target_view(op),)
     )
     has_descendant_scoped_op = any(
-        op.target_cols.target_paragraph is not None or bool(op.target_cols.target_item) or bool(op.target_cols.target_special)
+        target.target_paragraph is not None
+        or bool(target.target_item)
+        or bool(target.target_special)
         for op in group_ops
+        for target in (_payload_target_view(op),)
     )
     amend_subsection_count = (
         len([child for child in muutos_ir.children if child.kind is IRNodeKind.SUBSECTION])
@@ -940,7 +1009,10 @@ def _classify_payload_completeness(
         detail["descendant_scoped_op_count"] = sum(
             1
             for op in group_ops
-            if op.target_cols.target_paragraph is not None or bool(op.target_cols.target_item) or bool(op.target_cols.target_special)
+            for target in (_payload_target_view(op),)
+            if target.target_paragraph is not None
+            or bool(target.target_item)
+            or bool(target.target_special)
         )
         return PayloadCompletenessWitness(
             kind="fragmentary",
@@ -1012,11 +1084,12 @@ def _unsupported_payload_rejected_ops(
     for op in group_ops:
         if op.op_type == OpType.RENUMBER:
             continue
+        target = _payload_target_view(op)
         key = (
             op.description(),
-            op.target_cols.target_unit_kind,
-            str(op.target_cols.target_section or ""),
-            op.target_cols.target_chapter or "",
+            target.target_unit_kind,
+            str(target.target_section or ""),
+            target.target_chapter or "",
         )
         if key in existing:
             continue
@@ -1026,11 +1099,15 @@ def _unsupported_payload_rejected_ops(
                 description=op.description(),
                 reason=reason,
                 reason_code=reason_code,
-                target_section=str(op.target_cols.target_section or ""),
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=op.target_cols.target_chapter,
-                target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+                target_section=str(target.target_section or ""),
+                target_unit_kind=target.target_unit_kind,
+                target_chapter=target.target_chapter,
+                target_subsection=(
+                    str(target.target_paragraph)
+                    if target.target_paragraph is not None
+                    else None
+                ),
+                target_item=target.target_item,
             )
         )
     return tuple(generated)

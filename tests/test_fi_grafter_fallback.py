@@ -7158,7 +7158,9 @@ def test_false_positive_reference_constraint_keeps_payloadless_relabel() -> None
     assert rejected == []
 
 
-def test_unsupported_payload_rejection_does_not_reject_relabel() -> None:
+def test_unsupported_payload_rejection_does_not_reject_relabel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     relabel_op = AmendmentOp(
         op_id="renumber_27i_27j",
         op_type=OpType.RENUMBER,
@@ -7175,6 +7177,11 @@ def test_unsupported_payload_rejection_does_not_reject_relabel() -> None:
         target_chapter="6a",
         source_statute="2003/444",
     )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("payload rejection must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     rejected = _unsupported_payload_rejected_ops(
         group_ops=[relabel_op, replace_op],
