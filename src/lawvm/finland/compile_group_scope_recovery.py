@@ -93,6 +93,67 @@ class CompileGroupScopeRecoveryResult:
 
 
 @dataclass(frozen=True, slots=True)
+class _ScopeRecoveryTargetView:
+    """Typed target fields used by pre-snapshot scope recovery."""
+
+    target_unit_kind: str
+    target_part: str | None
+    target_chapter: str | None
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_subitem: str | None
+    target_special: str | None
+
+
+def _scope_recovery_target_view(op: AmendmentOp) -> _ScopeRecoveryTargetView:
+    """Read scope-recovery fields from the owned typed selector."""
+
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    paragraph_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    return _ScopeRecoveryTargetView(
+        target_unit_kind=selector.major_kind,
+        target_part=next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        ),
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_section=focus.label,
+        target_paragraph=(
+            int(paragraph_label) if paragraph_label is not None else None
+        ),
+        target_item=next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        ),
+        target_subitem=next(
+            (
+                segment.label
+                for segment in selector.relative_path
+                if segment.kind == "subitem"
+            ),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class SameAmendmentStemScopeOwner:
     """Typed proof that a suffix section follows its separately owned stem."""
 
@@ -139,10 +200,11 @@ def _source_statute(group_ops: list[AmendmentOp]) -> str:
 
 def _group_has_explicit_chapter_scope(group_ops: list[AmendmentOp]) -> bool:
     for op in group_ops:
+        target = _scope_recovery_target_view(op)
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=target.target_chapter,
         )
         if witness is not None and witness.is_explicit and witness.resolved_chapter:
             return True
@@ -174,20 +236,20 @@ def _same_amendment_stem_scope_owner(
 
     target_ops: list[AmendmentOp] = []
     for op in request.group_ops:
-        cols = op.target_cols
+        target = _scope_recovery_target_view(op)
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=cols.target_chapter,
+            resolved_chapter=target.target_chapter,
         )
         if (
             op.op_type is OpType.INSERT
-            and cols.target_unit_kind == "section"
-            and _norm_num_token(cols.target_section or "")
+            and target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "")
             == _norm_num_token(request.target_norm)
-            and cols.target_paragraph is None
-            and not cols.target_item
-            and not cols.target_special
+            and target.target_paragraph is None
+            and not target.target_item
+            and not target.target_special
             and witness is not None
             and witness.tag == "chapter_scope_from_same_amendment_stem"
             and _norm_num_token(witness.resolved_chapter or "") == target_chapter
@@ -199,21 +261,21 @@ def _same_amendment_stem_scope_owner(
     stem_label = target_match.group("stem")
     stem_ops: list[tuple[AmendmentOp, ScopeConfidence]] = []
     for op in request.amendment_group_ops:
-        cols = op.target_cols
+        target = _scope_recovery_target_view(op)
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=cols.target_chapter,
+            resolved_chapter=target.target_chapter,
         )
         if (
-            cols.target_unit_kind == "section"
-            and _norm_num_token(cols.target_section or "") == stem_label
-            and cols.target_paragraph is None
-            and not cols.target_item
-            and not cols.target_special
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == stem_label
+            and target.target_paragraph is None
+            and not target.target_item
+            and not target.target_special
             and witness is not None
             and _norm_num_token(witness.resolved_chapter or "") == target_chapter
-            and _norm_num_token(cols.target_part or "")
+            and _norm_num_token(target.target_part or "")
             == _norm_num_token(request.target_part or "")
         ):
             stem_ops.append((op, witness))
@@ -281,10 +343,11 @@ def _group_has_scope_that_overrides_body_wrapper(
 ) -> bool:
     """Return True when earlier scope recovery owns a non-body target chapter."""
     for op in group_ops:
+        target = _scope_recovery_target_view(op)
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=target.target_chapter,
         )
         if (
             witness is not None
@@ -309,16 +372,19 @@ def _group_has_live_scoped_target_path(
 ) -> bool:
     if master.find_section_path(target_norm, target_chapter, target_part) is None:
         return False
-    matching_ops = [
-        op
-        for op in group_ops
-        if op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(op.target_cols.target_section or "") == target_norm
-    ]
+    matching_ops = []
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+        ):
+            matching_ops.append(op)
     if not matching_ops:
         return False
     for op in matching_ops:
-        if op.target_cols.target_chapter != target_chapter:
+        target = _scope_recovery_target_view(op)
+        if target.target_chapter != target_chapter:
             return False
         if op.lo is None:
             return False
@@ -343,26 +409,32 @@ def _group_has_declared_move_destination(
     authorize a destination or suppress an otherwise valid recovery.
     """
     wanted = _norm_num_token(target_norm)
-    return any(
-        op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(op.target_cols.target_section or "") == wanted
-        and op.move_clause_target_unit_kind in {"chapter", "part"}
-        and op.lo is not None
-        and op.lo.move_destination is not None
-        for op in group_ops
-    )
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == wanted
+            and op.move_clause_target_unit_kind in {"chapter", "part"}
+            and op.lo is not None
+            and op.lo.move_destination is not None
+        ):
+            return True
+    return False
 
 
 def _group_has_whole_section_replace(group_ops: Sequence[AmendmentOp]) -> bool:
-    return any(
-        op.op_type == OpType.REPLACE
-        and op.target_cols.target_unit_kind == "section"
-        and bool(op.target_cols.target_section)
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        for op in group_ops
-    )
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            op.op_type == OpType.REPLACE
+            and target.target_unit_kind == "section"
+            and bool(target.target_section)
+            and target.target_paragraph is None
+            and not target.target_item
+            and not target.target_special
+        ):
+            return True
+    return False
 
 
 def _source_body_is_single_mixed_chapter_wrapper(
@@ -430,41 +502,50 @@ def _body_chapter_corrected_ops(
     resolved_body_chapter: str,
     body_chapter_move_from: Optional[str] = None,
 ) -> list[AmendmentOp]:
-    return [
-        dc_replace(
-            op,
-            **replace_target(
+    rewritten: list[AmendmentOp] = []
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
+        if not (
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+            and target.target_chapter == target_chapter
+        ):
+            rewritten.append(op)
+            continue
+        resolved_part = (
+            resolved_body_part
+            if resolved_body_part is not None
+            else target.target_part
+        )
+        rewritten.append(
+            dc_replace(
                 op,
-                target_part=resolved_body_part if resolved_body_part is not None else op.target_cols.target_part,
-                target_chapter=resolved_body_chapter,
-            ),
-            body_chapter_move_from=body_chapter_move_from or op.body_chapter_move_from,
-            scope_confidence=normalize_scope_confidence(
-                projection_scope_confidence(
-                    scope_confidence=op.scope_confidence,
-                    scope_provenance_tags=op.scope_provenance_tags,
+                **replace_target(
+                    op,
+                    target_part=resolved_part,
+                    target_chapter=resolved_body_chapter,
+                ),
+                body_chapter_move_from=body_chapter_move_from or op.body_chapter_move_from,
+                scope_confidence=normalize_scope_confidence(
+                    projection_scope_confidence(
+                        scope_confidence=op.scope_confidence,
+                        scope_provenance_tags=op.scope_provenance_tags,
+                        resolved_chapter=resolved_body_chapter,
+                    ),
                     resolved_chapter=resolved_body_chapter,
                 ),
-                resolved_chapter=resolved_body_chapter,
-            ),
-            lo=(
-                _lo_with_path_update(
-                    op.lo,
-                    part=resolved_body_part if resolved_body_part is not None else op.target_cols.target_part,
-                    chapter=resolved_body_chapter,
-                )
-                if op.lo is not None
-                else op.lo
-            ),
+                lo=(
+                    _lo_with_path_update(
+                        op.lo,
+                        part=resolved_part,
+                        chapter=resolved_body_chapter,
+                    )
+                    if op.lo is not None
+                    else op.lo
+                ),
+            )
         )
-        if (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_chapter == target_chapter
-        )
-        else op
-        for op in group_ops
-    ]
+    return rewritten
 
 
 def _replace_to_insert_ops(
@@ -476,10 +557,11 @@ def _replace_to_insert_ops(
 ) -> list[AmendmentOp]:
     rewritten: list[AmendmentOp] = []
     for op in group_ops:
+        target = _scope_recovery_target_view(op)
         if not (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_chapter == target_chapter
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+            and target.target_chapter == target_chapter
             and op.op_type == OpType.REPLACE
         ):
             rewritten.append(op)
@@ -525,10 +607,11 @@ def _replace_to_declared_move_ops(
 ) -> list[AmendmentOp]:
     rewritten: list[AmendmentOp] = []
     for op in group_ops:
+        target = _scope_recovery_target_view(op)
         if not (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_chapter == target_chapter
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+            and target.target_chapter == target_chapter
             and op.op_type == OpType.REPLACE
         ):
             rewritten.append(op)
@@ -582,10 +665,11 @@ def _retargeted_live_section_ops(
 ) -> list[AmendmentOp]:
     rewritten: list[AmendmentOp] = []
     for op in group_ops:
+        target = _scope_recovery_target_view(op)
         if not (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_chapter == target_chapter
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+            and target.target_chapter == target_chapter
         ):
             rewritten.append(op)
             continue
@@ -761,14 +845,15 @@ def _item_as_subsection_rewritten_ops(
     rewritten: list[AmendmentOp] = []
     rewritten_op_ids: list[str] = []
     for op in result.group_ops:
-        item_label = _norm_num_token(op.target_cols.target_item or "")
+        target = _scope_recovery_target_view(op)
+        item_label = _norm_num_token(target.target_item or "")
         if not (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-            and op.target_cols.target_item
-            and op.target_cols.target_paragraph is not None
-            and op.target_cols.target_subitem is None
-            and op.target_cols.target_special is None
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == request.target_norm
+            and target.target_item
+            and target.target_paragraph is not None
+            and target.target_subitem is None
+            and target.target_special is None
             and _section_is_definition_entry_list(section)
             and _source_payload_has_subsection_label(
                 request.source_model,
@@ -783,11 +868,11 @@ def _item_as_subsection_rewritten_ops(
                     op.op_type == OpType.INSERT
                     and not _section_subsection_has_paragraph_children(
                         section,
-                        op.target_cols.target_paragraph,
+                        target.target_paragraph,
                     )
                 )
             )
-            and not _section_subsection_has_paragraph_children(section, op.target_cols.target_paragraph)
+            and not _section_subsection_has_paragraph_children(section, target.target_paragraph)
         ):
             rewritten.append(op)
             continue
@@ -854,21 +939,26 @@ def _body_chapter_is_stale_wrapper_for_unchaptered_letter_stem(
     *,
     body_chapter: str | None,
 ) -> bool:
+    has_unscoped_insert = False
+    for op in request.group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            op.op_type == OpType.INSERT
+            and target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == request.target_norm
+            and target.target_chapter is None
+            and target.target_part == request.target_part
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
+        ):
+            has_unscoped_insert = True
+            break
     if (
         body_chapter is None
         or request.target_unit_kind != "section"
         or request.target_chapter is not None
-        or not any(
-            op.op_type == OpType.INSERT
-            and op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-            and op.target_cols.target_chapter is None
-            and op.target_cols.target_part == request.target_part
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-            for op in request.group_ops
-        )
+        or not has_unscoped_insert
     ):
         return False
     suffix_match = re.fullmatch(r"(?P<stem>\d+)[a-z]+", request.target_norm, re.I)
@@ -900,18 +990,17 @@ def _maybe_apply_body_chapter_insert_correction(
     carry_forward_scoped = group_has_scope_source(
         request.group_ops, ScopeResolutionSource.CARRY_FORWARD
     )
-    same_amendment_stem_scoped = any(
-        (
-            witness := projection_scope_confidence(
-                scope_confidence=op.scope_confidence,
-                scope_provenance_tags=op.scope_provenance_tags,
-                resolved_chapter=op.target_cols.target_chapter,
-            )
+    same_amendment_stem_scoped = False
+    for op in request.group_ops:
+        target = _scope_recovery_target_view(op)
+        witness = projection_scope_confidence(
+            scope_confidence=op.scope_confidence,
+            scope_provenance_tags=op.scope_provenance_tags,
+            resolved_chapter=target.target_chapter,
         )
-        is not None
-        and witness.tag == "chapter_scope_from_same_amendment_stem"
-        for op in request.group_ops
-    )
+        if witness is not None and witness.tag == "chapter_scope_from_same_amendment_stem":
+            same_amendment_stem_scoped = True
+            break
     explicit_chapter_scoped = _group_has_explicit_chapter_scope(request.group_ops)
     body_chapter_is_subchapter = (
         body_chapter is not None
@@ -1053,15 +1142,19 @@ def _maybe_apply_body_chapter_insert_correction(
         and not explicit_chapter_scoped
         and not carry_forward_scoped
     )
-    group_targets_whole_section = any(
-        op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-        and op.target_cols.target_chapter == request.target_chapter
-        and not op.target_cols.target_paragraph
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        for op in request.group_ops
-    )
+    group_targets_whole_section = False
+    for op in request.group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == request.target_norm
+            and target.target_chapter == request.target_chapter
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
+        ):
+            group_targets_whole_section = True
+            break
     source_owned_existing_chapter_insert_scope = (
         body_chapter is not None
         and request.target_chapter is not None
@@ -1112,11 +1205,13 @@ def _maybe_apply_body_chapter_insert_correction(
         and request.source_model.body_real_chapter_section_labels(body_chapter)
         == (_norm_num_token(request.target_norm),)
         and any(
-            op.target_cols.target_unit_kind == "chapter"
-            and op.target_cols.target_section
-            and _norm_num_token(op.target_cols.target_section) == _norm_num_token(body_chapter)
-            and str(op.target_cols.target_special or "").strip() == "otsikko"
-            and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            (
+                (target := _scope_recovery_target_view(op)).target_unit_kind == "chapter"
+                and target.target_section
+                and _norm_num_token(target.target_section) == _norm_num_token(body_chapter)
+                and str(target.target_special or "").strip() == "otsikko"
+                and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            )
             for op in request.amendment_group_ops
         )
     )
@@ -1142,11 +1237,13 @@ def _maybe_apply_body_chapter_insert_correction(
         and request.source_model.body_has_section(request.target_norm, target_chapter=body_chapter)
         and body_chapter_has_target_stem
         and any(
-            op.target_cols.target_unit_kind == "chapter"
-            and op.target_cols.target_section
-            and _norm_num_token(op.target_cols.target_section) == _norm_num_token(body_chapter)
-            and str(op.target_cols.target_special or "").strip() == "otsikko"
-            and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            (
+                (target := _scope_recovery_target_view(op)).target_unit_kind == "chapter"
+                and target.target_section
+                and _norm_num_token(target.target_section) == _norm_num_token(body_chapter)
+                and str(target.target_special or "").strip() == "otsikko"
+                and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            )
             for op in request.amendment_group_ops
         )
         and not body_wrapper_overridden_by_scope

@@ -10,6 +10,7 @@ from lawvm.finland import frontend_compile as frontend_compile_module
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
+    _group_has_explicit_chapter_scope,
     resolve_compile_group_scope_recovery as _resolve_compile_group_scope_recovery,
     resolve_compile_group_scope_recovery,
 )
@@ -23,6 +24,33 @@ from lawvm.finland.ops import (
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+
+def test_scope_recovery_target_projection_uses_typed_selector_without_legacy_codec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    op = AmendmentOp(
+        op_id="typed_scope_recovery",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="159",
+        target_chapter="7",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="7",
+        ),
+        source_statute="2019/371",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("scope recovery must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert _group_has_explicit_chapter_scope([op])
 
 
 def test_compile_amendment_reuses_exact_scope_recovery_for_shadow_pruning(
