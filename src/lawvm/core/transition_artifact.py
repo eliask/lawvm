@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.replay_contracts import (
     ReplayCheckpoint,
@@ -199,7 +200,7 @@ class ReplayTransitionArtifactV0:
             self.coverage_root,
         )
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, WireValue]:
         return {
             "schema": self.schema,
             "transition_ref": self.transition_ref,
@@ -313,7 +314,7 @@ class ReplayTransitionArtifactV0:
 TRANSITION_JOURNAL_RULE_ID = "lawvm.replay_transition_artifact_journal.v1"
 
 
-def _signal_range_to_wire(value: object, *, path: str) -> dict[str, int]:
+def _signal_range_to_wire(value: object, *, path: str) -> dict[str, WireValue]:
     """Project one exact checkpoint signal range at the wire boundary."""
 
     if type(value) is not ReplaySignalRange:
@@ -323,7 +324,7 @@ def _signal_range_to_wire(value: object, *, path: str) -> dict[str, int]:
 
 def _signal_offsets_to_wire(
     value: ReplayCheckpointSignalOffsets,
-) -> dict[str, dict[str, int]]:
+) -> dict[str, WireValue]:
     if type(value) is not ReplayCheckpointSignalOffsets:
         raise TypeError(
             "ReplayTransitionJournalEntry.signal_offsets must be an exact "
@@ -431,7 +432,7 @@ class ReplayTransitionJournalResidual:
             )
         object.__setattr__(self, "missing_proofs", proofs)
 
-    def to_wire(self) -> dict[str, object]:
+    def to_wire(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "parent_id": self.parent_id,
@@ -488,7 +489,7 @@ class ReplayTransitionJournalEntry:
                 "ReplayCheckpointSignalOffsets"
             )
 
-    def to_wire(self) -> dict[str, object]:
+    def to_wire(self) -> dict[str, WireValue]:
         return {
             "parent_id": self.parent_id,
             "amendment_id": self.amendment_id,
@@ -696,7 +697,7 @@ class ReplayTransitionJournal:
 
         return f"sha256:{hashlib.sha256(self.canonical_bytes()).hexdigest()}"
 
-    def to_wire(self) -> dict[str, object]:
+    def to_wire(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "parent_id": self.parent_id,
