@@ -74,6 +74,7 @@ from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifec
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.source_pathology import SourcePathology
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
@@ -546,20 +547,17 @@ def test_inserted_chapter_inventory_reads_typed_selector(monkeypatch) -> None:
     chapter_insert = AmendmentOp(
         op_id="chapter-insert",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="3a",
+        **fi_chapter_target("3a"),
     )
     section_insert = AmendmentOp(
         op_id="section-insert",
         op_type=OpType.INSERT,
-        target_unit_kind="section",
-        target_section="3a",
+        **fi_section_target("3a"),
     )
     chapter_replace = AmendmentOp(
         op_id="chapter-replace",
         op_type=OpType.REPLACE,
-        target_unit_kind="chapter",
-        target_section="4",
+        **fi_chapter_target("4"),
     )
 
     def _forbidden_legacy_projection(_selector):
