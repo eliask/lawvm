@@ -32,8 +32,11 @@ import math
 import json
 import multiprocessing as mp
 import os
+import platform
 import re
 import sys
+import subprocess
+import sysconfig
 import time
 import warnings as py_warnings
 from pathlib import Path
@@ -61,6 +64,7 @@ from lawvm.finland.bench_run_manifest import (
     FinlandBenchVerificationBinding,
     FinlandBenchVerificationBindingError,
     FinlandBenchVerificationIdentity,
+    FinlandBenchVerificationIdentityInputs,
     FinlandBenchRunDisposition,
     build_finland_bench_run_manifest,
     compare_finland_bench_verification_identities,
@@ -89,6 +93,7 @@ from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
 from lawvm.semantic.projection import get_oracle_text_normalizer
 from lawvm.semantic.model import SemanticStructureNode
+from lawvm.substrate.verification_identity import ExecutionEnvironmentIdentity
 from lawvm.tools.editorial_hygiene import (  # via shim (pulls registration)
     count_kumottu_bytes,
     normalize_finlex_oracle_comparison_text,
@@ -149,6 +154,192 @@ _NONSCORED_STATUSES = frozenset(
 )
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
+
+_GB5_EXECUTION_ENVIRONMENT_RULE_ID = (
+    "fi.bench.verification_identity.owner_context.v1"
+)
+_GB5_EXECUTION_ENVIRONMENT_PROFILE_ID = "fi.bench.runner.execution_environment.v1"
+
+
+class BenchExecutionEnvironmentUnavailable(RuntimeError):
+    """A runner-owned execution identity cannot be constructed from its inputs."""
+
+    rule_id = _GB5_EXECUTION_ENVIRONMENT_RULE_ID
+
+
+def _runner_repository_root() -> Path:
+    """Return the repository containing this runner, not the caller's cwd."""
+
+    return Path(__file__).resolve().parents[3]
+
+
+def _runner_git_output(repository_root: Path, *arguments: str) -> bytes:
+    """Run one bounded read-only Git query for the runner identity."""
+
+    try:
+        completed = subprocess.run(
+            ["git", *arguments],
+            cwd=repository_root,
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, ValueError) as error:
+        raise BenchExecutionEnvironmentUnavailable(
+            f"git query could not run ({' '.join(arguments)}): {error}"
+        ) from error
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", errors="replace").strip()[:360]
+        raise BenchExecutionEnvironmentUnavailable(
+            f"git query failed ({' '.join(arguments)}): {detail or 'unknown git error'}"
+        )
+    return completed.stdout
+
+
+def _runner_lock_path(repository_root: Path, lock_path: str) -> Path:
+    if type(lock_path) is not str or not lock_path.strip():
+        raise BenchExecutionEnvironmentUnavailable(
+            "runner lock path must be non-empty text"
+        )
+    candidate = Path(lock_path)
+    resolved = (candidate if candidate.is_absolute() else repository_root / candidate).resolve()
+    try:
+        resolved.relative_to(repository_root)
+    except ValueError as error:
+        raise BenchExecutionEnvironmentUnavailable(
+            f"runner lock path escapes repository root: {lock_path!r}"
+        ) from error
+    if not resolved.is_file() or resolved.is_symlink():
+        raise BenchExecutionEnvironmentUnavailable(
+            f"runner lock path is not a regular file: {resolved}"
+        )
+    return resolved
+
+
+def _runner_sha256(payload: bytes) -> str:
+    return f"sha256:{hashlib.sha256(payload).hexdigest()}"
+
+
+def _runner_tree_root(repository_root: Path) -> str:
+    """Hash the committed Git tree listing; working changes live in dirty_root."""
+
+    return _runner_sha256(_runner_git_output(repository_root, "ls-tree", "-r", "-z", "HEAD"))
+
+
+def _runner_git_commit(repository_root: Path) -> str:
+    raw = _runner_git_output(repository_root, "rev-parse", "--verify", "HEAD^{commit}")
+    commit = raw.decode("ascii", errors="strict").strip()
+    if not commit:
+        raise BenchExecutionEnvironmentUnavailable("git HEAD resolved to empty text")
+    return commit
+
+
+def _runner_untracked_rows(repository_root: Path) -> list[dict[str, str]]:
+    raw_paths = _runner_git_output(
+        repository_root,
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    )
+    rows: list[dict[str, str]] = []
+    for raw_path in raw_paths.split(b"\0"):
+        if not raw_path:
+            continue
+        relative_path = os.fsdecode(raw_path)
+        relative = Path(relative_path)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise BenchExecutionEnvironmentUnavailable(
+                f"git reported an unsafe untracked path: {relative_path!r}"
+            )
+        path = repository_root / relative
+        if path.is_symlink():
+            rows.append(
+                {
+                    "kind": "symlink",
+                    "path": relative_path,
+                    "target": os.readlink(path),
+                }
+            )
+        elif path.is_file():
+            rows.append(
+                {
+                    "kind": "file",
+                    "path": relative_path,
+                    "sha256": _runner_sha256(path.read_bytes()),
+                }
+            )
+        else:
+            raise BenchExecutionEnvironmentUnavailable(
+                f"git reported an untracked non-file path: {relative_path!r}"
+            )
+    return sorted(rows, key=lambda row: (row["path"], row["kind"]))
+
+
+def _runner_dirty_diff_root(repository_root: Path) -> str:
+    diff = _runner_git_output(repository_root, "diff", "--binary", "HEAD", "--")
+    rows = _runner_untracked_rows(repository_root)
+    if not diff and not rows:
+        return "clean"
+    body = {
+        "rule_id": _GB5_EXECUTION_ENVIRONMENT_RULE_ID,
+        "tracked_diff_sha256": _runner_sha256(diff),
+        "untracked": rows,
+    }
+    encoded = json.dumps(
+        body,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return _runner_sha256(encoded)
+
+
+def _runner_python_abi() -> str:
+    configured = sysconfig.get_config_var("SOABI")
+    if isinstance(configured, str) and configured.strip():
+        return configured.strip()
+    cache_tag = getattr(sys.implementation, "cache_tag", None)
+    if isinstance(cache_tag, str) and cache_tag.strip():
+        return cache_tag.strip()
+    raise BenchExecutionEnvironmentUnavailable(
+        "Python runtime exposes neither SOABI nor implementation cache tag"
+    )
+
+
+def _build_runner_execution_environment_identity(
+    *,
+    repository_root: Path,
+    lock_path: str,
+) -> ExecutionEnvironmentIdentity:
+    """Construct only the execution-environment GB5 component.
+
+    The caller must provide the repository root and lock path explicitly.  The
+    function hashes the committed tree and current tracked/untracked changes;
+    it never treats a display label, timestamp, or process environment as a
+    source/corpus/selection identity.
+    """
+
+    if not isinstance(repository_root, Path):
+        raise BenchExecutionEnvironmentUnavailable(
+            "runner repository root must be a pathlib Path"
+        )
+    root = repository_root.resolve()
+    marker = root / ".git"
+    if not root.is_dir() or not (marker.is_dir() or marker.is_file()):
+        raise BenchExecutionEnvironmentUnavailable(
+            f"runner repository root is not a Git checkout: {root}"
+        )
+    lock = _runner_lock_path(root, lock_path)
+    return ExecutionEnvironmentIdentity(
+        repository_tree_root=_runner_tree_root(root),
+        git_commit=_runner_git_commit(root),
+        dirty_diff_root=_runner_dirty_diff_root(root),
+        dependency_lock_root=_runner_sha256(lock.read_bytes()),
+        python_abi=_runner_python_abi(),
+        interpreter_implementation=sys.implementation.name,
+        platform=platform.platform(aliased=True),
+        environment_profile_id=_GB5_EXECUTION_ENVIRONMENT_PROFILE_ID,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -5131,9 +5322,39 @@ def _write_bench_run_manifest(
     source_archive_path: str,
     lock_path: str,
     dispositions: tuple[FinlandBenchRunDisposition, ...],
+    repository_root: Path | None = None,
 ) -> Path:
     """Persist a complete, typed disposition account beside one run CSV."""
 
+    verification_identity_inputs: FinlandBenchVerificationIdentityInputs | None = None
+    if repository_root is not None:
+        try:
+            execution_environment = _build_runner_execution_environment_identity(
+                repository_root=repository_root,
+                lock_path=lock_path,
+            )
+        except BenchExecutionEnvironmentUnavailable as error:
+            failure = BenchBoundaryFailure(
+                stage="verification_identity_execution_environment",
+                detail=str(error),
+                rule_id=BenchExecutionEnvironmentUnavailable.rule_id,
+            )
+            py_warnings.warn(
+                f"{failure.rule_id}: {failure.as_message()}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        else:
+            verification_identity_inputs = FinlandBenchVerificationIdentityInputs(
+                corpus_snapshot=None,
+                source_bundle_version=None,
+                execution_environment=execution_environment,
+                capability_profile=None,
+                checker_profile_id=None,
+                checker_profile_root=None,
+                selection_policy_id=None,
+                verification_scope=None,
+            )
     manifest = build_finland_bench_run_manifest(
         label=label,
         timestamp=timestamp,
@@ -5144,6 +5365,7 @@ def _write_bench_run_manifest(
         source_archive_path=source_archive_path,
         lock_path=lock_path,
         dispositions=dispositions,
+        verification_identity_inputs=verification_identity_inputs,
     )
     path = _bench_manifest_path(run_path)
     path.write_text(
@@ -7384,6 +7606,7 @@ def main(args) -> None:
             ),
             lock_path="uv.lock",
             dispositions=dispositions,
+            repository_root=_runner_repository_root(),
         )
         semantic_events_sidecar_path, semantic_event_row_count = (
             _save_bench_semantic_events_sidecar(

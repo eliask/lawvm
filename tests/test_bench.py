@@ -863,6 +863,72 @@ def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkey
     }
 
 
+def test_gb5_runner_execution_environment_owner_uses_explicit_inputs() -> None:
+    repository_root = Path(__file__).resolve().parents[1]
+
+    environment = bench._build_runner_execution_environment_identity(
+        repository_root=repository_root,
+        lock_path="uv.lock",
+    )
+
+    assert environment.repository_tree_root.startswith("sha256:")
+    assert environment.dependency_lock_root.startswith("sha256:")
+    assert environment.git_commit
+    assert environment.dirty_diff_root == "clean" or environment.dirty_diff_root.startswith(
+        "sha256:"
+    )
+    assert environment.environment_profile_id == "fi.bench.runner.execution_environment.v1"
+
+
+def test_gb5_runner_environment_flows_into_manifest_without_other_owners(
+    tmp_path,
+) -> None:
+    path = bench._write_bench_run_manifest(
+        run_path=tmp_path / "run.csv",
+        label="runner-environment-only",
+        timestamp="2026-06-19T06:45:00",
+        mode="official_consolidation",
+        lang="fi",
+        corpus_path="missing-corpus.csv",
+        selection_as_of="2026-06-19",
+        source_archive_path="missing-archive.farchive",
+        lock_path="uv.lock",
+        dispositions=(),
+        repository_root=Path(__file__).resolve().parents[1],
+    )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    codes = {row["code"] for row in payload["verification_identity"]["residuals"]}
+    assert FinlandBenchVerificationIdentityCode.EXECUTION_ENVIRONMENT_MISSING.value not in codes
+    assert payload["verification_identity"]["status"] == "missing"
+
+
+def test_gb5_runner_environment_failure_remains_typed_missing(tmp_path) -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        path = bench._write_bench_run_manifest(
+            run_path=tmp_path / "run.csv",
+            label="runner-environment-missing",
+            timestamp="2026-06-19T06:45:00",
+            mode="official_consolidation",
+            lang="fi",
+            corpus_path="missing-corpus.csv",
+            selection_as_of="2026-06-19",
+            source_archive_path="missing-archive.farchive",
+            lock_path="uv.lock",
+            dispositions=(),
+            repository_root=tmp_path / "not-a-repository",
+        )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    codes = {row["code"] for row in payload["verification_identity"]["residuals"]}
+    assert FinlandBenchVerificationIdentityCode.EXECUTION_ENVIRONMENT_MISSING.value in codes
+    assert any(
+        bench.BenchExecutionEnvironmentUnavailable.rule_id in str(item.message)
+        for item in caught
+    )
+
+
 def _bench_identity_inputs(
     *,
     selection_policy_id: str = "selection.fi.archival_exact.v1",
