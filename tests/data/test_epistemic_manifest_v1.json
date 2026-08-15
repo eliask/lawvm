@@ -32627,6 +32627,26 @@
       "proposition": "missing source identity blocks the execution subject instead of being filled from a lossy fallback field",
       "independence": "the rejection is checked directly against the typed provenance contract, not derived from an oracle or rendered text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_body_coverage.py::test_collect_claims_prefers_target_unit_kind_over_target_kind",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "coverage-claim collection receives defensive shims whose fine target unit kind conflicts with the coarse legacy target kind",
+      "source_or_reviewer": "E1 FI body-coverage evidence review by complexity-reduction/test-evidence",
+      "proposition": "typed target-unit kind takes precedence over a conflicting coarse target-kind label when partitioning covered chapter and part units",
+      "independence": "the expected covered-unit identities are derived from the typed coverage contract and synthetic shims, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_body_coverage.py::test_collect_coverage_claims_records_rejected_claims",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "coverage-claim collection is given a missing target and an unsupported target-unit kind with an explicit rejection sink",
+      "source_or_reviewer": "E1 FI body-coverage evidence review by complexity-reduction/test-evidence",
+      "proposition": "invalid coverage claims remain conserved as named rejection records while no unsupported claim is admitted",
+      "independence": "the conservation and fail-closed result follows the typed coverage boundary and does not infer legal state from source text or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
