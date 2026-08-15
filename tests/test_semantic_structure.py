@@ -929,6 +929,31 @@ def test_semantic_diff_treats_heading_and_intro_changes_as_non_structural_facets
     )
 
 
+def test_semantic_diff_heading_section_sign_spacing_is_presentation_only() -> None:
+    """The shared heading waist must join glued and spaced section signs."""
+
+    left = SemanticStructureNode(
+        kind="section",
+        label="1",
+        facets=(SemanticStructureFacet(kind="heading", text="1§ Otsikko"),),
+    )
+    right = SemanticStructureNode(
+        kind="section",
+        label="1",
+        facets=(SemanticStructureFacet(kind="heading", text="1 § Otsikko"),),
+    )
+
+    assert semantic_diff_events(left, right) == ()
+    assert semantic_diff_stats(left, right) == SemanticDiffStats()
+
+    changed = SemanticStructureNode(
+        kind="section",
+        label="1",
+        facets=(SemanticStructureFacet(kind="heading", text="2 § Otsikko"),),
+    )
+    assert semantic_diff_stats(left, changed) == SemanticDiffStats(text=1)
+
+
 def test_semantic_diff_events_keep_ordinal_fallback_witness_one_sided() -> None:
     # A shared synthetic ordinal cannot authorize a wording pair.  The
     # comparison remains an explicit two-sided residual.

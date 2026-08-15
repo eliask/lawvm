@@ -44,17 +44,17 @@ def _normalize_heading_for_diff(text: str) -> str:
     consistent with _normalize_wording_for_diff. Year-range headings like
     "2012—2016" vs "2012–2016" differ only in dash variant and should compare equal.
 
-    Additionally collapses any run of whitespace after the § label. This handles
-    oracle presentation padding ("2 §          Title" vs clean "2 § Title") that
-    appears in small decisions and was causing persistent heading_text_changed
-    events (and thus 100% structure error in bench) even when content was identical.
+    Additionally canonicalizes whitespace around the § label. This handles both
+    oracle presentation padding ("2 §          Title" vs clean "2 § Title") and
+    source serialization that glues the sign to the number ("2§ Title" vs
+    "2 § Title"). These are the same presentation artifact and must not become
+    a substantive heading mismatch when the heading content is identical.
     """
     text = _HEADING_ATTRIBUTION_RE.sub("", text)
     text = _DASH_VARIANTS_RE.sub("-", text)
-    # Collapse any whitespace after the section symbol to a single space.
-    # This is the key for oracle HTML rendering artifacts in tiny "päätös"
-    # documents that were polluting the worst list with 100% err + near-zero lev.
-    text = _SECTION_LABEL_SPACING_RE.sub("§ ", text)
+    # Canonicalize both sides of the section sign. The comparison waist owns
+    # this presentation rule; legal-state labels remain untouched.
+    text = _SECTION_SIGN_SPACING_RE.sub(" § ", text)
     return text.rstrip(". ")
 
 
