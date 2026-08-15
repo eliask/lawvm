@@ -41,6 +41,8 @@ from lawvm.finland.helpers import (
 from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
 from lawvm.finland.metadata import get_johtolause_from_tree
 from lawvm.finland.structural_source import normalize_finlex_part_cross_heading_text
+from lawvm.finland.source_language import TargetVersionLanguage
+from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 
 
 # The source pairing seam is Finnish-johtolause + one exact parallel Finlex
@@ -806,8 +808,10 @@ def _project_payload_subsection_boundaries(
 def _expression_pair_coverage_from_bytes(
     operation_bytes: bytes,
     payload_bytes: bytes,
+    *,
+    payload_language: FinlandExpressionLanguage | None = None,
 ) -> tuple[
-    tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]],
+    tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]],
     tuple[ExpressionSectionStructureDivergence, ...],
 ]:
     """Parse a paired source exactly once for both coverage witnesses."""
@@ -816,9 +820,33 @@ def _expression_pair_coverage_from_bytes(
         operation_tree = _parse_expression_tree(operation_bytes, role="operation")
         payload_tree = _parse_expression_tree(payload_bytes, role="payload")
     except ExpressionLaneSourceMalformed:
-        return ((), (), ()), ()
+        return ((), (), (), ()), ()
+    scoped_labels: tuple[str, ...] = ()
+    if payload_language is FinlandExpressionLanguage.SV:
+        payload_johto = get_johtolause_from_tree(payload_tree).strip()
+        parsed = parse_swedish_source_references(payload_johto)
+        excluded: list[str] = []
+        for reference in parsed.references:
+            scope = reference.language_scope
+            if scope is None or scope.language is TargetVersionLanguage.SWEDISH:
+                continue
+            section = next(
+                (label for kind, label in reference.address.path if kind == "section"),
+                None,
+            )
+            if section is not None and section not in excluded:
+                excluded.append(section)
+        scoped_labels = tuple(excluded)
+    operation_labels, payload_labels, missing = _expression_section_coverage(
+        operation_tree, payload_tree
+    )
     return (
-        _expression_section_coverage(operation_tree, payload_tree),
+        (
+            operation_labels,
+            payload_labels,
+            tuple(label for label in missing if label not in scoped_labels),
+            scoped_labels,
+        ),
         _expression_structure_coverage(operation_tree, payload_tree),
     )
 
@@ -873,6 +901,7 @@ class FinlandExpressionSourcePair:
     operation_section_labels: tuple[str, ...] = ()
     payload_section_labels: tuple[str, ...] = ()
     missing_payload_section_labels: tuple[str, ...] = ()
+    payload_language_scoped_section_labels: tuple[str, ...] = ()
     structure_divergences: tuple[ExpressionSectionStructureDivergence, ...] = ()
 
     @property
@@ -904,6 +933,7 @@ class FinlandExpressionSourcePair:
             "operation_section_labels",
             "payload_section_labels",
             "missing_payload_section_labels",
+            "payload_language_scoped_section_labels",
         ):
             value = getattr(self, field_name)
             if type(value) is not tuple or any(type(item) is not str for item in value):
@@ -930,6 +960,9 @@ class FinlandExpressionSourcePair:
             "operation_section_labels": list(self.operation_section_labels),
             "payload_section_labels": list(self.payload_section_labels),
             "missing_payload_section_labels": list(self.missing_payload_section_labels),
+            "payload_language_scoped_section_labels": list(
+                self.payload_language_scoped_section_labels
+            ),
             "structure_divergences": [
                 item.as_detail() for item in self.structure_divergences
             ],
@@ -939,6 +972,8 @@ class FinlandExpressionSourcePair:
             "pair_status": (
                 "SOURCE_EXPRESSION_CONTRADICTION"
                 if self.missing_payload_section_labels
+                else "BOUND_WITH_LANGUAGE_SCOPED_EXCLUSIONS"
+                if self.payload_language_scoped_section_labels
                 else "BOUND"
             ),
         }
@@ -1089,8 +1124,11 @@ class FinlandExpressionLane:
             operation_section_labels,
             payload_section_labels,
             missing,
+            language_scoped,
         ), structure_divergences = _expression_pair_coverage_from_bytes(
-            fi_bytes, payload_bytes
+            fi_bytes,
+            payload_bytes,
+            payload_language=self.payload_language,
         )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
@@ -1104,6 +1142,7 @@ class FinlandExpressionLane:
             operation_section_labels=operation_section_labels,
             payload_section_labels=payload_section_labels,
             missing_payload_section_labels=missing,
+            payload_language_scoped_section_labels=language_scoped,
             structure_divergences=structure_divergences,
         )
 
@@ -1120,8 +1159,11 @@ class FinlandExpressionLane:
             operation_section_labels,
             payload_section_labels,
             missing,
+            language_scoped,
         ), structure_divergences = _expression_pair_coverage_from_bytes(
-            operation_bytes, payload_bytes
+            operation_bytes,
+            payload_bytes,
+            payload_language=self.payload_language,
         )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
@@ -1135,6 +1177,7 @@ class FinlandExpressionLane:
             operation_section_labels=operation_section_labels,
             payload_section_labels=payload_section_labels,
             missing_payload_section_labels=missing,
+            payload_language_scoped_section_labels=language_scoped,
             structure_divergences=structure_divergences,
         )
 

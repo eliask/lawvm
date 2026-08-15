@@ -22,9 +22,48 @@ from lawvm.finland.source_coordinate_lexer import (
     FinlexSourceToken,
     lex_finlex_source_coordinates,
 )
+from lawvm.finland.source_language import TargetVersionLanguage
 
 
 SWEDISH_SOURCE_REFERENCE_RULE_ID = "fi.sv.source_reference.recognizer.v1"
+SWEDISH_SOURCE_REFERENCE_LANGUAGE_SCOPE_RULE_ID = (
+    "fi.sv.source_reference.language_scope.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SwedishSourceReferenceLanguageScope:
+    """Source witness for a language-qualified Swedish coordinate.
+
+    This is deliberately a source/reference fact, not an operation or a
+    target-resolution permit.  The paired-expression elaborator may use it
+    only after joining the exact coordinate to the Finnish operation target.
+    """
+
+    language: TargetVersionLanguage
+    source_span: str
+    start: int
+    end: int
+    rule_id: str = SWEDISH_SOURCE_REFERENCE_LANGUAGE_SCOPE_RULE_ID
+
+    def __post_init__(self) -> None:
+        if self.language is TargetVersionLanguage.UNSPECIFIED:
+            raise ValueError("language scope must name a concrete language")
+        if not self.source_span.strip():
+            raise ValueError("language scope requires a source span")
+        if self.start < 0 or self.end <= self.start:
+            raise ValueError("language scope has an invalid source span")
+        if self.rule_id != SWEDISH_SOURCE_REFERENCE_LANGUAGE_SCOPE_RULE_ID:
+            raise ValueError("unregistered language-scope rule")
+
+    def as_detail(self) -> dict[str, WireValue]:
+        return {
+            "language": self.language.value,
+            "source_span": self.source_span,
+            "start": self.start,
+            "end": self.end,
+            "rule_id": self.rule_id,
+        }
 
 @dataclass(frozen=True, slots=True)
 class SwedishSourceReference:
@@ -34,6 +73,7 @@ class SwedishSourceReference:
     source_span: str
     start: int
     end: int
+    language_scope: SwedishSourceReferenceLanguageScope | None = None
 
     def __post_init__(self) -> None:
         if not self.address.path:
@@ -42,6 +82,10 @@ class SwedishSourceReference:
             raise ValueError("SwedishSourceReference requires a source span")
         if self.start < 0 or self.end < self.start:
             raise ValueError("SwedishSourceReference has an invalid source span")
+        if self.language_scope is not None and self.language_scope.end < self.end:
+            raise ValueError(
+                "language scope must follow the coordinate it qualifies"
+            )
 
     def as_detail(self) -> dict[str, WireValue]:
         return {
@@ -49,6 +93,11 @@ class SwedishSourceReference:
             "source_span": self.source_span,
             "start": self.start,
             "end": self.end,
+            "language_scope": (
+                self.language_scope.as_detail()
+                if self.language_scope is not None
+                else None
+            ),
         }
 
 
@@ -106,6 +155,79 @@ def _label(token: str, *, kind: Literal["section", "chapter"]) -> str:
 
 _LIST_CONNECTORS = frozenset({"och", "eller", "samt"})
 _MAX_SOURCE_RANGE_WIDTH = 1000
+
+
+_LANGUAGE_SCOPE_ADJECTIVES = {
+    "finsk": TargetVersionLanguage.FINNISH,
+    "finska": TargetVersionLanguage.FINNISH,
+    "finskt": TargetVersionLanguage.FINNISH,
+    "svensk": TargetVersionLanguage.SWEDISH,
+    "svenska": TargetVersionLanguage.SWEDISH,
+    "svenskt": TargetVersionLanguage.SWEDISH,
+}
+_LANGUAGE_SCOPE_NOUNS = frozenset(
+    {"språkdräkt", "språkdräkten", "lydelse", "lydelsen"}
+)
+
+
+def _language_scope_after(
+    text: str,
+    tokens: tuple[_Token, ...],
+    coordinate_end: int,
+) -> SwedishSourceReferenceLanguageScope | None:
+    """Recognize one bounded ``i sin <language> språkdräkt`` suffix.
+
+    The shared coordinate lexer supplies the tokens; this small Swedish
+    recognizer owns only the source-language qualifier and emits a typed
+    witness.  It never decides an effect or resolves a target.
+    """
+
+    first_index = next(
+        (
+            index
+            for index, token in enumerate(tokens)
+            if token.start >= coordinate_end and token.kind != "punct"
+        ),
+        None,
+    )
+    if first_index is None or tokens[first_index].kind != "word":
+        return None
+    if tokens[first_index].text.casefold() != "i":
+        return None
+    cursor = first_index + 1
+
+    def next_word(index: int) -> tuple[int, _Token] | None:
+        while index < len(tokens) and tokens[index].kind == "punct":
+            index += 1
+        if index >= len(tokens) or tokens[index].kind != "word":
+            return None
+        return index, tokens[index]
+
+    optional = next_word(cursor)
+    if optional is None:
+        return None
+    optional_index, optional_token = optional
+    if optional_token.text.casefold() in {"sin", "den", "dess"}:
+        cursor = optional_index + 1
+    else:
+        cursor = optional_index
+    language_token = next_word(cursor)
+    if language_token is None:
+        return None
+    language_index, language_word = language_token
+    language = _LANGUAGE_SCOPE_ADJECTIVES.get(language_word.text.casefold())
+    if language is None:
+        return None
+    noun_token = next_word(language_index + 1)
+    if noun_token is None or noun_token[1].text.casefold() not in _LANGUAGE_SCOPE_NOUNS:
+        return None
+    noun = noun_token[1]
+    return SwedishSourceReferenceLanguageScope(
+        language=language,
+        source_span=text[tokens[first_index].start : noun.end].strip(),
+        start=tokens[first_index].start,
+        end=noun.end,
+    )
 
 
 def _numeric_range_labels(
@@ -232,6 +354,11 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
                             source_span=source_span,
                             start=token.start,
                             end=tokens[section_marker_index].end,
+                            language_scope=_language_scope_after(
+                                text,
+                                tokens,
+                                tokens[section_marker_index].end,
+                            ),
                         )
                         for label in labels
                     )
@@ -326,6 +453,7 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
                 source_span=source_span,
                 start=source_start,
                 end=end,
+                language_scope=_language_scope_after(text, tokens, end),
             )
             for reference_path in reference_paths
         )
@@ -344,7 +472,9 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
 
 __all__ = [
     "SWEDISH_SOURCE_REFERENCE_RULE_ID",
+    "SWEDISH_SOURCE_REFERENCE_LANGUAGE_SCOPE_RULE_ID",
     "SwedishSourceReference",
+    "SwedishSourceReferenceLanguageScope",
     "SwedishSourceReferenceParse",
     "parse_swedish_source_references",
 ]

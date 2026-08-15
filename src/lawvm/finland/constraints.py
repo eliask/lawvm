@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Iterator, List, Optional, Tuple
 
 import lxml.etree as etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, _op_target_subsection_label
@@ -31,6 +31,7 @@ from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult, Subs
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.replay_notices import replay_print
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
+from lawvm.finland.swedish_source_reference import SwedishSourceReference
 
 DEBUG = False  # set to True for per-constraint debug output
 
@@ -70,6 +71,7 @@ def _label_clause_pattern(label_pat: str, suffix: str, flags: int) -> "re.Patter
     return re.compile(rf"(?<!\d){label_pat}{suffix}", flags=flags)
 
 _CONSTRAINT_REASON_CODES: dict[str, str] = {
+    "_c_payload_language_scope": "ELAB.REJECTED_PAYLOAD_LANGUAGE_SCOPE",
     "_c_language_variant": "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY",
     "_c_false_positive_reference": "ELAB.REJECTED_FALSE_POSITIVE_REFERENCE",
     "_c_no_source_payload": "ELAB.REJECTED_NO_SOURCE_PAYLOAD",
@@ -643,6 +645,27 @@ class _FilterCtx:
             and payload_language.value != "fi"
         )
 
+    def payload_language_scope_for(
+        self, op: AmendmentOp
+    ) -> tuple[SwedishSourceReference, ...]:
+        """Return exact payload-language scope witnesses covering ``op``."""
+
+        if self.source_model is None or not self.has_explicit_non_fi_payload():
+            return ()
+        target = op.target_selector.to_legal_address_if_complete()
+        if target is None:
+            # The selector's enclosing scope is unresolved, but its relative
+            # source coordinate is still explicit.  Use that complete typed
+            # coordinate only for the payload-language evidence join; it does
+            # not become a resolved legal identity.
+            target = LegalAddress(
+                path=tuple(
+                    (segment.kind, segment.label)
+                    for segment in op.target_selector.relative_path
+                )
+            )
+        return self.source_model.payload_language_scope_for(target)
+
     @property
     def is_lang_variant(self) -> bool:
         if self._is_lang_variant is None:
@@ -653,6 +676,40 @@ class _FilterCtx:
 # ---------------------------------------------------------------------------
 # Constraint predicates
 # ---------------------------------------------------------------------------
+
+
+def _c_payload_language_scope(
+    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
+) -> Tuple[bool, str]:
+    """Reject body ops explicitly scoped to another language's wording.
+
+    The Swedish payload preamble is source evidence only.  Once its typed
+    coordinate is joined to the exact FI selector, an operation whose wording
+    belongs to Finnish must not be applied to the selected Swedish body.  This
+    is a no-op for repeals/renumbers and for unqualified or ambiguous scopes.
+    """
+
+    if (
+        op.op_type not in {OpType.REPLACE, OpType.INSERT}
+        or op.target_cols.target_unit_kind != "section"
+    ):
+        return True, ""
+    scopes = ctx.payload_language_scope_for(op)
+    if not scopes:
+        return True, ""
+    languages = {
+        scope.language_scope.language
+        for scope in scopes
+        if scope.language_scope is not None
+    }
+    if len(languages) != 1 or ctx.source_model is None:
+        return True, ""
+    payload_language = ctx.source_model.payload_language
+    if payload_language is None:
+        return True, ""
+    if next(iter(languages)).value == payload_language.value:
+        return True, ""
+    return False, "payload source scope names another language"
 
 
 def _c_language_variant(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
@@ -1219,6 +1276,7 @@ def _c_phantom_subsection(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _Fil
 
 # The constraint list — order doesn't matter (all are evaluated independently)
 _OP_CONSTRAINTS = [
+    _c_payload_language_scope,
     _c_language_variant,
     _c_false_positive_reference,
     _c_no_source_payload,

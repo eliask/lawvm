@@ -2970,6 +2970,64 @@ class AmendmentSourceModel:
             language=language,
         )
 
+    def payload_language_scoped_references(
+        self,
+    ) -> tuple[SwedishSourceReference, ...]:
+        """Return payload-source coordinates with an explicit language scope.
+
+        The Swedish recognizer owns only this source-language qualifier.  The
+        returned references are evidence for the FI→payload seam; callers must
+        still join them to an exact typed FI operation target before changing
+        the accepted operation set.
+        """
+
+        if (
+            self.payload_tree is None
+            or self.payload_language is None
+            or self.payload_language.value != "sv"
+        ):
+            return ()
+        if self._swedish_source_reference_parse_cache is None:
+            from lawvm.finland.metadata import get_johtolause_from_tree
+
+            payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
+            self._swedish_source_reference_parse_cache = (
+                parse_swedish_source_references(payload_johto)
+            )
+        return tuple(
+            reference
+            for reference in self._swedish_source_reference_parse_cache.references
+            if reference.language_scope is not None
+        )
+
+    def payload_language_scope_for(
+        self,
+        target: LegalAddress,
+    ) -> tuple[SwedishSourceReference, ...]:
+        """Find language-qualified payload references covering one FI target.
+
+        A section-only source reference may cover a descendant target, while a
+        descendant reference may not broaden to its section host.  Matching is
+        by typed address path (including a conservative suffix match for an
+        explicit FI enclosing scope), never by rendered text or live lookup.
+        """
+
+        matches: list[SwedishSourceReference] = []
+        for reference in self.payload_language_scoped_references():
+            source_path = reference.address.path
+            target_path = target.path
+            if target_path[: len(source_path)] == source_path:
+                matches.append(reference)
+                continue
+            if (
+                len(source_path) == 1
+                and source_path[0][0] == "section"
+                and target_path
+                and target_path[-1] == source_path[0]
+            ):
+                matches.append(reference)
+        return tuple(matches)
+
     @staticmethod
     def _reference_base_address(reference: SwedishSourceReference) -> LegalAddress:
         """Trim a payload descendant reference to its body inventory unit."""

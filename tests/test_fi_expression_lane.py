@@ -75,6 +75,7 @@ from lawvm.finland.structural_source import (
     parse_finlex_part_cross_heading_text,
 )
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
+from lawvm.finland.source_language import TargetVersionLanguage
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
 
@@ -126,6 +127,72 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b'FRBRname value="Finnish"' in projected
     assert b"svensk text" in projected
     assert b"finsk text" not in projected
+
+
+def test_swedish_source_reference_owns_language_qualified_coordinate() -> None:
+    parsed = parse_swedish_source_references(
+        "ändras 5 § och 12 § 2 mom. I sin finska språkdräkt samt 13 §"
+    )
+
+    scoped = tuple(
+        reference
+        for reference in parsed.references
+        if reference.language_scope is not None
+    )
+    assert len(scoped) == 1
+    assert scoped[0].address.path == (
+        ("section", "12"),
+        ("subsection", "2"),
+    )
+    assert scoped[0].language_scope is not None
+    assert scoped[0].language_scope.language is TargetVersionLanguage.FINNISH
+    assert scoped[0].language_scope.source_span == "I sin finska språkdräkt"
+
+
+def test_fi_sv_pair_accounts_for_explicit_other_language_section_scope() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><body>
+      <section><num>12</num><subsection><num>2</num><content>fi</content></subsection></section>
+    </body></act></akomaNtoso>
+    """
+    sv = """
+    <akomaNtoso><act><formula name="enactingClause"><p>
+      ändras 12 § 2 mom. I sin finska språkdräkt
+    </p></formula><body>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+
+    pair = lane.source_pair_from_bytes(
+        "1974/911",
+        operation_bytes=fi,
+        payload_bytes=sv,
+    )
+
+    assert pair.missing_payload_section_labels == ()
+    assert pair.payload_language_scoped_section_labels == ("12",)
+    assert pair.as_detail()["pair_status"] == "BOUND_WITH_LANGUAGE_SCOPED_EXCLUSIONS"
+
+
+def test_fi_sv_pair_keeps_unqualified_missing_section_as_source_residual() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><body><section><num>12</num></section></body></act></akomaNtoso>
+    """
+    sv = """
+    <akomaNtoso><act><formula name="enactingClause"><p>ändras 12 §</p></formula>
+      <body></body></act></akomaNtoso>
+    """.encode("utf-8")
+
+    pair = lane.source_pair_from_bytes(
+        "1974/911",
+        operation_bytes=fi,
+        payload_bytes=sv,
+    )
+
+    assert pair.missing_payload_section_labels == ("12",)
+    assert pair.payload_language_scoped_section_labels == ()
+    assert pair.as_detail()["pair_status"] == "SOURCE_EXPRESSION_CONTRADICTION"
 
 
 def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_text() -> None:

@@ -19,6 +19,7 @@ from lawvm.finland.constraints import (
     _c_language_variant_replace_shadowed_by_sparse_insert,
     _c_no_heading_payload,
     _c_no_source_payload,
+    _c_payload_language_scope,
     _c_phantom_subsection,
     _c_replace_when_insert_same_paragraph,
     _c_whole_section_subsumes_children,
@@ -31,6 +32,7 @@ from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
 )
+from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -183,6 +185,46 @@ def test_c_language_variant_keeps_op_when_johto_is_normal() -> None:
     op = _op()
     keep, _ = _c_language_variant(op, [op], ctx)
     assert keep is True
+
+
+def test_c_payload_language_scope_rejects_finnish_only_effect_from_sv_payload() -> None:
+    scoped = parse_swedish_source_references(
+        "ändras 12 § 2 mom. I sin finska språkdräkt"
+    ).references[0]
+    source_model = SimpleNamespace(
+        payload_tree=object(),
+        payload_language=LanguageTag(value="sv"),
+        payload_language_scope_for=lambda target: (scoped,),
+    )
+    op = _op(target_section="12", target_paragraph=2)
+    keep, reason = _c_payload_language_scope(
+        op,
+        [op],
+        _ctx(muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="12"), source_model=source_model),
+    )
+
+    assert keep is False
+    assert "another language" in reason
+
+
+def test_c_payload_language_scope_keeps_effect_scoped_to_selected_payload_language() -> None:
+    scoped = parse_swedish_source_references(
+        "ändras 12 § 2 mom. I sin svenska språkdräkt"
+    ).references[0]
+    source_model = SimpleNamespace(
+        payload_tree=object(),
+        payload_language=LanguageTag(value="sv"),
+        payload_language_scope_for=lambda target: (scoped,),
+    )
+    op = _op(target_section="12", target_paragraph=2)
+    keep, reason = _c_payload_language_scope(
+        op,
+        [op],
+        _ctx(muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="12"), source_model=source_model),
+    )
+
+    assert keep is True
+    assert reason == ""
 
 
 def test_filter_ops_by_constraints_records_rejected_failed_op() -> None:
