@@ -44,6 +44,7 @@ from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import StatuteContext, ReplayState
+from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.core.observation_registry import finding_codes_by_role
 from lawvm.core.effect_intent import (
@@ -284,14 +285,19 @@ def check_extract(ops, context: str = "") -> List[Issue]:
         # AmendmentOp fields
         op_type = getattr(op, "op_type", None)
         target_kind = getattr(op, "target_kind", None)
-        # AmendmentOp stores its target as a typed selector (W6 Phase C); the
-        # legacy 8-column shape is the read-only ``target_cols`` projection. This
-        # function is duck-typed over AmendmentOp and ParsedOp, so fall back to a
-        # direct getattr for non-AmendmentOp shapes that lack ``target_cols``.
-        target_cols = getattr(op, "target_cols", None)
-        if target_cols is not None:
-            target_section = target_cols.target_section
-            target_special = target_cols.target_special
+        # AmendmentOp stores its target as a typed selector (W6 Phase C). Keep
+        # the verifier's legacy ParsedOp adapter separate so the production
+        # AmendmentOp lane never consults the compatibility projection.
+        if isinstance(op, AmendmentOp):
+            target_section = next(
+                (
+                    segment.label
+                    for segment in op.target_selector.relative_path
+                    if segment.kind in {"section", "chapter", "part"}
+                ),
+                "",
+            )
+            target_special = op.target_selector.special_raw
         else:
             target_section = getattr(op, "target_section", None)
             target_special = getattr(op, "target_special", None)
