@@ -7279,11 +7279,25 @@ def _mixed_sparse_slot_cross_paragraph_bindings(
 
     observations: List[ElaborationObservation] = []
     for slot_label, slot_ops in sorted(ops_by_slot.items()):
-        paragraphs = sorted({int(op.target_cols.target_paragraph or 0) for op in slot_ops if op.target_cols.target_paragraph is not None})
+        paragraphs = sorted(
+            {
+                target.target_paragraph
+                for op in slot_ops
+                for target in (_payload_target_view(op),)
+                if target.target_paragraph is not None
+            }
+        )
         if len(paragraphs) < 2:
             continue
-        item_ops = [op for op in slot_ops if op.target_cols.target_item]
-        plain_ops = [op for op in slot_ops if not op.target_cols.target_item and op.target_cols.target_paragraph is not None]
+        item_ops = [
+            op for op in slot_ops if _payload_target_view(op).target_item
+        ]
+        plain_ops = [
+            op
+            for op in slot_ops
+            for target in (_payload_target_view(op),)
+            if not target.target_item and target.target_paragraph is not None
+        ]
         if not item_ops or not plain_ops:
             continue
         observations.append(
@@ -7336,15 +7350,17 @@ def _split_mixed_sparse_slot_cross_paragraph_payloads(
         item_ops = [
             op
             for op in slot_ops
-            if op.target_cols.target_item and op.target_cols.target_paragraph is not None
+            for target in (_payload_target_view(op),)
+            if target.target_item and target.target_paragraph is not None
         ]
         plain_ops = [
             op
             for op in slot_ops
+            for target in (_payload_target_view(op),)
             if (
-                op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         ]
         if not item_ops or not plain_ops:
@@ -7352,9 +7368,10 @@ def _split_mixed_sparse_slot_cross_paragraph_payloads(
 
         for plain_op in plain_ops:
             cross_item_labels = {
-                leaf_label_identity_key(str(item_op.target_cols.target_item))
+                leaf_label_identity_key(str(_payload_target_view(item_op).target_item))
                 for item_op in item_ops
-                if item_op.target_cols.target_paragraph != plain_op.target_cols.target_paragraph
+                if _payload_target_view(item_op).target_paragraph
+                != _payload_target_view(plain_op).target_paragraph
             }
             if not cross_item_labels:
                 continue
@@ -7395,7 +7412,7 @@ def _split_mixed_sparse_slot_cross_paragraph_payloads(
                     "sparse_subsection_elaboration",
                     slot_label=str(mapped.label or ""),
                     plain_op=plain_op.description(),
-                    plain_target_paragraph=plain_op.target_cols.target_paragraph,
+                    plain_target_paragraph=_payload_target_view(plain_op).target_paragraph,
                     removed_item_labels=removed_labels,
                     item_ops=[op.description() for op in item_ops],
                 )
