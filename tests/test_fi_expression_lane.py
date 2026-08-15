@@ -60,6 +60,7 @@ from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF,
+    EXPRESSION_PAYLOAD_LETTERED_TAIL_INTRO_RECONCILIATION_PROOF_REF,
     EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF,
     EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF,
     EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID,
@@ -1414,6 +1415,92 @@ def test_expression_payload_projects_one_positional_subsection_onto_fi_target() 
     )
     assert subsection.label == "2"
     assert "SV two." in irnode_to_text(subsection)
+
+
+def test_expression_payload_preserves_typed_swedish_lettered_parent_intro() -> None:
+    """Family-A projection carries a Swedish parent intro with its tail."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>Muutetaan 12 §:n 1 momentti seuraavasti:</p></formula></preamble>
+      <body><section><num>12 §</num><heading>FI</heading>
+        <subsection><intro><p>FI intro.</p></intro>
+          <paragraph><num>a)</num><content><p>FI a.</p></content></paragraph>
+          <paragraph><num>b)</num><content><p>FI b.</p></content></paragraph>
+          <paragraph><num>c)</num><content><p>FI c.</p></content></paragraph>
+          <paragraph><num>d)</num><intro><p>FI parent.</p></intro>
+            <subparagraph><num>i)</num><content><p>FI i.</p></content></subparagraph>
+            <subparagraph><num>ii)</num><content><p>FI ii.</p></content></subparagraph>
+          </paragraph>
+          <paragraph><num>v)</num><content><p>FI v.</p></content></paragraph>
+          <paragraph><num>vi)</num><content><p>FI vi.</p></content></paragraph>
+          <hcontainer name="omission"/>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>12 § ändras som följer:</p></formula></preamble>
+      <body><section><num>12 §</num><heading>SV</heading>
+        <subsection><intro><p>SV intro.</p></intro>
+          <paragraph><num>a)</num><content><p>SV a.</p></content></paragraph>
+          <paragraph><num>b)</num><content><p>SV b.</p></content></paragraph>
+          <paragraph><num>c)</num><content><p>SV c.</p></content></paragraph>
+          <paragraph><num>d)</num><intro><p>den svenska parent-introt:</p></intro>
+            <subparagraph><num>i)</num><content><p>SV i.</p></content></subparagraph>
+            <subparagraph><num>ii)</num><content><p>SV ii.</p></content></subparagraph>
+            <subparagraph><num>v)</num><content><p>SV v.</p></content></subparagraph>
+            <subparagraph><num>vi)</num><content><p>SV vi.</p></content></subparagraph>
+          </paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/446",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "12").payload_ir
+    assert payload is not None
+    payload, _facts = normalize_source_ir(
+        payload,
+        "2099/446",
+        allow_dotted_paragraph_subsection_promotion=False,
+        preserve_explicit_subsection_boundaries=True,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    projection = model.project_expression_payload_operation_structure(
+        "section", "12", None, None, "1", payload
+    )
+
+    assert projection.status == "proved", projection.residual
+    assert (
+        EXPRESSION_PAYLOAD_LETTERED_TAIL_INTRO_RECONCILIATION_PROOF_REF
+        in projection.proof_refs
+    )
+    assert projection.payload_ir is not None
+    subsection = next(
+        child
+        for child in projection.payload_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    parent = next(
+        child
+        for child in subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label == "d"
+    )
+    parent_intro = next(child for child in parent.children if child.kind is IRNodeKind.INTRO)
+    assert parent_intro.text == "den svenska parent-introt:"
+    assert "FI parent." not in irnode_to_text(parent)
 
 
 def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> None:
