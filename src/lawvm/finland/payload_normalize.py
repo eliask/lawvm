@@ -6445,26 +6445,28 @@ def _split_single_target_subsection_carried_live_tail(
 
     plain_targets = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            target.target_paragraph
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
                 op.op_type in {OpType.REPLACE, OpType.INSERT}
-                and op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         }
     )
     if len(plain_targets) != 1:
         return muutos_ir, None
     if any(
-        op.target_cols.target_paragraph is not None
+        target.target_paragraph is not None
         and (
-            bool(op.target_cols.target_item)
-            or bool(op.target_cols.target_special)
-            or int(op.target_cols.target_paragraph) != plain_targets[0]
+            bool(target.target_item)
+            or bool(target.target_special)
+            or target.target_paragraph != plain_targets[0]
         )
         for op in group_ops
+        for target in (_payload_target_view(op),)
     ):
         return muutos_ir, None
 
