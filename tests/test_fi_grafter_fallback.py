@@ -70,6 +70,7 @@ from lawvm.finland.op_provenance import (
     serialized_provenance_from_bags,
 )
 from lawvm.finland.target_kind import TargetKind
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.parse_witness import ParseWitness
@@ -546,8 +547,7 @@ def _typed_synthetic_resolved_section_replace(
     op = AmendmentOp(
         op_id=op_id,
         op_type=OpType.REPLACE,
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
         source_statute=source_statute,
     )
     return ResolvedOp.from_amendment_op(
