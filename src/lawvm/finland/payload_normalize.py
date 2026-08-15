@@ -2000,14 +2000,21 @@ def _assign_dense_local_target_groups(
     remaining_ops = [
         op
         for op in [*slot_inputs.payload_subsec_ops, *slot_inputs.intro_subsec_ops]
-        if op not in state.subsec_map and op.target_cols.target_paragraph is not None and not op.target_cols.target_item
+        if (
+            op not in state.subsec_map
+            and _payload_target_view(op).target_paragraph is not None
+            and not _payload_target_view(op).target_item
+        )
     ]
     if not remaining_ops:
         return
 
     target_groups: dict[int, list[AmendmentOp]] = {}
     for op in remaining_ops:
-        target_groups.setdefault(int(op.target_cols.target_paragraph or 0), []).append(op)
+        target_groups.setdefault(
+            int(_payload_target_view(op).target_paragraph or 0),
+            [],
+        ).append(op)
     ordered_targets = sorted(target_groups)
     if len(ordered_targets) != len(remaining_pairs):
         return
@@ -2028,7 +2035,10 @@ def _assign_dense_local_target_groups(
     for (_idx, sub), target in zip(remaining_pairs, ordered_targets, strict=True):
         for op in sorted(
             target_groups[target],
-            key=lambda current: (current.target_cols.target_special != "johd", current.op_type),
+            key=lambda current: (
+                _payload_target_view(current).target_special != "johd",
+                current.op_type,
+            ),
         ):
             state.subsec_map.assign(op, sub)
             state.binding_rule_by_op_id[id(op)] = "local_dense_subsection_numbering"
@@ -2051,7 +2061,11 @@ def _assign_dense_local_slot_ops(
     remaining_plain_ops = [
         op
         for op in slot_inputs.payload_subsec_ops
-        if op not in state.subsec_map and not op.target_cols.target_item and op.target_cols.target_paragraph is not None
+        if (
+            op not in state.subsec_map
+            and not _payload_target_view(op).target_item
+            and _payload_target_view(op).target_paragraph is not None
+        )
     ]
     remaining_sub_pairs = [
         (idx, sub)
@@ -2060,9 +2074,15 @@ def _assign_dense_local_slot_ops(
     ]
     if not remaining_plain_ops or len(remaining_plain_ops) != len(remaining_sub_pairs):
         return
-    sorted_ops = sorted(remaining_plain_ops, key=lambda op: op.target_cols.target_paragraph or 0)
+    sorted_ops = sorted(
+        remaining_plain_ops,
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
+    )
     sorted_subs = sorted(remaining_sub_pairs, key=lambda pair: int(pair[1].label or "0"))
-    offsets = {int(op.target_cols.target_paragraph or 0) - int(sub.label or "0") for op, (_, sub) in zip(sorted_ops, sorted_subs, strict=True)}
+    offsets = {
+        int(_payload_target_view(op).target_paragraph or 0) - int(sub.label or "0")
+        for op, (_, sub) in zip(sorted_ops, sorted_subs, strict=True)
+    }
     if len(offsets) != 1:
         return
     offset = next(iter(offsets))
@@ -2071,11 +2091,12 @@ def _assign_dense_local_slot_ops(
     bound_targets: List[int] = []
     bound_labels: List[str] = []
     for op, (idx, sub) in zip(sorted_ops, sorted_subs, strict=True):
+        target_view = _payload_target_view(op)
         state.subsec_map.assign(op, sub)
         state.binding_rule_by_op_id[id(op)] = "local_dense_subsection_numbering"
         state.used_subs.add(idx)
-        if op.target_cols.target_paragraph is not None:
-            bound_targets.append(int(op.target_cols.target_paragraph))
+        if target_view.target_paragraph is not None:
+            bound_targets.append(int(target_view.target_paragraph))
         bound_labels.append(str(sub.label or ""))
     state.binding_observations.append(
         _obs(
@@ -2096,14 +2117,25 @@ def _assign_exact_plain_slot_ops(
     plain_ops = [
         op
         for op in slot_inputs.payload_subsec_ops
-        if op not in state.subsec_map and not op.target_cols.target_item and op.target_cols.target_paragraph is not None
+        if (
+            op not in state.subsec_map
+            and not _payload_target_view(op).target_item
+            and _payload_target_view(op).target_paragraph is not None
+        )
     ]
-    plain_ops.sort(key=lambda op: op.target_cols.target_paragraph or 0)
+    plain_ops.sort(
+        key=lambda op: _payload_target_view(op).target_paragraph or 0
+    )
     for pos, op in enumerate(plain_ops):
         remaining_after = len(plain_ops) - pos - 1
         all_pairs = list(enumerate(slot_inputs.amend_subs))
         exact_idx = next(
-            (idx for idx, sub in all_pairs if _norm_num_token(sub.label or "") == str(op.target_cols.target_paragraph)),
+            (
+                idx
+                for idx, sub in all_pairs
+                if _norm_num_token(sub.label or "")
+                == str(_payload_target_view(op).target_paragraph)
+            ),
             None,
         )
         if exact_idx is None:
@@ -2129,15 +2161,16 @@ def _assign_numbered_table_offset_slot_ops(
     and only for ops already carrying the explicit numbered-table witness.
     """
     for op in slot_inputs.payload_subsec_ops:
+        target_view = _payload_target_view(op)
         if (
             op in state.subsec_map
             or not op.numbered_table_targets
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            or target_view.target_paragraph is None
+            or target_view.target_item
+            or target_view.target_special
         ):
             continue
-        target = int(op.target_cols.target_paragraph)
+        target = int(target_view.target_paragraph)
         if any(
             idx not in state.used_subs and _norm_num_token(sub.label or "") == str(target)
             for idx, sub in enumerate(slot_inputs.amend_subs)
@@ -2182,12 +2215,13 @@ def _assign_numbered_table_companion_slot_ops(
     candidates = [
         op
         for op in slot_inputs.payload_subsec_ops
+        for target_view in (_payload_target_view(op),)
         if (
             op not in state.subsec_map
             and op.numbered_table_targets
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and target_view.target_paragraph is not None
+            and not target_view.target_item
+            and not target_view.target_special
         )
     ]
     remaining_slots = [
@@ -2199,8 +2233,10 @@ def _assign_numbered_table_companion_slot_ops(
         return
 
     op = candidates[0]
+    target_view = _payload_target_view(op)
     if any(
-        idx not in state.used_subs and _norm_num_token(sub.label or "") == str(op.target_cols.target_paragraph)
+        idx not in state.used_subs
+        and _norm_num_token(sub.label or "") == str(target_view.target_paragraph)
         for idx, sub in enumerate(slot_inputs.amend_subs)
     ):
         return
@@ -2213,7 +2249,7 @@ def _assign_numbered_table_companion_slot_ops(
         _obs(
             "ELAB.NUMBERED_TABLE_COMPANION_SUBSECTION_BINDING",
             "sparse_subsection_elaboration",
-            source_target_paragraph=int(op.target_cols.target_paragraph or 0),
+            source_target_paragraph=int(target_view.target_paragraph or 0),
             structural_payload_label=str(sub.label or ""),
             numbered_table_targets=list(op.numbered_table_targets),
             op_description=op.description(),
@@ -2226,8 +2262,9 @@ def _plain_target_is_inadmissible_for_positional_fallback(
     state: SubsectionSlotAssignmentState,
     op: AmendmentOp,
 ) -> bool:
-    target = op.target_cols.target_paragraph
-    if target is None or op.target_cols.target_item or op.target_cols.target_special:
+    target_view = _payload_target_view(op)
+    target = target_view.target_paragraph
+    if target is None or target_view.target_item or target_view.target_special:
         return False
 
     remaining_numeric_labels = [
@@ -2259,16 +2296,22 @@ def _should_bind_lone_insert_to_trailing_slot(
     op: AmendmentOp,
     remaining_numeric_labels: list[int] | None = None,
 ) -> bool:
-    if op.op_type != OpType.INSERT or op.target_cols.target_paragraph is None or op.target_cols.target_item or op.target_cols.target_special:
+    target_view = _payload_target_view(op)
+    if (
+        op.op_type != OpType.INSERT
+        or target_view.target_paragraph is None
+        or target_view.target_item
+        or target_view.target_special
+    ):
         return False
     remaining_plain_ops = [
         candidate
         for candidate in slot_inputs.payload_subsec_ops
         if (
             candidate not in state.subsec_map
-            and candidate.target_cols.target_paragraph is not None
-            and not candidate.target_cols.target_item
-            and not candidate.target_cols.target_special
+            and _payload_target_view(candidate).target_paragraph is not None
+            and not _payload_target_view(candidate).target_item
+            and not _payload_target_view(candidate).target_special
         )
     ]
     if len(remaining_plain_ops) != 1 or len(slot_inputs.amend_subs) <= 1:
@@ -2282,7 +2325,7 @@ def _should_bind_lone_insert_to_trailing_slot(
         ]
     if not labels:
         return False
-    return op.target_cols.target_paragraph > max(labels)
+    return target_view.target_paragraph > max(labels)
 
 
 def _assign_fallback_plain_slot_ops(
@@ -2296,25 +2339,29 @@ def _assign_fallback_plain_slot_ops(
     # (e.g. INSERT mom 5) grabs the johd slot by position, leaving the johd op
     # with no content and the actual INSERT slot (label "3") unassigned.
     reserved_intro_labels: Set[str] = {
-        str(op.target_cols.target_paragraph)
+        str(_payload_target_view(op).target_paragraph)
         for op in slot_inputs.intro_subsec_ops
-        if op.target_cols.target_paragraph is not None
+        if _payload_target_view(op).target_paragraph is not None
         and op not in state.subsec_map
         and any(
-            idx not in state.used_subs and _norm_num_token(sub.label or "") == str(op.target_cols.target_paragraph)
+            idx not in state.used_subs
+            and _norm_num_token(sub.label or "")
+            == str(_payload_target_view(op).target_paragraph)
             for idx, sub in enumerate(slot_inputs.amend_subs)
         )
     }
     for op in slot_inputs.payload_subsec_ops:
         if op in state.subsec_map:
-            state.prev_mom = op.target_cols.target_paragraph
+            state.prev_mom = _payload_target_view(op).target_paragraph
             continue
+        target = _payload_target_view(op)
         shared = next(
             (
                 candidate
                 for other in slot_inputs.payload_subsec_ops
                 if other is not op
-                and other.target_cols.target_paragraph == op.target_cols.target_paragraph
+                and _payload_target_view(other).target_paragraph
+                == target.target_paragraph
                 and (candidate := state.subsec_map.for_op(other)) is not None
                 and _item_slot_share_is_authorized(
                     op,
@@ -2327,7 +2374,7 @@ def _assign_fallback_plain_slot_ops(
         )
         if shared is not None:
             state.subsec_map.assign(op, shared)
-            state.prev_mom = op.target_cols.target_paragraph
+            state.prev_mom = target.target_paragraph
             continue
         candidate_sub_idx = state.sub_idx
         while candidate_sub_idx < len(slot_inputs.amend_subs) and (
@@ -2344,18 +2391,19 @@ def _assign_fallback_plain_slot_ops(
             and not _slot_ir_has_paragraph_row(slot_inputs.amend_subs[candidate_sub_idx])
         )
         has_plain_payload_owner = any(
-            candidate.target_cols.target_paragraph is not None
-            and not candidate.target_cols.target_item
-            and not candidate.target_cols.target_special
+            _payload_target_view(candidate).target_paragraph is not None
+            and not _payload_target_view(candidate).target_item
+            and not _payload_target_view(candidate).target_special
             for candidate in slot_inputs.payload_subsec_ops
         )
         candidate_carries_item_row = (
             candidate_sub_idx < len(slot_inputs.amend_subs)
             and _slot_ir_carries_item_row_marker(
-                slot_inputs.amend_subs[candidate_sub_idx], str(op.target_cols.target_item or "")
+                slot_inputs.amend_subs[candidate_sub_idx],
+                str(target.target_item or ""),
             )
         )
-        if op.target_cols.target_item and not candidate_carries_item_row and (
+        if target.target_item and not candidate_carries_item_row and (
             slot_inputs.has_omission_slots
             or candidate_is_intro_only
             or (candidate_has_no_paragraph_rows and not has_plain_payload_owner)
@@ -2365,9 +2413,9 @@ def _assign_fallback_plain_slot_ops(
             # subsection fallback is only admissible for dense same-moment payloads;
             # in omission-sparse bodies or content-only subsection slots, an
             # intro/body fragment can otherwise silently become an item row.
-            state.prev_mom = op.target_cols.target_paragraph
+            state.prev_mom = target.target_paragraph
             continue
-        mom = op.target_cols.target_paragraph
+        mom = target.target_paragraph
         if mom != state.prev_mom and state.prev_mom is not None:
             state.sub_idx += 1
         while state.sub_idx < len(slot_inputs.amend_subs) and (
