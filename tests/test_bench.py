@@ -2771,6 +2771,51 @@ def test_real_sv_base_payload_omission_is_evidence_only() -> None:
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
+def test_real_sv_base_omission_without_typed_relocation_stays_payload_shape() -> None:
+    """1992/1256 records an oracle omission without inventing a replay cause."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1992/1256",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1992/1256",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.section_key == "chapter:2/section:3"
+        and row.semantic_path == ("section:3", "subsection:2")
+        and row.candidate_rule_ids
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.attribution_causes == ("SV_PAYLOAD_SHAPE_DIVERGENCE",)
+    assert row.candidate_rule_ids == (
+        "fi.sv.base_source_oracle_omission_candidate.v1",
+    )
+    assert row.candidate_witness_refs == (
+        "base_source_omission:base-expression:1992/1256:sv:"
+        "section:3/subsection:2->section:3/subsection:2",
+    )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
 def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     """2007/508 exports the chapter-qualified 2011/40 transition exactly."""
 
