@@ -36735,6 +36735,16 @@
   "reviewed_on": "2026-08-15"
 },
 {
+  "test_id": "tests/test_fi_payload_binding_alias.py::test_operation_section_lookup_reuses_one_structural_index",
+  "phase": "elaboration",
+  "categories": ["static_implementation_pin"],
+  "basis": "a source-model probe counts structural-scope resolution across repeated operation-section alias lookups",
+  "source_or_reviewer": "E1 FI-SV payload-binding cache review by complexity-reduction/test-evidence",
+  "proposition": "operation-section alias lookup builds one exact structural index per source model and does not rescan the operation XML root on repeat",
+  "independence": "the assertion pins the cache seam directly and does not derive legal state, target authority, or oracle agreement",
+  "reviewed_on": "2026-08-15"
+},
+{
   "test_id": "tests/test_fi_payload_binding_alias.py::test_real_1995_1171_uses_sv_chapter_four_for_fi_chapter_three_section",
   "phase": "elaboration",
   "categories": ["historical_corpus_witness", "production_path_liveness"],
