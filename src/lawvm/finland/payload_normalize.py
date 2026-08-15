@@ -50,6 +50,9 @@ from lawvm.finland.source_pathology import build_sparse_item_body_missing_pathol
 from lawvm.finland.source_pathology import (
     build_sectionless_body_root_payload_pathology,
 )
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+)
 from lawvm.finland.merge import (
     _drop_suspicious_partial_subsection_shell_replaces,
     _drop_suspicious_partial_whole_section_replaces,
@@ -112,6 +115,20 @@ _SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
         "ELAB.FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS",
         "ELAB.FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL",
         "ELAB.CONTAINER_PRUNED_SHADOWED",
+    }
+)
+_PAIRED_EXPRESSION_SPARSE_RECOVERY_RULE = (
+    "fi.payload.paired_expression_sparse_recovery.v1"
+)
+_PAIRED_EXPRESSION_SPARSE_RECOVERY_OBSERVATION = (
+    "ELAB.PAIRED_EXPRESSION_SPARSE_RECOVERY"
+)
+_PAIRED_EXPRESSION_SPARSE_RECOVERY_KINDS = frozenset(
+    {
+        RecoveryKind.SECTION_SNAPSHOT_SCOPED_ITEM_PAYLOAD_BIND,
+        RecoveryKind.SPARSE_ALAKOHTA_INSERT_MERGE,
+        RecoveryKind.SPARSE_SUBSECTION_TAIL_PRESERVED,
+        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
     }
 )
 
@@ -740,6 +757,163 @@ class SubsectionSlotAssignmentResult:
 
 
 @dataclass(frozen=True, slots=True)
+class PairedExpressionSparseRecoveryProof:
+    """Proof that a sparse destructive shape is owned by a paired payload.
+
+    The generic destructive-shape guard remains conservative because a sparse
+    payload without an independent structural witness can erase live siblings.
+    A separately acquired expression is a narrower case: its FI operation
+    structure has already been projected onto the payload, every changed slot
+    has one typed binding, and the payload parser carries a source-positional
+    witness on each consumed subsection.  This carrier records that admission
+    without turning the source marker into an address or a replay permit.
+    """
+
+    status: Literal["proved", "unresolved"]
+    binding_count: int = 0
+    payload_slot_labels: tuple[str, ...] = ()
+    recovery_kinds: tuple[str, ...] = ()
+    residual: str = ""
+
+    @property
+    def proved(self) -> bool:
+        return self.status == "proved"
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "rule_id": _PAIRED_EXPRESSION_SPARSE_RECOVERY_RULE,
+            "status": self.status,
+            "binding_count": self.binding_count,
+            "payload_slot_labels": self.payload_slot_labels,
+            "recovery_kinds": self.recovery_kinds,
+            "residual": self.residual,
+            "strict_disposition": (
+                "record_exact_sparse_payload_recovery"
+                if self.proved
+                else "retain_destructive_shape_residual"
+            ),
+        }
+
+
+def _paired_expression_sparse_recovery_proof(
+    *,
+    muutos_ir: Optional[IRNode],
+    group_ops: Sequence[AmendmentOp],
+    assignment: Optional[SubsectionSlotAssignmentResult],
+    source_pathologies: Sequence[SourcePathology],
+) -> PairedExpressionSparseRecoveryProof:
+    """Prove the exact paired-expression sparse admission, or retain a residual.
+
+    This deliberately does not infer pairing from text, ordinals, or a source
+    language.  The only admissible source witness is the typed positional
+    marker emitted by the expression-payload normalization profile, combined
+    with a complete, single-candidate slot assignment and a registered
+    recovery kind.  The generic synthetic sparse-shape case therefore remains
+    unsupported.
+    """
+
+    destructive = tuple(
+        pathology
+        for pathology in source_pathologies
+        if str(pathology.code or "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
+    )
+    if not destructive:
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="no destructive-shape recovery requires paired admission",
+        )
+    if muutos_ir is None:
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery requires a payload IR",
+        )
+    if assignment is None:
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery requires a slot assignment",
+        )
+    if not group_ops or len(assignment.sparse_slot_bindings) != len(group_ops):
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery does not cover every operation slot",
+        )
+    if assignment.unassigned_payload_slots:
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery leaves payload slots unassigned",
+        )
+    if assignment.fallback_order_mismatches:
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery has a positional order mismatch",
+        )
+    if len(assignment.binding_certificates) != len(group_ops) or any(
+        certificate.admissibility != "single"
+        or certificate.candidate_count != 1
+        for certificate in assignment.binding_certificates
+    ):
+        return PairedExpressionSparseRecoveryProof(
+            status="unresolved",
+            residual="paired sparse recovery lacks one single-candidate certificate per op",
+        )
+
+    payload_subsections = tuple(
+        child for child in muutos_ir.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    payload_slot_labels: list[str] = []
+    for binding in assignment.sparse_slot_bindings:
+        payload_slot_labels.append(str(binding.payload_slot_label))
+        payload_subsection = next(
+            (
+                subsection
+                for subsection in payload_subsections
+                if str(subsection.label or "") == str(binding.payload_slot_label)
+            ),
+            None,
+        )
+        if payload_subsection is None:
+            return PairedExpressionSparseRecoveryProof(
+                status="unresolved",
+                residual="paired sparse recovery payload slot label is not present",
+            )
+        if payload_subsection.attrs.get(
+            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
+        ) is not True:
+            return PairedExpressionSparseRecoveryProof(
+                status="unresolved",
+                residual="paired sparse recovery lacks a source-positional slot witness",
+            )
+
+    recovery_kinds: list[str] = []
+    for pathology in destructive:
+        detail = pathology.detail
+        if detail.get("mutation_executed") is not True:
+            return PairedExpressionSparseRecoveryProof(
+                status="unresolved",
+                residual="paired sparse recovery did not execute a named merge",
+            )
+        recovery_kind = detail.get("recovery_kind")
+        if type(recovery_kind) is not RecoveryKind:
+            return PairedExpressionSparseRecoveryProof(
+                status="unresolved",
+                residual="paired sparse recovery recovery kind is not typed",
+            )
+        if recovery_kind not in _PAIRED_EXPRESSION_SPARSE_RECOVERY_KINDS:
+            return PairedExpressionSparseRecoveryProof(
+                status="unresolved",
+                residual="paired sparse recovery kind is outside the admitted family",
+            )
+        recovery_kinds.append(recovery_kind.value)
+
+    return PairedExpressionSparseRecoveryProof(
+        status="proved",
+        binding_count=len(assignment.sparse_slot_bindings),
+        payload_slot_labels=tuple(payload_slot_labels),
+        recovery_kinds=tuple(dict.fromkeys(recovery_kinds)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class ExactSubsectionTrailingOmissionProof:
     """Proof that one terminal omission is editorial, not a sparse-tail claim."""
 
@@ -908,6 +1082,9 @@ def _classify_payload_completeness(
     exact_trailing_omission_proof: (
         ExactSubsectionTrailingOmissionProof | None
     ) = None,
+    paired_expression_sparse_recovery: (
+        PairedExpressionSparseRecoveryProof | None
+    ) = None,
 ) -> PayloadCompletenessWitness:
     reasons: list[str] = []
     detail: dict[str, Any] = {}
@@ -976,6 +1153,21 @@ def _classify_payload_completeness(
         )
 
     if pathology_codes & {"DESTRUCTIVE_SHAPE_LOSS_RISK", "CONTAINER_MEMBERSHIP_MISMATCH"}:
+        if (
+            paired_expression_sparse_recovery is not None
+            and paired_expression_sparse_recovery.proved
+            and pathology_codes == {"DESTRUCTIVE_SHAPE_LOSS_RISK"}
+        ):
+            reasons.append(_PAIRED_EXPRESSION_SPARSE_RECOVERY_RULE)
+            detail["paired_expression_sparse_recovery"] = (
+                paired_expression_sparse_recovery.as_detail()
+            )
+            return PayloadCompletenessWitness(
+                kind="sparse_certified",
+                reasons=tuple(reasons),
+                tail_policy="preserve_unstated_tail",
+                detail=detail,
+            )
         reasons.extend(sorted(pathology_codes & {"DESTRUCTIVE_SHAPE_LOSS_RISK", "CONTAINER_MEMBERSHIP_MISMATCH"}))
         return PayloadCompletenessWitness(
             kind="unsupported",
@@ -7798,6 +7990,20 @@ def _elaborate_sparse_subsection_payload(
         ctx=ctx,
         source_pathologies=source_pathologies,
     )
+    paired_expression_sparse_recovery = _paired_expression_sparse_recovery_proof(
+        muutos_ir=muutos_ir,
+        group_ops=group_ops,
+        assignment=assignment,
+        source_pathologies=source_pathologies,
+    )
+    if paired_expression_sparse_recovery.proved:
+        observations.append(
+            _obs(
+                _PAIRED_EXPRESSION_SPARSE_RECOVERY_OBSERVATION,
+                "sparse_subsection_elaboration",
+                **paired_expression_sparse_recovery.as_detail(),
+            )
+        )
     payload_completeness = _classify_payload_completeness(
         muutos_ir=muutos_ir,
         group_ops=group_ops,
@@ -7807,6 +8013,7 @@ def _elaborate_sparse_subsection_payload(
         exact_trailing_omission_proof=(
             terminal_omission_normalization.proof
         ),
+        paired_expression_sparse_recovery=paired_expression_sparse_recovery,
     )
     rejected_ops.extend(
         _unsupported_payload_rejected_ops(
@@ -9684,6 +9891,7 @@ def elaborate_payload_against_live(
 __all__ = [
     "ContainerPayloadPruningResult",
     "GroupPayloadNormalizationResult",
+    "PairedExpressionSparseRecoveryProof",
     "PayloadCompletenessWitness",
     "PrunedPayloadSectionWitness",
     "SubsectionSlotMap",

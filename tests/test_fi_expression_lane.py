@@ -4875,6 +4875,18 @@ def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
             and pathology.detail.get("op_id") == "op_2"
             for pathology in pathologies
         )
+        assert any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_SPARSE_RECOVERY"
+            and finding.source_statute == "1995/849"
+            for finding in result.findings
+        )
+        assert not any(
+            finding.kind == "ELAB.REJECTED_OPERATION"
+            and finding.source_statute == "1995/849"
+            and finding.detail.get("reason_code")
+            == "UNSUPPORTED_PAYLOAD_DESTRUCTIVE_SHAPE_LOSS_RISK"
+            for finding in result.findings
+        )
     finally:
         store.close()
 

@@ -47,6 +47,9 @@ from lawvm.finland.payload_normalize import (
     elaborate_payload_against_live,
     summarize_slot_assignment,
 )
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+)
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.table_target_merge import merge_numbered_table_targets_into_live_section
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
@@ -9535,6 +9538,89 @@ def test_payload_completeness_unsupported_shape_pathology_emits_rejected_op() ->
         "UNSUPPORTED_PAYLOAD_DESTRUCTIVE_SHAPE_LOSS_RISK",
         "UNSUPPORTED_PAYLOAD_DESTRUCTIVE_SHAPE_LOSS_RISK",
     ]
+
+
+def test_payload_completeness_paired_expression_witness_admits_exact_sparse_slots() -> None:
+    """A proved paired source may use the named sparse merge family.
+
+    The same shape as the conservative negative test above is safe only when
+    the separately acquired payload carries a source-positional witness on
+    every consumed slot.  This exercises the real payload-normalization path;
+    the generic un-witnessed shape remains rejected.
+    """
+
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3",
+        children=tuple(
+            IRNode(kind=IRNodeKind.SUBSECTION, label=str(label))
+            for label in range(1, 5)
+        ),
+    )
+    ctx = _mock_ctx("section", "3", live_node=live_sec)
+    op1 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="3",
+        target_paragraph=1,
+        source_statute="2010/1399",
+    )
+    op3 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="3",
+        target_paragraph=3,
+        source_statute="2010/1399",
+    )
+    witness = {EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR: True}
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="3 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                attrs=witness,
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tuomioistuin voi"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="1"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="2"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="3"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="carried tail"),),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                attrs=witness,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="new body"),),
+            ),
+        ),
+    )
+
+    prepared = prepare_payload_surface(
+        ctx,
+        [op1, op3],
+        muutos_ir,
+        _replay_profile_stub(),
+        None,
+    )
+    got = elaborate_payload_against_live(ctx, [op1, op3], prepared, set())
+
+    assert got.payload_completeness is not None
+    assert got.payload_completeness.kind == "sparse_certified"
+    assert "fi.payload.paired_expression_sparse_recovery.v1" in got.payload_completeness.reasons
+    assert got.rejected_ops == ()
+    assert any(
+        observation.kind == "ELAB.PAIRED_EXPRESSION_SPARSE_RECOVERY"
+        for observation in _observations(got)
+    )
 
 def test_drop_redundant_case3_keeps_insert_when_lettered_item_not_in_live() -> None:
     """INSERT '3a' alongside REPLACE '3' must be kept when '3a' is new (not in live).
