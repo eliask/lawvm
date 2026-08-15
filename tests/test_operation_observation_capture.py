@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
@@ -29,13 +32,25 @@ from lawvm.core.operation_account_checker import (
     OperationAccountCheckStatus,
 )
 from lawvm.core.operation_observation import (
+    OperationObservationCapture,
     RECEIPT_PARENT_CHILD_LIST_RULE_ID,
     ReceiptObservationRule,
+    ReceiptObservationBinding,
     capture_operation_observation,
 )
 from lawvm.core.state_head import StateHeadCache
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+
+
+def test_observation_carriers_are_keyword_only_and_non_positional() -> None:
+    """Observation waists must not regain tuple-like constructor semantics."""
+
+    for carrier in (ReceiptObservationBinding, OperationObservationCapture):
+        assert "__dict__" not in carrier.__slots__
+        assert not hasattr(carrier, "__match_args__")
+        with pytest.raises(TypeError, match="positional argument"):
+            cast(Any, carrier)("positional")
 
 
 def _operation(

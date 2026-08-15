@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, final
 
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.mutation_boundary import (
@@ -95,7 +95,8 @@ def _validated_paths(paths: TreePaths, *, field_name: str) -> TreePaths:
     return tuple(normalized)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReceiptObservationBinding:
     """Producer receipt claim and its exact observation-side projection.
 
@@ -149,7 +150,8 @@ class ReceiptObservationBinding:
         return self.rule.value if self.rule is not None else None
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationObservationCapture:
     """One production primitive snapshot and its non-authorizing check report."""
 
