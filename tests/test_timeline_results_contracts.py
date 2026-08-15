@@ -183,8 +183,15 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         temporal_events=(event,),
         planner_input_out=planner_input,
     )
+    ordinary = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
 
     assert len(planner_input) == 1
+    assert result.timelines == ordinary.timelines
+    assert result.issues == ordinary.issues
     selection = planner_input[0]
     assert type(selection) is _TimelineExecutionSelection
     assert len(selection.operation_rows) == 1
