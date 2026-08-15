@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, final
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
@@ -29,7 +29,8 @@ SOURCE_PATHOLOGY_DETAIL_RULE_ID = "source_pathology.typed_detail_mapping"
 SOURCE_PATHOLOGY_STRING_SEQUENCE_RULE_ID = "source_pathology.string_sequence"
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourcePathologyProjection:
     """Read-model row for a source pathology.
 
