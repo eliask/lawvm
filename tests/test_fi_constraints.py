@@ -33,6 +33,7 @@ from lawvm.finland.payload_normalize import (
     SubsectionSlotMap,
 )
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -147,14 +148,26 @@ def _op(
     target_special: "str | None" = None,
     numbered_table_targets: tuple[str, ...] = (),
 ) -> AmendmentOp:
+    target_kwargs = (
+        fi_chapter_target(
+            target_section,
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        )
+        if target_kind == TargetKind.CHAPTER
+        else fi_section_target(
+            target_section,
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        )
+    )
     return AmendmentOp(
         op_id="",
         op_type=op_type,
         target_kind=target_kind,
-        target_section=target_section,
-        target_paragraph=target_paragraph,
-        target_item=target_item,
-        target_special=target_special,
+        **target_kwargs,
         numbered_table_targets=numbered_table_targets,
     )
 
