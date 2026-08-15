@@ -22,6 +22,15 @@ def identity_ledger_from_migration_ledger(ledger: MigrationLedger) -> IdentityLe
     return IdentityLedger.from_events(ledger.events)
 
 
+def test_identity_ledger_is_keyword_only_and_non_positional() -> None:
+    """The frozen lineage carrier must not regain tuple-like call surfaces."""
+
+    assert "__dict__" not in IdentityLedger.__slots__
+    assert not hasattr(IdentityLedger, "__match_args__")
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, IdentityLedger)(())
+
+
 def _addr(*segments: tuple[str, str]) -> LegalAddress:
     return LegalAddress(path=segments)
 

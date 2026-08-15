@@ -198,7 +198,7 @@ class IdentityNotComputedReport:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityLedger:
     """Read-only lineage ledger: a frozen tuple of migration events."""
 
