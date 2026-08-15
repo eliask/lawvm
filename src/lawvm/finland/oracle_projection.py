@@ -54,6 +54,11 @@ _LETTER_LABEL_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="fi.oracle_projection.letter_label_re",
 )
+_LEADING_SUBSECTION_ORDINAL_RE = compile_classifier_regex(
+    r"^\s*(?P<label>\d+[a-zäöå]?)\.\s+",
+    re.IGNORECASE,
+    classifier_id="fi.oracle_projection.leading_subsection_ordinal_re",
+)
 
 
 def _wording_text(node: SemanticStructureNode) -> str:
@@ -605,6 +610,90 @@ def _normalize_lettered_subitem_peers(
     return replace(node, children=tuple(rewritten)), rules
 
 
+def _leading_printed_subsection_ordinal(node: SemanticStructureNode) -> str | None:
+    """Return the printed ordinal carried by a subsection's wording facet."""
+
+    match = _LEADING_SUBSECTION_ORDINAL_RE.match(_wording_text(node))
+    return None if match is None else match.group("label")
+
+
+def _is_lettered_subsection_transport_slot(node: SemanticStructureNode) -> bool:
+    """Recognize a shell carrying only a detached ``a)``…``z)`` item run."""
+
+    if node.kind != "subsection" or node.text.strip() or any(
+        facet.text.strip() for facet in node.facets
+    ):
+        return False
+    labels = [child.label.casefold() for child in node.children]
+    if len(labels) < 2 or any(_LETTER_LABEL_RE.fullmatch(label) is None for label in labels):
+        return False
+    return labels == [chr(ord("a") + index) for index in range(len(labels))]
+
+
+def _normalize_sibling_lettered_subsection_transport(
+    node: SemanticStructureNode,
+) -> tuple[SemanticStructureNode, set[str]]:
+    """Fold a proved detached lettered run into its printed owner subsection.
+
+    A historical Finlex Swedish export can serialize ``3.``'s lead-in in one
+    subsection, its ``a)``–``d)`` body in the next empty subsection shell, and
+    the printed ``4.`` body in a third shell.  The adjacent printed ordinals
+    prove the middle shell is transport, not a new legal subsection.  This is
+    a comparison-only projection and never alters the cached XML or replay IR.
+    """
+
+    if node.kind != "section":
+        return node, set()
+    children = list(node.children)
+    rewritten = list(children)
+    rules: set[str] = set()
+    index = 0
+    while index + 2 < len(rewritten):
+        owner = rewritten[index]
+        transport = rewritten[index + 1]
+        successor = rewritten[index + 2]
+        if (
+            owner.kind != "subsection"
+            or transport.kind != "subsection"
+            or successor.kind != "subsection"
+            or owner.children
+            or not _is_lettered_subsection_transport_slot(transport)
+        ):
+            index += 1
+            continue
+        owner_printed = _leading_printed_subsection_ordinal(owner)
+        successor_printed = _leading_printed_subsection_ordinal(successor)
+        if (
+            owner_printed != owner.label
+            or successor_printed != transport.label
+            or not owner.label.isdigit()
+            or not transport.label.isdigit()
+            or not successor.label.isdigit()
+            or int(transport.label) != int(owner.label) + 1
+            or int(successor.label) != int(transport.label) + 1
+        ):
+            index += 1
+            continue
+        folded_owner = replace(owner, children=tuple(transport.children))
+        folded_successor = replace(
+            successor,
+            label=successor_printed,
+            visible_label=successor_printed,
+            label_basis="transport_recovery",
+        )
+        rewritten[index] = folded_owner
+        rewritten[index + 1] = folded_successor
+        del rewritten[index + 2]
+        rules.add(
+            "ORACLE_STRUCTURAL_TRANSPORT_NORMALIZED:"
+            "finlex_sibling_lettered_subsection_v1"
+        )
+        index += 1
+    if rewritten == children and not rules:
+        return node, set()
+    return replace(node, children=tuple(rewritten)), rules
+
+
 def _normalize_transport_node(
     node: SemanticStructureNode,
     editorial_slot_resolver: Callable[[SemanticStructureNode], tuple[str, ...]] | None,
@@ -673,6 +762,8 @@ def project_finlex_oracle_structure(
     projected, transport_rules = _normalize_transport_node(
         projected, editorial_slot_resolver
     )
+    projected, sibling_rules = _normalize_sibling_lettered_subsection_transport(projected)
+    transport_rules.update(sibling_rules)
     projected, editorial_restored = _restore_swedish_editorial_tail_slots(projected)
 
     # ``SemanticStructureNode.defects`` is the existing typed evidence carrier

@@ -205,6 +205,67 @@ def test_finlex_transport_projection_keeps_dotted_peer_when_following_item_prove
     assert etree.tostring(node) == before
 
 
+def test_finlex_transport_projection_folds_detached_lettered_subsection_run() -> None:
+    """Adjacent printed ordinals prove an empty sibling is transport only."""
+
+    import lawvm.finland.oracle_comparison  # noqa: F401
+
+    node = etree.fromstring(
+        """
+        <section xmlns="urn:akn">
+          <num>63 §</num>
+          <subsection>
+            <num>3</num>
+            <content><p>3. Lead-in with the following conditions:</p></content>
+          </subsection>
+          <subsection>
+            <num>4</num>
+            <paragraph><num>a)</num><content><p>first condition,</p></content></paragraph>
+            <paragraph><num>b)</num><content><p>second condition.</p></content></paragraph>
+          </subsection>
+          <subsection>
+            <num>5</num>
+            <content><p>4. Final subsection.</p></content>
+          </subsection>
+        </section>
+        """
+    )
+
+    projected = semantic_structure_from_oracle(node, jurisdiction="sv")
+
+    assert projected is not None
+    assert [child.label for child in projected.children] == ["3", "4"]
+    assert [child.label for child in projected.children[0].children] == ["a", "b"]
+    assert projected.children[1].label_basis == "transport_recovery"
+    assert any(
+        defect.endswith("finlex_sibling_lettered_subsection_v1")
+        for defect in projected.defects
+    )
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_1992_1256_section_63_projects_lettered_run_under_subsection_3() -> None:
+    """The 1992/1256 Swedish oracle transport defect stays comparison-only."""
+
+    from lawvm.tools import bench
+    from lawvm.tools.section_keys import extract_oracle_sections
+
+    import lawvm.finland.oracle_comparison  # noqa: F401
+
+    root = bench._bench_oracle_tree("1992/1256", lang="sv")
+    assert root is not None
+    section = extract_oracle_sections(root)["chapter:6/section:63"]
+    projected = semantic_structure_from_oracle(section, jurisdiction="sv")
+
+    assert projected is not None
+    assert [child.label for child in projected.children] == ["1", "2", "3", "4"]
+    assert [child.label for child in projected.children[2].children] == ["a", "b", "c", "d"]
+    assert projected.children[3].text.startswith("4.")
+
+
 def _oracle_override_row(rule_id: str = "FINLAND.ORACLE.TEST") -> dict[str, object]:
     return {
         "rule_id": rule_id,
