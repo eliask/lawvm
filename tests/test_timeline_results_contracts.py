@@ -18,7 +18,11 @@ from lawvm.core.ir import (
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
-from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+from lawvm.core.timeline import (
+    _TimelineExecutionSelection,
+    compile_timelines_ex,
+    materialize_pit_ex,
+)
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
@@ -129,6 +133,54 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert plan.input_residuals == ()
     assert with_plan_again.timeline_plan is not None
     assert with_plan_again.timeline_plan.plan_root == plan.plan_root
+
+
+def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/q2-execution-selection",
+        title="Q2 execution selection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="q2-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/q2", effective="2024-01-01"),
+        group_id="q2-group",
+    )
+    event = TemporalEvent(
+        event_id="q2-event",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        effective="2024-01-01",
+        group_id="q2-group",
+    )
+    planner_input: list[_TimelineExecutionSelection] = []
+
+    result = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        planner_input_out=planner_input,
+    )
+
+    assert len(planner_input) == 1
+    selection = planner_input[0]
+    assert type(selection) is _TimelineExecutionSelection
+    assert len(selection.operation_rows) == 1
+    assert selection.operation_rows[0].operation is operation
+    assert selection.withheld_operation_rows == ()
+    assert selection.standalone_events == ()
+    assert selection.selection_account.operation_rows == selection.operation_rows
+    content = result.timelines[address].versions[-1].content
+    assert content is not None
+    assert content.text == "new"
 
 
 def test_timeline_issue_rejects_unknown_kind() -> None:

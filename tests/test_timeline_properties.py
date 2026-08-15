@@ -58,6 +58,7 @@ from lawvm.core.duplicate_child_classification import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address
 from lawvm.core.timeline import (
+    _TimelineExecutionSelection,
     current_address_from_migration_events,
     compile_timelines,
     _iter_nodes_with_address,
@@ -11044,12 +11045,14 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         ],
     )
     issues: list[TimelineIssue] = []
+    planner_input: list[_TimelineExecutionSelection] = []
     timelines = compile_timelines(
         base,
         ops,
         base_date="2000-01-01",
         temporal_events=events,
         issue_sink=issues,
+        planner_input_out=planner_input,
     )
 
     assert any(
@@ -11062,6 +11065,15 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         and issue.blocking
         for issue in issues
     ) == 2
+    assert len(planner_input) == 1
+    assert len(planner_input[0].withheld_operation_rows) == 2
+    assert planner_input[0].operation_rows == ()
+    assert (
+        {
+            row.operation.op_id for row in planner_input[0].withheld_operation_rows
+        }
+        == {"first", "second"}
+    )
     active = select_active_version(timelines[target], "2021-01-01")
     assert active is not None
     assert active.content is not None

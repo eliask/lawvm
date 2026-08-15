@@ -128,8 +128,10 @@ from lawvm.core.timeline_selection import (
     _validate_selection_query,
 )
 from lawvm.core.timeline_temporal_events import (
+    TemporalEventSelectionAccount,
     TemporalOperationSelectionInput,
     TemporalOperationSelectionRow,
+    TemporalStandaloneEvent,
     apply_standalone_temporal_event as _apply_standalone_temporal_event,
     build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
@@ -205,6 +207,66 @@ class _ActiveAncestorTargetBinding:
 
     version: ProvisionVersion
     traversed_transparent_carrier: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _TimelineExecutionSelection:
+    """Q2 pre-write planner carrier consumed by the incumbent timeline fold.
+
+    This is deliberately private and non-durable.  The temporal selection
+    account remains the planner's complete input/accounting owner; this carrier
+    only freezes the exact executable order and the withheld rows that the
+    incumbent loop is about to consume.  It is created before the first
+    timeline write and is not an executor, history head, or authority token.
+    """
+
+    selection_account: TemporalEventSelectionAccount
+    operation_rows: tuple[TemporalOperationSelectionRow, ...]
+    withheld_operation_rows: tuple[TemporalOperationSelectionRow, ...]
+    standalone_events: tuple[TemporalStandaloneEvent, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.selection_account) is not TemporalEventSelectionAccount:
+            raise TypeError(
+                "_TimelineExecutionSelection.selection_account must be "
+                "TemporalEventSelectionAccount"
+            )
+        for name, values in (
+            ("operation_rows", self.operation_rows),
+            ("withheld_operation_rows", self.withheld_operation_rows),
+        ):
+            if type(values) is not tuple or any(
+                type(value) is not TemporalOperationSelectionRow for value in values
+            ):
+                raise TypeError(
+                    f"_TimelineExecutionSelection.{name} must contain exact "
+                    "TemporalOperationSelectionRow values"
+                )
+        if type(self.standalone_events) is not tuple or any(
+            type(value) is not TemporalStandaloneEvent
+            for value in self.standalone_events
+        ):
+            raise TypeError(
+                "_TimelineExecutionSelection.standalone_events must contain "
+                "exact TemporalStandaloneEvent values"
+            )
+        account_row_ids = {id(row) for row in self.selection_account.operation_rows}
+        executable_row_ids = {id(row) for row in self.operation_rows}
+        withheld_row_ids = {id(row) for row in self.withheld_operation_rows}
+        if executable_row_ids.intersection(withheld_row_ids):
+            raise ValueError(
+                "_TimelineExecutionSelection cannot execute and withhold the "
+                "same planner row"
+            )
+        if executable_row_ids | withheld_row_ids != account_row_ids:
+            raise ValueError(
+                "_TimelineExecutionSelection must account for every planner row"
+            )
+        if self.standalone_events != self.selection_account.standalone_events:
+            raise ValueError(
+                "_TimelineExecutionSelection.standalone_events must preserve "
+                "the exact selection-account standalone population"
+            )
 
 
 def _day_after_iso(iso_date: str) -> str:
@@ -706,6 +768,7 @@ def compile_timelines(
     migration_events: Tuple[MigrationEvent, ...] = (),
     plan_out: Optional[List[TimelineCompilationPlan]] = None,
     plan_input_account_root: str = "",
+    planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -742,6 +805,11 @@ def compile_timelines(
                     Explicit address-lineage events available to prove that an
                     otherwise absent exact REPLACE target is introduced as the
                     destination of the same amendment wave.
+        planner_input_out:
+                    Optional observation sink for the exact typed temporal
+                    selection consumed by the incumbent fold.  The carrier is
+                    constructed before the first timeline write and is private,
+                    non-durable, and non-authorizing.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -1722,6 +1790,7 @@ def compile_timelines(
     ] = {}
     dependency_withheld_refs: set[TimelinePlanOperationRef] = set()
     sorted_operation_rows: List[TemporalOperationSelectionRow] = []
+    withheld_operation_rows: List[TemporalOperationSelectionRow] = []
     for row_effective in sorted(rows_by_effective):
         same_moment_rows = rows_by_effective[row_effective]
         outgoing: Dict[int, Set[int]] = {
@@ -2100,6 +2169,7 @@ def compile_timelines(
             changed = len(withheld_indexes) != before
         for index in sorted(withheld_indexes):
             withheld_row = same_moment_rows[index]
+            withheld_operation_rows.append(withheld_row)
             dependency_withheld_refs.add(_plan_ref(withheld_row.operation))
             dependency = withheld_row.operation.target_version_dependency
             _record_timeline_issue(
@@ -2126,19 +2196,28 @@ def compile_timelines(
             if index in withheld_indexes:
                 continue
             sorted_operation_rows.append(same_moment_rows[index])
+    execution_selection = _TimelineExecutionSelection(
+        selection_account=temporal_selection_account,
+        operation_rows=tuple(sorted_operation_rows),
+        withheld_operation_rows=tuple(withheld_operation_rows),
+        standalone_events=standalone_events,
+    )
+    if planner_input_out is not None:
+        planner_input_out.append(execution_selection)
     renumber_wave_source_snapshots: Dict[
         Tuple[str, str, str],
         Dict[LegalAddress, Optional[ProvisionVersion]],
     ] = {}
     standalone_index = 0
-    for selection_row in sorted_operation_rows:
+    for selection_row in execution_selection.operation_rows:
         op = selection_row.operation
         op_date = selection_row.resolution.effective
         while (
-            standalone_index < len(standalone_events)
-            and standalone_events[standalone_index].execution_date <= op_date
+            standalone_index < len(execution_selection.standalone_events)
+            and execution_selection.standalone_events[standalone_index].execution_date
+            <= op_date
         ):
-            event = standalone_events[standalone_index].event
+            event = execution_selection.standalone_events[standalone_index].event
             _apply_standalone_temporal_event(
                 event,
                 timelines,
@@ -3194,8 +3273,8 @@ def compile_timelines(
                 blocked_paths=blocked_paths,
             )
 
-    while standalone_index < len(standalone_events):
-        event = standalone_events[standalone_index].event
+    while standalone_index < len(execution_selection.standalone_events):
+        event = execution_selection.standalone_events[standalone_index].event
         _apply_standalone_temporal_event(
             event,
             timelines,
@@ -3486,8 +3565,14 @@ def compile_timelines_ex(
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
     migration_events: Tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
+    planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
 ) -> TimelineCompilationResult:
-    """Explicit compile_timelines result with typed issues."""
+    """Explicit compile_timelines result with typed issues.
+
+    ``planner_input_out`` is an opt-in, observation-only Q2 seam.  It exposes
+    the same pre-write planner carrier consumed by the incumbent fold without
+    making that carrier durable or authoritative.
+    """
     input_account = _build_timeline_compilation_input_account(
         base,
         tuple(ops),
@@ -3511,6 +3596,7 @@ def compile_timelines_ex(
         migration_events=migration_events,
         plan_out=plan_out,
         plan_input_account_root=input_account.account_root,
+        planner_input_out=planner_input_out,
     )
     timeline_plan = plan_out[0] if plan_out else None
     if timeline_plan is not None:
