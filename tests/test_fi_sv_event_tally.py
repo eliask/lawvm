@@ -8,6 +8,7 @@ from lawvm.tools.fi_sv_event_tally import (
     FiSvEventTallyInputError,
     FiSvEventTallyRow,
     read_fi_sv_event_tally_rows,
+    select_fi_sv_event_tally_rows,
     tally_fi_sv_events,
 )
 
@@ -117,3 +118,25 @@ def test_sidecar_reader_accepts_default_optional_fields(tmp_path) -> None:
     rows = read_fi_sv_event_tally_rows(path)
     assert len(rows) == 1
     assert tally_fi_sv_events(rows).weighted_event_count == 1
+
+
+def test_select_tally_rows_requires_explicit_manifest_join() -> None:
+    rows = (
+        _row(work_id="2000/1"),
+        _row(work_id="2000/2", kind="unit_missing_left"),
+    )
+
+    selected = select_fi_sv_event_tally_rows(
+        rows,
+        work_ids=("2000/1",),
+        comparison_disposition="penalized",
+    )
+    assert [row.work_id for row in selected] == ["2000/1"]
+
+    with pytest.raises(ValueError, match="unique non-empty"):
+        select_fi_sv_event_tally_rows(rows, work_ids=("2000/1", "2000/1"))
+
+    with pytest.raises(ValueError, match="empty semantic-event universe"):
+        tally_fi_sv_events(
+            select_fi_sv_event_tally_rows(rows, work_ids=()),
+        )

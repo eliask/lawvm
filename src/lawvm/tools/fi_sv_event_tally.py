@@ -18,6 +18,7 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
+from collections.abc import Collection
 from typing import Iterable, Mapping, Sequence
 
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
@@ -307,6 +308,57 @@ def _multi_value_counts(
     return _count_rows(values)
 
 
+def select_fi_sv_event_tally_rows(
+    rows: Iterable[FiSvEventTallyRow],
+    *,
+    work_ids: Collection[str] | None = None,
+    comparison_disposition: str | None = None,
+) -> tuple[FiSvEventTallyRow, ...]:
+    """Select an evidence-plane cohort without changing event meaning.
+
+    A saved semantic-event sidecar deliberately contains stale-oracle rows,
+    neutralized presentation observations, and exact penalized rows in one
+    producer universe.  Callers that have a typed benchmark manifest can
+    project an exact work cohort before tallying it.  This helper only filters
+    already-validated event carriers; it never infers commensurability from
+    text, addresses, or an event's cause.
+
+    ``work_ids`` is an explicit manifest join supplied by the caller.  An empty
+    collection is therefore an intentional empty selection and fails at the
+    tally boundary rather than silently falling back to the full sidecar.
+    ``comparison_disposition`` is likewise an exact persisted field, not a
+    score predicate.
+    """
+
+    selected = tuple(rows)
+    if not selected:
+        raise ValueError("cannot select from an empty semantic-event universe")
+    allowed_work_ids: frozenset[str] | None = None
+    if work_ids is not None:
+        normalized_work_ids = frozenset(
+            value.strip()
+            for value in work_ids
+            if type(value) is str and value.strip()
+        )
+        if len(normalized_work_ids) != len(tuple(work_ids)):
+            raise ValueError("work_ids must contain unique non-empty text")
+        allowed_work_ids = normalized_work_ids
+    normalized_disposition: str | None = None
+    if comparison_disposition is not None:
+        if type(comparison_disposition) is not str or not comparison_disposition.strip():
+            raise ValueError("comparison_disposition must be non-empty text")
+        normalized_disposition = comparison_disposition.strip()
+    return tuple(
+        row
+        for row in selected
+        if (allowed_work_ids is None or row.work_id in allowed_work_ids)
+        and (
+            normalized_disposition is None
+            or row.comparison_disposition == normalized_disposition
+        )
+    )
+
+
 def tally_fi_sv_events(
     rows: Iterable[FiSvEventTallyRow],
     *,
@@ -424,5 +476,6 @@ __all__ = (
     "FiSvTallyCount",
     "main",
     "read_fi_sv_event_tally_rows",
+    "select_fi_sv_event_tally_rows",
     "tally_fi_sv_events",
 )
