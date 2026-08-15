@@ -481,6 +481,16 @@ def canonical_structural_label(tag: str, norm: str) -> str:
             norm,
             ("avdelningen", "avdelning", "osasto", "osa"),
         )
+        # Some Swedish Finlex generations spell the part marker as a compact
+        # ``del`` prefix (``delii osa`` → ``delii`` after source-token
+        # normalization).  This is source presentation at the shared
+        # structural-label waist, not a Swedish address grammar: accept it
+        # only when the remainder is an exact Roman/numeric label so ordinary
+        # words such as ``delicious`` remain untouched.
+        if norm.startswith("del"):
+            remainder = norm.removeprefix("del")
+            if remainder.isdigit() or _roman_label_to_arabic(remainder) is not None:
+                norm = remainder
     if tag in ("chapter", "part"):
         arabic = _roman_label_to_arabic(norm)
         if arabic is not None:

@@ -329,6 +329,48 @@ def test_operation_structure_projection_preserves_existing_payload_part_wrapper(
     assert b"finsk operation prose" not in etree.tostring(projected)
 
 
+def test_operation_structure_projection_preserves_compact_swedish_part_wrapper() -> None:
+    """The Swedish ``delII`` source wrapper binds to FI part ``2`` directly."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><part><num>2 osa</num><chapter>
+          <num>3 luku</num><section><num>12 §</num>
+            <content><p>finsk operation prose must not cross the seam</p></content>
+          </section>
+        </chapter></part></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = lane.normalized_payload_tree(
+        """
+        <akomaNtoso><act><body><part><num>delii osa</num><chapter>
+          <num>3 kap.</num><section><num>12 §</num>
+            <content><p>svensk body</p></content>
+          </section>
+        </chapter></part></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    parts = [
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "part"
+    ]
+    assert len(parts) == 1
+    assert _section_num_label(next(parts[0].iter("section"))) == "12§"
+    assert witness.preserved_payload_part_labels == ("2",)
+    assert b"svensk body" in etree.tostring(projected)
+    assert b"finsk operation prose" not in etree.tostring(projected)
+
+
 def test_operation_structure_projection_reparents_direct_section_run_into_chapter() -> None:
     """A flattened payload tail follows the exact FI chapter/eId witness."""
 
@@ -5267,7 +5309,7 @@ def test_real_1960_170_sv_lane_preserves_same_parent_relabel_boundary() -> None:
 
 @pytest.mark.slow
 def test_real_2008_521_sv_lane_accounts_scoped_section_move_source() -> None:
-    """The 2015/303 chapter move declares its live part/chapter source host."""
+    """The 2015/303 chapter move declares its canonical source host."""
     result, events = _real_sv_boundary_replay("2008/521", ("2015/303",))
 
     boundary_findings = [
@@ -5285,7 +5327,7 @@ def test_real_2008_521_sv_lane_accounts_scoped_section_move_source() -> None:
     assert boundary_findings == []
     expected_source_host = (
         ("hcontainer", ""),
-        ("part", "deliv"),
+        ("part", "4"),
         ("chapter", "25"),
     )
     for op_id in ("uncovered_replace_26", "uncovered_replace_27"):
@@ -5301,6 +5343,21 @@ def test_real_2008_521_sv_lane_accounts_scoped_section_move_source() -> None:
             for event in matching_events
             for allowance in getattr(event, "declared_allowances", ())
         )
+
+    # The compact Swedish ``deliv osa`` wrapper is source syntax only.  Once
+    # the paired body crosses the structural waist, it must not leave section
+    # siblings at the document root when FI targets are replayed.
+    assert [
+        child
+        for child in result.state.ir.children
+        if child.kind is IRNodeKind.SECTION
+    ] == []
+    assert [
+        finding
+        for finding in result.findings
+        if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+        and finding.source_statute == "2015/303"
+    ] == []
 
 
 def test_real_1993_1501_sv_lane_preserves_fi_reinstatement_and_missing_base_scope() -> None:

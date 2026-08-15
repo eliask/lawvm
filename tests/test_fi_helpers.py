@@ -116,6 +116,14 @@ def test_canonical_structural_label_compacts_internal_source_whitespace() -> Non
     assert canonical_structural_label("part", " II osa ") == "2"
 
 
+def test_canonical_structural_label_accepts_compact_finlex_part_marker() -> None:
+    """Compact ``del`` part markers share the FI structural label waist."""
+    assert canonical_structural_label("part", "delii osa") == "2"
+    assert canonical_structural_label("part", "deliii") == "3"
+    assert canonical_structural_label("part", "del2") == "2"
+    assert canonical_structural_label("part", "delicious") == "delicious"
+
+
 def test_canonical_fi_clause_label_preserves_bare_part_roman_source_waist() -> None:
     assert canonical_fi_clause_label("part", "II") == "II"
     assert canonical_fi_clause_label("part", "II osa") == "2"

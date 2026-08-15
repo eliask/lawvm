@@ -2532,6 +2532,7 @@ def test_sv_label_postprocessor_mirrors_fi_for_swedish_keywords() -> None:
     assert _sv_label_postprocessor("part", "iavdelningen.") == "1"  # I avdelningen
     assert _sv_label_postprocessor("part", "iiavdelningen.") == "2"  # II avdelningen
     assert _sv_label_postprocessor("part", "2avdelning") == "2"  # indefinite form
+    assert _sv_label_postprocessor("part", "delii osa") == "2"  # compact Finlex marker
     assert _sv_label_postprocessor("section", "2.") == "2"  # trailing dot
     # non-structural labels pass through untouched
     assert _sv_label_postprocessor("subsection", "1") == "1"
