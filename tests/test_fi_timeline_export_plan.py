@@ -10334,8 +10334,9 @@ def _lower_whole_unit_fixture(
     group_ops: tuple[AmendmentOp, ...] | None = None,
     live_node: IRNode | None = None,
 ):
-    unit_kind = op.target_cols.target_unit_kind
-    target = op.target_cols.target_section
+    target_segment = op.target_selector.relative_path[0]
+    unit_kind = cast(TargetUnitKind, target_segment.kind)
+    target = target_segment.label
     return lower_group(
         LowerGroupRequest(
             target_ctx=TargetContext(
@@ -11412,7 +11413,16 @@ def test_exact_descendant_group_withholds_valid_peer_when_one_payload_is_missing
             target_address=LegalAddress(
                 path=(
                     ("section", "5"),
-                    ("subsection", str(op.target_cols.target_paragraph)),
+                    (
+                        "subsection",
+                        str(
+                            next(
+                                segment.label
+                                for segment in op.target_selector.relative_path
+                                if segment.kind == "subsection"
+                            )
+                        ),
+                    ),
                 )
             ),
             slot_assignment=assignment,
