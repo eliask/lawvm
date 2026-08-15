@@ -49,13 +49,14 @@ produces.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, TypeVar
+from typing import Optional, Protocol, TypeAlias, TypeVar
 
 from lawvm.core.ir import LegalOperation
 
 __all__ = [
     "Span",
     "CharSpanState",
+    "CharSpanText",
     "CharSpanRegionMetric",
     "CHAR_SPAN_METRIC",
     "char_span_boundary_holds",
@@ -66,32 +67,6 @@ __all__ = [
 Span = tuple[int, int]
 
 Region = TypeVar("Region")
-
-
-class _RegionMetricProtocol(Protocol[Region]):
-    """The full §3.4 region-metric protocol (declared/observed/within/disjoint).
-
-    The :class:`~lawvm.core.apply_seam.RegionMetric` shipped in the seam declares
-    only ``observed_region`` (the one method the seam's IR boundary gate calls);
-    this protocol is the COMPLETE §3.4 surface the char-span lane exercises. A
-    char-span metric satisfies BOTH: it is plug-compatible with the seam's
-    ``RegionMetric`` (it has ``observed_region``) and it carries the three extra
-    boundary operations the char-span audit needs.
-    """
-
-    def declared_region(
-        self, op: LegalOperation | None, state: CharSpanState
-    ) -> Optional[Region]: ...
-
-    def observed_region(
-        self, before: object, after: object
-    ) -> Region: ...
-
-    def within(self, observed: Region, declared: Region) -> bool: ...
-
-    def disjoint_elsewhere(
-        self, before: object, after: object, declared: Region
-    ) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +88,38 @@ class CharSpanState:
 
     section_text: str
     located_node_text: Optional[str] = None
+
+
+# The metric's standalone audit API historically accepts raw strings, while the
+# apply seam supplies the typed ``CharSpanState`` carrier.  Name that boundary
+# explicitly instead of leaking ``object`` through the public metric protocol;
+# both entry points remain supported and the union cannot authorize a target or
+# mutation by itself.
+CharSpanText: TypeAlias = CharSpanState | str
+
+
+class _RegionMetricProtocol(Protocol[Region]):
+    """The full §3.4 region-metric protocol (declared/observed/within/disjoint).
+
+    The :class:`~lawvm.core.apply_seam.RegionMetric` shipped in the seam declares
+    only ``observed_region`` (the one method the seam's IR boundary gate calls);
+    this protocol is the COMPLETE §3.4 surface the char-span lane exercises. A
+    char-span metric satisfies BOTH: it is plug-compatible with the seam's
+    ``RegionMetric`` (it has ``observed_region``) and it carries the three extra
+    boundary operations the char-span audit needs.
+    """
+
+    def declared_region(
+        self, op: LegalOperation | None, state: CharSpanState
+    ) -> Optional[Region]: ...
+
+    def observed_region(self, before: CharSpanText, after: CharSpanText) -> Region: ...
+
+    def within(self, observed: Region, declared: Region) -> bool: ...
+
+    def disjoint_elsewhere(
+        self, before: CharSpanText, after: CharSpanText, declared: Region
+    ) -> bool: ...
 
 
 def _common_prefix_len(a: str, b: str) -> int:
@@ -171,7 +178,7 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
     return (idx, idx + len(fragment))
 
 
-def _section_text(value: object, *, operation: str) -> str:
+def _section_text(value: CharSpanText, *, operation: str) -> str:
     """Project a char-span state (or legacy raw text) to section text.
 
     ``apply_op`` threads the metric's typed state carrier, while the standalone
@@ -223,7 +230,7 @@ class CharSpanRegionMetric:
             return (0, len(state.section_text))
         return _locate_span_in(state.section_text, state.located_node_text)
 
-    def observed_region(self, before: object, after: object) -> Span:
+    def observed_region(self, before: CharSpanText, after: CharSpanText) -> Span:
         """The minimal char span that changed between before/after section text."""
         return _minimal_changed_span(
             _section_text(before, operation="observed_region"),
@@ -249,7 +256,7 @@ class CharSpanRegionMetric:
         return d_start <= o_start and o_end <= d_end
 
     def disjoint_elsewhere(
-        self, before: object, after: object, declared: Span
+        self, before: CharSpanText, after: CharSpanText, declared: Span
     ) -> bool:
         """True iff NOTHING outside ``declared`` changed (the text is identical).
 
