@@ -101,7 +101,11 @@ from lawvm.finland.apply_payload_ops import (
     _make_item_repeal_placeholder_ir,
 )
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
-from lawvm.finland.target_selector_facades import fi_section_target
+from lawvm.finland.target_selector_facades import (
+    fi_chapter_target,
+    fi_part_target,
+    fi_section_target,
+)
 from lawvm.finland.apply_subsection_ops import (
     _apply_subsection_insert,
     _apply_subsection_repeal,
@@ -586,16 +590,45 @@ def _op(
     body_chapter_move_from: str | None = None,
     target_version_statute_id: str | None = None,
 ) -> AmendmentOp:
+    if target_unit_kind == "section":
+        target_selector = fi_section_target(
+            target_section,
+            chapter=target_chapter,
+            part=target_part,
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        )
+    elif target_unit_kind == "chapter":
+        target_selector = fi_chapter_target(
+            target_section,
+            part=target_part,
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        )
+    elif target_unit_kind == "part":
+        if target_part is not None and target_part != target_section:
+            raise ValueError(
+                "test_fi_apply._op cannot encode a part target with a distinct "
+                f"target_part={target_part!r}; use the part label as target_section"
+            )
+        target_selector = fi_part_target(
+            target_section,
+            redundant_part_scope=target_part is not None,
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        )
+    else:
+        raise ValueError(
+            "test_fi_apply._op requires a supported TargetUnitKind, got "
+            f"{target_unit_kind!r}"
+        )
     return AmendmentOp(
         op_id="test_op",
         op_type=op_type,
-        target_section=target_section,
-        target_unit_kind=target_unit_kind,
-        target_chapter=target_chapter,
-        target_part=target_part,
-        target_paragraph=target_paragraph,
-        target_item=target_item,
-        target_special=target_special,
+        **target_selector,
         move_clause_target_unit_kind=move_clause_target_unit_kind,
         named_row_targets=named_row_targets,
         _from_fallback=fallback_provenance,
