@@ -36513,6 +36513,16 @@
   "proposition": "witness identity is integrity-bearing evidence and cannot become replay or timeline authority through mutation",
   "independence": "the assertion compares typed root/flag behavior directly and does not use an oracle or legal-state result",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_terminal_account_keeps_non_temporal_effect_family_distinct",
+  "phase": "apply",
+  "categories": ["independent_semantic"],
+  "basis": "synthetic typed-account witness preserves a non-temporal composed source effect as a distinct unsupported effect family",
+  "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+  "proposition": "unsupported source-effect families remain typed terminal evidence and are not misclassified as expression contradictions or promoted into replay authority",
+  "independence": "the assertion inspects the typed terminal status directly and does not use oracle overlap, raw-text reclassification, or mutation authorization",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
