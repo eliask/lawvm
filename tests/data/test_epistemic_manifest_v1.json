@@ -32647,6 +32647,56 @@
       "proposition": "invalid coverage claims remain conserved as named rejection records while no unsupported claim is admitted",
       "independence": "the conservation and fail-closed result follows the typed coverage boundary and does not infer legal state from source text or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_item_relabel_replay.py::test_item_relabel_section_9_renumbers_4_to_9",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 1964/296 FI corpus is replayed through the 1981/133 item-relabel boundary and the real section-9 text changes",
+      "source_or_reviewer": "E1 FI item-relabel migration review by complexity-reduction/test-evidence",
+      "proposition": "the source-owned item relabel in section 9 materializes item 4 as item 9 without silently retaining the old label",
+      "independence": "real historical corpus and production replay evidence; the witness does not use an oracle or a rival compiler",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_item_relabel_replay.py::test_item_relabel_section_22_renumbers_6_to_22",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 1964/296 FI corpus is replayed through the 1981/133 item-relabel boundary and the real section-22 text changes",
+      "source_or_reviewer": "E1 FI item-relabel migration review by complexity-reduction/test-evidence",
+      "proposition": "the source-owned item relabel in section 22 materializes item 6 as item 22 without silently retaining the old label",
+      "independence": "real historical corpus and production replay evidence; the witness does not use an oracle or a rival compiler",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_item_relabel_replay.py::test_item_relabel_no_unhandled_relabel_finding",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 1964/296 replay with source 1981/133 is inspected through the production debug bundle for item-relabel failure findings",
+      "source_or_reviewer": "E1 FI item-relabel migration review by complexity-reduction/test-evidence",
+      "proposition": "a supported item relabel does not leave an APPLY.RELABEL_SKIPPED or target-kind-unimplemented residual",
+      "independence": "the finding absence is a production-path migration witness, not oracle agreement or a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_item_relabel_replay.py::test_item_relabel_applies_in_materialized_tree",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real replay entrypoint is driven to the 1981/133 boundary and the materialized IR tree is inspected at both relabeled sections",
+      "source_or_reviewer": "E1 FI item-relabel migration review by complexity-reduction/test-evidence",
+      "proposition": "materialization exposes both item migrations in the IR tree and does not hide the active descendants or preserve stale labels",
+      "independence": "real historical corpus and production materialization evidence; no rendered oracle or alternate replay is consulted",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_item_relabel_replay.py::test_item_relabel_preserves_semantic_migration_and_emits_ir_native_timeline",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real replay emits source migration events, IR-native renumber operations, write receipts, and source-pathology rows for 1981/133",
+      "source_or_reviewer": "E1 FI item-relabel migration review by complexity-reduction/test-evidence",
+      "proposition": "item relabel preserves semantic and storage migration lineage with the declared migration rule and no hidden failure residual",
+      "independence": "real historical corpus and production timeline/receipt evidence; the expected migration pairs are stated from the pinned source witness",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
