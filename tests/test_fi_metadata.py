@@ -841,7 +841,7 @@ def test_batched_separate_commencement_reuses_one_corpus_scan(monkeypatch) -> No
             yield "2020/1", source
 
     corpus = ReusedCorpus()
-    metadata._clear_separate_commencement_target_cache()
+    metadata.clear_separate_commencement_witness_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: corpus)
     try:
         first = metadata.separate_commencement_law_witnesses_for_targets(
@@ -855,7 +855,7 @@ def test_batched_separate_commencement_reuses_one_corpus_scan(monkeypatch) -> No
             ("2018/947",)
         )
     finally:
-        metadata._clear_separate_commencement_target_cache()
+        metadata.clear_separate_commencement_witness_cache()
 
     assert first == second
     assert corpus.scan_calls == 1

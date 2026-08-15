@@ -1550,6 +1550,21 @@ def _clear_separate_commencement_target_cache() -> None:
     _SEPARATE_COMMENCEMENT_TARGET_CACHE.clear()
 
 
+def clear_separate_commencement_witness_cache(corpus: object | None = None) -> None:
+    """Invalidate typed commencement witnesses after a corpus source write.
+
+    Replay-local cleanup intentionally retains these small, root-free values
+    across amendment boundaries. A corpus refresh must invalidate only that
+    corpus, however, or a newly fetched commencement act could leave a stale
+    temporal witness in the next replay.
+    """
+
+    if corpus is None:
+        _clear_separate_commencement_target_cache()
+        return
+    _SEPARATE_COMMENCEMENT_TARGET_CACHE.pop(corpus, None)
+
+
 def clear_replay_source_caches() -> None:
     """Release source-root metadata caches at the replay lifecycle seam.
 
@@ -1560,8 +1575,9 @@ def clear_replay_source_caches() -> None:
     cache is intentionally not cleared here: it stores only immutable typed
     witnesses (never parsed roots or source bytes), and retaining it across
     amendment boundaries avoids rescanning the archive for every parent during
-    a bench run.  Tests or an explicit corpus replacement can call the private
-    clear helper when they need isolation.
+    a bench run.  A source refresh calls
+    :func:`clear_separate_commencement_witness_cache` for its corpus; tests can
+    call that same public hook when they need isolation.
     """
 
     _clear_separate_commencement_scan_tree_caches()

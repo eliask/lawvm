@@ -642,6 +642,23 @@ class TestRefreshMethod:
         result = store.refresh("2002/738", force=True)
         assert result == new_xml
 
+    def test_refresh_source_invalidates_typed_commencement_cache(
+        self,
+        store: TransparentCorpusStore,
+        monkeypatch,
+    ) -> None:
+        """Source writes invalidate only this store's root-free witness cache."""
+        source_xml = _make_xml("2002/738")
+        invalidated: list[object] = []
+        monkeypatch.setattr(store, "_fetch_source_xml", lambda _sid: source_xml)
+        monkeypatch.setattr(
+            "lawvm.finland.metadata.clear_separate_commencement_witness_cache",
+            lambda corpus: invalidated.append(corpus),
+        )
+
+        assert store.refresh_source("2002/738") == source_xml
+        assert invalidated == [store]
+
 
 # ---------------------------------------------------------------------------
 # get_corpus_store factory

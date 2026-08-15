@@ -1374,7 +1374,14 @@ class TransparentCorpusStore(CorpusStore):
         """Fetch one source/amendment XML into the archive explicitly."""
         if sid in _KNOWN_MISSING_SOURCES:
             return None
-        return self._fetch_source_xml(sid)
+        result = self._fetch_source_xml(sid)
+        # A source refresh can change a separate-commencement act.  Invalidate
+        # only this store's bounded typed witness cache; replay-local cleanup
+        # deliberately retains it across parents for scan reuse.
+        from lawvm.finland.metadata import clear_separate_commencement_witness_cache
+
+        clear_separate_commencement_witness_cache(self)
+        return result
 
     # ------------------------------------------------------------------
     # Refresh stale statutes
