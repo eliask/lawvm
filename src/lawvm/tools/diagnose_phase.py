@@ -49,6 +49,8 @@ import io
 import json
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
+from lawvm.core.timeline_plan import TimelineDiagnosticExplanation
+
 
 # ---------------------------------------------------------------------------
 # Detector helpers
@@ -131,6 +133,109 @@ def _attribute(
     return "underdetermined", f"unrecognised first_bad_phase: {first_bad_phase!r}"
 
 
+def _timeline_diagnostic_explanation(
+    *,
+    base: Any,
+    legal_operations: list[Any],
+    temporal_events: list[Any],
+    migration_events: list[Any],
+) -> TimelineDiagnosticExplanation:
+    """Consume the incumbent timeline owner through a typed diagnostic seam.
+
+    The replay path only supplies captured typed inputs.  It never receives a
+    plan, a state head, or an authorization from this observer.  Missing or
+    malformed sink capture is reported as unavailable rather than treated as
+    an empty legal program.
+    """
+    from lawvm.core.ir import IRStatute, LegalOperation
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.core.temporal import TemporalEvent
+    from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+
+    if not legal_operations:
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_INPUT_CAPTURE_EMPTY",
+        )
+    if any(type(operation) is not LegalOperation for operation in legal_operations):
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_INPUT_OPERATION_TYPE_INVALID",
+        )
+    if any(type(event) is not TemporalEvent for event in temporal_events):
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_INPUT_EVENT_TYPE_INVALID",
+        )
+    if any(type(event) is not MigrationEvent for event in migration_events):
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_INPUT_MIGRATION_TYPE_INVALID",
+        )
+    if type(base) is not IRStatute:
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_BASE_TYPE_INVALID",
+        )
+
+    compiled = compile_timelines_ex(
+        base,
+        legal_operations,
+        temporal_events=tuple(temporal_events),
+        migration_events=tuple(migration_events),
+        include_plan=True,
+    )
+    input_account = compiled.input_account
+    plan = compiled.timeline_plan
+    if input_account is None or plan is None:
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_OWNER_RESULT_UNAVAILABLE",
+        )
+
+    # The diagnostic query is explicit and intentionally separate from FI's
+    # materialized product mode.  It explains the incumbent core PIT owner at
+    # a fixed horizon; it does not replace or mutate the replay product.
+    materialization_as_of = "9999-12-31"
+    materialized = materialize_pit_ex(
+        compiled.timelines,
+        materialization_as_of,
+        base=base,
+        query_type="governing",
+    )
+    compilation_issue_rule_ids = tuple(
+        sorted(issue.rule_id for issue in compiled.issues)
+    )
+    materialization_issue_rule_ids = tuple(
+        sorted(issue.rule_id for issue in materialized.issues)
+    )
+    degraded = (
+        not input_account.complete
+        or plan.plan_status != "complete"
+        or materialized.materialization_status != "materialized"
+        or bool(compilation_issue_rule_ids)
+        or bool(materialization_issue_rule_ids)
+    )
+    return TimelineDiagnosticExplanation(
+        diagnostic_status="degraded" if degraded else "complete",
+        capture_status="available",
+        capture_code="TIMELINE_DIAGNOSTIC_CAPTURED_FROM_REPLAY_SINKS",
+        input_account_root=input_account.account_root,
+        input_account_complete=input_account.complete,
+        plan=plan,
+        compilation_issue_rule_ids=compilation_issue_rule_ids,
+        materialization_status=materialized.materialization_status,
+        materialization_issue_rule_ids=materialization_issue_rule_ids,
+        materialization_as_of=materialization_as_of,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Main bundle builder
 # ---------------------------------------------------------------------------
@@ -148,9 +253,14 @@ def build_diagnose_phase_bundle(
     from lawvm.finland.process_pipeline import process_muutoslaki
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.process_request import ProcessAmendmentRequest
-    from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
+    from lawvm.finland.replay_request import (
+        ReplayXmlRequest,
+        ReplayXmlSinks,
+        call_replay_xml,
+    )
     from lawvm.finland.statute import StatuteContext
     from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.core.ir import IRStatute
 
     cs = get_corpus()
 
@@ -220,6 +330,14 @@ def build_diagnose_phase_bundle(
     # processing source_id.
     # ------------------------------------------------------------------
     next_mid = amendment_ids[source_idx + 1] if source_idx + 1 < len(amendment_ids) else ""
+    timeline_legal_operations: list[Any] = []
+    timeline_temporal_events: list[Any] = []
+    timeline_migration_events: list[Any] = []
+    timeline_sinks = ReplayXmlSinks(
+        lo_ops_out=timeline_legal_operations,
+        temporal_events_out=timeline_temporal_events,
+        migration_ledger=timeline_migration_events,
+    )
     with (
         contextlib.redirect_stdout(io.StringIO()),
         contextlib.redirect_stderr(io.StringIO()),
@@ -233,15 +351,27 @@ def build_diagnose_phase_bundle(
                     stop_before=next_mid,
                     quiet=True,
                 ),
+                sinks=timeline_sinks,
             )
         else:
             after_master = call_replay_xml(
                 replay_xml,
                 request=ReplayXmlRequest(parent_id=statute_id, mode=mode, quiet=True),
+                sinks=timeline_sinks,
             )
 
     fold_result = _phase_result(after_master.replay_fold_state.ir, detector, target_path)
     materialized_result = _phase_result(after_master.state.ir, detector, target_path)
+    timeline_explanation = _timeline_diagnostic_explanation(
+        base=IRStatute(
+            statute_id=statute_id,
+            title=statute_id,
+            body=ctx.base_ir,
+        ),
+        legal_operations=timeline_legal_operations,
+        temporal_events=timeline_temporal_events,
+        migration_events=timeline_migration_events,
+    )
 
     # ------------------------------------------------------------------
     # Identify first bad phase
@@ -278,6 +408,7 @@ def build_diagnose_phase_bundle(
         "first_bad_phase": first_bad_phase or "none",
         "confidence": confidence,
         "explanation": explanation,
+        "timeline_explanation": timeline_explanation.to_wire(),
     }
 
 

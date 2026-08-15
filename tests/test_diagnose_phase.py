@@ -5,7 +5,10 @@ from argparse import Namespace
 from types import SimpleNamespace
 
 from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.tools import diagnose_phase
 
 
@@ -61,6 +64,79 @@ def test_diagnose_phase_json_suppresses_raw_replay_chatter_for_1978_38(monkeypat
     assert payload["statute_id"] == "1991/1"
     assert payload["source_id"] == "2001/1"
     assert "phases" in payload
+    assert payload["timeline_explanation"]["capture_status"] == "unavailable"
+    assert (
+        payload["timeline_explanation"]["capture_code"]
+        == "TIMELINE_DIAGNOSTIC_INPUT_CAPTURE_EMPTY"
+    )
+
+
+def test_build_diagnose_phase_bundle_emits_captured_timeline_plan(monkeypatch) -> None:
+    """The available-plan branch is live through the production bundle builder."""
+    clean_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+    )
+    clean_state = SimpleNamespace(ir=clean_ir)
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="op-1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2001/1"),
+        group_id="g-1",
+    )
+    event = TemporalEvent(
+        event_id="event-1",
+        kind="commence",
+        scope=TemporalScope(
+            target_statute="1991/1",
+            exact_addresses=(address,),
+        ),
+        effective="2001-01-01",
+        group_id="g-1",
+    )
+
+    class FakeCorpus:
+        def read_source(self, _sid: str) -> bytes:
+            return b"<root/>"
+
+    def fake_replay_xml(*, request, sinks=None):
+        if sinks is not None:
+            assert sinks.lo_ops_out is not None
+            assert sinks.temporal_events_out is not None
+            sinks.lo_ops_out.append(operation)
+            sinks.temporal_events_out.append(event)
+        return SimpleNamespace(replay_fold_state=clean_state, state=clean_state)
+
+    def fake_process_muutoslaki(request):
+        return SimpleNamespace(output=request.state)
+
+    monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: FakeCorpus())
+    monkeypatch.setattr(
+        "lawvm.finland.statute.StatuteContext.from_xml",
+        lambda _xml, _postprocessor: SimpleNamespace(base_ir=clean_ir),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.amendment_selection.resolve_applicable_amendment_records",
+        lambda _sid, _mode: ([{"statute_id": "2001/1"}, {"statute_id": "2002/1"}], None, None),
+    )
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.process_pipeline.process_muutoslaki", fake_process_muutoslaki)
+
+    bundle = diagnose_phase.build_diagnose_phase_bundle(
+        statute_id="1991/1",
+        source_id="2001/1",
+        mode="legal_pit",
+    )
+
+    explanation = bundle["timeline_explanation"]
+    assert explanation["capture_status"] == "available"
+    assert explanation["diagnostic_status"] == "complete"
+    assert explanation["plan"]["operations"][0]["reference"]["operation_id"] == "op-1"
+    assert explanation["plan"]["replay_authorized"] is False
 
 
 def test_diagnose_phase_flattened_sublist_detector_uses_typed_lint_bridge() -> None:
@@ -109,3 +185,45 @@ def test_diagnose_phase_tree_detector_uses_typed_invariant_target_paths() -> Non
     result = diagnose_phase._run_tree_detector(tree, "duplicate_label", target_path="section:2")
 
     assert result == ["body/section:2: duplicate subsection:1 (2 times)"]
+
+
+def test_timeline_diagnose_consumer_uses_incumbent_owner_and_is_non_authorizing() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/diagnose-plan",
+        title="Diagnose plan",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="op-1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/1"),
+        group_id="g-1",
+    )
+    event = TemporalEvent(
+        event_id="event-1",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        effective="2024-01-01",
+        group_id="g-1",
+    )
+
+    explanation = diagnose_phase._timeline_diagnostic_explanation(
+        base=base,
+        legal_operations=[operation],
+        temporal_events=[event],
+        migration_events=[],
+    )
+
+    assert explanation.capture_status == "available"
+    assert explanation.input_account_complete is True
+    assert explanation.plan is not None
+    assert explanation.plan.replay_authorized is False
+    assert explanation.diagnostic_status == "complete"
+    assert explanation.materialization_status == "materialized"

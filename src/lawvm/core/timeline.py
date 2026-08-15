@@ -102,6 +102,14 @@ from lawvm.core.timeline_results import (
     TombstoneRecord,
     materialization_result_to_stage_account,
 )
+from lawvm.core.timeline_plan import (
+    TimelineCompilationPlan,
+    TimelinePlanDependency,
+    TimelinePlanEvent,
+    TimelinePlanMigration,
+    TimelinePlanOperation,
+    TimelinePlanOperationRef,
+)
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
@@ -691,6 +699,8 @@ def compile_timelines(
     # ``effect_execution_authorization=True`` claim.
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
     migration_events: Tuple[MigrationEvent, ...] = (),
+    plan_out: Optional[List[TimelineCompilationPlan]] = None,
+    plan_input_account_root: str = "",
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -733,6 +743,7 @@ def compile_timelines(
 
     """
     emit_warnings = False
+    plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     timelines: Timelines = {}
 
     # Step 1: seed from base statute
@@ -1488,6 +1499,15 @@ def compile_timelines(
             f"scenario_id={context.scenario_id!r}"
         )
 
+    def _plan_ref(operation: LegalOperation) -> TimelinePlanOperationRef:
+        source = operation.source
+        return TimelinePlanOperationRef(
+            source_statute=source.statute_id if source is not None else "",
+            operation_id=operation.op_id,
+            sequence=operation.sequence,
+            target=operation.target,
+        )
+
     executable_ops: list[LegalOperation] = []
     for op in ops:
         if operation_matches_overlay_context(op, authority_context):
@@ -1658,6 +1678,11 @@ def compile_timelines(
         Dict[str, _TargetVersionProducerCommitment],
     ] = {}
     independent_new_insert_dependencies: set[tuple[str, str]] = set()
+    dependency_cited_refs: Dict[
+        TimelinePlanOperationRef,
+        tuple[TimelinePlanOperationRef, ...],
+    ] = {}
+    dependency_withheld_refs: set[TimelinePlanOperationRef] = set()
     sorted_operation_rows: List[TemporalOperationSelectionRow] = []
     for row_effective in sorted(rows_by_effective):
         same_moment_rows = rows_by_effective[row_effective]
@@ -1827,6 +1852,18 @@ def compile_timelines(
                 for index, candidate in enumerate(same_moment_rows)
                 if any(candidate is cited for cited in same_moment_cited_rows)
             )
+            if cited_indexes:
+                dependency_cited_refs[_plan_ref(row.operation)] = tuple(
+                    sorted(
+                        (_plan_ref(same_moment_rows[index].operation) for index in cited_indexes),
+                        key=lambda reference: (
+                            reference.source_statute,
+                            reference.operation_id,
+                            reference.sequence,
+                            str(reference.target),
+                        ),
+                    )
+                )
             cited_region_indexes = tuple(
                 index
                 for index, candidate in enumerate(same_moment_rows)
@@ -2025,6 +2062,7 @@ def compile_timelines(
             changed = len(withheld_indexes) != before
         for index in sorted(withheld_indexes):
             withheld_row = same_moment_rows[index]
+            dependency_withheld_refs.add(_plan_ref(withheld_row.operation))
             dependency = withheld_row.operation.target_version_dependency
             _record_timeline_issue(
                 issue_sink,
@@ -3139,6 +3177,194 @@ def compile_timelines(
             versions=tuple(sorted(tl.versions, key=lambda v: (v.effective, v.enacted))),
         )
 
+    if plan_out is not None:
+        if not plan_input_account_root:
+            raise ValueError(
+                "compile_timelines plan observation requires the typed "
+                "TimelineCompilationInputAccount root"
+            )
+        observed_issues = (
+            tuple(issue_sink[plan_issue_start:])
+            if issue_sink is not None
+            else ()
+        )
+        row_by_object_id = {
+            id(row.operation): row
+            for row in temporal_selection_account.operation_rows
+        }
+        planned_object_ids = {id(row.operation) for row in sorted_operation_rows}
+        standalone_event_ids = tuple(
+            sorted(event.event_id for event in standalone_events)
+        )
+        selected_event_ids = frozenset(
+            temporal_selection_account.selected_event_ids
+        )
+        executable_event_ids = {id(event) for event in executable_temporal_events}
+
+        operation_rows: list[TimelinePlanOperation] = []
+        dependency_rows: list[TimelinePlanDependency] = []
+        for operation in ops:
+            reference = _plan_ref(operation)
+            row = row_by_object_id.get(id(operation))
+            if row is None:
+                disposition = "excluded_authority_context"
+                effective = ""
+                selected_ids: tuple[str, ...] = ()
+                claimed_ids: tuple[str, ...] = ()
+                invalid_ids: tuple[str, ...] = ()
+            else:
+                disposition = (
+                    "planned"
+                    if id(operation) in planned_object_ids
+                    else "withheld"
+                )
+                effective = row.resolution.effective
+                selected_ids = tuple(sorted(row.selected_event_ids))
+                claimed_ids = tuple(sorted(row.claimed_event_ids))
+                invalid_ids = tuple(sorted(row.invalid_event_ids))
+            operation_rows.append(
+                TimelinePlanOperation(
+                    reference=reference,
+                    action=operation.action.value,
+                    effective=effective,
+                    disposition=disposition,
+                    selected_event_ids=selected_ids,
+                    claimed_event_ids=claimed_ids,
+                    invalid_event_ids=invalid_ids,
+                )
+            )
+            dependency = operation.target_version_dependency
+            source_id = (
+                operation.source.statute_id
+                if operation.source is not None
+                else ""
+            )
+            if dependency is None:
+                dependency_disposition = "none"
+                cited_refs: tuple[TimelinePlanOperationRef, ...] = ()
+                dependency_target = None
+                dependency_rule_id = ""
+            else:
+                dependency_target = dependency.target
+                dependency_rule_id = dependency.rule_id
+                cited_refs = dependency_cited_refs.get(reference, ())
+                if (source_id, operation.op_id) in independent_new_insert_dependencies:
+                    dependency_disposition = "independent_new_insert"
+                elif reference in dependency_withheld_refs:
+                    dependency_disposition = "withheld"
+                elif id(operation) in planned_object_ids:
+                    dependency_disposition = "admitted"
+                else:
+                    dependency_disposition = "withheld"
+            dependency_rows.append(
+                TimelinePlanDependency(
+                    dependent=reference,
+                    disposition=dependency_disposition,
+                    cited=cited_refs,
+                    source_statute=source_id,
+                    target=dependency_target,
+                    effective=effective,
+                    rule_id=dependency_rule_id,
+                )
+            )
+
+        event_rows: list[TimelinePlanEvent] = []
+        for event in temporal_events:
+            source_id = event.source.statute_id if event.source is not None else ""
+            event_rows.append(
+                TimelinePlanEvent(
+                    event_id=event.event_id,
+                    kind=event.kind,
+                    effective=event.effective,
+                    expires=event.expires,
+                    source_statute=source_id,
+                    binding_mode=(
+                        event.binding_mode.value
+                        if event.binding_mode is not None
+                        else ""
+                    ),
+                    selected=event.event_id in selected_event_ids,
+                    standalone=event.event_id in standalone_event_ids,
+                    excluded_authority_context=id(event) not in executable_event_ids,
+                )
+            )
+
+        migration_rows = tuple(
+            sorted(
+                (
+                    TimelinePlanMigration(
+                        event_id=event.event_id,
+                        kind=event.kind,
+                        from_address=event.from_address,
+                        to_address=event.to_address,
+                        effective=event.effective,
+                        source_statute=event.source_statute,
+                    )
+                    for event in migration_events
+                ),
+                key=lambda event: (
+                    event.effective,
+                    event.source_statute,
+                    event.event_id,
+                    str(event.from_address),
+                    str(event.to_address),
+                ),
+            )
+        )
+        observed_status = "unavailable" if issue_sink is None else (
+            "degraded" if observed_issues else "complete"
+        )
+        plan_out.append(
+            TimelineCompilationPlan(
+                input_account_root=plan_input_account_root,
+                plan_status=observed_status,
+                operations=tuple(
+                    sorted(
+                        operation_rows,
+                        key=lambda operation: (
+                            operation.reference.source_statute,
+                            operation.reference.operation_id,
+                            operation.reference.sequence,
+                            str(operation.reference.target),
+                            operation.action,
+                            operation.effective,
+                            operation.disposition,
+                        ),
+                    )
+                ),
+                events=tuple(
+                    sorted(
+                        event_rows,
+                        key=lambda event: (
+                            event.event_id,
+                            event.kind,
+                            event.source_statute,
+                            event.effective,
+                            event.expires,
+                        ),
+                    )
+                ),
+                migrations=migration_rows,
+                selected_operation_order=tuple(
+                    _plan_ref(row.operation) for row in sorted_operation_rows
+                ),
+                standalone_event_ids=standalone_event_ids,
+                dependencies=tuple(
+                    sorted(
+                        dependency_rows,
+                        key=lambda dependency: (
+                            dependency.dependent.source_statute,
+                            dependency.dependent.operation_id,
+                            dependency.dependent.sequence,
+                            str(dependency.dependent.target),
+                        ),
+                    )
+                ),
+                issue_kinds=tuple(sorted(issue.kind for issue in observed_issues)),
+                issue_count=len(observed_issues),
+            )
+        )
+
     return timelines
 
 
@@ -3151,6 +3377,7 @@ def compile_timelines_ex(
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
     migration_events: Tuple[MigrationEvent, ...] = (),
+    include_plan: bool = False,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues."""
     input_account = _build_timeline_compilation_input_account(
@@ -3163,6 +3390,7 @@ def compile_timelines_ex(
         migration_events=tuple(migration_events),
     )
     issues: List[TimelineIssue] = []
+    plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
     timelines = compile_timelines(
         base,
         ops,
@@ -3173,11 +3401,17 @@ def compile_timelines_ex(
         authority_context=authority_context,
         authorizations=authorizations,
         migration_events=migration_events,
+        plan_out=plan_out,
+        plan_input_account_root=input_account.account_root,
     )
+    timeline_plan = plan_out[0] if plan_out else None
+    if timeline_plan is not None and not input_account.complete:
+        timeline_plan = dc_replace(timeline_plan, plan_status="degraded")
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),
         input_account=input_account,
+        timeline_plan=timeline_plan,
     )
 
 

@@ -1,0 +1,409 @@
+"""Observation-only account of the incumbent effective-time timeline planner.
+
+This module deliberately does not contain a planner or an executor.  The
+``compile_timelines`` loop remains the sole owner of temporal selection,
+same-moment dependency ordering, withholding, and version execution.  The
+carriers here are a typed, deterministic projection of that owner for the
+diagnostic surface only (TM-1B).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal, Optional, cast
+
+from lawvm.contracts import WireValue
+from lawvm.core.ir import LegalAddress
+from lawvm.substrate.canonical_json import semantic_hash
+
+
+TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
+TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
+TIMELINE_PLAN_STATUSES = frozenset({"complete", "degraded", "unavailable"})
+TIMELINE_PLAN_OPERATION_DISPOSITIONS = frozenset(
+    {"planned", "withheld", "excluded_authority_context"}
+)
+TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS = frozenset(
+    {"none", "admitted", "withheld", "independent_new_insert"}
+)
+TIMELINE_DIAGNOSTIC_CAPTURE_STATUSES = frozenset({"available", "unavailable"})
+TIMELINE_DIAGNOSTIC_MATERIALIZATION_STATUSES = frozenset(
+    {"materialized", "degraded_missing_scope", "degraded_timeline_issues", "unavailable"}
+)
+
+
+def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value
+
+
+def _address_wire(address: LegalAddress | None) -> WireValue:
+    if address is None:
+        return None
+    return cast(WireValue, {
+        "path": [
+            {"kind": kind, "label": label}
+            for kind, label in address.path
+        ],
+        "ordinals": [
+            {"path_index": index, "ordinal": ordinal}
+            for index, ordinal in address.ordinals
+        ],
+        "root": address.root,
+        "special": address.special,
+    })
+
+
+TimelinePlanStatus = Literal["complete", "degraded", "unavailable"]
+TimelinePlanOperationDisposition = Literal[
+    "planned", "withheld", "excluded_authority_context"
+]
+TimelinePlanDependencyDisposition = Literal[
+    "none", "admitted", "withheld", "independent_new_insert"
+]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanOperationRef:
+    """Intrinsic operation reference used by plan order and dependency rows."""
+
+    source_statute: str
+    operation_id: str
+    sequence: int
+    target: LegalAddress
+
+    def __post_init__(self) -> None:
+        _require_text(self.source_statute, "TimelinePlanOperationRef.source_statute", allow_empty=True)
+        _require_text(self.operation_id, "TimelinePlanOperationRef.operation_id")
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise ValueError("TimelinePlanOperationRef.sequence must be a non-negative int")
+        if type(self.target) is not LegalAddress:
+            raise TypeError("TimelinePlanOperationRef.target must be LegalAddress")
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "source_statute": self.source_statute,
+            "operation_id": self.operation_id,
+            "sequence": self.sequence,
+            "target": _address_wire(self.target),
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanOperation:
+    """One input operation and the incumbent planner's disposition."""
+
+    reference: TimelinePlanOperationRef
+    action: str
+    effective: str
+    disposition: TimelinePlanOperationDisposition
+    selected_event_ids: tuple[str, ...] = ()
+    claimed_event_ids: tuple[str, ...] = ()
+    invalid_event_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.reference) is not TimelinePlanOperationRef:
+            raise TypeError("TimelinePlanOperation.reference must be TimelinePlanOperationRef")
+        _require_text(self.action, "TimelinePlanOperation.action")
+        _require_text(self.effective, "TimelinePlanOperation.effective", allow_empty=True)
+        if self.disposition not in TIMELINE_PLAN_OPERATION_DISPOSITIONS:
+            raise ValueError("TimelinePlanOperation.disposition is not supported")
+        for name, values in (
+            ("selected_event_ids", self.selected_event_ids),
+            ("claimed_event_ids", self.claimed_event_ids),
+            ("invalid_event_ids", self.invalid_event_ids),
+        ):
+            if type(values) is not tuple or any(type(value) is not str for value in values):
+                raise TypeError(f"TimelinePlanOperation.{name} must be a tuple of strings")
+            if tuple(sorted(values)) != values:
+                raise ValueError(f"TimelinePlanOperation.{name} must be canonically sorted")
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "reference": self.reference.to_wire(),
+            "action": self.action,
+            "effective": self.effective,
+            "disposition": self.disposition,
+            "selected_event_ids": list(self.selected_event_ids),
+            "claimed_event_ids": list(self.claimed_event_ids),
+            "invalid_event_ids": list(self.invalid_event_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanEvent:
+    """One supplied temporal event and its selection/accounting status."""
+
+    event_id: str
+    kind: str
+    effective: str
+    expires: str
+    source_statute: str
+    binding_mode: str
+    selected: bool
+    standalone: bool
+    excluded_authority_context: bool
+
+    def __post_init__(self) -> None:
+        _require_text(self.event_id, "TimelinePlanEvent.event_id")
+        _require_text(self.kind, "TimelinePlanEvent.kind")
+        _require_text(self.effective, "TimelinePlanEvent.effective", allow_empty=True)
+        _require_text(self.expires, "TimelinePlanEvent.expires", allow_empty=True)
+        _require_text(self.source_statute, "TimelinePlanEvent.source_statute", allow_empty=True)
+        _require_text(self.binding_mode, "TimelinePlanEvent.binding_mode")
+        for name, value in (
+            ("selected", self.selected),
+            ("standalone", self.standalone),
+            ("excluded_authority_context", self.excluded_authority_context),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"TimelinePlanEvent.{name} must be bool")
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "event_id": self.event_id,
+            "kind": self.kind,
+            "effective": self.effective,
+            "expires": self.expires,
+            "source_statute": self.source_statute,
+            "binding_mode": self.binding_mode,
+            "selected": self.selected,
+            "standalone": self.standalone,
+            "excluded_authority_context": self.excluded_authority_context,
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanMigration:
+    """One frontend-owned migration event presented to the timeline owner."""
+
+    event_id: str
+    kind: str
+    from_address: LegalAddress
+    to_address: LegalAddress
+    effective: str
+    source_statute: str
+
+    def __post_init__(self) -> None:
+        _require_text(self.event_id, "TimelinePlanMigration.event_id")
+        _require_text(self.kind, "TimelinePlanMigration.kind")
+        if type(self.from_address) is not LegalAddress or type(self.to_address) is not LegalAddress:
+            raise TypeError("TimelinePlanMigration addresses must be LegalAddress")
+        _require_text(self.effective, "TimelinePlanMigration.effective", allow_empty=True)
+        _require_text(self.source_statute, "TimelinePlanMigration.source_statute", allow_empty=True)
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "event_id": self.event_id,
+            "kind": self.kind,
+            "from_address": _address_wire(self.from_address),
+            "to_address": _address_wire(self.to_address),
+            "effective": self.effective,
+            "source_statute": self.source_statute,
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePlanDependency:
+    """One target-version dependency decision from the incumbent planner."""
+
+    dependent: TimelinePlanOperationRef
+    disposition: TimelinePlanDependencyDisposition
+    cited: tuple[TimelinePlanOperationRef, ...] = ()
+    source_statute: str = ""
+    target: Optional[LegalAddress] = None
+    effective: str = ""
+    rule_id: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.dependent) is not TimelinePlanOperationRef:
+            raise TypeError("TimelinePlanDependency.dependent must be TimelinePlanOperationRef")
+        if self.disposition not in TIMELINE_PLAN_DEPENDENCY_DISPOSITIONS:
+            raise ValueError("TimelinePlanDependency.disposition is not supported")
+        if type(self.cited) is not tuple or any(
+            type(reference) is not TimelinePlanOperationRef for reference in self.cited
+        ):
+            raise TypeError("TimelinePlanDependency.cited must contain exact operation references")
+        if tuple(sorted(self.cited, key=lambda reference: (
+            reference.source_statute,
+            reference.operation_id,
+            reference.sequence,
+            str(reference.target),
+        ))) != self.cited:
+            raise ValueError("TimelinePlanDependency.cited must be canonically sorted")
+        _require_text(self.source_statute, "TimelinePlanDependency.source_statute", allow_empty=True)
+        if self.target is not None and type(self.target) is not LegalAddress:
+            raise TypeError("TimelinePlanDependency.target must be LegalAddress or None")
+        _require_text(self.effective, "TimelinePlanDependency.effective", allow_empty=True)
+        _require_text(self.rule_id, "TimelinePlanDependency.rule_id", allow_empty=True)
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "dependent": self.dependent.to_wire(),
+            "disposition": self.disposition,
+            "cited": [reference.to_wire() for reference in self.cited],
+            "source_statute": self.source_statute,
+            "target": _address_wire(self.target),
+            "effective": self.effective,
+            "rule_id": self.rule_id,
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompilationPlan:
+    """Complete observation account for one incumbent timeline-planning pass."""
+
+    input_account_root: str
+    plan_status: TimelinePlanStatus
+    operations: tuple[TimelinePlanOperation, ...]
+    events: tuple[TimelinePlanEvent, ...]
+    migrations: tuple[TimelinePlanMigration, ...]
+    selected_operation_order: tuple[TimelinePlanOperationRef, ...]
+    standalone_event_ids: tuple[str, ...]
+    dependencies: tuple[TimelinePlanDependency, ...]
+    issue_kinds: tuple[str, ...] = ()
+    issue_count: int = 0
+    schema: str = TIMELINE_PLAN_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        _require_text(self.input_account_root, "TimelineCompilationPlan.input_account_root")
+        if not self.input_account_root.startswith("sha256:"):
+            raise ValueError("TimelineCompilationPlan.input_account_root must be sha256-rooted")
+        if self.plan_status not in TIMELINE_PLAN_STATUSES:
+            raise ValueError("TimelineCompilationPlan.plan_status is not supported")
+        if self.schema != TIMELINE_PLAN_SCHEMA:
+            raise ValueError("TimelineCompilationPlan.schema is not supported")
+        for name, values, value_type in (
+            ("operations", self.operations, TimelinePlanOperation),
+            ("events", self.events, TimelinePlanEvent),
+            ("migrations", self.migrations, TimelinePlanMigration),
+            ("selected_operation_order", self.selected_operation_order, TimelinePlanOperationRef),
+            ("dependencies", self.dependencies, TimelinePlanDependency),
+        ):
+            if type(values) is not tuple or any(type(value) is not value_type for value in values):
+                raise TypeError(f"TimelineCompilationPlan.{name} contains an unexpected carrier")
+        if type(self.standalone_event_ids) is not tuple or any(
+            type(value) is not str for value in self.standalone_event_ids
+        ):
+            raise TypeError("TimelineCompilationPlan.standalone_event_ids must be a tuple of strings")
+        if tuple(sorted(self.standalone_event_ids)) != self.standalone_event_ids:
+            raise ValueError("TimelineCompilationPlan.standalone_event_ids must be canonically sorted")
+        if type(self.issue_kinds) is not tuple or any(type(value) is not str for value in self.issue_kinds):
+            raise TypeError("TimelineCompilationPlan.issue_kinds must be a tuple of strings")
+        if tuple(sorted(self.issue_kinds)) != self.issue_kinds:
+            raise ValueError("TimelineCompilationPlan.issue_kinds must be canonically sorted")
+        if type(self.issue_count) is not int or self.issue_count < 0:
+            raise ValueError("TimelineCompilationPlan.issue_count must be a non-negative int")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineCompilationPlan.replay_authorized is fixed false")
+
+    def _identity_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "input_account_root": self.input_account_root,
+            "plan_status": self.plan_status,
+            "operations": [operation.to_wire() for operation in self.operations],
+            "events": [event.to_wire() for event in self.events],
+            "migrations": [migration.to_wire() for migration in self.migrations],
+            "selected_operation_order": [
+                reference.to_wire() for reference in self.selected_operation_order
+            ],
+            "standalone_event_ids": list(self.standalone_event_ids),
+            "dependencies": [dependency.to_wire() for dependency in self.dependencies],
+            "issue_kinds": list(self.issue_kinds),
+            "issue_count": self.issue_count,
+            "replay_authorized": self.replay_authorized,
+        }
+
+    @property
+    def plan_root(self) -> str:
+        return semantic_hash(self._identity_wire())
+
+    def to_wire(self) -> dict[str, WireValue]:
+        body = self._identity_wire()
+        body["rule_id"] = TIMELINE_PLAN_RULE_ID
+        body["plan_root"] = self.plan_root
+        return body
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineDiagnosticExplanation:
+    """Typed diagnose-phase projection of TM-1A and TM-1B observations.
+
+    This carrier is deliberately a report, not a replay input.  Empty or
+    partial capture is explicit: a diagnostic call cannot turn missing sinks
+    into a complete timeline account.
+    """
+
+    diagnostic_status: TimelinePlanStatus
+    capture_status: Literal["available", "unavailable"]
+    capture_code: str
+    input_account_root: str = ""
+    input_account_complete: bool = False
+    plan: TimelineCompilationPlan | None = None
+    compilation_issue_rule_ids: tuple[str, ...] = ()
+    materialization_status: Literal[
+        "materialized", "degraded_missing_scope", "degraded_timeline_issues", "unavailable"
+    ] = "unavailable"
+    materialization_issue_rule_ids: tuple[str, ...] = ()
+    materialization_as_of: str = ""
+    materialization_query_type: Literal["governing", "in_force"] = "governing"
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.diagnostic_status not in TIMELINE_PLAN_STATUSES:
+            raise ValueError("TimelineDiagnosticExplanation.diagnostic_status is not supported")
+        if self.capture_status not in TIMELINE_DIAGNOSTIC_CAPTURE_STATUSES:
+            raise ValueError("TimelineDiagnosticExplanation.capture_status is not supported")
+        _require_text(self.capture_code, "TimelineDiagnosticExplanation.capture_code")
+        if self.capture_status == "available" and not self.input_account_root.startswith("sha256:"):
+            raise ValueError(
+                "TimelineDiagnosticExplanation.input_account_root must be sha256-rooted "
+                "when capture is available"
+            )
+        if type(self.input_account_complete) is not bool:
+            raise TypeError("TimelineDiagnosticExplanation.input_account_complete must be bool")
+        if self.plan is not None and type(self.plan) is not TimelineCompilationPlan:
+            raise TypeError("TimelineDiagnosticExplanation.plan must be TimelineCompilationPlan or None")
+        for name, values in (
+            ("compilation_issue_rule_ids", self.compilation_issue_rule_ids),
+            ("materialization_issue_rule_ids", self.materialization_issue_rule_ids),
+        ):
+            if type(values) is not tuple or any(type(value) is not str for value in values):
+                raise TypeError(f"TimelineDiagnosticExplanation.{name} must be a tuple of strings")
+            if tuple(sorted(values)) != values:
+                raise ValueError(f"TimelineDiagnosticExplanation.{name} must be canonically sorted")
+        if self.materialization_status not in TIMELINE_DIAGNOSTIC_MATERIALIZATION_STATUSES:
+            raise ValueError("TimelineDiagnosticExplanation.materialization_status is not supported")
+        _require_text(
+            self.materialization_as_of,
+            "TimelineDiagnosticExplanation.materialization_as_of",
+            allow_empty=True,
+        )
+        if self.materialization_query_type not in {"governing", "in_force"}:
+            raise ValueError("TimelineDiagnosticExplanation.materialization_query_type is not supported")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineDiagnosticExplanation.replay_authorized is fixed false")
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "rule_id": "timeline.diagnose_phase_explanation.v1",
+            "diagnostic_status": self.diagnostic_status,
+            "capture_status": self.capture_status,
+            "capture_code": self.capture_code,
+            "input_account_root": self.input_account_root,
+            "input_account_complete": self.input_account_complete,
+            "plan": self.plan.to_wire() if self.plan is not None else None,
+            "compilation_issue_rule_ids": list(self.compilation_issue_rule_ids),
+            "materialization_status": self.materialization_status,
+            "materialization_issue_rule_ids": list(self.materialization_issue_rule_ids),
+            "materialization_as_of": self.materialization_as_of,
+            "materialization_query_type": self.materialization_query_type,
+            "replay_authorized": self.replay_authorized,
+        }

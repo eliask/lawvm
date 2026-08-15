@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, Optional, cast, final, get_args
+from typing import TYPE_CHECKING, Literal, Optional, cast, final, get_args
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
@@ -21,6 +21,9 @@ from lawvm.core.stage_result import (
     Residual,
     StageResult,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -1162,6 +1165,11 @@ class TimelineCompilationResult:
     timelines: Timelines
     issues: tuple[TimelineIssue, ...] = ()
     input_account: TimelineCompilationInputAccount | None = None
+    # Observation-only TM-1B projection.  The incumbent timeline loop remains
+    # the sole planner/executor; this carrier is populated only by an explicit
+    # diagnostic observer and is intentionally absent from the durable result
+    # artifact below.
+    timeline_plan: "TimelineCompilationPlan | None" = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -1173,6 +1181,14 @@ class TimelineCompilationResult:
                 "TimelineCompilationResult.input_account must contain an exact "
                 "TimelineCompilationInputAccount or None"
             )
+        if self.timeline_plan is not None:
+            from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+            if type(self.timeline_plan) is not TimelineCompilationPlan:
+                raise TypeError(
+                    "TimelineCompilationResult.timeline_plan must contain an exact "
+                    "TimelineCompilationPlan or None"
+                )
 
     def to_wire_artifact(
         self,

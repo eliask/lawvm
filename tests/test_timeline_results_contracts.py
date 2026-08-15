@@ -5,10 +5,18 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ProvisionTimeline,
+)
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline import materialize_pit_ex
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
@@ -21,6 +29,7 @@ from lawvm.core.timeline_results import (
     TimelineIssue,
     TimelineIssueFindingDetail,
 )
+from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelineDiagnosticExplanation
 
 
 def _address() -> LegalAddress:
@@ -33,6 +42,65 @@ def _statute() -> IRStatute:
         title="Results",
         body=IRNode(kind=IRNodeKind.BODY),
     )
+
+
+def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/plan",
+        title="Plan",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="op-1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/1"),
+        group_id="g-1",
+    )
+    event = TemporalEvent(
+        event_id="event-1",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        effective="2024-01-01",
+        group_id="g-1",
+    )
+
+    without_plan = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    with_plan = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        include_plan=True,
+    )
+
+    assert with_plan.timelines == without_plan.timelines
+    assert with_plan.issues == without_plan.issues
+    assert without_plan.timeline_plan is None
+    plan = with_plan.timeline_plan
+    assert plan is not None
+    assert plan.replay_authorized is False
+    assert plan.plan_status == "complete"
+    input_account = with_plan.input_account
+    assert input_account is not None
+    assert plan.input_account_root == input_account.account_root
+    assert plan.operations[0].reference.operation_id == "op-1"
+    assert plan.operations[0].disposition == "planned"
+    assert plan.operations[0].effective == "2024-01-01"
+    assert plan.events[0].event_id == "event-1"
+    assert plan.events[0].selected is True
+    assert plan.selected_operation_order == (plan.operations[0].reference,)
+    assert plan.plan_root.startswith("sha256:")
+    assert plan.to_wire()["plan_root"] == plan.plan_root
 
 
 def test_timeline_issue_rejects_unknown_kind() -> None:
@@ -77,6 +145,8 @@ def test_timeline_issue_finding_detail_projects_the_owned_issue_wire() -> None:
         MaterializationResult,
         TimelineCompilationInputAccount,
         TimelineCompilationResult,
+        TimelineCompilationPlan,
+        TimelineDiagnosticExplanation,
     ),
 )
 def test_timeline_result_carriers_are_slotted_keyword_only_and_non_positional(
