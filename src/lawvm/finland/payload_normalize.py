@@ -4911,20 +4911,20 @@ def _fold_text_table_row_subsections_into_target_subsection(
     """Fold textual table-row sibling subsections into a single targeted moment."""
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
         return muutos_ir
-    subsection_ops = [
-        op
-        for op in group_ops
+    subsection_ops = []
+    for op in group_ops:
+        target = _payload_target_view(op)
         if (
             op.op_type in {OpType.REPLACE, OpType.INSERT}
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-        )
-    ]
+            and target.target_unit_kind == "section"
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
+        ):
+            subsection_ops.append(op)
     if len(subsection_ops) != 1:
         return muutos_ir
-    target_label = str(subsection_ops[0].target_cols.target_paragraph)
+    target_label = str(_payload_target_view(subsection_ops[0]).target_paragraph)
     children = list(muutos_ir.children)
     target_index = next(
         (
@@ -5003,14 +5003,18 @@ def _normalize_item_like_target(
     def _is_flat_numbered_item_sub(sub: IRNode) -> bool:
         return _flat_numbered_item_label(sub) is not None
 
+    target = _payload_target_view(op)
     if (
-        op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_paragraph
-        or op.target_cols.target_item
-        or op.target_cols.target_special
+        target.target_unit_kind != "section"
+        or not target.target_paragraph
+        or target.target_item
+        or target.target_special
     ):
         return op
-    if group_ops is not None and any(other is not op and bool(other.target_cols.target_item) for other in group_ops):
+    if group_ops is not None and any(
+        other is not op and bool(_payload_target_view(other).target_item)
+        for other in group_ops
+    ):
         return op
     master_sec = ctx.live_node
     if master_sec is None:
@@ -5023,9 +5027,9 @@ def _normalize_item_like_target(
     amend_subs = [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION] if muutos_ir is not None else []
     if (
         op.op_type == OpType.INSERT
-        and not op.target_cols.target_item
+        and not target.target_item
         and not any(
-            _flat_numbered_item_label(sub) == str(op.target_cols.target_paragraph)
+            _flat_numbered_item_label(sub) == str(target.target_paragraph)
             for sub in amend_subs
         )
     ):
@@ -5033,25 +5037,25 @@ def _normalize_item_like_target(
     if len(amend_subs) > 1 and not all(_is_flat_numbered_item_sub(sub) for sub in amend_subs):
         return op
     if amend_subs and any(
-        _norm_num_token(sub.label or "") == str(op.target_cols.target_paragraph)
+        _norm_num_token(sub.label or "") == str(target.target_paragraph)
         for sub in amend_subs
     ):
         return op
-    if amend_subs and op.target_cols.target_paragraph <= len(amend_subs):
+    if amend_subs and target.target_paragraph <= len(amend_subs):
         return op
     if amend_subs and not any(c.kind is IRNodeKind.PARAGRAPH for c in amend_subs[0].children):
         flat_match = False
         for sub in amend_subs:
             # lawvm-regex: owning_parser P-item-prefix flat-match slot routing predicate over IR sub text; lexer-shaped
             m = re.match(r"^(\d+[a-zA-Z]*)\)", _sub_text(sub))
-            if m and _norm_num_token(m.group(1)) == str(op.target_cols.target_paragraph):
+            if m and _norm_num_token(m.group(1)) == str(target.target_paragraph):
                 flat_match = True
                 break
         if not flat_match:
             return op
-    if op.target_cols.target_paragraph <= len(master_subsecs):
+    if target.target_paragraph <= len(master_subsecs):
         return op
-    new_lo = _lo_with_path_update(op.lo, subsection="1", item=str(op.target_cols.target_paragraph)) if op.lo else None
+    new_lo = _lo_with_path_update(op.lo, subsection="1", item=str(target.target_paragraph)) if op.lo else None
     return dc_replace(
         op,
         lo=new_lo,
