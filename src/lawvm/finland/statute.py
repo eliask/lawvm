@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_history_qualification import (
         FiReplaySourceHistoryQualification,
     )
+    from lawvm.finland.expression_lane import FinlandExpressionSourcePair
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.replay_adjudication import SourceAdjudication
     from lawvm.finland.payload_normalize import ElaborationObservation
@@ -887,6 +888,16 @@ class ReplayResult:
 
     ctx: StatuteContext
     products: "ReplayProducts"
+    # Paired-expression source artifacts and the pre-projection payload IR are
+    # evidence carriers only.  Legal state continues to come from ``ctx``;
+    # comparison code may cite the authentic payload shape without reparsing
+    # raw expression bytes after the source waist.
+    base_expression_source_pair: "FinlandExpressionSourcePair | None" = field(
+        default=None, repr=False, compare=False
+    )
+    base_expression_payload_source_ir: IRNode | None = field(
+        default=None, repr=False, compare=False
+    )
     findings: tuple["Finding", ...] = field(default_factory=tuple, repr=False)
     compile_facade: Optional["CompileFacade"] = field(default=None, repr=False)
     oracle_selector_info: Optional[OracleSelectorInfo] = field(default=None, repr=False)

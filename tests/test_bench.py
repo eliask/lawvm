@@ -2638,6 +2638,48 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
+def test_real_sv_base_payload_duplicate_is_evidence_only() -> None:
+    """2006/576 records an untouched raw-SV base duplicate at a second oracle path."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2006/576",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2006/576",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.section_key == "chapter:2/section:21"
+        and row.semantic_path == ("section:21", "subsection:2")
+        and row.candidate_rule_ids
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.candidate_rule_ids == (
+        "fi.sv.base_source_oracle_duplicate_candidate.v1",
+    )
+    assert row.candidate_witness_refs
+    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
 def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     """2007/508 exports the chapter-qualified 2011/40 transition exactly."""
 

@@ -2417,12 +2417,14 @@ def _sv_base_source_oracle_duplicate_candidate(
     commensurability: Any,
     source_sections: Mapping[str, IRNode],
 ) -> SvBaseSourceOracleDuplicateCandidate | None:
-    """Build a candidate for an oracle-only duplicate of a replaced base unit.
+    """Build a candidate for an oracle-only duplicate of a base unit.
 
-    Admission requires one exact typed base-text match, an effect covering
-    that base path, and an oracle event at a disjoint path.  This deliberately
-    remains a comparison candidate: it cannot delete the oracle unit or alter
-    the replay fold.
+    Admission requires one exact typed base-text match and an oracle event at
+    a disjoint path.  When an effect covers the source path it must not also
+    cover the oracle-only path; when no effect touches either path, the
+    untouched-base case is admitted as the same evidence family.  This
+    deliberately remains a comparison candidate: it cannot delete the oracle
+    unit or alter the replay fold.
     """
 
     from lawvm.replay_adjudication import OracleCommensurabilityStatus
@@ -2446,6 +2448,14 @@ def _sv_base_source_oracle_duplicate_candidate(
         return None
     source_section = source_sections.get(event_path[0])
     if source_section is None:
+        suffix_matches = tuple(
+            node
+            for key, node in source_sections.items()
+            if key.endswith("/" + event_path[0])
+        )
+        if len(suffix_matches) == 1:
+            source_section = suffix_matches[0]
+    if source_section is None:
         return None
     source_semantic = semantic_structure_from_ir(source_section)
     if source_semantic is None:
@@ -2467,11 +2477,17 @@ def _sv_base_source_oracle_duplicate_candidate(
         if _source_effect_touches_event_path(effect, source_path)
         and not _source_effect_touches_event_path(effect, event_path)
     )
-    if not covering_effects:
+    relevant_effects = tuple(
+        effect
+        for effect in source_effects
+        if _source_effect_touches_event_path(effect, source_path)
+        or _source_effect_touches_event_path(effect, event_path)
+    )
+    if not covering_effects and relevant_effects:
         return None
-    context = getattr(master, "ctx", None)
-    base_xml_bytes = getattr(context, "base_xml_bytes", None)
-    if not isinstance(base_xml_bytes, bytes) or not base_xml_bytes:
+    pair = getattr(master, "base_expression_source_pair", None)
+    payload_bytes = getattr(pair, "payload_bytes", None)
+    if not isinstance(payload_bytes, bytes) or not payload_bytes:
         return None
     oracle_manifestation_id = str(
         getattr(commensurability, "observed_manifestation_id", "") or ""
@@ -2485,6 +2501,7 @@ def _sv_base_source_oracle_duplicate_candidate(
     ).strip()
     if not oracle_manifestation_id or not oracle_cutoff_date or not checkpoint_proof_id:
         return None
+    effect_scope = covering_effects if covering_effects else source_effects
     effect_scope_digest = hashlib.sha256(
         json.dumps(
             [
@@ -2493,14 +2510,14 @@ def _sv_base_source_oracle_duplicate_candidate(
                     "target": str(effect.target_address),
                     "effective": effect.source_instrument.effective,
                 }
-                for effect in covering_effects
+                for effect in effect_scope
             ],
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
     ).hexdigest()
-    source_digest = hashlib.sha256(base_xml_bytes).hexdigest()
+    source_digest = hashlib.sha256(payload_bytes).hexdigest()
     source_text_digest = hashlib.sha256(source_text.encode()).hexdigest()
     oracle_text_digest = hashlib.sha256(right_text.encode()).hexdigest()
     return SvBaseSourceOracleDuplicateCandidate(
@@ -2829,6 +2846,14 @@ def _semantic_section_score(
             base_ir = getattr(getattr(master, "ctx", None), "base_ir", None)
             if base_ir is not None:
                 source_sections = extract_ir_sections(base_ir)
+            base_payload_source_sections: Mapping[str, IRNode] = source_sections
+            base_payload_source_ir = getattr(
+                master, "base_expression_payload_source_ir", None
+            )
+            if base_payload_source_ir is not None:
+                base_payload_source_sections = extract_ir_sections(
+                    base_payload_source_ir
+                )
             oracle_cutoff_date = str(
                 getattr(commensurability, "keeper_date_consolidated", "") or ""
             ).strip()
@@ -2879,7 +2904,7 @@ def _semantic_section_score(
                         event=event,
                         source_effects=tuple(source_effects),
                         commensurability=commensurability,
-                        source_sections=source_sections,
+                        source_sections=base_payload_source_sections,
                     )
                 )
                 event_id = str(event.get("event_id") or "").strip()

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
+from lawvm.core.ir import IRNode
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -126,6 +127,12 @@ class ReplayPlan:
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
     expression_lane: FinlandExpressionLane | None = None
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
+    # Evidence-only raw payload IR captured before FI structure is projected
+    # onto the selected expression.  The legal-state ``ctx.base_ir`` remains
+    # the projected FI-structure/SV-text tree; this carrier lets later
+    # comparison accounting cite the authentic payload shape without
+    # reparsing source bytes behind the typed source waist.
+    base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
 
 
@@ -758,6 +765,7 @@ def prepare_replay_plan(
         base_source_correction_op_ids = []
 
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
+    base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
     if expression_lane is not None:
         # Keep the FI operation/metadata source and the exact payload body as
@@ -772,13 +780,11 @@ def prepare_replay_plan(
         payload_tree = expression_lane.normalized_payload_tree(
             base_expression_source_pair.payload_bytes
         )
-        payload_tree, base_expression_structure_projection = (
-            expression_lane.project_operation_structure_onto_payload(
-                operation_bytes=orig_bytes,
-                payload_tree=payload_tree,
-            )
-        )
-        payload_body_bytes = etree.tostring(payload_tree, encoding="utf-8")
+        # Capture the typed payload shape before the FI-owned structural
+        # projection.  The projected tree below is the legal-state source;
+        # this separate IR is evidence for later comparison adjudication and
+        # prevents a bench/projection stage from reparsing raw SV bytes.
+        payload_source_bytes = etree.tostring(payload_tree, encoding="utf-8")
         label_postprocessor = _sv_label_postprocessor_for_expression_lane(
             expression_lane, label_postprocessor
         )
@@ -787,6 +793,18 @@ def prepare_replay_plan(
             if expression_lane.payload_language is not FinlandExpressionLanguage.FI
             else SourceNormalizationProfile.NATIVE_FINLEX
         )
+        base_expression_payload_source_ir = StatuteContext.from_xml(
+            payload_source_bytes,
+            label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
+        ).base_ir
+        payload_tree, base_expression_structure_projection = (
+            expression_lane.project_operation_structure_onto_payload(
+                operation_bytes=orig_bytes,
+                payload_tree=payload_tree,
+            )
+        )
+        payload_body_bytes = etree.tostring(payload_tree, encoding="utf-8")
         ctx = StatuteContext.from_xml_with_body_source(
             metadata_xml_bytes=orig_bytes,
             body_xml_bytes=payload_body_bytes,
@@ -908,6 +926,7 @@ def prepare_replay_plan(
         amendment_selection_residuals=tuple(amendment_selection_residuals),
         expression_lane=expression_lane,
         base_expression_source_pair=base_expression_source_pair,
+        base_expression_payload_source_ir=base_expression_payload_source_ir,
         base_expression_structure_projection=base_expression_structure_projection,
     )
 

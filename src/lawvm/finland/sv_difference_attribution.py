@@ -1241,7 +1241,8 @@ def attribute_sv_difference_events(
         base_source_duplicate_candidates = (
             (evidence.base_source_oracle_duplicate_candidate,)
             if evidence.base_source_oracle_duplicate_candidate is not None
-            and cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+            and event.kind.strip().lower()
+            in {"unit_missing_left", "empty_oracle_shell"}
             else ()
         )
         candidate_rule_ids = tuple(

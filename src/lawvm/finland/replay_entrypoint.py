@@ -504,6 +504,10 @@ def replay_xml(
         result = ReplayResult(
             ctx=plan.ctx,
             products=products,
+            base_expression_source_pair=plan.base_expression_source_pair,
+            base_expression_payload_source_ir=(
+                plan.base_expression_payload_source_ir
+            ),
             findings=findings,
             oracle_selector_info=_oracle_selector_info(
                 corpus=corpus,
