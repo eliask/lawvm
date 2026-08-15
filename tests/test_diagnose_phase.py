@@ -67,11 +67,9 @@ def test_diagnose_phase_json_suppresses_raw_replay_chatter_for_1978_38(monkeypat
     assert payload["statute_id"] == "1991/1"
     assert payload["source_id"] == "2001/1"
     assert "phases" in payload
-    assert payload["timeline_explanation"]["capture_status"] == "unavailable"
-    assert (
-        payload["timeline_explanation"]["capture_code"]
-        == "TIMELINE_DIAGNOSTIC_INPUT_CAPTURE_EMPTY"
-    )
+    assert payload["timeline_explanation"]["capture_status"] == "available"
+    assert payload["timeline_explanation"]["diagnostic_status"] == "complete"
+    assert payload["timeline_explanation"]["plan"]["operations"] == []
 
 
 def test_build_diagnose_phase_bundle_emits_captured_timeline_plan(monkeypatch) -> None:
@@ -163,7 +161,7 @@ def test_real_diagnose_phase_qualifies_timeline_plan_observation() -> None:
     assert explanation["capture_status"] == "available"
     assert explanation["production_equivalence"] == "not_claimed"
     assert plan is not None
-    assert plan["plan_root"].startswith("sha256:")
+    assert plan["observation_root"].startswith("sha256:")
     assert plan["operations"]
     assert plan["events"]
     assert plan["migrations"]
@@ -175,7 +173,10 @@ def test_real_diagnose_phase_qualifies_timeline_plan_observation() -> None:
         source_id="2013/982",
         mode="legal_pit",
     )
-    assert repeat["timeline_explanation"]["plan"]["plan_root"] == plan["plan_root"]
+    assert (
+        repeat["timeline_explanation"]["plan"]["observation_root"]
+        == plan["observation_root"]
+    )
 
 
 def test_diagnose_phase_flattened_sublist_detector_uses_typed_lint_bridge() -> None:

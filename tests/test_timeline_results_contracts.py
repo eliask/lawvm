@@ -20,6 +20,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline import (
     _TimelineExecutionSelection,
+    compile_timelines,
     compile_timelines_ex,
     materialize_pit_ex,
 )
@@ -109,7 +110,10 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     plan = with_plan.timeline_plan
     assert plan is not None
     assert plan.replay_authorized is False
-    assert plan.plan_status == "complete"
+    assert plan.observation_status == "complete"
+    assert plan.declared_population_status == "complete"
+    assert plan.identity_capture_status == "partial"
+    assert plan.execution_observation_status == "observed"
     input_account = with_plan.input_account
     assert input_account is not None
     assert plan.input_account_root == input_account.account_root
@@ -131,12 +135,17 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert plan.events[0].event_id == "event-1"
     assert plan.events[0].selected is True
     assert plan.selected_operation_order == (plan.operations[0].reference,)
-    assert plan.plan_root.startswith("sha256:")
-    assert plan.to_wire()["plan_root"] == plan.plan_root
+    assert plan.observation_root.startswith("sha256:")
+    assert plan.to_wire()["observation_root"] == plan.observation_root
     assert plan.issue_count == len(plan.issues) == 0
     assert plan.input_residuals == ()
     assert with_plan_again.timeline_plan is not None
-    assert with_plan_again.timeline_plan.plan_root == plan.plan_root
+    assert with_plan_again.timeline_plan.observation_root == plan.observation_root
+
+    durable_artifact = with_plan.to_wire_artifact()
+    assert "timeline_plan" not in durable_artifact.payload
+    assert "observation_root" not in durable_artifact.payload
+    assert "operations" not in durable_artifact.payload
 
 
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
@@ -217,6 +226,77 @@ def test_timeline_plan_identity_status_cannot_overclaim_shape(
         )
 
 
+def test_timeline_plan_keeps_repeated_operation_occurrences_distinct() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/repeated-operation-occurrence",
+        title="Repeated operation occurrence",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="duplicate-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/duplicate"),
+    )
+
+    result = compile_timelines_ex(base, [operation, operation], include_plan=True)
+
+    plan = result.timeline_plan
+    assert plan is not None
+    references = [operation.reference for operation in plan.operations]
+    assert [reference.occurrence_index for reference in references] == [0, 1]
+    assert len({reference.occurrence_index for reference in references}) == 2
+    assert [
+        reference.occurrence_index for reference in plan.selected_operation_order
+    ] == [0, 1]
+
+
+def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/observer-failure",
+        title="Observer failure",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="observer-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/observer"),
+    )
+    issues: list[TimelineIssue] = []
+    observed_plan: list[TimelineCompilationPlan] = []
+
+    observed = compile_timelines(
+        base,
+        [operation],
+        issue_sink=issues,
+        plan_out=observed_plan,
+        plan_input_account_root="not-a-root",
+    )
+    ordinary = compile_timelines(base, [operation], issue_sink=[])
+
+    assert observed == ordinary
+    assert len(observed_plan) == 1
+    assert observed_plan[0].observation_status == "unavailable"
+    assert observed_plan[0].declared_population_status == "unavailable"
+    assert observed_plan[0].execution_observation_status == "observed"
+    assert [residual.code for residual in observed_plan[0].input_residuals] == [
+        "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
+    ]
+
+
 def test_timeline_plan_retains_input_account_residuals() -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
@@ -245,7 +325,8 @@ def test_timeline_plan_retains_input_account_residuals() -> None:
 
     plan = result.timeline_plan
     assert plan is not None
-    assert plan.plan_status == "degraded"
+    assert plan.observation_status == "degraded"
+    assert plan.declared_population_status == "degraded"
     assert [residual.code for residual in plan.input_residuals] == [
         "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED"
     ]
@@ -284,7 +365,7 @@ def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> Non
 
     plan = result.timeline_plan
     assert plan is not None
-    assert plan.plan_status == "degraded"
+    assert plan.observation_status == "degraded"
     operation = plan.operations[0]
     assert operation.disposition == "excluded_authority_context"
     assert operation.authority_context.authority_layer == "proposal"

@@ -21,6 +21,12 @@ from lawvm.substrate.canonical_json import semantic_hash
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
 TIMELINE_PLAN_STATUSES = frozenset({"complete", "degraded", "unavailable"})
+TIMELINE_PLAN_IDENTITY_CAPTURE_STATUSES = frozenset(
+    {"complete", "partial", "unavailable"}
+)
+TIMELINE_PLAN_EXECUTION_OBSERVATION_STATUSES = frozenset(
+    {"observed", "not_observed"}
+)
 TIMELINE_PLAN_OPERATION_DISPOSITIONS = frozenset(
     {"planned", "withheld", "excluded_authority_context"}
 )
@@ -61,6 +67,8 @@ def _address_wire(address: LegalAddress | None) -> WireValue:
 
 
 TimelinePlanStatus = Literal["complete", "degraded", "unavailable"]
+TimelinePlanIdentityCaptureStatus = Literal["complete", "partial", "unavailable"]
+TimelinePlanExecutionObservationStatus = Literal["observed", "not_observed"]
 TimelinePlanOperationDisposition = Literal[
     "planned", "withheld", "excluded_authority_context"
 ]
@@ -263,12 +271,15 @@ class TimelinePlanOperationRef:
     are retained for joining the observation back to the live planner, but are
     not claimed as intrinsic history identity.  The nested identity carrier
     reports the independently computed effect/occurrence status when available.
+    ``occurrence_index`` disambiguates repeated operation objects or duplicate
+    producer coordinates; it is an accounting coordinate, not semantic identity.
     """
 
     source_statute: str
     operation_id: str
     sequence: int
     target: LegalAddress
+    occurrence_index: int
     identity: TimelinePlanOperationIdentity = field(
         default_factory=TimelinePlanOperationIdentity
     )
@@ -280,6 +291,10 @@ class TimelinePlanOperationRef:
             raise ValueError("TimelinePlanOperationRef.sequence must be a non-negative int")
         if type(self.target) is not LegalAddress:
             raise TypeError("TimelinePlanOperationRef.target must be LegalAddress")
+        if type(self.occurrence_index) is not int or self.occurrence_index < 0:
+            raise ValueError(
+                "TimelinePlanOperationRef.occurrence_index must be a non-negative int"
+            )
         if type(self.identity) is not TimelinePlanOperationIdentity:
             raise TypeError(
                 "TimelinePlanOperationRef.identity must be TimelinePlanOperationIdentity"
@@ -291,6 +306,7 @@ class TimelinePlanOperationRef:
             "operation_id": self.operation_id,
             "sequence": self.sequence,
             "target": _address_wire(self.target),
+            "occurrence_index": self.occurrence_index,
             "identity": self.identity.to_wire(),
         }
 
@@ -471,6 +487,7 @@ class TimelinePlanDependency:
             reference.source_statute,
             reference.operation_id,
             reference.sequence,
+            reference.occurrence_index,
             str(reference.target),
         ))) != self.cited:
             raise ValueError("TimelinePlanDependency.cited must be canonically sorted")
@@ -494,10 +511,19 @@ class TimelinePlanDependency:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompilationPlan:
-    """Complete observation account for one incumbent timeline-planning pass."""
+    """Post-hoc observation account for one incumbent timeline-planning pass.
+
+    The field names deliberately distinguish observation status, declared
+    input-population totality, identity-capture availability, and whether the
+    incumbent execution was actually observed.  This carrier is not a future
+    pre-execution plan or a replay authority.
+    """
 
     input_account_root: str
-    plan_status: TimelinePlanStatus
+    observation_status: TimelinePlanStatus
+    declared_population_status: TimelinePlanStatus
+    identity_capture_status: TimelinePlanIdentityCaptureStatus
+    execution_observation_status: TimelinePlanExecutionObservationStatus
     operations: tuple[TimelinePlanOperation, ...]
     events: tuple[TimelinePlanEvent, ...]
     migrations: tuple[TimelinePlanMigration, ...]
@@ -512,11 +538,35 @@ class TimelineCompilationPlan:
     replay_authorized: bool = False
 
     def __post_init__(self) -> None:
-        _require_text(self.input_account_root, "TimelineCompilationPlan.input_account_root")
-        if not self.input_account_root.startswith("sha256:"):
+        _require_text(
+            self.input_account_root,
+            "TimelineCompilationPlan.input_account_root",
+            allow_empty=True,
+        )
+        if (
+            self.input_account_root
+            and not self.input_account_root.startswith("sha256:")
+        ):
             raise ValueError("TimelineCompilationPlan.input_account_root must be sha256-rooted")
-        if self.plan_status not in TIMELINE_PLAN_STATUSES:
-            raise ValueError("TimelineCompilationPlan.plan_status is not supported")
+        if not self.input_account_root and self.declared_population_status != "unavailable":
+            raise ValueError(
+                "TimelineCompilationPlan.input_account_root may be empty only "
+                "for an unavailable declared population"
+            )
+        if self.observation_status not in TIMELINE_PLAN_STATUSES:
+            raise ValueError("TimelineCompilationPlan.observation_status is not supported")
+        if self.declared_population_status not in TIMELINE_PLAN_STATUSES:
+            raise ValueError(
+                "TimelineCompilationPlan.declared_population_status is not supported"
+            )
+        if self.identity_capture_status not in TIMELINE_PLAN_IDENTITY_CAPTURE_STATUSES:
+            raise ValueError(
+                "TimelineCompilationPlan.identity_capture_status is not supported"
+            )
+        if self.execution_observation_status not in TIMELINE_PLAN_EXECUTION_OBSERVATION_STATUSES:
+            raise ValueError(
+                "TimelineCompilationPlan.execution_observation_status is not supported"
+            )
         if self.schema != TIMELINE_PLAN_SCHEMA:
             raise ValueError("TimelineCompilationPlan.schema is not supported")
         for name, values, value_type in (
@@ -528,6 +578,14 @@ class TimelineCompilationPlan:
         ):
             if type(values) is not tuple or any(type(value) is not value_type for value in values):
                 raise TypeError(f"TimelineCompilationPlan.{name} contains an unexpected carrier")
+        operation_occurrence_indices = tuple(
+            operation.reference.occurrence_index for operation in self.operations
+        )
+        if len(operation_occurrence_indices) != len(set(operation_occurrence_indices)):
+            raise ValueError(
+                "TimelineCompilationPlan.operations must retain one row per "
+                "input occurrence coordinate"
+            )
         for name, values, value_type in (
             ("input_residuals", self.input_residuals, TimelinePlanInputResidual),
             ("issues", self.issues, TimelinePlanIssue),
@@ -583,7 +641,10 @@ class TimelineCompilationPlan:
         return {
             "schema": self.schema,
             "input_account_root": self.input_account_root,
-            "plan_status": self.plan_status,
+            "observation_status": self.observation_status,
+            "declared_population_status": self.declared_population_status,
+            "identity_capture_status": self.identity_capture_status,
+            "execution_observation_status": self.execution_observation_status,
             "operations": [operation.to_wire() for operation in self.operations],
             "events": [event.to_wire() for event in self.events],
             "migrations": [migration.to_wire() for migration in self.migrations],
@@ -600,13 +661,13 @@ class TimelineCompilationPlan:
         }
 
     @property
-    def plan_root(self) -> str:
+    def observation_root(self) -> str:
         return semantic_hash(self._identity_wire())
 
     def to_wire(self) -> dict[str, WireValue]:
         body = self._identity_wire()
         body["rule_id"] = TIMELINE_PLAN_RULE_ID
-        body["plan_root"] = self.plan_root
+        body["observation_root"] = self.observation_root
         return body
 
 

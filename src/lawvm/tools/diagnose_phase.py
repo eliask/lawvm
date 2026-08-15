@@ -152,12 +152,6 @@ def _timeline_diagnostic_explanation(
     from lawvm.core.temporal import TemporalEvent
     from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 
-    if not legal_operations:
-        return TimelineDiagnosticExplanation(
-            diagnostic_status="unavailable",
-            capture_status="unavailable",
-            capture_code="TIMELINE_DIAGNOSTIC_INPUT_CAPTURE_EMPTY",
-        )
     if any(type(operation) is not LegalOperation for operation in legal_operations):
         return TimelineDiagnosticExplanation(
             diagnostic_status="unavailable",
@@ -217,7 +211,8 @@ def _timeline_diagnostic_explanation(
     )
     degraded = (
         not input_account.complete
-        or plan.plan_status != "complete"
+        or plan.observation_status != "complete"
+        or plan.declared_population_status != "complete"
         or materialized.materialization_status != "materialized"
         or bool(compilation_issue_rule_ids)
         or bool(materialization_issue_rule_ids)

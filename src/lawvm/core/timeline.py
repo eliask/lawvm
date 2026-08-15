@@ -1577,10 +1577,24 @@ def compile_timelines(
             f"scenario_id={context.scenario_id!r}"
         )
 
-    plan_ref_cache: dict[int, TimelinePlanOperationRef] = {}
+    plan_ref_cache: dict[tuple[int, int], TimelinePlanOperationRef] = {}
 
-    def _plan_ref(operation: LegalOperation) -> TimelinePlanOperationRef:
-        cached = plan_ref_cache.get(id(operation))
+    def _plan_ref(
+        operation: LegalOperation,
+        *,
+        occurrence_index: int,
+    ) -> TimelinePlanOperationRef:
+        if (
+            occurrence_index < 0
+            or occurrence_index >= len(ops)
+            or ops[occurrence_index] is not operation
+        ):
+            raise ValueError(
+                "timeline planner occurrence coordinate does not identify the "
+                "supplied operation occurrence"
+            )
+        cache_key = (id(operation), occurrence_index)
+        cached = plan_ref_cache.get(cache_key)
         if cached is not None:
             return cached
         source = operation.source
@@ -1614,15 +1628,18 @@ def compile_timelines(
             operation_id=operation.op_id,
             sequence=operation.sequence,
             target=operation.target,
+            occurrence_index=occurrence_index,
             identity=identity,
         )
-        plan_ref_cache[id(operation)] = reference
+        plan_ref_cache[cache_key] = reference
         return reference
 
     executable_ops: list[LegalOperation] = []
-    for op in ops:
+    executable_operation_occurrence_indexes: list[int] = []
+    for occurrence_index, op in enumerate(ops):
         if operation_matches_overlay_context(op, authority_context):
             executable_ops.append(op)
+            executable_operation_occurrence_indexes.append(occurrence_index)
             continue
         source_context = branch_context_from_operation(op)
         _src_id = op.source.statute_id if op.source else "?"
@@ -1666,6 +1683,21 @@ def compile_timelines(
         tuple(executable_temporal_events),
         target_statute=base.statute_id,
     )
+    if len(temporal_selection_account.operation_rows) != len(
+        executable_operation_occurrence_indexes
+    ):
+        raise ValueError(
+            "timeline temporal planner returned an operation population that "
+            "does not match the executable input population"
+        )
+    row_occurrence_index_by_id = {
+        id(row): occurrence_index
+        for row, occurrence_index in zip(
+            temporal_selection_account.operation_rows,
+            executable_operation_occurrence_indexes,
+            strict=True,
+        )
+    }
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
@@ -1785,10 +1817,10 @@ def compile_timelines(
         if source_id:
             dependency_source_rows.setdefault(source_id, []).append(row)
     same_moment_producer_commitments: Dict[
-        str,
-        Dict[str, _TargetVersionProducerCommitment],
+        int,
+        _TargetVersionProducerCommitment,
     ] = {}
-    independent_new_insert_dependencies: set[tuple[str, str]] = set()
+    independent_new_insert_dependencies: set[int] = set()
     dependency_cited_refs: Dict[
         TimelinePlanOperationRef,
         tuple[TimelinePlanOperationRef, ...],
@@ -1915,7 +1947,7 @@ def compile_timelines(
                     )
                 ):
                     independent_new_insert_dependencies.add(
-                        (dependent_source_id, row.operation.op_id)
+                        row_occurrence_index_by_id[id(row)]
                     )
                     _record_timeline_issue(
                         issue_sink,
@@ -1965,13 +1997,27 @@ def compile_timelines(
                 if any(candidate is cited for cited in same_moment_cited_rows)
             )
             if cited_indexes:
-                dependency_cited_refs[_plan_ref(row.operation)] = tuple(
+                dependency_cited_refs[
+                    _plan_ref(
+                        row.operation,
+                        occurrence_index=row_occurrence_index_by_id[id(row)],
+                    )
+                ] = tuple(
                     sorted(
-                        (_plan_ref(same_moment_rows[index].operation) for index in cited_indexes),
+                        (
+                            _plan_ref(
+                                same_moment_rows[index].operation,
+                                occurrence_index=row_occurrence_index_by_id[
+                                    id(same_moment_rows[index])
+                                ],
+                            )
+                            for index in cited_indexes
+                        ),
                         key=lambda reference: (
                             reference.source_statute,
                             reference.operation_id,
                             reference.sequence,
+                            reference.occurrence_index,
                             str(reference.target),
                         ),
                     )
@@ -2078,10 +2124,9 @@ def compile_timelines(
                     dependency_outgoing[cited_index].add(dependent_index)
                     indegree[dependent_index] += 1
             cited_operation = same_moment_rows[cited_indexes[0]].operation
-            same_moment_producer_commitments.setdefault(
-                dependent_source_id,
-                {},
-            )[row.operation.op_id] = _TargetVersionProducerCommitment(
+            same_moment_producer_commitments[
+                row_occurrence_index_by_id[id(row)]
+            ] = _TargetVersionProducerCommitment(
                 address=_norm_addr(cited_operation.target),
                 operation_sequence=cited_operation.sequence,
                 payload_hash=(
@@ -2175,7 +2220,12 @@ def compile_timelines(
         for index in sorted(withheld_indexes):
             withheld_row = same_moment_rows[index]
             withheld_operation_rows.append(withheld_row)
-            dependency_withheld_refs.add(_plan_ref(withheld_row.operation))
+            dependency_withheld_refs.add(
+                _plan_ref(
+                    withheld_row.operation,
+                    occurrence_index=row_occurrence_index_by_id[id(withheld_row)],
+                )
+            )
             dependency = withheld_row.operation.target_version_dependency
             _record_timeline_issue(
                 issue_sink,
@@ -2365,13 +2415,12 @@ def compile_timelines(
                 # broadening target resolution to a live unique label.
                 target = normalized_target
         dependency = op.target_version_dependency
-        producer_commitment = (
-            same_moment_producer_commitments
-            .get(source_id, {})
-            .get(op.op_id)
+        producer_commitment = same_moment_producer_commitments.get(
+            row_occurrence_index_by_id[id(selection_row)]
         )
         independent_new_insert_dependency = (
-            (source_id, op.op_id) in independent_new_insert_dependencies
+            row_occurrence_index_by_id[id(selection_row)]
+            in independent_new_insert_dependencies
         )
         if dependency is not None and not independent_new_insert_dependency:
             dependency_target = _norm_addr(dependency.target)
@@ -3299,22 +3348,85 @@ def compile_timelines(
             versions=tuple(sorted(tl.versions, key=lambda v: (v.effective, v.enacted))),
         )
 
-    if plan_out is not None:
-        if not plan_input_account_root:
-            raise ValueError(
-                "compile_timelines plan observation requires the typed "
-                "TimelineCompilationInputAccount root"
+    def _append_observation_plan(
+        factory: Callable[[], TimelineCompilationPlan],
+    ) -> None:
+        if plan_out is None:
+            return
+        try:
+            plan_out.append(factory())
+        except (TypeError, ValueError) as exc:
+            plan_out.clear()
+            plan_out.append(
+                TimelineCompilationPlan(
+                    input_account_root="",
+                    observation_status="unavailable",
+                    declared_population_status="unavailable",
+                    identity_capture_status="unavailable",
+                    execution_observation_status=(
+                        "observed" if issue_sink is not None else "not_observed"
+                    ),
+                    operations=(),
+                    events=(),
+                    migrations=(),
+                    selected_operation_order=(),
+                    standalone_event_ids=(),
+                    dependencies=(),
+                    input_residuals=(
+                        TimelinePlanInputResidual(
+                            code="TIMELINE_PLAN_OBSERVER_UNAVAILABLE",
+                            detail=(
+                                "incumbent timeline observer construction failed "
+                                f"({type(exc).__name__}): {str(exc)[:400]}"
+                            ),
+                            blocking=True,
+                        ),
+                    ),
+                )
             )
+
+    if plan_out is not None and not plan_input_account_root:
+        _append_observation_plan(
+            lambda: TimelineCompilationPlan(
+                input_account_root="",
+                observation_status="unavailable",
+                declared_population_status="unavailable",
+                identity_capture_status="unavailable",
+                execution_observation_status=(
+                    "observed" if issue_sink is not None else "not_observed"
+                ),
+                operations=(),
+                events=(),
+                migrations=(),
+                selected_operation_order=(),
+                standalone_event_ids=(),
+                dependencies=(),
+                input_residuals=(
+                    TimelinePlanInputResidual(
+                        code="TIMELINE_PLAN_INPUT_ACCOUNT_ROOT_UNAVAILABLE",
+                        detail=(
+                            "compile_timelines received an observer sink without "
+                            "the typed TimelineCompilationInputAccount root"
+                        ),
+                        blocking=True,
+                    ),
+                ),
+            )
+        )
+    if plan_out is not None and plan_input_account_root:
         observed_issues = (
             tuple(issue_sink[plan_issue_start:])
             if issue_sink is not None
             else ()
         )
-        row_by_object_id = {
-            id(row.operation): row
+        row_by_occurrence_index = {
+            row_occurrence_index_by_id[id(row)]: row
             for row in temporal_selection_account.operation_rows
         }
-        planned_object_ids = {id(row.operation) for row in sorted_operation_rows}
+        planned_occurrence_indices = {
+            row_occurrence_index_by_id[id(row)]
+            for row in execution_selection.operation_rows
+        }
         standalone_event_ids = tuple(
             sorted(event.event_id for event in standalone_events)
         )
@@ -3325,9 +3437,9 @@ def compile_timelines(
 
         operation_rows: list[TimelinePlanOperation] = []
         dependency_rows: list[TimelinePlanDependency] = []
-        for operation in ops:
-            reference = _plan_ref(operation)
-            row = row_by_object_id.get(id(operation))
+        for occurrence_index, operation in enumerate(ops):
+            reference = _plan_ref(operation, occurrence_index=occurrence_index)
+            row = row_by_occurrence_index.get(occurrence_index)
             operation_context = branch_context_from_operation(operation)
             if row is None:
                 disposition = "excluded_authority_context"
@@ -3348,7 +3460,7 @@ def compile_timelines(
             else:
                 disposition = (
                     "planned"
-                    if id(operation) in planned_object_ids
+                    if occurrence_index in planned_occurrence_indices
                     else "withheld"
                 )
                 effective = row.resolution.effective
@@ -3412,11 +3524,11 @@ def compile_timelines(
                 dependency_target = dependency.target
                 dependency_rule_id = dependency.rule_id
                 cited_refs = dependency_cited_refs.get(reference, ())
-                if (source_id, operation.op_id) in independent_new_insert_dependencies:
+                if occurrence_index in independent_new_insert_dependencies:
                     dependency_disposition = "independent_new_insert"
                 elif reference in dependency_withheld_refs:
                     dependency_disposition = "withheld"
-                elif id(operation) in planned_object_ids:
+                elif occurrence_index in planned_occurrence_indices:
                     dependency_disposition = "admitted"
                 else:
                     dependency_disposition = "withheld"
@@ -3505,10 +3617,25 @@ def compile_timelines(
                 ),
             )
         )
-        plan_out.append(
-            TimelineCompilationPlan(
+        identity_statuses = tuple(
+            operation.reference.identity.identity_status
+            for operation in operation_rows
+        )
+        if "unavailable" in identity_statuses:
+            identity_capture_status = "unavailable"
+        elif any(status in {"partial", "unresolved"} for status in identity_statuses):
+            identity_capture_status = "partial"
+        else:
+            identity_capture_status = "complete"
+        _append_observation_plan(
+            lambda: TimelineCompilationPlan(
                 input_account_root=plan_input_account_root,
-                plan_status=observed_status,
+                observation_status=observed_status,
+                declared_population_status="complete",
+                identity_capture_status=identity_capture_status,
+                execution_observation_status=(
+                    "observed" if issue_sink is not None else "not_observed"
+                ),
                 operations=tuple(
                     sorted(
                         operation_rows,
@@ -3516,6 +3643,7 @@ def compile_timelines(
                             operation.reference.source_statute,
                             operation.reference.operation_id,
                             operation.reference.sequence,
+                            operation.reference.occurrence_index,
                             str(operation.reference.target),
                             operation.action,
                             operation.effective,
@@ -3537,7 +3665,11 @@ def compile_timelines(
                 ),
                 migrations=migration_rows,
                 selected_operation_order=tuple(
-                    _plan_ref(row.operation) for row in sorted_operation_rows
+                    _plan_ref(
+                        row.operation,
+                        occurrence_index=row_occurrence_index_by_id[id(row)],
+                    )
+                    for row in execution_selection.operation_rows
                 ),
                 standalone_event_ids=standalone_event_ids,
                 dependencies=tuple(
@@ -3547,6 +3679,7 @@ def compile_timelines(
                             dependency.dependent.source_statute,
                             dependency.dependent.operation_id,
                             dependency.dependent.sequence,
+                            dependency.dependent.occurrence_index,
                             str(dependency.dependent.target),
                         ),
                     )
@@ -3616,10 +3749,15 @@ def compile_timelines_ex(
                 )
                 for residual in input_account.residuals
             ),
-            plan_status=(
+            declared_population_status=(
+                "complete"
+                if input_account.complete
+                else "degraded"
+            ),
+            observation_status=(
                 "degraded"
                 if not input_account.complete
-                else timeline_plan.plan_status
+                else timeline_plan.observation_status
             ),
         )
     return TimelineCompilationResult(
