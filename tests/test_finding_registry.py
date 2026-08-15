@@ -158,6 +158,8 @@ def test_expression_pair_finding_descriptions_are_lane_neutral() -> None:
         "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
         "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
         "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+        "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES",
+        "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
     ):
         spec = get_finding_spec(code)
         assert spec is not None
