@@ -57,6 +57,7 @@ from lawvm.finland.payload_normalize import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_kind import TargetKind
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal import (
@@ -89,8 +90,7 @@ def _rop(
     op = AmendmentOp(
         op_id=f"{op_type.lower()}_1",
         op_type=cast(Any, op_type),
-        target_kind=TargetKind.SECTION,
-        target_section=target_label,
+        **fi_section_target(target_label),
     )
     return ResolvedOp.from_amendment_op(
         op,
