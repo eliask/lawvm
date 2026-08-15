@@ -11,7 +11,11 @@ import pytest
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
-from lawvm.tools.certificate_bundle import build_stage_account_row
+from lawvm.tools.certificate_bundle import (
+    build_stage_account_row,
+    stage_account_root,
+    stage_coverage_subroot,
+)
 from lawvm.tools.stage_account_compare import (
     StageAccountComparisonError,
     StageAccountComparisonErrorCode,
@@ -26,7 +30,7 @@ _corpus_skip = pytest.mark.skipif(
 
 
 def _row(
-    stage_id: str, *, changed: bool = False, owned: int = 1
+    stage_id: str, *, changed: bool = False, owned: int = 1, residual_count: int = 1
 ) -> dict[str, Any]:
     residual = Residual(
         kind="typed_residual",
@@ -49,7 +53,9 @@ def _row(
             value=None,
             residuals=(residual,),
             findings=(finding,),
-            coverage=CoverageCertificate(unit="rows", total=2, owned=owned, residual=1),
+            coverage=CoverageCertificate(
+                unit="rows", total=2, owned=owned, residual=residual_count
+            ),
         ),
     )
 
@@ -136,7 +142,7 @@ def test_governed_residual_finding_and_coverage_differences_are_separate() -> No
     fields = {row.field for row in result.mismatches}
     assert {"residual_rows", "finding_rows", "aggregate_root"} <= fields
 
-    changed_coverage = _row("stage.a", owned=2)
+    changed_coverage = _row("stage.a", owned=2, residual_count=0)
     coverage_result = compare_stage_account_rows([expected], [changed_coverage])
     assert any(row.field == "coverage_row" for row in coverage_result.mismatches)
 
@@ -187,6 +193,20 @@ def test_residual_row_comparison_obeys_declared_set_semantics() -> None:
     assert result.equivalent is False
     assert any(row.field == "coverage_row" for row in result.mismatches)
     assert not any(row.field == "residual_rows" for row in result.mismatches)
+
+
+def test_forged_coverage_arithmetic_refuses_after_roots_are_recomputed() -> None:
+    forged = copy.deepcopy(_row("stage.a"))
+    coverage = forged["coverage_row"]
+    coverage["total"] = 999
+    coverage["is_partition"] = True
+    forged["coverage_subroot"] = stage_coverage_subroot(coverage)
+    forged["stage_account_root"] = stage_account_root(forged)
+
+    with pytest.raises(StageAccountComparisonError) as exc_info:
+        compare_stage_account_rows([_row("stage.a")], [forged])
+
+    assert exc_info.value.code is StageAccountComparisonErrorCode.CORRUPT_PART
 
 
 def test_human_projection_is_bounded() -> None:

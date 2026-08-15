@@ -167,6 +167,18 @@ _EXPECTED_ROW_KEYS = frozenset(
         "stage_account_root",
     }
 )
+_EXPECTED_COVERAGE_KEYS = frozenset(
+    {
+        "unit",
+        "total",
+        "owned",
+        "benign",
+        "residual",
+        "violation",
+        "totality_claimed",
+        "is_partition",
+    }
+)
 _RELATIONS: tuple[StageAccountRelation, ...] = (
     StageAccountRelation("aggregate_root", "set"),
     StageAccountRelation("stage_ids", "set"),
@@ -212,6 +224,62 @@ def _canonical_row_set(rows: Sequence[Mapping[str, Any]]) -> frozenset[bytes]:
     """Return exact row identities under the declared set relation."""
 
     return frozenset(_canonical_identity(row) for row in rows)
+
+
+def _validate_coverage_row(
+    coverage: Mapping[str, Any], *, side: str, stage: str
+) -> None:
+    """Validate coverage shape and arithmetic before trusting its subroot."""
+
+    keys = frozenset(coverage)
+    unknown = sorted(str(key) for key in keys - _EXPECTED_COVERAGE_KEYS)
+    missing = sorted(_EXPECTED_COVERAGE_KEYS - keys)
+    if unknown:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.UNKNOWN_PART,
+            f"{side} stage {stage!r} coverage row has unknown part(s): {unknown}",
+        )
+    if missing:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.MISSING_PART,
+            f"{side} stage {stage!r} coverage row is missing part(s): {missing}",
+        )
+    unit = coverage["unit"]
+    if type(unit) is not str:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage unit must be a string",
+        )
+    counts: dict[str, int] = {}
+    for field in ("total", "owned", "benign", "residual", "violation"):
+        value = coverage[field]
+        if type(value) is not int or value < 0:
+            raise StageAccountComparisonError(
+                StageAccountComparisonErrorCode.CORRUPT_PART,
+                f"{side} stage {stage!r} coverage {field} must be a non-negative integer",
+            )
+        counts[field] = value
+    totality_claimed = coverage["totality_claimed"]
+    is_partition = coverage["is_partition"]
+    if type(totality_claimed) is not bool or type(is_partition) is not bool:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage totality flags must be booleans",
+        )
+    partition_total = sum(counts[field] for field in ("owned", "benign", "residual", "violation"))
+    if totality_claimed and partition_total != counts["total"]:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage claims totality but classes sum to "
+            f"{partition_total}, not total {counts['total']}",
+        )
+    expected_partition = totality_claimed and partition_total == counts["total"]
+    if is_partition is not expected_partition:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage is_partition does not recompute "
+            f"(expected {expected_partition!r})",
+        )
 
 
 def _validate_rows(
@@ -285,6 +353,7 @@ def _validate_rows(
                 StageAccountComparisonErrorCode.CORRUPT_PART,
                 f"{side} stage {stage!r} coverage_row must be a mapping",
             )
+        _validate_coverage_row(row["coverage_row"], side=side, stage=stage)
         for field in (
             "residual_subroot",
             "finding_subroot",
