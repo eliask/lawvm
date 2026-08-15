@@ -19,6 +19,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.replay_contracts import (
+    ReplayCheckpoint,
+    ReplayCheckpointSignalOffsets,
+    ReplaySignalRange,
+)
+
 
 TRANSITION_ARTIFACT_SCHEMA = "lawvm.transition_artifact.v0"
 TRANSITION_KEY_SCHEMA = "lawvm.transition_key.v0"
@@ -303,4 +310,413 @@ class ReplayTransitionArtifactV0:
         return artifact
 
 
-__all__ = ["TRANSITION_ARTIFACT_SCHEMA", "TRANSITION_KEY_SCHEMA", "ReplayTransitionArtifactV0"]
+TRANSITION_JOURNAL_RULE_ID = "lawvm.replay_transition_artifact_journal.v1"
+
+
+def _signal_range_to_wire(value: object, *, path: str) -> dict[str, int]:
+    """Project one exact checkpoint signal range at the wire boundary."""
+
+    if type(value) is not ReplaySignalRange:
+        raise TypeError(f"{path} must be an exact ReplaySignalRange")
+    return {"start": value.start, "end": value.end}
+
+
+def _signal_offsets_to_wire(
+    value: ReplayCheckpointSignalOffsets,
+) -> dict[str, dict[str, int]]:
+    if type(value) is not ReplayCheckpointSignalOffsets:
+        raise TypeError(
+            "ReplayTransitionJournalEntry.signal_offsets must be an exact "
+            "ReplayCheckpointSignalOffsets"
+        )
+    return {
+        "compiled_ops": _signal_range_to_wire(
+            value.compiled_ops,
+            path="ReplayTransitionJournalEntry.signal_offsets.compiled_ops",
+        ),
+        "legal_operations": _signal_range_to_wire(
+            value.legal_operations,
+            path="ReplayTransitionJournalEntry.signal_offsets.legal_operations",
+        ),
+        "failed_ops": _signal_range_to_wire(
+            value.failed_ops,
+            path="ReplayTransitionJournalEntry.signal_offsets.failed_ops",
+        ),
+        "canonical_op_stages": _signal_range_to_wire(
+            value.canonical_op_stages,
+            path="ReplayTransitionJournalEntry.signal_offsets.canonical_op_stages",
+        ),
+        "findings": _signal_range_to_wire(
+            value.findings,
+            path="ReplayTransitionJournalEntry.signal_offsets.findings",
+        ),
+        "source_pathologies": _signal_range_to_wire(
+            value.source_pathologies,
+            path="ReplayTransitionJournalEntry.signal_offsets.source_pathologies",
+        ),
+        "write_audits": _signal_range_to_wire(
+            value.write_audits,
+            path="ReplayTransitionJournalEntry.signal_offsets.write_audits",
+        ),
+        "write_receipts": _signal_range_to_wire(
+            value.write_receipts,
+            path="ReplayTransitionJournalEntry.signal_offsets.write_receipts",
+        ),
+        "migration_events": _signal_range_to_wire(
+            value.migration_events,
+            path="ReplayTransitionJournalEntry.signal_offsets.migration_events",
+        ),
+        "temporal_events": _signal_range_to_wire(
+            value.temporal_events,
+            path="ReplayTransitionJournalEntry.signal_offsets.temporal_events",
+        ),
+        "source_effects": _signal_range_to_wire(
+            value.source_effects,
+            path="ReplayTransitionJournalEntry.signal_offsets.source_effects",
+        ),
+        "effect_relations": _signal_range_to_wire(
+            value.effect_relations,
+            path="ReplayTransitionJournalEntry.signal_offsets.effect_relations",
+        ),
+        "effect_lifecycle_events": _signal_range_to_wire(
+            value.effect_lifecycle_events,
+            path=(
+                "ReplayTransitionJournalEntry.signal_offsets."
+                "effect_lifecycle_events"
+            ),
+        ),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayTransitionJournalResidual:
+    """Typed refusal retained by an incomplete artifact journal.
+
+    This is an evidence-plane row only.  It records why a checkpoint sequence
+    cannot claim complete coverage; it never authorizes replay or supplies a
+    substitute transition.
+    """
+
+    parent_id: str
+    amendment_id: str
+    step_index: int
+    reason: str
+    missing_proofs: tuple[str, ...]
+    rule_id: str = TRANSITION_JOURNAL_RULE_ID
+
+    def __post_init__(self) -> None:
+        for field_name in ("parent_id", "amendment_id", "reason", "rule_id"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(
+                    f"ReplayTransitionJournalResidual.{field_name} must be non-empty"
+                )
+        if self.rule_id != TRANSITION_JOURNAL_RULE_ID:
+            raise ValueError("unexpected replay transition journal rule")
+        if type(self.step_index) is not int or self.step_index < 0:
+            raise ValueError(
+                "ReplayTransitionJournalResidual.step_index must be non-negative"
+            )
+        proofs = self.missing_proofs
+        if type(proofs) is not tuple or not proofs or any(
+            type(proof) is not str or not proof.strip() for proof in proofs
+        ):
+            raise ValueError(
+                "ReplayTransitionJournalResidual.missing_proofs must be a non-empty "
+                "tuple of strings"
+            )
+        if proofs != tuple(sorted(set(proofs))):
+            raise ValueError(
+                "ReplayTransitionJournalResidual.missing_proofs must be sorted and unique"
+            )
+        object.__setattr__(self, "missing_proofs", proofs)
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "parent_id": self.parent_id,
+            "amendment_id": self.amendment_id,
+            "step_index": self.step_index,
+            "reason": self.reason,
+            "missing_proofs": list(self.missing_proofs),
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayTransitionJournalEntry:
+    """One exact artifact/checkpoint join in the observation journal."""
+
+    parent_id: str
+    amendment_id: str
+    step_index: int
+    total_steps: int
+    artifact: ReplayTransitionArtifactV0
+    signal_offsets: ReplayCheckpointSignalOffsets
+
+    def __post_init__(self) -> None:
+        for field_name in ("parent_id", "amendment_id"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(
+                    f"ReplayTransitionJournalEntry.{field_name} must be non-empty"
+                )
+        for field_name, value in (
+            ("step_index", self.step_index),
+            ("total_steps", self.total_steps),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"ReplayTransitionJournalEntry.{field_name} must be non-negative"
+                )
+        if self.total_steps == 0:
+            raise ValueError(
+                "ReplayTransitionJournalEntry.total_steps must be positive"
+            )
+        if self.step_index >= self.total_steps:
+            raise ValueError(
+                "ReplayTransitionJournalEntry.step_index must be less than total_steps"
+            )
+        if type(self.artifact) is not ReplayTransitionArtifactV0:
+            raise TypeError(
+                "ReplayTransitionJournalEntry.artifact must be an exact "
+                "ReplayTransitionArtifactV0"
+            )
+        if type(self.signal_offsets) is not ReplayCheckpointSignalOffsets:
+            raise TypeError(
+                "ReplayTransitionJournalEntry.signal_offsets must be an exact "
+                "ReplayCheckpointSignalOffsets"
+            )
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "parent_id": self.parent_id,
+            "amendment_id": self.amendment_id,
+            "step_index": self.step_index,
+            "total_steps": self.total_steps,
+            "artifact": dict(self.artifact.to_wire()),
+            "signal_offsets": _signal_offsets_to_wire(self.signal_offsets),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayTransitionJournal:
+    """Command-scoped, evidence-only sequence of complete transition artifacts.
+
+    This carrier deliberately journals *existing* owner output.  It does not
+    parse source, select operations, fold timelines, serve checkpoints, or
+    authorize a cache hit.  An incomplete sequence remains inspectable through
+    typed residuals and ``complete == False``.
+    """
+
+    parent_id: str
+    total_steps: int
+    entries: tuple[ReplayTransitionJournalEntry, ...]
+    residuals: tuple[ReplayTransitionJournalResidual, ...] = ()
+    rule_id: str = TRANSITION_JOURNAL_RULE_ID
+
+    def __post_init__(self) -> None:
+        if type(self.parent_id) is not str or not self.parent_id.strip():
+            raise ValueError("ReplayTransitionJournal.parent_id must be non-empty")
+        if type(self.rule_id) is not str or self.rule_id != TRANSITION_JOURNAL_RULE_ID:
+            raise ValueError("unexpected replay transition journal rule")
+        if type(self.total_steps) is not int or self.total_steps < 0:
+            raise ValueError("ReplayTransitionJournal.total_steps must be non-negative")
+        entries = self.entries
+        residuals = self.residuals
+        if type(entries) is not tuple or any(
+            type(entry) is not ReplayTransitionJournalEntry for entry in entries
+        ):
+            raise TypeError(
+                "ReplayTransitionJournal.entries must contain exact journal entries"
+            )
+        if type(residuals) is not tuple or any(
+            type(residual) is not ReplayTransitionJournalResidual
+            for residual in residuals
+        ):
+            raise TypeError(
+                "ReplayTransitionJournal.residuals must contain exact journal residuals"
+            )
+        if len(entries) > self.total_steps:
+            raise ValueError(
+                "ReplayTransitionJournal.entries cannot exceed total_steps"
+            )
+        for residual in residuals:
+            if residual.parent_id != self.parent_id:
+                raise ValueError(
+                    "ReplayTransitionJournal residual parent_id disagrees with journal"
+                )
+            if residual.step_index >= self.total_steps:
+                raise ValueError(
+                    "ReplayTransitionJournal residual step_index exceeds total_steps"
+                )
+        seen_amendments: set[str] = set()
+        seen_transitions: set[str] = set()
+        previous_post_root: str | None = None
+        for expected_index, entry in enumerate(entries):
+            if entry.parent_id != self.parent_id:
+                raise ValueError(
+                    "ReplayTransitionJournal entry parent_id disagrees with journal"
+                )
+            if entry.total_steps != self.total_steps:
+                raise ValueError(
+                    "ReplayTransitionJournal entry total_steps disagrees with journal"
+                )
+            if entry.step_index != expected_index:
+                raise ValueError(
+                    "ReplayTransitionJournal entries must be contiguous from step 0"
+                )
+            if entry.amendment_id in seen_amendments:
+                raise ValueError(
+                    "ReplayTransitionJournal contains a duplicate amendment_id"
+                )
+            if entry.artifact.transition_ref in seen_transitions:
+                raise ValueError(
+                    "ReplayTransitionJournal contains a duplicate transition_ref"
+                )
+            if (
+                previous_post_root is not None
+                and entry.artifact.pre_state_root != previous_post_root
+            ):
+                raise ValueError(
+                    "ReplayTransitionJournal artifact state roots are not adjacent"
+                )
+            seen_amendments.add(entry.amendment_id)
+            seen_transitions.add(entry.artifact.transition_ref)
+            previous_post_root = entry.artifact.post_state_root
+        if self.total_steps == 0 and entries:
+            raise ValueError("an empty journal cannot contain entries")
+        object.__setattr__(self, "entries", entries)
+        object.__setattr__(self, "residuals", residuals)
+
+    @classmethod
+    def from_checkpoints_and_artifacts(
+        cls,
+        *,
+        parent_id: str,
+        checkpoints: tuple[ReplayCheckpoint, ...],
+        artifacts: tuple[ReplayTransitionArtifactV0, ...],
+        residuals: tuple[ReplayTransitionJournalResidual, ...] = (),
+    ) -> "ReplayTransitionJournal":
+        """Join existing checkpoint and artifact owners without reinterpreting.
+
+        The caller supplies the owner-produced immutable sequences.  This
+        adapter only checks exact positional checkpoint order, complete signal
+        offsets, and the artifact's post-state root against the authoritative
+        checkpoint snapshot.  It never derives an operation, target, or
+        authorization from the snapshot or artifact.
+        """
+
+        if type(parent_id) is not str or not parent_id.strip():
+            raise ValueError("ReplayTransitionJournal.parent_id must be non-empty")
+        if type(checkpoints) is not tuple or any(
+            type(checkpoint) is not ReplayCheckpoint for checkpoint in checkpoints
+        ):
+            raise TypeError(
+                "ReplayTransitionJournal.checkpoints must contain exact "
+                "ReplayCheckpoint values"
+            )
+        if type(artifacts) is not tuple or any(
+            type(artifact) is not ReplayTransitionArtifactV0 for artifact in artifacts
+        ):
+            raise TypeError(
+                "ReplayTransitionJournal.artifacts must contain exact "
+                "ReplayTransitionArtifactV0 values"
+            )
+        if len(checkpoints) != len(artifacts):
+            raise ValueError(
+                "ReplayTransitionJournal checkpoint/artifact populations must have "
+                "equal length"
+            )
+        if not checkpoints:
+            return cls(
+                parent_id=parent_id,
+                total_steps=0,
+                entries=(),
+                residuals=residuals,
+            )
+
+        total_steps = checkpoints[0].total_steps
+        entries: list[ReplayTransitionJournalEntry] = []
+        for expected_index, (checkpoint, artifact) in enumerate(
+            zip(checkpoints, artifacts, strict=True)
+        ):
+            if checkpoint.parent_id != parent_id:
+                raise ValueError(
+                    "ReplayTransitionJournal checkpoint parent_id disagrees with "
+                    "the requested parent"
+                )
+            if checkpoint.step_index != expected_index:
+                raise ValueError(
+                    "ReplayTransitionJournal checkpoints must be contiguous from step 0"
+                )
+            if checkpoint.total_steps != total_steps:
+                raise ValueError(
+                    "ReplayTransitionJournal checkpoints disagree on total_steps"
+                )
+            offsets = checkpoint.signal_offsets
+            if offsets is None:
+                raise ValueError(
+                    "ReplayTransitionJournal checkpoint lacks complete signal offsets"
+                )
+            expected_post_root = "sha256:" + structural_subtree_hash(
+                checkpoint.require_ir_snapshot()
+            )
+            if artifact.post_state_root != expected_post_root:
+                raise ValueError(
+                    "ReplayTransitionJournal artifact post-state root disagrees with "
+                    "the authoritative checkpoint snapshot"
+                )
+            entries.append(
+                ReplayTransitionJournalEntry(
+                    parent_id=parent_id,
+                    amendment_id=checkpoint.amendment_id,
+                    step_index=checkpoint.step_index,
+                    total_steps=total_steps,
+                    artifact=artifact,
+                    signal_offsets=offsets,
+                )
+            )
+        return cls(
+            parent_id=parent_id,
+            total_steps=total_steps,
+            entries=tuple(entries),
+            residuals=residuals,
+        )
+
+    @property
+    def complete(self) -> bool:
+        """Whether every governed step is present without a typed residual."""
+
+        return len(self.entries) == self.total_steps and not self.residuals
+
+    @property
+    def digest(self) -> str:
+        """Return a deterministic evidence identity, never an authority token."""
+
+        return f"sha256:{hashlib.sha256(self.canonical_bytes()).hexdigest()}"
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "parent_id": self.parent_id,
+            "total_steps": self.total_steps,
+            "entries": [entry.to_wire() for entry in self.entries],
+            "residuals": [residual.to_wire() for residual in self.residuals],
+            "complete": self.complete,
+            "replay_authorized": False,
+        }
+
+    def canonical_bytes(self) -> bytes:
+        return _canonical_json(self.to_wire())
+
+
+__all__ = [
+    "TRANSITION_ARTIFACT_SCHEMA",
+    "TRANSITION_KEY_SCHEMA",
+    "TRANSITION_JOURNAL_RULE_ID",
+    "ReplayTransitionArtifactV0",
+    "ReplayTransitionJournal",
+    "ReplayTransitionJournalEntry",
+    "ReplayTransitionJournalResidual",
+]

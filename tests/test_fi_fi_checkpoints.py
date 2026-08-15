@@ -9,6 +9,7 @@ import pytest
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
+from lawvm.core.transition_artifact import ReplayTransitionJournal
 from lawvm.core.replay_contracts import (
     ReplayCheckpoint,
     ReplayCheckpointSignalOffsets,
@@ -272,6 +273,57 @@ def test_replay_transition_artifact_collector_emits_only_with_complete_roots() -
     assert artifact.post_state_root == "sha256:" + structural_subtree_hash(after)
     assert artifact.transition_ref.startswith("fi-fi-replay-transition:")
     assert "replay_authorized" not in artifact.to_wire()
+
+
+def test_transition_journal_joins_real_checkpoint_collector_outputs() -> None:
+    initial = _checkpoint_tree("before")
+    first_after = _checkpoint_tree("after one")
+    second_after = _checkpoint_tree("after two")
+    artifacts: list[ReplayTransitionArtifactV0] = []
+    residuals: list[FiFiReplayTransitionArtifactResidual] = []
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(initial),
+        account_root_provider=lambda _checkpoint: (
+            FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
+        ),
+        artifacts_out=artifacts,
+        residuals_out=residuals,
+    )
+    checkpoints = (
+        ReplayCheckpoint(
+            parent_id="2006/395",
+            amendment_id="2007/1",
+            step_index=0,
+            total_steps=2,
+            serialize_text=lambda: "after one",
+            ir_snapshot=lambda: first_after,
+            signal_offsets=ReplayCheckpointSignalOffsets(),
+        ),
+        ReplayCheckpoint(
+            parent_id="2006/395",
+            amendment_id="2007/2",
+            step_index=1,
+            total_steps=2,
+            serialize_text=lambda: "after two",
+            ir_snapshot=lambda: second_after,
+            signal_offsets=ReplayCheckpointSignalOffsets(),
+        ),
+    )
+    collector(checkpoints[0])
+    collector(checkpoints[1])
+
+    assert residuals == []
+    journal = ReplayTransitionJournal.from_checkpoints_and_artifacts(
+        parent_id="2006/395",
+        checkpoints=checkpoints,
+        artifacts=tuple(artifacts),
+    )
+
+    assert journal.complete is True
+    assert journal.entries[0].amendment_id == "2007/1"
+    assert journal.entries[1].amendment_id == "2007/2"
+    assert journal.to_wire()["replay_authorized"] is False
 
 
 def test_replay_transition_artifact_collector_conserves_missing_root_residual() -> None:
