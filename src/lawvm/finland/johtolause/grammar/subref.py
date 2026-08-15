@@ -80,6 +80,7 @@ class SubRef:
     facet: Optional[FacetKind] = None
     special: str = ""  # free-text named-sub-provision descriptor
     dotted_coordinate: DottedProvisionCoordinate | None = None
+    momentti_suffix: str = ""
 
     def to_provision_ref(self, statute_id: str, section_label: str) -> ProvisionRef:
         """Lift this sub-reference to a core ``ProvisionRef``.
@@ -252,10 +253,10 @@ def _parse_descendant_coordination(scan: _Scan, mom_ctx: int = 0) -> Optional[li
         scan.advance()
 
         if is_gen:
-            mom_vals: list[int] = []
-            for n, _sf in nums:
+            mom_vals: list[tuple[int, str]] = []
+            for n, sf in nums:
                 for rn in _expand_range_single(n):
-                    mom_vals.append(int(rn) if rn.isdigit() else 0)
+                    mom_vals.append((int(rn) if rn.isdigit() else 0, sf))
 
             saved_kohta = scan.pos
             knums = _number_list(scan)
@@ -264,8 +265,8 @@ def _parse_descendant_coordination(scan: _Scan, mom_ctx: int = 0) -> Optional[li
                 scan.advance()
                 if is_kohta_gen2:
                     items = [
-                        SubRef(mom, kn + ksf)
-                        for mom in mom_vals
+                        SubRef(mom, kn + ksf, momentti_suffix=msf)
+                        for mom, msf in mom_vals
                         for kn, ksf in knums
                     ]
                     expanded = _expand_with_alakohta(scan, items)
@@ -276,32 +277,51 @@ def _parse_descendant_coordination(scan: _Scan, mom_ctx: int = 0) -> Optional[li
                         return expanded
                     facet = _parse_after_gen_kohta(scan)
                     return [replace(it, facet=facet) for it in items]
-                return [SubRef(mom, kn + ksf) for mom in mom_vals for kn, ksf in knums]
+                return [
+                    SubRef(mom, kn + ksf, momentti_suffix=msf)
+                    for mom, msf in mom_vals
+                    for kn, ksf in knums
+                ]
             scan.goto(saved_kohta)
 
             saved_lk = scan.pos
             letters = _letter_list(scan)
             if letters and (t := scan.peek()) and t.cat == "KOHTA":
                 scan.advance()
-                items = [SubRef(mom, let) for mom in mom_vals for let in letters]
+                items = [
+                    SubRef(mom, let, momentti_suffix=msf)
+                    for mom, msf in mom_vals
+                    for let in letters
+                ]
                 return _expand_with_alakohta(scan, items)
             if letters:
                 scan.goto(saved_lk)
 
             t3 = scan.peek()
             if _consume_intro_token(scan):
-                return [SubRef(mom, facet=FacetKind.INTRO) for mom in mom_vals]
+                return [
+                    SubRef(mom, momentti_suffix=msf, facet=FacetKind.INTRO)
+                    for mom, msf in mom_vals
+                ]
             if t3 and t3.cat == "OTSIKKO":
                 scan.advance()
-                return [SubRef(mom, facet=FacetKind.HEADING) for mom in mom_vals]
+                return [
+                    SubRef(mom, momentti_suffix=msf, facet=FacetKind.HEADING)
+                    for mom, msf in mom_vals
+                ]
 
-            return [SubRef(mom) for mom in mom_vals]
+            return [SubRef(mom, momentti_suffix=msf) for mom, msf in mom_vals]
 
         # Nominative MOMENTTI
         result: list[SubRef] = []
-        for n, _sf in nums:
+        for n, sf in nums:
             for rn in _expand_range_single(n):
-                result.append(SubRef(momentti=int(rn) if rn.isdigit() else 0))
+                result.append(
+                    SubRef(
+                        momentti=int(rn) if rn.isdigit() else 0,
+                        momentti_suffix=sf,
+                    )
+                )
         return result
 
     # ── KOHTA branch ──────────────────────────────────────────────────────

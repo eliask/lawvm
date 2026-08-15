@@ -343,7 +343,7 @@ def _rewrite_bracketed_single_subsection_replace_ir(
 def _insert_subsection_with_renumber_ir(
     sec: IRNode,
     amend_sub: IRNode,
-    target_paragraph: int,
+    target_paragraph: int | str,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
 ) -> IRNode:
     """Insert a numeric subsection and renumber later numeric siblings when needed."""
@@ -351,17 +351,40 @@ def _insert_subsection_with_renumber_ir(
     inserted_sub = amend_sub if amend_sub.label == insert_label else _relabel_subsection_ir(amend_sub, insert_label)
     subsecs = [c for c in sec.children if c.kind == IRNodeKind.SUBSECTION]
 
-    # Label-based insertion: find the first subsection whose numeric label
-    # is >= target_paragraph so the insert point is correct even when prior
-    # operations have shifted subsection positions.
-    label_idx = next(
-        (i for i, s in enumerate(subsecs)
-         if s.label
-         and re.sub(r"[)\s.]", "", s.label).strip().isdigit()
-         and int(re.sub(r"[)\s.]", "", s.label).strip()) >= target_paragraph),
-        None,
-    )
-    insert_idx = label_idx if label_idx is not None else min(max(target_paragraph - 1, 0), len(subsecs))
+    # Label-based insertion: numeric targets use the historical >= rule;
+    # lettered subsection labels (e.g. ``1a``) are inserted after their base
+    # numeric subsection and before the next numeric sibling, without
+    # renumbering the existing numeric sequence.
+    if insert_label.isdigit():
+        numeric_target = int(insert_label)
+        label_idx = next(
+            (
+                i
+                for i, s in enumerate(subsecs)
+                if s.label
+                and re.sub(r"[)\s.]", "", s.label).strip().isdigit()
+                and int(re.sub(r"[)\s.]", "", s.label).strip()) >= numeric_target
+            ),
+            None,
+        )
+        insert_idx = label_idx if label_idx is not None else min(max(numeric_target - 1, 0), len(subsecs))
+    else:
+        base_digits = "".join(ch for ch in insert_label if ch.isdigit())
+        if not base_digits:
+            return _rebuild_section_with_subsections_ir(sec, list(subsecs) + [inserted_sub])
+        numeric_base = int(base_digits)
+        label_idx = next(
+            (
+                i
+                for i, s in enumerate(subsecs)
+                if s.label
+                and (normalized := re.sub(r"[)\s.]", "", s.label).strip())
+                and normalized.isdigit()
+                and int(normalized) > numeric_base
+            ),
+            None,
+        )
+        insert_idx = label_idx if label_idx is not None else len(subsecs)
     rebuilt_subsecs = list(subsecs[:insert_idx]) + [inserted_sub] + list(subsecs[insert_idx:])
 
     if not insert_label.isdigit():

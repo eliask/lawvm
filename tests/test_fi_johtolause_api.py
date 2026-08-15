@@ -40,6 +40,28 @@ def test_parse_clause_collapses_multiline_johtolause_whitespace() -> None:
     ]
 
 
+def test_parse_clause_preserves_lettered_momentti_target_suffix() -> None:
+    """A Finnish ``1 a momentti`` target remains ``subsection:1a`` end-to-end."""
+
+    result = parse_clause(
+        "lisätään 99 §:ään uusi 1 a momentti",
+        statute_id="1994/773",
+    )
+
+    assert [op.code() for op in result.parsed_ops] == ["L P 99 1a"]
+    assert result.clause_ast is not None
+    assert result.clause_ast.verb_groups[0].nodes[0].target.path == (
+        ("section", "99"),
+        ("subsection", "1a"),
+    )
+
+    numeric = parse_clause(
+        "lisätään 99 §:ään uusi 1 momentti",
+        statute_id="1994/773",
+    )
+    assert [op.code() for op in numeric.parsed_ops] == ["L P 99 1"]
+
+
 def test_parse_clause_carries_explicit_part_scope_within_same_verb_group() -> None:
     text = (
         "muutetaan V osan 4 luvun numero 25:ksi, "

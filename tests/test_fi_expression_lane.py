@@ -5901,6 +5901,69 @@ def test_real_fi_sv_replay_orders_conditional_commencement_before_later_amendmen
         store.close()
 
 
+def test_real_fi_sv_replay_preserves_lettered_subsection_insert_target() -> None:
+    """1994/773 §99 keeps the FI ``1 a`` target in the SV-body timeline."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    failed_ops: list[FailedOp] = []
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1994/773")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="legal_pit",
+                as_of="2026-08-14",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(failed_ops_out=failed_ops),
+        )
+
+        section = result.materialized_state.find_section("99", "6")
+        assert section is not None
+        assert [
+            child.label
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ] == ["1", "1a", "2"]
+        assert any(
+            str(address) == "chapter:6/section:99/subsection:1a"
+            for address in (result.timelines or {})
+        )
+        assert not any(
+            failure.target_section == "99"
+            and failure.target_subsection == "1a"
+            for failure in failed_ops
+        )
+        assert not any(
+            finding.kind == "ELAB.SOURCE_PATHOLOGY"
+            and finding.source_statute == "1994/773"
+            and finding.detail.get("reason_code") == "exact_semantic_projection_attrs_unproved"
+            and finding.detail.get("target_path")
+            == (("chapter", "6"), ("section", "99"), ("subsection", "1a"))
+            for finding in result.findings
+        )
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
     """A proved whole-section SV projection receives timeline authority."""
 

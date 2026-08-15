@@ -33,6 +33,8 @@ class ParsedOp:
         chapter: Chapter number string, "" if no chapter context
         number:  Section or chapter number string
         momentti: Subsection ordinal (1-based), 0 = whole section
+        momentti_suffix: Optional source suffix on the subsection ordinal, so
+                    ``momentti=1, momentti_suffix="a"`` addresses ``1a``.
         item:    Item (kohta) identifier string, "" if none
         subitem: Sub-item (alakohta) identifier string, "" if none. The alakohta
                  is a distinct hierarchy level under the kohta (§ -> momentti ->
@@ -48,6 +50,7 @@ class ParsedOp:
     momentti: int
     item: str
     raw: str
+    momentti_suffix: str = ""
     subitem: str = ""
     special: str = ""
     facet: Optional[FacetKind] = None
@@ -90,7 +93,7 @@ class ParsedOp:
             parts.append(f"L:{self.chapter}")
         parts.append(self.number)
         if self.momentti:
-            parts.append(str(self.momentti))
+            parts.append(f"{self.momentti}{self.momentti_suffix}")
             if self.item:
                 parts.append(self.item)
                 if self.subitem:

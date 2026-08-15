@@ -82,6 +82,62 @@ if TYPE_CHECKING:
         SourceDescendantScopeResult,
     )
 
+
+# A lettered subsection insertion is a distinct structural address (``1a``),
+# while historical Finlex payload XML may transport its sole changed subsection
+# under a positional numeric shell.  This typed lowering rule binds that exact
+# one-slot payload to the already-resolved lettered target; it never broadens a
+# multi-slot payload or invents a target from text.
+FI_LETTERED_SUBSECTION_INSERT_TRANSPORT_RULE_ID = (
+    "fi.payload.lettered_subsection_insert_transport.v1"
+)
+
+
+def _lettered_subsection_insert_transport_payload(
+    op: "AmendmentOp",
+    target: LegalAddress | None,
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
+    if op.op_type is not OpType.INSERT or target is None or muutos_ir is None:
+        return None
+    subsection_label = next(
+        (label for kind, label in target.path if kind == "subsection"),
+        None,
+    )
+    if subsection_label is None or subsection_label.isdigit():
+        return None
+    if muutos_ir.kind is not IRNodeKind.SECTION:
+        return None
+    subsections = [child for child in muutos_ir.children if child.kind is IRNodeKind.SUBSECTION]
+    if len(subsections) != 1:
+        return None
+    payload = subsections[0]
+    # Require the transport witness that distinguishes a sparse historical
+    # shell from a complete section-shaped payload.  The source normalizer
+    # stamps positional shells; omission context is retained as a second
+    # structural witness for older records.
+    has_sparse_marker = "lawvm_source_positional_label" in payload.attrs
+    has_omission_context = any(
+        child.kind is IRNodeKind.OMISSION for child in muutos_ir.children
+    )
+    if not has_sparse_marker and not has_omission_context:
+        return None
+    attrs = dict(payload.attrs)
+    if payload.attrs.get("lawvm_expression_payload_source_positional_witness") is True:
+        # The SV paired-expression lane already has a registered projection
+        # proof for this transport witness.  FI-only payloads retain their
+        # source attrs without being mislabeled as an expression projection.
+        attrs["lawvm_expression_payload_projection"] = (
+            "fi.expression_payload.operation_structure_projection.v1"
+        )
+    return IRNode(
+        kind=payload.kind,
+        label=subsection_label,
+        text=payload.text,
+        attrs=attrs,
+        children=tuple(payload.children),
+    )
+
 # ---------------------------------------------------------------------------
 # Type aliases
 # ---------------------------------------------------------------------------
@@ -111,6 +167,7 @@ class _AmendmentTargetView:
     target_chapter: str | None
     target_part: str | None
     target_paragraph: int | None
+    target_subsection_label: str | None
     target_item: str | None
     target_subitem: str | None
     target_special: str | None
@@ -130,6 +187,7 @@ def _amendment_target_view(selector: TargetSelector) -> _AmendmentTargetView:
     target_section = ""
     target_unit_kind: str | None = None
     target_paragraph: int | None = None
+    target_subsection_label: str | None = None
     target_item: str | None = None
     target_subitem: str | None = None
     for segment in selector.relative_path:
@@ -137,7 +195,9 @@ def _amendment_target_view(selector: TargetSelector) -> _AmendmentTargetView:
             target_unit_kind = segment.kind
             target_section = segment.label
         elif segment.kind == "subsection":
-            target_paragraph = int(segment.label)
+            target_subsection_label = segment.label
+            if segment.label.isdigit():
+                target_paragraph = int(segment.label)
         elif segment.kind == "item":
             target_item = segment.label
         elif segment.kind == "subitem":
@@ -154,6 +214,7 @@ def _amendment_target_view(selector: TargetSelector) -> _AmendmentTargetView:
         target_chapter=target_chapter,
         target_part=target_part,
         target_paragraph=target_paragraph,
+        target_subsection_label=target_subsection_label,
         target_item=target_item,
         target_subitem=target_subitem,
         target_special=selector.special_raw,
@@ -2465,8 +2526,10 @@ class ResolvedOp:
             target_part = part_label
 
         target_paragraph: int | None = None
+        target_subsection_label: str | None = None
         if subsection_label is not None and subsection_label.isdigit():
             target_paragraph = int(subsection_label)
+        target_subsection_label = subsection_label
 
         # The apply late-waist consumes a single combined kohta+alakohta slot;
         # combine the distinct item/subitem address segments here while keeping
@@ -2477,6 +2540,7 @@ class ResolvedOp:
             target_chapter=target_chapter,
             target_part=target_part,
             target_paragraph=target_paragraph,
+            target_subsection_label=target_subsection_label,
             target_item=combined_item,
             target_special=resolved_special,
             target_subitem=subitem_label,
@@ -2564,6 +2628,18 @@ class ResolvedOp:
         if resolved_target_address is None:
             raise ValueError(
                 "ResolvedOp lowering cannot bind descendant scope without a target address"
+            )
+        # Some historical Finlex XML carries a lettered subsection insertion
+        # (for example ``1 a momentti``) in a one-slot numeric payload shell.
+        # The canonical target address already owns the lettered label; bind
+        # only that exact, single-subsection payload here.  Multi-slot or
+        # complete section payloads remain unresolved rather than being
+        # guessed into a target.
+        if bound_amend_sub_ir is None:
+            bound_amend_sub_ir = _lettered_subsection_insert_transport_payload(
+                op,
+                resolved_target_address,
+                muutos_ir,
             )
         source_descendant_scope_result = (
             source_names_descendant_scope_below_section(
@@ -3123,6 +3199,7 @@ class ResolvedTargetScopeView:
     target_item: str | None
     target_special: str | None
     target_subitem: str | None = None
+    target_subsection_label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

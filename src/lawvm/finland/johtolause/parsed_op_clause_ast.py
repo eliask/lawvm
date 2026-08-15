@@ -77,7 +77,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
     if op.kind == "P":
         path.append(("section", op.number))
         if op.momentti:
-            path.append(("subsection", str(op.momentti)))
+            path.append(("subsection", f"{op.momentti}{op.momentti_suffix}"))
             if op.item:
                 path.append(("item", op.item))
     elif op.kind == "L":

@@ -67,6 +67,10 @@ class SubRef:
     item: str = ""
     special: str = ""
     facet: Optional[FacetKind] = None
+    # Preserve a letter suffix on the subsection ordinal (for example ``2a``)
+    # across unresolved back-reference resolution; the numeric base remains
+    # separate until the typed target is lowered.
+    momentti_suffix: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -561,6 +565,7 @@ def _resolve_backref(
                 chapter=sec_ch,
                 number=sec_num,
                 momentti=momentti,
+                momentti_suffix=sr.momentti_suffix,
                 item=sr.item,
                 facet=facet,
                 special=special,

@@ -239,6 +239,10 @@ class SurfaceSubRef:
     # separate from ``special`` so source-aware elaboration can prove its
     # structural meaning without treating arbitrary prose as an address.
     dotted_coordinate: DottedProvisionCoordinate | None = None
+    # Optional source suffix on the subsection ordinal (``1 a`` -> ``1a``).
+    # The numeric base remains separate for ordinal context/range handling;
+    # lowering joins the two only at the LegalAddress boundary.
+    momentti_suffix: str = ""
 
 
 # ---------------------------------------------------------------------------

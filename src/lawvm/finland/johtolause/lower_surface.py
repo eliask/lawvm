@@ -204,6 +204,7 @@ def _lower_target_ref(node: SurfaceTargetRef, verb: str) -> list[ParsedOp]:
             chapter=chapter,
             number=node.label,
             momentti=sr.momentti,
+            momentti_suffix=sr.momentti_suffix,
             item=sr.item,
             subitem=sr.subitem,
             special=special,
@@ -259,12 +260,14 @@ def _lower_insertion(node: SurfaceInsertion, verb: str) -> list[ParsedOp]:
     witness = _to_parse_witness(node.witness)
 
     momentti = 0
+    momentti_suffix = ""
     item = ""
     subitem = ""
     special = ""
     facet: FacetKind | None = None
     if node.sub_target is not None:
         momentti = node.sub_target.momentti
+        momentti_suffix = node.sub_target.momentti_suffix
         item = node.sub_target.item
         subitem = node.sub_target.subitem
         facet = node.sub_target.facet
@@ -276,6 +279,7 @@ def _lower_insertion(node: SurfaceInsertion, verb: str) -> list[ParsedOp]:
         chapter=node.chapter,
         number=node.label,
         momentti=momentti,
+        momentti_suffix=momentti_suffix,
         item=item,
         subitem=subitem,
         special=special,
@@ -321,6 +325,7 @@ def _lower_back_ref(
             chapter="",
             number="",
             momentti=sr.momentti,
+            momentti_suffix=sr.momentti_suffix,
             item=sr.item,
             subitem=sr.subitem,
             special=special,
@@ -436,6 +441,7 @@ def _lower_descendant_coordination(
             chapter=node.base.chapter,
             number=node.base.label,
             momentti=sr.momentti,
+            momentti_suffix=sr.momentti_suffix,
             item=sr.item,
             subitem=sr.subitem,
             special=special,

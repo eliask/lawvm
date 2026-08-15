@@ -778,6 +778,7 @@ def _to_surface_sub_refs(subs: list[SubRef]) -> tuple[SurfaceSubRef, ...]:
         out.append(
             SurfaceSubRef(
                 momentti=sr.momentti,
+                momentti_suffix=sr.momentti_suffix,
                 item=sr.item,
                 subitem=sr.subitem,
                 facet=sr.facet,

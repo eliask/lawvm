@@ -61,6 +61,7 @@ class _SubsectionApplyView:
     op_type: str
     target_section: str
     target_paragraph: int | None
+    target_subsection_label: str | None
     target_item: str | None
     target_special: str | None
     legacy_source_statute_id: str
@@ -94,6 +95,7 @@ def _subsection_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _SubsectionAp
         op_type = op.resolved_action_type
         target_section = _legacy_target_section_for_scope(scope, op.target_unit_kind)
         target_paragraph = scope.target_paragraph
+        target_subsection_label = scope.target_subsection_label
         target_item = scope.target_item
         target_special = _legacy_target_special_for_scope(scope, op.effective_target_special)
         mapped = op.slot_assignment.for_stable_op_id(op.op_id) if op.slot_assignment is not None else None
@@ -116,13 +118,18 @@ def _subsection_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _SubsectionAp
         op_type = op.op_type
         selector = op.target_selector
         target_section = selector.relative_path[0].label or ""
-        target_paragraph = next(
+        target_subsection_label = next(
             (
-                int(segment.label)
+                segment.label
                 for segment in selector.relative_path
                 if segment.kind == "subsection"
             ),
             None,
+        )
+        target_paragraph = (
+            int(target_subsection_label)
+            if target_subsection_label is not None and target_subsection_label.isdigit()
+            else None
         )
         target_item = next(
             (segment.label for segment in selector.relative_path if segment.kind == "item"),
@@ -133,6 +140,7 @@ def _subsection_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _SubsectionAp
         op_type=op_type,
         target_section=target_section,
         target_paragraph=target_paragraph,
+        target_subsection_label=target_subsection_label,
         target_item=target_item,
         target_special=target_special,
         legacy_source_statute_id=legacy_source_statute_id,
@@ -2076,10 +2084,10 @@ def _apply_subsection_insert(
 ) -> Optional["ReplayState"]:
     """INSERT a new subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
-    if view.op_type != "INSERT" or not view.target_paragraph or view.target_item:
+    if view.op_type != "INSERT" or not (view.target_subsection_label or view.target_paragraph) or view.target_item:
         return None
     if amend_sub is not None:
-        target_label = str(view.target_paragraph)
+        target_label = view.target_subsection_label or str(view.target_paragraph)
         existing_idx = next(
             (
                 idx
@@ -2257,7 +2265,7 @@ def _apply_subsection_insert(
         new_sec = _insert_subsection_with_renumber_ir(
             sec,
             amend_sub,
-            view.target_paragraph,
+            target_label,
             source_pathologies_out=source_pathologies_out,
         )
         logger.debug("  %s → momentti insert", ctx_label)

@@ -492,7 +492,7 @@ def _filtered_to_raw_coverage(
                 DescendantTargetKey(
                     host=host,
                     struct_cat="MOMENTTI",
-                    label=_normalize(str(op.momentti)),
+                    label=_normalize(f"{op.momentti}{op.momentti_suffix}"),
                 )
             )
         if op.item:
@@ -546,7 +546,7 @@ def _filtered_to_raw_coverage(
             label = _normalize(str(op.item))
         elif op.momentti:
             struct_cat = "MOMENTTI"
-            label = _normalize(str(op.momentti))
+            label = _normalize(f"{op.momentti}{op.momentti_suffix}")
         else:
             continue
         anaphoric_descendant_witnesses.append(

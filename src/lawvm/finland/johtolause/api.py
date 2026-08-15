@@ -103,6 +103,22 @@ FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY = FrontendCapability(
 _HISTORICAL_PASSIVE_REPLACE_RULE_ID = (
     "fi.johtolause.historical_passive_preverbal_replace.v1"
 )
+_MOMENTTI_LABEL_RE = compile_classifier_regex(
+    r"^(?P<base>\d+)(?P<suffix>[a-z]*)$",
+    classifier_id="fi.johtolause.momentti_label_split_re",
+)
+
+
+def _split_momentti_label(label: str) -> tuple[int, str]:
+    """Split a canonical subsection label without discarding a letter suffix."""
+    if not label:
+        return 0, ""
+    match = _MOMENTTI_LABEL_RE.fullmatch(label.lower())
+    if match is None:
+        raise ValueError(f"Unparseable canonical subsection label: {label!r}")
+    return int(match.group("base")), match.group("suffix")
+
+
 _TRANSPORT_GLUED_VERB_NUMERIC_TARGET_SPACE_RULE_ID = (
     "fi.johtolause.transport_glued_verb_numeric_target_space.v1"
 )
@@ -1542,6 +1558,7 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
         chapter = path_dict.get("chapter", "") or scope_chapter
         number = ""
         momentti = 0
+        momentti_suffix = ""
         item = ""
         subitem = ""
 
@@ -1553,7 +1570,9 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
         number = path_dict.get(kind.leaf_kind(), "")
         match kind:
             case TargetKind.SECTION:
-                momentti = int(path_dict.get("subsection", "0") or "0")
+                momentti, momentti_suffix = _split_momentti_label(
+                    path_dict.get("subsection", "") or ""
+                )
                 item = path_dict.get("item", "")
                 subitem = path_dict.get("subitem", "")
             case TargetKind.CHAPTER:
@@ -1621,6 +1640,7 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
             chapter=chapter,
             number=number,
             momentti=momentti,
+            momentti_suffix=momentti_suffix,
             item=item,
             subitem=subitem,
             raw="",

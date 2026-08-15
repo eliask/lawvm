@@ -260,6 +260,7 @@ def _build_target_address(
     item: str,
     special: str,
     subitem: str = "",
+    momentti_suffix: str = "",
 ) -> LegalAddress:
     """Construct a LegalAddress from resolved target fields.
 
@@ -280,7 +281,7 @@ def _build_target_address(
         leaf_kind = kind.leaf_kind()
         path.append((leaf_kind, canonical_fi_clause_label(leaf_kind, label)))
         if momentti:
-            path.append(("subsection", str(momentti)))
+            path.append(("subsection", f"{momentti}{momentti_suffix}"))
             if item:
                 path.append(("item", item))
                 if subitem:
@@ -663,11 +664,13 @@ def _lower_resolved_insertion(
     )
 
     momentti = 0
+    momentti_suffix = ""
     item = ""
     subitem = ""
     special = ""
     if node.sub_target is not None:
         momentti = node.sub_target.momentti
+        momentti_suffix = node.sub_target.momentti_suffix
         item = node.sub_target.item
         subitem = node.sub_target.subitem
         # Map FacetKind enum to legacy special string
@@ -682,6 +685,7 @@ def _lower_resolved_insertion(
         node.chapter,
         node.part,
         momentti=momentti,
+        momentti_suffix=momentti_suffix,
         item=item,
         special=special,
         subitem=subitem,

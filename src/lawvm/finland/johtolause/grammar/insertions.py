@@ -107,6 +107,7 @@ class InsSubTarget:
     item: str = ""
     subitem: str = ""  # alakohta — a distinct level under the kohta
     facet: Optional[FacetKind] = None
+    momentti_suffix: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,7 +470,7 @@ def _recognize_sub_target(scan: _Scan, sec: str, chapter: str, part: str, mom_ct
     if _at(scan, "MOMENTTI"):
         scan.advance()
         out = []
-        for n, _sf in nums:
+        for n, sf in nums:
             for rn in _expand_range_single(n):
                 out.append(
                     InsNode(
@@ -477,7 +478,10 @@ def _recognize_sub_target(scan: _Scan, sec: str, chapter: str, part: str, mom_ct
                         label=sec,
                         chapter=chapter,
                         part=part,
-                        sub_target=InsSubTarget(momentti=int(rn) if rn.isdigit() else 0),
+                        sub_target=InsSubTarget(
+                            momentti=int(rn) if rn.isdigit() else 0,
+                            momentti_suffix=sf,
+                        ),
                     )
                 )
         return out
@@ -1061,7 +1065,10 @@ def _recognize_whole_target_list(
                     if is_kohta:
                         st_sub = InsSubTarget(momentti=1, item=rn + sf)
                     else:
-                        st_sub = InsSubTarget(momentti=int(rn) if rn.isdigit() else 0)
+                        st_sub = InsSubTarget(
+                            momentti=int(rn) if rn.isdigit() else 0,
+                            momentti_suffix=sf,
+                        )
                     out.append(
                         InsNode(
                             kind=TargetKind.SECTION,
@@ -1447,7 +1454,10 @@ def recognize_bare_uusi_whole_target(
                         if is_kohta:
                             st_sub = InsSubTarget(momentti=1, item=rn + sf)
                         else:
-                            st_sub = InsSubTarget(momentti=int(rn) if rn.isdigit() else 0)
+                            st_sub = InsSubTarget(
+                                momentti=int(rn) if rn.isdigit() else 0,
+                                momentti_suffix=sf,
+                            )
                         out.append(
                             InsNode(
                                 kind=TargetKind.SECTION,
@@ -3276,7 +3286,10 @@ def _try_doc_ill(
                     if is_kohta:
                         st_sub = InsSubTarget(momentti=1, item=rn + sf)
                     else:
-                        st_sub = InsSubTarget(momentti=int(rn) if rn.isdigit() else 0)
+                        st_sub = InsSubTarget(
+                            momentti=int(rn) if rn.isdigit() else 0,
+                            momentti_suffix=sf,
+                        )
                     out.append(
                         InsNode(kind=TargetKind.SECTION, label=sec_num, chapter="", sub_target=st_sub)
                     )
@@ -3317,7 +3330,12 @@ def emit_insertion_nodes(parsed: ParsedInsertion) -> list[SurfaceNode]:
             elif st.facet == FacetKind.INTRO:
                 special = "johd"
             sub_target = SurfaceSubRef(
-                momentti=st.momentti, item=st.item, subitem=st.subitem, facet=st.facet, special=special
+                momentti=st.momentti,
+                item=st.item,
+                subitem=st.subitem,
+                facet=st.facet,
+                special=special,
+                momentti_suffix=st.momentti_suffix,
             )
         out.append(
             SurfaceInsertion(

@@ -672,6 +672,7 @@ class SubRef:
     momentti: int = 0  # 0 = whole section
     item: str = ""
     facet: Optional[FacetKind] = None
+    momentti_suffix: str = ""
 
 
 _INTRO_WORDS = frozenset({"johdanto", "johdannon"})
@@ -763,10 +764,10 @@ def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list
 
         if is_gen:
             # Compute integer momentti values for all nums in the list.
-            mom_vals: list[int] = []
-            for n, _sf in nums:
+            mom_vals: list[tuple[int, str]] = []
+            for n, sf in nums:
                 for rn in _expand_range_single(n):
-                    mom_vals.append(int(rn) if rn.isdigit() else 0)
+                    mom_vals.append((int(rn) if rn.isdigit() else 0, sf))
 
             # Try kohta descent: "N momentin K kohta" / "N ja M momentin K kohta"
             saved_kohta = s.save()
@@ -778,12 +779,16 @@ def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list
                     # "N momentin K kohdan johdantolause"
                     facet = _parse_after_gen_kohta(s)
                     return [
-                        SubRef(mom, kn + ksf, facet=facet)
-                        for mom in mom_vals
+                        SubRef(mom, kn + ksf, facet=facet, momentti_suffix=msf)
+                        for mom, msf in mom_vals
                         for kn, ksf in knums
                     ]
                 # "N momentin K kohta" (nominative)
-                return [SubRef(mom, kn + ksf) for mom in mom_vals for kn, ksf in knums]
+                return [
+                    SubRef(mom, kn + ksf, momentti_suffix=msf)
+                    for mom, msf in mom_vals
+                    for kn, ksf in knums
+                ]
             s.restore(saved_kohta)
 
             # Try letter-KOHTA: "N momentin a-kohta"
@@ -791,7 +796,11 @@ def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list
             letters = _letter_list(s)
             if letters and (t := s.peek()) and t.cat == "KOHTA":
                 s.pos += 1
-                return [SubRef(mom, let) for mom in mom_vals for let in letters]
+                return [
+                    SubRef(mom, let, momentti_suffix=msf)
+                    for mom, msf in mom_vals
+                    for let in letters
+                ]
             if letters:
                 s.restore(saved_lk)
 
@@ -799,19 +808,30 @@ def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list
             # "N ja M momentin johdantokappale" -> all get INTRO facet
             t3 = s.peek()
             if _consume_intro_token(s):
-                return [SubRef(mom, facet=FacetKind.INTRO) for mom in mom_vals]
+                return [
+                    SubRef(mom, momentti_suffix=msf, facet=FacetKind.INTRO)
+                    for mom, msf in mom_vals
+                ]
             if t3 and t3.cat == "OTSIKKO":
                 s.pos += 1
-                return [SubRef(mom, facet=FacetKind.HEADING) for mom in mom_vals]
+                return [
+                    SubRef(mom, momentti_suffix=msf, facet=FacetKind.HEADING)
+                    for mom, msf in mom_vals
+                ]
 
             # No sub-structure: plain momentti refs.
-            return [SubRef(mom) for mom in mom_vals]
+            return [SubRef(mom, momentti_suffix=msf) for mom, msf in mom_vals]
 
         # Nominative MOMENTTI: "N momentti" or "N ja M momentti"
         result: list[SubRef] = []
-        for n, _sf in nums:
+        for n, sf in nums:
             for rn in _expand_range_single(n):
-                result.append(SubRef(momentti=int(rn) if rn.isdigit() else 0))
+                result.append(
+                    SubRef(
+                        momentti=int(rn) if rn.isdigit() else 0,
+                        momentti_suffix=sf,
+                    )
+                )
         return result
 
     # ── KOHTA branch ─────────────────────────────────────────────────────────
@@ -938,6 +958,7 @@ def _to_surface_sub_refs(subs: list[SubRef]) -> tuple[SurfaceSubRef, ...]:
         result.append(
             SurfaceSubRef(
                 momentti=sr.momentti,
+                momentti_suffix=sr.momentti_suffix,
                 item=sr.item,
                 facet=sr.facet,
                 special=special,
@@ -1892,7 +1913,10 @@ def _insertion_sub_target(
                                 label=sec,
                                 chapter=chapter,
                                 part=part,
-                                sub_target=SurfaceSubRef(momentti=int(rn) if rn.isdigit() else 0),
+                                sub_target=SurfaceSubRef(
+                                    momentti=int(rn) if rn.isdigit() else 0,
+                                    momentti_suffix=sf,
+                                ),
                             )
                         )
             else:
@@ -1958,7 +1982,10 @@ def _insertion_sub_target(
                         label=sec,
                         chapter=chapter,
                         part=part,
-                        sub_target=SurfaceSubRef(momentti=int(rn) if rn.isdigit() else 0),
+                        sub_target=SurfaceSubRef(
+                            momentti=int(rn) if rn.isdigit() else 0,
+                            momentti_suffix=sf,
+                        ),
                     )
                 )
         return nodes
