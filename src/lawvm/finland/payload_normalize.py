@@ -7460,8 +7460,9 @@ def _record_duplicate_item_slot_bindings(
     )
     recorded: set[tuple[str, str]] = set()
     for op in group_ops:
-        target_item = str(op.target_cols.target_item or "").strip()
-        target_paragraph = op.target_cols.target_paragraph
+        target = _payload_target_view(op)
+        target_item = str(target.target_item or "").strip()
+        target_paragraph = target.target_paragraph
         if not target_item or target_paragraph is None:
             continue
         matching_slots = tuple(
@@ -8175,11 +8176,12 @@ def _rewrite_named_row_province_table_replaces(
     rewritten = False
     rebuilt_muutos_ir = muutos_ir
     for op in group_ops:
+        target = _payload_target_view(op)
         if not (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_paragraph is None
-            and op.target_cols.target_item is None
-            and not op.target_cols.target_special
+            and target.target_paragraph is None
+            and target.target_item is None
+            and not target.target_special
         ):
             continue
         named_rows = tuple(row for row in op.named_row_targets if row)
@@ -8235,6 +8237,7 @@ def _rewrite_named_row_table_replaces(
         return TableRowRewriteResult(tuple(group_ops), muutos_ir, False)
 
     def _failed_named_row(op: AmendmentOp, named_row: str) -> FailedOp:
+        target = _payload_target_view(op)
         return FailedOp.from_scope(
             amendment_id=op.source_statute or "",
             description=op.description(),
@@ -8244,11 +8247,11 @@ def _rewrite_named_row_table_replaces(
                 "under the paired source structural seam"
             ),
             reason_code="UNRESOLVED_NAMED_ROW_REPLACE",
-            target_section=str(op.target_cols.target_section or ""),
-            target_unit_kind=op.target_cols.target_unit_kind,
-            target_chapter=op.target_cols.target_chapter,
+            target_section=str(target.target_section or ""),
+            target_unit_kind=target.target_unit_kind,
+            target_chapter=target.target_chapter,
             target_subsection=_op_target_subsection_label(op),
-            target_item=op.target_cols.target_item,
+            target_item=target.target_item,
         )
 
     rewritten_ops: List[AmendmentOp] = []
@@ -8256,8 +8259,12 @@ def _rewrite_named_row_table_replaces(
     relabelled_paragraphs: List[IRNode] = []
     changed = False
     for op in group_ops:
+        target = _payload_target_view(op)
         if not (
-            op.op_type == OpType.REPLACE and op.target_cols.target_paragraph is None and op.target_cols.target_item is None and not op.target_cols.target_special
+            op.op_type == OpType.REPLACE
+            and target.target_paragraph is None
+            and target.target_item is None
+            and not target.target_special
         ):
             rewritten_ops.append(op)
             continue
@@ -8400,8 +8407,12 @@ def _rewrite_partial_whole_section_table_payload(
     whole_ops = [
         op
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph is None and op.target_cols.target_item is None and not op.target_cols.target_special and op.op_type == OpType.REPLACE
+            target.target_paragraph is None
+            and target.target_item is None
+            and not target.target_special
+            and op.op_type == OpType.REPLACE
         )
     ]
     if len(whole_ops) != 1:
