@@ -136,7 +136,8 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.statute_validity import expires_on_from_valid_until
-from lawvm.core.target_selector import ScopeStatus, TargetScope
+from lawvm.core.target_scope import TargetUnitKind
+from lawvm.core.target_selector import ScopeStatus, TargetScope, TargetSelector
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
@@ -329,6 +330,64 @@ class _PartScopeCompletion:
     rule_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class _FrontendTargetView:
+    """Typed target facts used by frontend elaboration and fallback filters."""
+
+    target_unit_kind: TargetUnitKind
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_subitem: str | None
+    target_special: str | None
+
+
+@lru_cache(maxsize=4096)
+def _frontend_target_view(selector: TargetSelector) -> _FrontendTargetView:
+    """Read target facts directly from the stored typed selector."""
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+
+    target_section = ""
+    target_unit_kind: str | None = None
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    target_subitem: str | None = None
+    for segment in selector.relative_path:
+        if segment.kind in {"section", "chapter", "part"}:
+            target_unit_kind = segment.kind
+            target_section = segment.label
+        elif segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+        elif segment.kind == "subitem":
+            target_subitem = segment.label
+
+    if target_unit_kind not in {"section", "chapter", "part"}:
+        raise ValueError(
+            "frontend target selector has no supported unit focus: "
+            f"{selector.relative_path!r}"
+        )
+    return _FrontendTargetView(
+        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_section=target_section,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_subitem=target_subitem,
+        target_special=selector.special_raw,
+    )
+
+
 FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON = (
     "ELAB.ADDITIVE_FALLBACK_CANONICAL_TARGET_ALREADY_OWNED"
 )
@@ -390,20 +449,20 @@ def _ambiguous_unscoped_additive_fallback_insert_observation(
     """Reject unscoped additive fallback item inserts when section ownership is multi-scoped."""
     if (
         fallback_op.op_type != OpType.INSERT
-        or fallback_op.target_cols.target_chapter is not None
-        or fallback_op.target_cols.target_section is None
-        or fallback_op.target_cols.target_paragraph is None
-        or fallback_op.target_cols.target_item is None
-        or fallback_op.target_cols.target_special is not None
+        or _frontend_target_view(fallback_op.target_selector).target_chapter is not None
+        or _frontend_target_view(fallback_op.target_selector).target_section is None
+        or _frontend_target_view(fallback_op.target_selector).target_paragraph is None
+        or _frontend_target_view(fallback_op.target_selector).target_item is None
+        or _frontend_target_view(fallback_op.target_selector).target_special is not None
         or not has_recognizer(fallback_op.provenance, RecognizerId.EXTRACTION_FALLBACK_HEURISTIC)
     ):
         return None
 
     candidate_chapters = sorted(
         {
-            _norm_num_token(op.target_cols.target_chapter)
+            _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)
             for op in existing_ops
-            if op.target_cols.target_section == fallback_op.target_cols.target_section and op.target_cols.target_chapter
+            if _frontend_target_view(op.target_selector).target_section == _frontend_target_view(fallback_op.target_selector).target_section and _frontend_target_view(op.target_selector).target_chapter
         }
     )
     if len(candidate_chapters) <= 1:
@@ -417,9 +476,9 @@ def _ambiguous_unscoped_additive_fallback_insert_observation(
             "message": "Unscoped additive fallback insert was rejected because the amendment carries multiple explicit chapter-scoped owners for that section.",
             "reason_code": "ELAB.AMBIGUOUS_UNSCOPED_FALLBACK_INSERT_MULTI_SCOPE",
             "description": fallback_op.description(),
-            "target_section": fallback_op.target_cols.target_section,
-            "target_paragraph": fallback_op.target_cols.target_paragraph,
-            "target_item": fallback_op.target_cols.target_item,
+            "target_section": _frontend_target_view(fallback_op.target_selector).target_section,
+            "target_paragraph": _frontend_target_view(fallback_op.target_selector).target_paragraph,
+            "target_item": _frontend_target_view(fallback_op.target_selector).target_item,
             "candidate_chapters": candidate_chapters,
         },
         source_statute=amendment_id,
@@ -576,30 +635,32 @@ def _single_payload_already_owned_fallback_insert_observation(
     emitted a subsection insert for the same section, accepting the fallback
     would smuggle the same payload into a second target.
     """
+    fallback_target = _frontend_target_view(fallback_op.target_selector)
     if (
         fallback_op.op_type != OpType.INSERT
-        or fallback_op.target_cols.target_section is None
-        or fallback_op.target_cols.target_paragraph is None
-        or fallback_op.target_cols.target_item is not None
-        or fallback_op.target_cols.target_special is not None
+        or not fallback_target.target_section
+        or fallback_target.target_paragraph is None
+        or fallback_target.target_item is not None
+        or fallback_target.target_special is not None
         or not has_recognizer(fallback_op.provenance, RecognizerId.EXTRACTION_FALLBACK_HEURISTIC)
     ):
         return None
 
-    labels = _single_body_section_subsection_labels(muutos_tree, fallback_op.target_cols.target_section)
+    labels = _single_body_section_subsection_labels(muutos_tree, fallback_target.target_section)
     if labels != (None,):
         return None
 
     owned_paragraphs = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            target.target_paragraph
             for op in existing_ops
+            for target in (_frontend_target_view(op.target_selector),)
             if op.op_type == OpType.INSERT
-            and op.target_cols.target_section == fallback_op.target_cols.target_section
-            and op.target_cols.target_paragraph is not None
-            and op.target_cols.target_paragraph != fallback_op.target_cols.target_paragraph
-            and op.target_cols.target_item is None
-            and op.target_cols.target_special is None
+            and target.target_section == fallback_target.target_section
+            and target.target_paragraph is not None
+            and target.target_paragraph != fallback_target.target_paragraph
+            and target.target_item is None
+            and target.target_special is None
         }
     )
     if not owned_paragraphs:
@@ -613,8 +674,8 @@ def _single_payload_already_owned_fallback_insert_observation(
             "message": "Fallback subsection insert was rejected because the source body has one unnumbered subsection payload already owned by a parsed insert for this section.",
             "reason_code": "ELAB.FALLBACK_INSERT_SINGLE_PAYLOAD_ALREADY_OWNED",
             "description": fallback_op.description(),
-            "target_section": fallback_op.target_cols.target_section,
-            "target_paragraph": fallback_op.target_cols.target_paragraph,
+            "target_section": fallback_target.target_section,
+            "target_paragraph": fallback_target.target_paragraph,
             "owned_paragraphs": owned_paragraphs,
         },
         source_statute=amendment_id,
@@ -720,12 +781,12 @@ def _additive_fallback_scope_is_weaker(
     candidate_witness = projection_scope_confidence(
         scope_confidence=candidate.scope_confidence,
         scope_provenance_tags=candidate.scope_provenance_tags,
-        resolved_chapter=candidate.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(candidate.target_selector).target_chapter,
     )
     owner_witness = projection_scope_confidence(
         scope_confidence=owner.scope_confidence,
         scope_provenance_tags=owner.scope_provenance_tags,
-        resolved_chapter=owner.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(owner.target_selector).target_chapter,
     )
     return (
         candidate_witness is not None
@@ -911,7 +972,7 @@ def _admit_additive_fallback_candidates(
                 message="Additive fallback admission accepts only INSERT candidates.",
             )
             continue
-        if candidate.target_cols.target_special is not None:
+        if _frontend_target_view(candidate.target_selector).target_special is not None:
             reject(
                 candidate,
                 reason_code="ELAB.ADDITIVE_FALLBACK_SPECIAL_TARGET_REJECTED",
@@ -959,11 +1020,11 @@ def _reject_overbroad_section_repeals_for_deep_targets(
     instead of mutating the parent.
     """
     deep_repeal_sections = {
-        _norm_num_token(op.target_cols.target_section or "")
+        _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
         for op in ops
         if op.op_type == OpType.REPEAL
-        and op.target_cols.target_section
-        and op.target_cols.target_item is not None
+        and _frontend_target_view(op.target_selector).target_section
+        and _frontend_target_view(op.target_selector).target_item is not None
     }
     if not deep_repeal_sections:
         return ops, []
@@ -973,11 +1034,11 @@ def _reject_overbroad_section_repeals_for_deep_targets(
     for op in ops:
         if (
             op.op_type == OpType.REPEAL
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is None
-            and op.target_cols.target_item is None
-            and op.target_cols.target_special is None
-            and _norm_num_token(op.target_cols.target_section or "") in deep_repeal_sections
+            and _frontend_target_view(op.target_selector).target_unit_kind == "section"
+            and _frontend_target_view(op.target_selector).target_paragraph is None
+            and _frontend_target_view(op.target_selector).target_item is None
+            and _frontend_target_view(op.target_selector).target_special is None
+            and _norm_num_token(_frontend_target_view(op.target_selector).target_section or "") in deep_repeal_sections
         ):
             findings.append(
                 Finding(
@@ -988,7 +1049,7 @@ def _reject_overbroad_section_repeals_for_deep_targets(
                         "message": "Whole-section repeal was rejected because the clause explicitly targets deeper kohta/alakohta scope.",
                         "reason_code": "ELAB.OVERBROAD_SECTION_REPEAL_FOR_DEEP_TARGET",
                         "description": op.description(),
-                        "target_section": op.target_cols.target_section or "",
+                        "target_section": _frontend_target_view(op.target_selector).target_section or "",
                     },
                     source_statute=amendment_id,
                     blocking=False,
@@ -1039,12 +1100,12 @@ def _parenthesized_payload_labels_for_section(
 
 
 def _live_direct_subsection_labels(master: "ReplayState | None", op: AmendmentOp) -> set[str]:
-    if master is None or op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+    if master is None or _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
         return set()
     section = master.find_section(
-        _norm_num_token(op.target_cols.target_section),
-        op.target_cols.target_chapter,
-        op.target_cols.target_part,
+        _norm_num_token(_frontend_target_view(op.target_selector).target_section),
+        _frontend_target_view(op.target_selector).target_chapter,
+        _frontend_target_view(op.target_selector).target_part,
     )
     if section is None:
         return set()
@@ -1122,14 +1183,14 @@ def _normalize_historical_top_level_kohta_subsection_ops(
 
     for op in ops:
         if (
-            op.target_cols.target_unit_kind == "section"
+            _frontend_target_view(op.target_selector).target_unit_kind == "section"
             and op.op_type == OpType.REPLACE
-            and op.target_cols.target_section
-            and op.target_cols.target_paragraph is None
-            and op.target_cols.target_item is None
-            and op.target_cols.target_special is None
+            and _frontend_target_view(op.target_selector).target_section
+            and _frontend_target_view(op.target_selector).target_paragraph is None
+            and _frontend_target_view(op.target_selector).target_item is None
+            and _frontend_target_view(op.target_selector).target_special is None
         ):
-            section_label = _norm_num_token(op.target_cols.target_section)
+            section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
             replace_labels = _postposed_kohta_labels_for_section(johto, section_label=section_label)
             payload_labels = _parenthesized_payload_labels_for_section(
                 muutos_tree,
@@ -1148,7 +1209,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
     emitted_labels_by_section: dict[str, set[str]] = {section: set() for section in rewrite_sections}
     output: List[AmendmentOp] = []
     for op in ops:
-        section_label = _norm_num_token(op.target_cols.target_section or "")
+        section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
         if op is broad_replaces.get(section_label):
             for label in sorted(rewrite_sections[section_label], key=lambda value: int(value)):
                 op_id = op.op_id if len(rewrite_sections[section_label]) == 1 else f"{op.op_id}__histkohta_{label}"
@@ -1169,13 +1230,13 @@ def _normalize_historical_top_level_kohta_subsection_ops(
         )
         if (
             section_label in rewrite_sections
-            and op.target_cols.target_unit_kind == "section"
+            and _frontend_target_view(op.target_selector).target_unit_kind == "section"
             and op.op_type in {OpType.INSERT, OpType.REPLACE}
-            and op.target_cols.target_paragraph == 1
-            and op.target_cols.target_item
-            and op.target_cols.target_special is None
+            and _frontend_target_view(op.target_selector).target_paragraph == 1
+            and _frontend_target_view(op.target_selector).target_item
+            and _frontend_target_view(op.target_selector).target_special is None
         ):
-            item_label = _norm_num_token(op.target_cols.target_item)
+            item_label = _norm_num_token(_frontend_target_view(op.target_selector).target_item)
             if item_label.isdigit() and item_label in payload_labels:
                 retargeted = _retarget_op_to_subsection(
                     op,
@@ -1754,11 +1815,11 @@ def _target_version_binding_pass_is_stable(
     rejected_target_labels = binding_product.rejected_target_labels
     for op in ops:
         if (
-            op.target_cols.target_unit_kind != "section"
-            or not op.target_cols.target_section
+            _frontend_target_view(op.target_selector).target_unit_kind != "section"
+            or not _frontend_target_view(op.target_selector).target_section
         ):
             continue
-        target_norm = _norm_num_token(op.target_cols.target_section)
+        target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
         if target_norm in rejected_target_labels:
             return False
         binding_evidence = binding_product.evidence_for(target_norm)
@@ -1797,7 +1858,7 @@ def _is_target_version_recovery_deferred_candidate(
     return (
         op.lo is None
         and op.op_type in {OpType.REPLACE, OpType.INSERT}
-        and op.target_cols.target_unit_kind == "section"
+        and _frontend_target_view(op.target_selector).target_unit_kind == "section"
         and has_recognizer(
             op.provenance,
             RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT,
@@ -1867,7 +1928,7 @@ def _attach_target_version_selectors(
     exact_whole_section_replace_count: dict[str, int] = {}
     for candidate in ops:
         candidate_target = _norm_num_token(
-            candidate.target_cols.target_section or ""
+            _frontend_target_view(candidate.target_selector).target_section or ""
         )
         if (
             candidate_target
@@ -1878,10 +1939,10 @@ def _attach_target_version_selectors(
                 candidate.lo.target,
                 section_label=candidate_target,
             )
-            and not candidate.target_cols.target_paragraph
-            and not candidate.target_cols.target_item
-            and not candidate.target_cols.target_subitem
-            and not candidate.target_cols.target_special
+            and not _frontend_target_view(candidate.target_selector).target_paragraph
+            and not _frontend_target_view(candidate.target_selector).target_item
+            and not _frontend_target_view(candidate.target_selector).target_subitem
+            and not _frontend_target_view(candidate.target_selector).target_special
         ):
             exact_whole_section_replace_count[candidate_target] = (
                 exact_whole_section_replace_count.get(
@@ -1893,10 +1954,10 @@ def _attach_target_version_selectors(
 
     patched: List[AmendmentOp] = []
     for op in ops:
-        if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+        if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
             patched.append(op)
             continue
-        target_norm = _norm_num_token(op.target_cols.target_section)
+        target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
         if target_norm in rejected_target_labels:
             continue
         binding_evidence = list(binding_product.evidence_for(target_norm))
@@ -1926,10 +1987,10 @@ def _attach_target_version_selectors(
                 op.lo.target,
                 section_label=target_norm,
             )
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_subitem
-            and not op.target_cols.target_special
+            and not _frontend_target_view(op.target_selector).target_paragraph
+            and not _frontend_target_view(op.target_selector).target_item
+            and not _frontend_target_view(op.target_selector).target_subitem
+            and not _frontend_target_view(op.target_selector).target_special
             and all(
                 item.target_labels == (target_norm,)
                 for item in binding_evidence
@@ -2172,7 +2233,7 @@ def _attach_target_version_selectors(
                             or "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
                         ),
                         "description": op.description(),
-                        "target_section": op.target_cols.target_section,
+                        "target_section": _frontend_target_view(op.target_selector).target_section,
                         "candidate_statute_ids": sorted(
                             {
                                 item.cited_statute_id
@@ -2226,7 +2287,7 @@ def _attach_target_version_selectors(
                             ),
                             "rule_id": FI_TARGET_VERSION_RECOVERY_DEFER_RULE_ID,
                             "description": op.description(),
-                            "target_section": op.target_cols.target_section,
+                            "target_section": _frontend_target_view(op.target_selector).target_section,
                             "candidate_statute_id": cited_id,
                             "source_span": source_span,
                             "replay_authorized": False,
@@ -2251,7 +2312,7 @@ def _attach_target_version_selectors(
                             "ELAB.TARGET_VERSION_SELECTOR_LEGAL_OP_MISSING"
                         ),
                         "description": op.description(),
-                        "target_section": op.target_cols.target_section,
+                        "target_section": _frontend_target_view(op.target_selector).target_section,
                         "candidate_statute_id": cited_id,
                     },
                     source_statute=amendment_id,
@@ -2438,8 +2499,8 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
     for op in ops:
         key = (
             str(op.op_type or "").strip(),
-            str(op.target_cols.target_part or "").strip(),
-            str(op.target_cols.target_section or "").strip(),
+            str(_frontend_target_view(op.target_selector).target_part or "").strip(),
+            str(_frontend_target_view(op.target_selector).target_section or "").strip(),
         )
         # Allow explicit heading ops (target_special == "otsikko") as well as
         # plain section replaces to receive the preserve flag when the typed
@@ -2447,14 +2508,14 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
         # section target for the same key was parsed. An explicit "otsikko" op
         # must stay on the heading facet even when malformed source XML carries
         # subsection children that are not authored targets.
-        is_explicit_heading_op = op.target_cols.target_special == "otsikko"
+        is_explicit_heading_op = _frontend_target_view(op.target_selector).target_special == "otsikko"
         if (
             key not in candidate_keys
-            or op.target_cols.target_unit_kind != "section"
+            or _frontend_target_view(op.target_selector).target_unit_kind != "section"
             or op.op_type != OpType.REPLACE
-            or op.target_cols.target_paragraph is not None
-            or bool(op.target_cols.target_item)
-            or (op.target_cols.target_special is not None and not is_explicit_heading_op)
+            or _frontend_target_view(op.target_selector).target_paragraph is not None
+            or bool(_frontend_target_view(op.target_selector).target_item)
+            or (_frontend_target_view(op.target_selector).target_special is not None and not is_explicit_heading_op)
         ):
             continue
         op.preserve_explicit_heading_facet = True
@@ -3029,7 +3090,7 @@ def _memoize_flat_body_scope_inference(
         if cache is None:
             return function(*args, **kwargs)
         op = cast("AmendmentOp", kwargs["op"])
-        target = op.target_cols
+        target = _frontend_target_view(op.target_selector)
         master = cast("ReplayState", kwargs["master"])
         key = _FlatBodyScopeInferenceCacheKey(
             amendment_tree_identity=id(kwargs["muutos_tree"]),
@@ -3521,10 +3582,10 @@ def _cited_scope_preflight_has_candidate(
     ops: list[AmendmentOp] = []
     for index, legal_op in enumerate(normalized_legal_ops):
         ops.extend(AmendmentOp.from_lo(legal_op, index))
-    if not ops or any(op.target_cols.target_unit_kind != "section" for op in ops):
+    if not ops or any(_frontend_target_view(op.target_selector).target_unit_kind != "section" for op in ops):
         return True
     if any(
-        op.target_cols.target_chapter or op.target_cols.target_part
+        _frontend_target_view(op.target_selector).target_chapter or _frontend_target_view(op.target_selector).target_part
         for op in ops
     ):
         return True
@@ -4621,13 +4682,13 @@ def _compiled_cited_section_scopes(
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
     for cited_op in cited_phase.output:
-        if cited_op.target_cols.target_unit_kind != "section" or not cited_op.target_cols.target_section:
+        if _frontend_target_view(cited_op.target_selector).target_unit_kind != "section" or not _frontend_target_view(cited_op.target_selector).target_section:
             continue
-        if not cited_op.target_cols.target_chapter and not cited_op.target_cols.target_part:
+        if not _frontend_target_view(cited_op.target_selector).target_chapter and not _frontend_target_view(cited_op.target_selector).target_part:
             continue
         section_scopes.setdefault(
-            _norm_num_token(cited_op.target_cols.target_section),
-            (cited_op.target_cols.target_part, cited_op.target_cols.target_chapter),
+            _norm_num_token(_frontend_target_view(cited_op.target_selector).target_section),
+            (_frontend_target_view(cited_op.target_selector).target_part, _frontend_target_view(cited_op.target_selector).target_chapter),
         )
 
     # A cited amendment may introduce a whole chapter as one typed container
@@ -4641,16 +4702,16 @@ def _compiled_cited_section_scopes(
     # TargetVersionDependency, never a raw-text late fallback.
     inserted_chapter_scopes = {
         (
-            _norm_num_token(cited_op.target_cols.target_part)
-            if cited_op.target_cols.target_part
+            _norm_num_token(_frontend_target_view(cited_op.target_selector).target_part)
+            if _frontend_target_view(cited_op.target_selector).target_part
             else None,
-            _norm_num_token(cited_op.target_cols.target_section),
+            _norm_num_token(_frontend_target_view(cited_op.target_selector).target_section),
         )
         for cited_op in cited_phase.output
         if (
             cited_op.op_type is OpType.INSERT
-            and cited_op.target_cols.target_unit_kind == "chapter"
-            and cited_op.target_cols.target_section
+            and _frontend_target_view(cited_op.target_selector).target_unit_kind == "chapter"
+            and _frontend_target_view(cited_op.target_selector).target_section
         )
     }
     if inserted_chapter_scopes:
@@ -4852,21 +4913,21 @@ def _lift_explicit_scopes_from_cited_version_ops(
             # reinterpret here.  A part-only selector is still incomplete,
             # though: the cited version may be the first typed evidence that
             # supplies its enclosing chapter.
-            return op.target_cols.target_chapter is None
+            return _frontend_target_view(op.target_selector).target_chapter is None
         return current.confidence is ScopeResolutionConfidence.INFERRED
 
     required_sections_by_cited_id: dict[str, set[str]] = {}
     for op in ops:
         if (
             op.target_version_statute_id
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section
+            and _frontend_target_view(op.target_selector).target_unit_kind == "section"
+            and _frontend_target_view(op.target_selector).target_section
             and _may_replace_existing_scope(op)
         ):
             required_sections_by_cited_id.setdefault(
                 str(op.target_version_statute_id),
                 set(),
-            ).add(_norm_num_token(op.target_cols.target_section))
+            ).add(_norm_num_token(_frontend_target_view(op.target_selector).target_section))
     relevant_cited_ids = sorted(required_sections_by_cited_id)
     if not relevant_cited_ids:
         return ops
@@ -4890,12 +4951,12 @@ def _lift_explicit_scopes_from_cited_version_ops(
     patched: List[AmendmentOp] = []
     for op in ops:
         cited_id = str(op.target_version_statute_id or "")
-        target_norm = _norm_num_token(op.target_cols.target_section or "")
+        target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
         scoped_target = cited_scope_map.get(cited_id, {}).get(target_norm)
         if (
             not cited_id
             or not target_norm
-            or op.target_cols.target_unit_kind != "section"
+            or _frontend_target_view(op.target_selector).target_unit_kind != "section"
             or not _may_replace_existing_scope(op)
             or scoped_target is None
         ):
@@ -4906,7 +4967,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
             target_norm,
             target_chapter,
             target_part,
-        ) is None and master.find_section_path(target_norm, None, op.target_cols.target_part) is not None:
+        ) is None and master.find_section_path(target_norm, None, _frontend_target_view(op.target_selector).target_part) is not None:
             patched.append(op)
             continue
         # If the cited body confirms the same chapter, do not widen or
@@ -4916,9 +4977,9 @@ def _lift_explicit_scopes_from_cited_version_ops(
         # owned by the current target resolver.
         if (
             target_chapter is not None
-            and op.target_cols.target_chapter is not None
+            and _frontend_target_view(op.target_selector).target_chapter is not None
             and _norm_num_token(target_chapter)
-            == _norm_num_token(op.target_cols.target_chapter)
+            == _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)
         ):
             patched.append(op)
             continue
@@ -5083,25 +5144,25 @@ def _body_chapter_scope_for_section_op(
     already part of the master statute. We only attach a chapter when the body
     chapter is unique for the section label and already exists in the master.
     """
-    if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+    if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
         return None
     scope_witness = projection_scope_confidence(
         scope_confidence=op.scope_confidence,
         scope_provenance_tags=op.scope_provenance_tags,
-        resolved_chapter=op.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
     )
-    if op.target_cols.target_chapter:
+    if _frontend_target_view(op.target_selector).target_chapter:
         if not (
             op.op_type == OpType.INSERT
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and _frontend_target_view(op.target_selector).target_paragraph is None
+            and not _frontend_target_view(op.target_selector).target_item
+            and not _frontend_target_view(op.target_selector).target_special
             and scope_witness is not None
             and scope_witness.source is ScopeResolutionSource.CARRY_FORWARD
         ):
             return None
 
-    section_label = _norm_num_token(op.target_cols.target_section)
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     operation_scope_owned = False
     if source_model is not None:
         # In a paired expression the FI operation tree owns structural
@@ -5110,7 +5171,7 @@ def _body_chapter_scope_for_section_op(
         # that is explicitly flat (or whose FI scope is ambiguous).
         operation_scope = source_model.operation_body_section_wrapper_scope(
             section_label,
-            target_part=op.target_cols.target_part,
+            target_part=_frontend_target_view(op.target_selector).target_part,
         )
         if operation_scope is not None:
             operation_scope_owned = True
@@ -5118,7 +5179,7 @@ def _body_chapter_scope_for_section_op(
         else:
             chapter_label = source_model.unique_body_section_chapter(
                 section_label,
-                target_part=op.target_cols.target_part,
+                target_part=_frontend_target_view(op.target_selector).target_part,
             )
         if chapter_label is None:
             return None
@@ -5150,9 +5211,9 @@ def _body_chapter_scope_for_section_op(
             sec_label = _normalize_source_section_num(num_el.text)
             if sec_label != section_label:
                 continue
-            if op.target_cols.target_part:
+            if _frontend_target_view(op.target_selector).target_part:
                 body_part = _part_label_for_element(sec)
-                if body_part != op.target_cols.target_part:
+                if body_part != _frontend_target_view(op.target_selector).target_part:
                     continue
             parent = sec.getparent()
             if parent is None or str(parent.tag).rsplit("}", 1)[-1] != "chapter":
@@ -5169,7 +5230,7 @@ def _body_chapter_scope_for_section_op(
 
         chapter_label = next(iter(candidate_chapters))
 
-    if op.target_cols.target_chapter and chapter_label == op.target_cols.target_chapter:
+    if _frontend_target_view(op.target_selector).target_chapter and chapter_label == _frontend_target_view(op.target_selector).target_chapter:
         return None
     if _body_chapter_scope_conflicts_with_unchaptered_live_target(
         op=op,
@@ -5187,7 +5248,7 @@ def _body_chapter_scope_for_section_op(
         if operation_scope_owned:
             return chapter_label
         if not (
-            op.target_cols.target_chapter
+            _frontend_target_view(op.target_selector).target_chapter
             and scope_witness is not None
             and scope_witness.source is ScopeResolutionSource.CARRY_FORWARD
             and _source_declares_chapter_heading_wave(muutos_tree=muutos_tree, johto=johto)
@@ -5220,11 +5281,11 @@ def _body_chapter_scope_conflicts_with_unchaptered_live_target(
     johto: str,
 ) -> bool:
     """Reject stale source-body chapter wrappers over root-level live sections."""
-    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     if (
-        op.target_cols.target_paragraph is not None
-        or op.target_cols.target_item is not None
-        or op.target_cols.target_special is not None
+        _frontend_target_view(op.target_selector).target_paragraph is not None
+        or _frontend_target_view(op.target_selector).target_item is not None
+        or _frontend_target_view(op.target_selector).target_special is not None
         or _johtolause_explicitly_mentions_chaptered_section_target(
             johto,
             chapter_label,
@@ -5237,7 +5298,7 @@ def _body_chapter_scope_conflicts_with_unchaptered_live_target(
         and _live_section_path_is_unchaptered(
             master=master,
             section_norm=section_norm,
-            target_part=op.target_cols.target_part,
+            target_part=_frontend_target_view(op.target_selector).target_part,
         )
     ):
         return True
@@ -5250,7 +5311,7 @@ def _body_chapter_scope_conflicts_with_unchaptered_live_target(
     if not _live_section_path_is_unchaptered(
         master=master,
         section_norm=stem_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         return False
     stem_body_scope = source_model.body_section_scope(stem_norm)
@@ -5263,11 +5324,11 @@ def _body_chapter_scope_conflicts_with_unchaptered_live_target(
 def _is_whole_section_insert(op: AmendmentOp) -> bool:
     return (
         op.op_type == OpType.INSERT
-        and op.target_cols.target_unit_kind == "section"
-        and bool(op.target_cols.target_section)
-        and op.target_cols.target_paragraph is None
-        and op.target_cols.target_item is None
-        and op.target_cols.target_special is None
+        and _frontend_target_view(op.target_selector).target_unit_kind == "section"
+        and bool(_frontend_target_view(op.target_selector).target_section)
+        and _frontend_target_view(op.target_selector).target_paragraph is None
+        and _frontend_target_view(op.target_selector).target_item is None
+        and _frontend_target_view(op.target_selector).target_special is None
     )
 
 
@@ -5331,11 +5392,11 @@ def _is_identity_whole_section_renumber(op: AmendmentOp) -> bool:
     the SIIRTAA verb group. Such targets carry no real relabel — their true verb
     is the outer ``lisätään`` (insert).
     """
-    if op.op_type != OpType.RENUMBER or op.target_cols.target_unit_kind != "section":
+    if op.op_type != OpType.RENUMBER or _frontend_target_view(op.target_selector).target_unit_kind != "section":
         return False
-    if not op.target_cols.target_section:
+    if not _frontend_target_view(op.target_selector).target_section:
         return False
-    if op.target_cols.target_paragraph is not None or op.target_cols.target_item or op.target_cols.target_special:
+    if _frontend_target_view(op.target_selector).target_paragraph is not None or _frontend_target_view(op.target_selector).target_item or _frontend_target_view(op.target_selector).target_special:
         return False
     lo = op.lo
     if lo is None or lo.target is None or lo.destination is None:
@@ -5502,14 +5563,14 @@ def _flat_body_replace_scope_from_section_index(
 ) -> tuple[str | None, str] | None:
     """Apply the exact two-sided bracketing proof using the compact index."""
 
-    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     target_order = _section_label_order_key(section_norm)
     if target_order is None:
         return None
     target_num, target_suffix_rank = target_order
     target_part = (
-        _norm_num_token(op.target_cols.target_part)
-        if op.target_cols.target_part is not None
+        _norm_num_token(_frontend_target_view(op.target_selector).target_part)
+        if _frontend_target_view(op.target_selector).target_part is not None
         else None
     )
     index = _flat_body_bracketing_section_index(master=master, cache=cache)
@@ -5556,15 +5617,15 @@ def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
     master: "ReplayState",
 ) -> str | None:
     """Infer a flat source-body section insert's chapter from bracketing live siblings."""
-    if not _is_whole_section_insert(op) or op.target_cols.target_chapter is not None:
+    if not _is_whole_section_insert(op) or _frontend_target_view(op.target_selector).target_chapter is not None:
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     if _DIGITS_RE.fullmatch(section_norm) is None:
         return None
     if not _source_body_has_flat_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         return None
 
@@ -5584,7 +5645,7 @@ def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
         elif kind is IRNodeKind.SECTION and label and next_chapter:
             sibling_norm = _norm_num_token(str(label))
             if _DIGITS_RE.fullmatch(sibling_norm) is not None and (
-                op.target_cols.target_part is None or next_part == op.target_cols.target_part
+                _frontend_target_view(op.target_selector).target_part is None or next_part == _frontend_target_view(op.target_selector).target_part
             ):
                 sibling_num = int(sibling_norm)
                 distance = abs(sibling_num - target_num)
@@ -5623,21 +5684,21 @@ def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
     """
     if (
         op.op_type != OpType.REPLACE
-        or op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or op.target_cols.target_chapter is not None
-        or op.target_cols.target_special is not None
-        or op.target_cols.target_item
+        or _frontend_target_view(op.target_selector).target_unit_kind != "section"
+        or not _frontend_target_view(op.target_selector).target_section
+        or _frontend_target_view(op.target_selector).target_chapter is not None
+        or _frontend_target_view(op.target_selector).target_special is not None
+        or _frontend_target_view(op.target_selector).target_item
     ):
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     target_order = _section_label_order_key(section_norm)
     if target_order is None:
         return None
     if not _source_body_has_flat_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         return None
 
@@ -5676,7 +5737,7 @@ def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
             if sibling_norm == section_norm:
                 return
             sibling_order = _section_label_order_key(sibling_norm)
-            if sibling_order is not None and (op.target_cols.target_part is None or next_part == op.target_cols.target_part):
+            if sibling_order is not None and (_frontend_target_view(op.target_selector).target_part is None or next_part == _frontend_target_view(op.target_selector).target_part):
                 sibling_num, sibling_suffix_rank = sibling_order
                 numeric_distance = abs(sibling_num - target_num)
                 if numeric_distance <= 2:
@@ -5760,30 +5821,30 @@ def _infer_flat_body_replace_chapter_from_live_section_gap(
     """
     if (
         op.op_type != OpType.REPLACE
-        or op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or op.target_cols.target_chapter is not None
-        or op.target_cols.target_paragraph is not None
-        or op.target_cols.target_item
-        or op.target_cols.target_special
+        or _frontend_target_view(op.target_selector).target_unit_kind != "section"
+        or not _frontend_target_view(op.target_selector).target_section
+        or _frontend_target_view(op.target_selector).target_chapter is not None
+        or _frontend_target_view(op.target_selector).target_paragraph is not None
+        or _frontend_target_view(op.target_selector).target_item
+        or _frontend_target_view(op.target_selector).target_special
     ):
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     if _DIGITS_RE.fullmatch(section_norm) is None:
         return None
     if not _source_body_has_flat_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         return None
-    if master.find_section_path(section_norm, None, op.target_cols.target_part) is not None:
+    if master.find_section_path(section_norm, None, _frontend_target_view(op.target_selector).target_part) is not None:
         return None
 
     target_num = int(section_norm)
     source_nums = _flat_source_body_section_nums(
         muutos_tree=muutos_tree,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     )
     chapters: list[tuple[str | None, str, tuple[int, ...]]] = []
 
@@ -5800,7 +5861,7 @@ def _infer_flat_body_replace_chapter_from_live_section_gap(
                 child_norm = _norm_num_token(str(child.label))
                 if _DIGITS_RE.fullmatch(child_norm) is not None:
                     nums.append(int(child_norm))
-            if nums and (op.target_cols.target_part is None or next_part == op.target_cols.target_part):
+            if nums and (_frontend_target_view(op.target_selector).target_part is None or next_part == _frontend_target_view(op.target_selector).target_part):
                 chapters.append((next_part, chapter, tuple(sorted(set(nums)))))
         for child in node.children:
             _walk(child, next_part)
@@ -5946,47 +6007,47 @@ def _infer_flat_reinstated_section_scope_from_base(
     """
     if not _is_whole_section_insert(op):
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     scope_witness = projection_scope_confidence(
         scope_confidence=op.scope_confidence,
         scope_provenance_tags=op.scope_provenance_tags,
-        resolved_chapter=op.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
     )
     unwitnessed_absent_statute_level_reinstatement = (
-        op.target_cols.target_chapter is not None
+        _frontend_target_view(op.target_selector).target_chapter is not None
         and scope_witness is None
-        and master.find_section_path(section_norm, op.target_cols.target_chapter, op.target_cols.target_part) is None
+        and master.find_section_path(section_norm, _frontend_target_view(op.target_selector).target_chapter, _frontend_target_view(op.target_selector).target_part) is None
         and _johto_says_statute_level_repealed_section_replaced_by_new_section(
             johto,
             section_norm,
         )
     )
     explicit_absent_statute_level_reinstatement = (
-        op.target_cols.target_chapter is not None
+        _frontend_target_view(op.target_selector).target_chapter is not None
         and scope_witness is not None
         and scope_witness.source is ScopeResolutionSource.EXPLICIT_CHUNK
-        and master.find_section_path(section_norm, op.target_cols.target_chapter, op.target_cols.target_part) is None
+        and master.find_section_path(section_norm, _frontend_target_view(op.target_selector).target_chapter, _frontend_target_view(op.target_selector).target_part) is None
         and _johto_says_statute_level_repealed_section_replaced_by_new_section(
             johto,
             section_norm,
         )
     )
-    if op.target_cols.target_chapter is not None and (
+    if _frontend_target_view(op.target_selector).target_chapter is not None and (
         scope_witness is None
         or scope_witness.source not in {ScopeResolutionSource.CARRY_FORWARD, ScopeResolutionSource.EXPLICIT_CHUNK}
     ):
         if not unwitnessed_absent_statute_level_reinstatement:
             return None
-    if op.target_cols.target_chapter is not None and master.find_section_path(
+    if _frontend_target_view(op.target_selector).target_chapter is not None and master.find_section_path(
         section_norm,
-        op.target_cols.target_chapter,
-        op.target_cols.target_part,
+        _frontend_target_view(op.target_selector).target_chapter,
+        _frontend_target_view(op.target_selector).target_part,
     ) is not None:
         return None
     if not _source_body_carries_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
         source_model=source_model,
     ):
         return None
@@ -6009,9 +6070,9 @@ def _infer_flat_reinstated_section_scope_from_base(
         # open; treating it as a mismatch strands a reborn section beside the
         # part and lets later chapter-precreation heuristics reparent it.
         if (
-            op.target_cols.target_part is not None
+            _frontend_target_view(op.target_selector).target_part is not None
             and cited_part is not None
-            and cited_part != op.target_cols.target_part
+            and cited_part != _frontend_target_view(op.target_selector).target_part
         ):
             return None
         if cited_chapter is not None and _container_path_exists_in_master(
@@ -6020,18 +6081,18 @@ def _infer_flat_reinstated_section_scope_from_base(
             chapter=cited_chapter,
         ):
             source_chunk_target_absent = (
-                op.target_cols.target_chapter is not None
+                _frontend_target_view(op.target_selector).target_chapter is not None
                 and scope_witness is not None
                 and scope_witness.source is ScopeResolutionSource.EXPLICIT_CHUNK
-                and master.find_section_path(section_norm, op.target_cols.target_chapter, op.target_cols.target_part)
+                and master.find_section_path(section_norm, _frontend_target_view(op.target_selector).target_chapter, _frontend_target_view(op.target_selector).target_part)
                 is None
             )
             cited_repeal_target_present = (
                 master.find_section_path(section_norm, cited_chapter, cited_part) is not None
             )
             if (
-                op.target_cols.target_chapter is None
-                or cited_chapter == op.target_cols.target_chapter
+                _frontend_target_view(op.target_selector).target_chapter is None
+                or cited_chapter == _frontend_target_view(op.target_selector).target_chapter
                 or (
                     scope_witness is not None
                     and scope_witness.source is ScopeResolutionSource.CARRY_FORWARD
@@ -6041,7 +6102,7 @@ def _infer_flat_reinstated_section_scope_from_base(
                 return (
                     cited_part
                     if cited_part is not None
-                    else op.target_cols.target_part,
+                    else _frontend_target_view(op.target_selector).target_part,
                     cited_chapter,
                 )
     if base_ir is None:
@@ -6052,23 +6113,23 @@ def _infer_flat_reinstated_section_scope_from_base(
     base_part, base_chapter = base_scope
     if base_chapter is None:
         return None
-    if base_chapter == op.target_cols.target_chapter and base_part == op.target_cols.target_part:
+    if base_chapter == _frontend_target_view(op.target_selector).target_chapter and base_part == _frontend_target_view(op.target_selector).target_part:
         return None
-    if op.target_cols.target_part is not None and base_part != op.target_cols.target_part:
+    if _frontend_target_view(op.target_selector).target_part is not None and base_part != _frontend_target_view(op.target_selector).target_part:
         return None
     if not _container_path_exists_in_master(master=master, part=base_part, chapter=base_chapter):
         return None
     if (
         unwitnessed_absent_statute_level_reinstatement
         or explicit_absent_statute_level_reinstatement
-        or op.target_cols.target_chapter is None
+        or _frontend_target_view(op.target_selector).target_chapter is None
         or (scope_witness is not None and scope_witness.source is ScopeResolutionSource.CARRY_FORWARD)
     ):
         return (base_part, base_chapter)
     if not _source_body_has_flat_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         return None
     return (base_part, base_chapter)
@@ -6096,22 +6157,22 @@ def _infer_unique_live_section_chapter_scope(
     master: "ReplayState",
 ) -> str | None:
     """Bind chapter scope when johto cites only §N and live tree has one host."""
-    if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+    if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
         return None
     has_child_target = (
-        op.target_cols.target_paragraph is not None
-        or bool(op.target_cols.target_item)
-        or bool(op.target_cols.target_special)
+        _frontend_target_view(op.target_selector).target_paragraph is not None
+        or bool(_frontend_target_view(op.target_selector).target_item)
+        or bool(_frontend_target_view(op.target_selector).target_special)
     )
-    section_label = _norm_num_token(op.target_cols.target_section)
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     if op.op_type in {OpType.REPLACE, OpType.REPEAL}:
-        if op.target_cols.target_chapter is not None or has_child_target:
+        if _frontend_target_view(op.target_selector).target_chapter is not None or has_child_target:
             return None
     elif op.op_type == OpType.INSERT and has_child_target:
-        if op.target_cols.target_chapter is not None and master.find_section_path(
+        if _frontend_target_view(op.target_selector).target_chapter is not None and master.find_section_path(
             section_label,
-            op.target_cols.target_chapter,
-            op.target_cols.target_part,
+            _frontend_target_view(op.target_selector).target_chapter,
+            _frontend_target_view(op.target_selector).target_part,
         ) is not None:
             return None
     else:
@@ -6119,12 +6180,12 @@ def _infer_unique_live_section_chapter_scope(
     unique_chapter = _unique_section_chapter(
         master,
         section_label,
-        part_label=op.target_cols.target_part,
+        part_label=_frontend_target_view(op.target_selector).target_part,
     )
     if unique_chapter is not None and master.find_section_path(
         section_label,
         unique_chapter,
-        op.target_cols.target_part,
+        _frontend_target_view(op.target_selector).target_part,
     ) is not None:
         return unique_chapter
     if op.op_type == OpType.INSERT and has_child_target:
@@ -6132,7 +6193,7 @@ def _infer_unique_live_section_chapter_scope(
     return infer_letter_suffix_section_chapter_from_stem_host(
         master,
         section_label,
-        part_label=op.target_cols.target_part,
+        part_label=_frontend_target_view(op.target_selector).target_part,
     )
 
 
@@ -6155,17 +6216,17 @@ def _infer_duplicate_section_scope_from_source_heading(
     if source_model is None:
         return None
     if (
-        op.target_cols.target_unit_kind != "section"
+        _frontend_target_view(op.target_selector).target_unit_kind != "section"
         or op.op_type not in {OpType.REPLACE, OpType.REPEAL}
-        or not op.target_cols.target_section
-        or op.target_cols.target_chapter is not None
-        or op.target_cols.target_paragraph is not None
-        or op.target_cols.target_item is not None
-        or op.target_cols.target_special is not None
+        or not _frontend_target_view(op.target_selector).target_section
+        or _frontend_target_view(op.target_selector).target_chapter is not None
+        or _frontend_target_view(op.target_selector).target_paragraph is not None
+        or _frontend_target_view(op.target_selector).target_item is not None
+        or _frontend_target_view(op.target_selector).target_special is not None
     ):
         return None
 
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     # This recovery owns only duplicate live labels.  A unique live section
     # cannot be disambiguated by heading similarity, so avoid touching the
     # source payload or running a SequenceMatcher for that shape.
@@ -6176,9 +6237,9 @@ def _infer_duplicate_section_scope_from_source_heading(
         source_model_identity=id(source_model),
         master_tree_identity=id(master.ir),
         op_type=str(op.op_type),
-        target_unit_kind=str(op.target_cols.target_unit_kind),
+        target_unit_kind=str(_frontend_target_view(op.target_selector).target_unit_kind),
         target_section=section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     )
     if cache is not None:
         found, cached = cache.lookup_duplicate_heading_scope(cache_key)
@@ -6195,7 +6256,7 @@ def _infer_duplicate_section_scope_from_source_heading(
     source_payload = source_model.lookup_payload_ir(
         "section",
         section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     )
     source_heading = _direct_heading_text(source_payload.payload_ir).casefold()
     if not source_heading:
@@ -6205,7 +6266,7 @@ def _infer_duplicate_section_scope_from_source_heading(
     for path in section_paths_for_label(
         master.provision_index,
         section_norm,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
     ):
         node = master.resolve(path)
         if node is None:
@@ -6236,15 +6297,15 @@ def _renumbers_same_section_label_away(
     ops: List[AmendmentOp],
 ) -> bool:
     """Return True when this amendment explicitly vacates ``op``'s label."""
-    section_label = _norm_num_token(op.target_cols.target_section or "")
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     if not section_label:
         return False
     for candidate in ops:
         if (
             candidate is op
             or candidate.op_type != "RENUMBER"
-            or candidate.target_cols.target_unit_kind != "section"
-            or _norm_num_token(candidate.target_cols.target_section or "") != section_label
+            or _frontend_target_view(candidate.target_selector).target_unit_kind != "section"
+            or _norm_num_token(_frontend_target_view(candidate.target_selector).target_section or "") != section_label
             or candidate.lo is None
             or candidate.lo.destination is None
         ):
@@ -6270,13 +6331,13 @@ def _renumbered_section_labels_away(
     for candidate in ops:
         if (
             candidate.op_type != "RENUMBER"
-            or candidate.target_cols.target_unit_kind != "section"
-            or not candidate.target_cols.target_section
+            or _frontend_target_view(candidate.target_selector).target_unit_kind != "section"
+            or not _frontend_target_view(candidate.target_selector).target_section
             or candidate.lo is None
             or candidate.lo.destination is None
         ):
             continue
-        section_label = _norm_num_token(candidate.target_cols.target_section)
+        section_label = _norm_num_token(_frontend_target_view(candidate.target_selector).target_section)
         destination_label = _norm_num_token(candidate.lo.destination.leaf_label())
         if section_label and destination_label != section_label:
             vacated.add(section_label)
@@ -6301,7 +6362,7 @@ def _infer_recodification_vacated_insert_scope(
     """
     if source_model is None or not _is_whole_section_insert(op):
         return None
-    section_label = _norm_num_token(op.target_cols.target_section or "")
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     if renumbered_section_labels is None:
         if not _renumbers_same_section_label_away(op, ops):
             return None
@@ -6315,7 +6376,7 @@ def _infer_recodification_vacated_insert_scope(
         return None
     if not source_model.body_chapter_is_single_mixed_wrapper(body_chapter, master):
         return None
-    live_path = master.find_section_path(section_label, None, op.target_cols.target_part)
+    live_path = master.find_section_path(section_label, None, _frontend_target_view(op.target_selector).target_part)
     if live_path is None:
         return None
     live_part = next((label for kind, label in live_path if kind == "part"), None)
@@ -6344,20 +6405,20 @@ def _infer_letter_suffix_insert_chapter_from_stem_host(
     """
     if not _is_whole_section_insert(op):
         return None
-    section_label = _norm_num_token(op.target_cols.target_section)
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     if _LETTER_SUFFIX_SECTION_RE.fullmatch(section_label) is None:
         return None
     scope_witness = projection_scope_confidence(
         scope_confidence=op.scope_confidence,
         scope_provenance_tags=op.scope_provenance_tags,
-        resolved_chapter=op.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
     )
     body_scope = _body_scope_for_section_label(
         muutos_tree=muutos_tree,
         section_label=section_label,
         source_model=source_model,
     )
-    if op.target_cols.target_chapter is not None:
+    if _frontend_target_view(op.target_selector).target_chapter is not None:
         if scope_witness is None:
             return None
         if scope_witness.source is ScopeResolutionSource.CARRY_FORWARD:
@@ -6366,37 +6427,37 @@ def _infer_letter_suffix_insert_chapter_from_stem_host(
             if body_scope is None:
                 return None
             body_part, body_chapter = body_scope
-            if body_part != op.target_cols.target_part:
+            if body_part != _frontend_target_view(op.target_selector).target_part:
                 return None
         else:
             return None
     if not _source_body_carries_whole_section(
         muutos_tree=muutos_tree,
         section_norm=section_label,
-        target_part=op.target_cols.target_part,
+        target_part=_frontend_target_view(op.target_selector).target_part,
         source_model=source_model,
     ):
         return None
     if body_scope is not None:
         body_part, body_chapter = body_scope
-        if body_part == op.target_cols.target_part and _container_path_exists_in_master(
+        if body_part == _frontend_target_view(op.target_selector).target_part and _container_path_exists_in_master(
             master=master,
             part=body_part,
             chapter=body_chapter,
         ):
             return None
-    if op.target_cols.target_chapter is not None and master.find_section_path(
+    if _frontend_target_view(op.target_selector).target_chapter is not None and master.find_section_path(
         section_label,
-        op.target_cols.target_chapter,
-        op.target_cols.target_part,
+        _frontend_target_view(op.target_selector).target_chapter,
+        _frontend_target_view(op.target_selector).target_part,
     ) is not None:
         return None
     inferred_chapter = infer_letter_suffix_section_chapter_from_stem_host(
         master,
         section_label,
-        part_label=op.target_cols.target_part,
+        part_label=_frontend_target_view(op.target_selector).target_part,
     )
-    if inferred_chapter is None or inferred_chapter == op.target_cols.target_chapter:
+    if inferred_chapter is None or inferred_chapter == _frontend_target_view(op.target_selector).target_chapter:
         return None
     return inferred_chapter
 
@@ -6420,16 +6481,16 @@ def _infer_corroborated_body_scope_for_live_stem_insert(
     scope_witness = projection_scope_confidence(
         scope_confidence=op.scope_confidence,
         scope_provenance_tags=op.scope_provenance_tags,
-        resolved_chapter=op.target_cols.target_chapter,
+        resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
     )
     if scope_witness is None or scope_witness.source is not ScopeResolutionSource.LIVE_STEM_HOST:
         return None
-    section_label = _norm_num_token(op.target_cols.target_section or "")
+    section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     body_scope = source_model.body_section_scope(section_label)
     if body_scope is None:
         return None
     body_part, body_chapter = body_scope
-    if not body_chapter or (body_part == op.target_cols.target_part and body_chapter == op.target_cols.target_chapter):
+    if not body_chapter or (body_part == _frontend_target_view(op.target_selector).target_part and body_chapter == _frontend_target_view(op.target_selector).target_chapter):
         return None
     if not source_model.body_has_section(
         section_label,
@@ -6466,29 +6527,29 @@ def _infer_corroborated_body_scope_for_live_stem_insert(
 
     def _is_whole_section_target(candidate: AmendmentOp) -> bool:
         return (
-            candidate.target_cols.target_unit_kind == "section"
-            and bool(candidate.target_cols.target_section)
-            and candidate.target_cols.target_paragraph is None
-            and candidate.target_cols.target_item is None
-            and candidate.target_cols.target_special is None
+            _frontend_target_view(candidate.target_selector).target_unit_kind == "section"
+            and bool(_frontend_target_view(candidate.target_selector).target_section)
+            and _frontend_target_view(candidate.target_selector).target_paragraph is None
+            and _frontend_target_view(candidate.target_selector).target_item is None
+            and _frontend_target_view(candidate.target_selector).target_special is None
         )
 
     corroborating_labels: set[str] = set()
     same_body_existing_edit_labels: set[str] = set()
     same_body_whole_section_repeal = False
     for other in ops:
-        if other is op or other.target_cols.target_unit_kind != "section" or not other.target_cols.target_section:
+        if other is op or _frontend_target_view(other.target_selector).target_unit_kind != "section" or not _frontend_target_view(other.target_selector).target_section:
             continue
         if other.op_type == OpType.INSERT and _is_whole_section_insert(other):
             continue
-        other_chapter = _norm_num_token(other.target_cols.target_chapter or "")
+        other_chapter = _norm_num_token(_frontend_target_view(other.target_selector).target_chapter or "")
         if other_chapter != _norm_num_token(body_chapter):
             continue
-        other_part = _norm_num_token(other.target_cols.target_part or "") if other.target_cols.target_part else None
+        other_part = _norm_num_token(_frontend_target_view(other.target_selector).target_part or "") if _frontend_target_view(other.target_selector).target_part else None
         body_part_norm = _norm_num_token(body_part or "") if body_part else None
         if other_part != body_part_norm:
             continue
-        other_label = _norm_num_token(other.target_cols.target_section)
+        other_label = _norm_num_token(_frontend_target_view(other.target_selector).target_section)
         if other_label == section_label:
             continue
         if other.op_type == OpType.REPEAL and _is_whole_section_target(other):
@@ -6537,9 +6598,9 @@ def _infer_corroborated_body_scope_for_live_stem_insert(
 
     has_internal_reference_witness = False
     for other in ops:
-        if other is op or other.target_cols.target_unit_kind != "section" or not other.target_cols.target_section:
+        if other is op or _frontend_target_view(other.target_selector).target_unit_kind != "section" or not _frontend_target_view(other.target_selector).target_section:
             continue
-        other_label = _norm_num_token(other.target_cols.target_section)
+        other_label = _norm_num_token(_frontend_target_view(other.target_selector).target_section)
         if other_label == section_label:
             continue
         if not source_model.body_has_section(
@@ -6586,7 +6647,7 @@ def _add_inferred_section_chapter_scope(
         op,
         **replace_target(
             op,
-            target_part=part if part is not None else op.target_cols.target_part,
+            target_part=part if part is not None else _frontend_target_view(op.target_selector).target_part,
             target_chapter=chapter,
         ),
         scope_provenance_tags=tags,
@@ -6613,6 +6674,7 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
     stem_scopes: dict[str, tuple[str | None, str, ScopeConfidence]] = {}
     conflicted_stems: set[str] = set()
     for op in ops:
+        target = _frontend_target_view(op.target_selector)
         # A descendant edit carries the host section label for addressing, but
         # its chapter is not a same-amendment stem owner.  Using e.g. ``5 §:n
         # 1 momentti`` as the owner for a new ``5 a §`` silently reroutes the
@@ -6621,28 +6683,30 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         # same-stem scope witness; the payload/action family is otherwise
         # unchanged.
         if (
-            op.target_cols.target_unit_kind != "section"
-            or not op.target_cols.target_section
-            or not op.target_cols.target_chapter
-            or op.target_cols.target_paragraph is not None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            target.target_unit_kind != "section"
+            or not target.target_section
+            or not target.target_chapter
+            or target.target_paragraph is not None
+            or target.target_item
+            or target.target_special
         ):
             continue
-        section_label = _norm_num_token(op.target_cols.target_section)
+        section_label = _norm_num_token(target.target_section)
         if not section_label.isdigit():
             continue
         witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=target.target_chapter,
         )
         if witness is None or witness.source in {
             ScopeResolutionSource.LIVE_STEM_HOST,
             ScopeResolutionSource.CARRY_FORWARD,
         }:
             continue
-        candidate = (op.target_cols.target_part, op.target_cols.target_chapter, witness)
+        if target.target_chapter is None:
+            continue
+        candidate = (target.target_part, target.target_chapter, witness)
         existing = stem_scopes.get(section_label)
         if existing is not None and existing[:2] != candidate[:2]:
             conflicted_stems.add(section_label)
@@ -6656,7 +6720,7 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
 
     retargeted: list[AmendmentOp] = []
     for op in ops:
-        section_label = _norm_num_token(op.target_cols.target_section or "")
+        section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
         match = _LETTER_SUFFIX_SECTION_RE.fullmatch(section_label)
         if (
             match is None
@@ -6689,9 +6753,9 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         current_witness = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
         )
-        if current_witness is None and op.target_cols.target_chapter is not None:
+        if current_witness is None and _frontend_target_view(op.target_selector).target_chapter is not None:
             retargeted.append(op)
             continue
         if current_witness is not None and current_witness.source not in {
@@ -6718,11 +6782,11 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         ):
             source_body_part, source_body_chapter = source_body_scope
             current_scope = (
-                _norm_num_token(op.target_cols.target_part)
-                if op.target_cols.target_part
+                _norm_num_token(_frontend_target_view(op.target_selector).target_part)
+                if _frontend_target_view(op.target_selector).target_part
                 else None,
-                _norm_num_token(op.target_cols.target_chapter)
-                if op.target_cols.target_chapter
+                _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)
+                if _frontend_target_view(op.target_selector).target_chapter
                 else None,
             )
             source_scope = (
@@ -6752,15 +6816,15 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
                 body_part, body_chapter = body_scope
                 if (
                     _norm_num_token(body_part or "")
-                    == _norm_num_token(op.target_cols.target_part or "")
+                    == _norm_num_token(_frontend_target_view(op.target_selector).target_part or "")
                     and _norm_num_token(body_chapter or "")
-                    == _norm_num_token(op.target_cols.target_chapter or "")
+                    == _norm_num_token(_frontend_target_view(op.target_selector).target_chapter or "")
                 ):
                     retargeted.append(op)
                     continue
         if (
-            op.target_cols.target_part == stem_part
-            and op.target_cols.target_chapter == stem_chapter
+            _frontend_target_view(op.target_selector).target_part == stem_part
+            and _frontend_target_view(op.target_selector).target_chapter == stem_chapter
             and (
                 current_witness is None
                 or current_witness.source is not ScopeResolutionSource.LIVE_STEM_HOST
@@ -6915,17 +6979,17 @@ def _source_body_part_scope_completion(
     conflicting body placement remains unresolved.
     """
     if (
-        op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or not op.target_cols.target_chapter
-        or op.target_cols.target_part is not None
+        _frontend_target_view(op.target_selector).target_unit_kind != "section"
+        or not _frontend_target_view(op.target_selector).target_section
+        or not _frontend_target_view(op.target_selector).target_chapter
+        or _frontend_target_view(op.target_selector).target_part is not None
     ):
         return None
 
     cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
     cache_key: _PartScopeCompletionCacheKey | None = None
     if cache is not None:
-        target = op.target_cols
+        target = _frontend_target_view(op.target_selector)
         cache_key = _PartScopeCompletionCacheKey(
             amendment_tree_identity=id(muutos_tree),
             source_model_identity=id(source_model) if source_model is not None else None,
@@ -6942,8 +7006,8 @@ def _source_body_part_scope_completion(
 
     body_scope = _body_scope_for_section_label(
         muutos_tree=muutos_tree,
-        section_label=op.target_cols.target_section,
-        target_chapter=op.target_cols.target_chapter,
+        section_label=_frontend_target_view(op.target_selector).target_section,
+        target_chapter=_frontend_target_view(op.target_selector).target_chapter,
         source_model=source_model,
     )
     if body_scope is None:
@@ -6954,7 +7018,7 @@ def _source_body_part_scope_completion(
             not body_part
             or not body_chapter
             or _norm_num_token(body_chapter)
-            != _norm_num_token(op.target_cols.target_chapter)
+            != _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)
         ):
             result = None
         else:
@@ -6969,7 +7033,7 @@ def _source_body_part_scope_completion(
             if master is not None and op.op_type is OpType.INSERT:
                 chapter_paths = tuple(
                     master.provision_index.get(
-                        ("chapter", _norm_num_token(op.target_cols.target_chapter)),
+                        ("chapter", _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)),
                         (),
                     )
                 )
@@ -7093,11 +7157,12 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
     names the disputed chapter.  The returned op retains the original source
     target through a typed rewrite witness so strict callers can reject it.
     """
+    target = _frontend_target_view(op.target_selector)
     if source_model is None or not _is_whole_section_insert(op):
         return None
-    if not op.target_cols.target_chapter or op.target_cols.target_part:
+    if not target.target_chapter or target.target_part:
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    section_norm = _norm_num_token(target.target_section or "")
     operation_scope = source_model.operation_body_section_wrapper_scope(section_norm)
     if operation_scope is None:
         return None
@@ -7106,7 +7171,7 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
         return None
     if _johtolause_explicitly_mentions_chaptered_section_target(
         johto,
-        op.target_cols.target_chapter,
+        target.target_chapter,
         section_norm,
     ):
         return None
@@ -7188,19 +7253,19 @@ def _infer_letter_suffix_descendant_scope_from_stem_host(
     """
     if source_model is None:
         return None
-    if op.target_cols.target_unit_kind != "section":
+    if _frontend_target_view(op.target_selector).target_unit_kind != "section":
         return None
     if op.op_type not in {OpType.REPLACE, OpType.REPEAL, OpType.INSERT}:
         return None
-    if op.target_cols.target_chapter is not None or op.target_cols.target_part is not None:
+    if _frontend_target_view(op.target_selector).target_chapter is not None or _frontend_target_view(op.target_selector).target_part is not None:
         return None
     if not (
-        op.target_cols.target_paragraph is not None
-        or bool(op.target_cols.target_item)
-        or bool(op.target_cols.target_special)
+        _frontend_target_view(op.target_selector).target_paragraph is not None
+        or bool(_frontend_target_view(op.target_selector).target_item)
+        or bool(_frontend_target_view(op.target_selector).target_special)
     ):
         return None
-    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
     match = _LETTER_SUFFIX_SECTION_RE.fullmatch(section_norm)
     if match is None:
         return None
@@ -7242,7 +7307,8 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
     chapter. We only clear the chapter when the amendment body or live target
     path proves a bare top-level section.
     """
-    if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section or not op.target_cols.target_chapter:
+    target = _frontend_target_view(op.target_selector)
+    if target.target_unit_kind != "section" or not target.target_section or not target.target_chapter:
         return None
     # The body witness can only prove an unchaptered target when the live
     # statute has no chapters at all.  Once a chapter exists, the remaining
@@ -7258,21 +7324,21 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
     body_scope = (
         _body_scope_for_section_label(
             muutos_tree=muutos_tree,
-            section_label=op.target_cols.target_section,
+            section_label=_frontend_target_view(op.target_selector).target_section,
             source_model=source_model,
         )
         if not master_has_any_chapter
         else None
     )
-    section_norm = _norm_num_token(op.target_cols.target_section)
+    section_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     has_descendant_target = (
-        op.target_cols.target_paragraph is not None
-        or op.target_cols.target_item is not None
-        or op.target_cols.target_special is not None
+        _frontend_target_view(op.target_selector).target_paragraph is not None
+        or _frontend_target_view(op.target_selector).target_item is not None
+        or _frontend_target_view(op.target_selector).target_special is not None
     )
-    scoped_path = master.find_section_path(section_norm, op.target_cols.target_chapter, op.target_cols.target_part)
-    live_path = master.find_section_path(section_norm, None, op.target_cols.target_part)
-    if live_path is None and op.target_cols.target_part is not None:
+    scoped_path = master.find_section_path(section_norm, _frontend_target_view(op.target_selector).target_chapter, _frontend_target_view(op.target_selector).target_part)
+    live_path = master.find_section_path(section_norm, None, _frontend_target_view(op.target_selector).target_part)
+    if live_path is None and _frontend_target_view(op.target_selector).target_part is not None:
         live_path = master.find_section_path(section_norm, None, None)
     live_chapter = (
         next((label for kind, label in live_path if kind == "chapter"), None)
@@ -7287,8 +7353,8 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
         and not has_descendant_target
         and op.op_type in {OpType.REPLACE, OpType.REPEAL}
         and not any(
-            sibling.target_cols.target_unit_kind == "chapter"
-            and _norm_num_token(sibling.target_cols.target_section or "") == _norm_num_token(op.target_cols.target_chapter)
+            _frontend_target_view(sibling.target_selector).target_unit_kind == "chapter"
+            and _norm_num_token(_frontend_target_view(sibling.target_selector).target_section or "") == _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)
             for sibling in sibling_ops
         )
     )
@@ -7297,8 +7363,8 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
         live_path_proves_unchaptered
         and not _johtolause_explicitly_mentions_chaptered_section_target(
             johto,
-            op.target_cols.target_chapter,
-            op.target_cols.target_section,
+            target.target_chapter,
+            target.target_section,
         )
     ):
         return None
@@ -7342,15 +7408,16 @@ def _retarget_stale_body_scope_for_section_op(
     - the amendment body uniquely places the section under a different part /
       chapter family that resolves to one live section path.
     """
+    target = _frontend_target_view(op.target_selector)
     scope_witness = projection_scope_confidence(
         scope_confidence=op.scope_confidence,
         scope_provenance_tags=op.scope_provenance_tags,
-        resolved_chapter=op.target_cols.target_chapter,
+        resolved_chapter=target.target_chapter,
     )
     if (
-        op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or not op.target_cols.target_chapter
+        target.target_unit_kind != "section"
+        or not target.target_section
+        or not target.target_chapter
         or (
             scope_witness is not None
             and scope_witness.source
@@ -7363,11 +7430,11 @@ def _retarget_stale_body_scope_for_section_op(
     ):
         return None
 
-    section_label = _norm_num_token(op.target_cols.target_section)
-    scoped_path = master.find_section_path(section_label, op.target_cols.target_chapter, op.target_cols.target_part)
+    section_label = _norm_num_token(target.target_section)
+    scoped_path = master.find_section_path(section_label, target.target_chapter, target.target_part)
     if scoped_path is not None:
         return None
-    if op.target_cols.target_chapter and section_label in _same_label_move_sections_for_chapter(johto, op.target_cols.target_chapter):
+    if target.target_chapter and section_label in _same_label_move_sections_for_chapter(johto, target.target_chapter):
         # PEG/clause-surface already owns explicit same-label move destinations
         # like "29 e §, joka samalla siirretään 5 b lukuun". If the live tree
         # still has the old same-labeled section under another chapter, that is
@@ -7376,7 +7443,7 @@ def _retarget_stale_body_scope_for_section_op(
         return None
     if section_label in master.duplicate_section_labels and master.find_section_path(
         section_label,
-        op.target_cols.target_chapter,
+        target.target_chapter,
         None,
     ) is None:
         # A globally duplicated label is still admissible when the typed
@@ -7394,8 +7461,8 @@ def _retarget_stale_body_scope_for_section_op(
         # be stale and the source wrapper is the witness that identifies the
         # live relocation.
         target_chapter=(
-            op.target_cols.target_chapter
-            if op.target_cols.target_part is not None
+            target.target_chapter
+            if target.target_part is not None
             else None
         ),
         source_model=source_model,
@@ -7408,9 +7475,9 @@ def _retarget_stale_body_scope_for_section_op(
         scope_witness is not None
         and scope_witness.source is ScopeResolutionSource.EXPLICIT_CHUNK
         and op.op_type == OpType.INSERT
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and _frontend_target_view(op.target_selector).target_paragraph is None
+        and not _frontend_target_view(op.target_selector).target_item
+        and not _frontend_target_view(op.target_selector).target_special
     ):
         # Explicit chunk scope is source-owned. Do not rehome a whole-section
         # insert merely because the body wrapper resembles an existing live
@@ -7418,11 +7485,11 @@ def _retarget_stale_body_scope_for_section_op(
         return None
     if (
         op.op_type == OpType.INSERT
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        and body_chapter == op.target_cols.target_chapter
-        and body_part == op.target_cols.target_part
+        and _frontend_target_view(op.target_selector).target_paragraph is None
+        and not _frontend_target_view(op.target_selector).target_item
+        and not _frontend_target_view(op.target_selector).target_special
+        and body_chapter == _frontend_target_view(op.target_selector).target_chapter
+        and body_part == _frontend_target_view(op.target_selector).target_part
     ):
         # A whole-section INSERT whose amendment body already agrees with the
         # explicit source scope is creating a new section there. A same-labeled
@@ -7443,13 +7510,13 @@ def _retarget_stale_body_scope_for_section_op(
             and scope_witness.source is ScopeResolutionSource.EXPLICIT_CHUNK
         )
         and "chapter_scope_from_explicit_chunk" not in op.scope_provenance_tags
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and _frontend_target_view(op.target_selector).target_paragraph is None
+        and not _frontend_target_view(op.target_selector).target_item
+        and not _frontend_target_view(op.target_selector).target_special
     ):
         chapter_scoped_live_path = master.find_section_path(
             section_label,
-            op.target_cols.target_chapter,
+            _frontend_target_view(op.target_selector).target_chapter,
             None,
         )
         if chapter_scoped_live_path is not None:
@@ -7462,8 +7529,8 @@ def _retarget_stale_body_scope_for_section_op(
                 None,
             )
             if live_chapter and (
-                live_chapter != op.target_cols.target_chapter
-                or live_part != op.target_cols.target_part
+                live_chapter != _frontend_target_view(op.target_selector).target_chapter
+                or live_part != _frontend_target_view(op.target_selector).target_part
             ):
                 return live_part, live_chapter
 
@@ -7475,7 +7542,7 @@ def _retarget_stale_body_scope_for_section_op(
 
     live_part = next((label for kind, label in live_path if kind == "part"), None)
     live_chapter = next((label for kind, label in live_path if kind == "chapter"), None)
-    if not live_chapter or (live_chapter == op.target_cols.target_chapter and live_part == op.target_cols.target_part):
+    if not live_chapter or (live_chapter == _frontend_target_view(op.target_selector).target_chapter and live_part == _frontend_target_view(op.target_selector).target_part):
         return None
     return live_part, live_chapter
 
@@ -7820,24 +7887,24 @@ def _enrich_ops_from_amendment_tree(
             scope_witness = projection_scope_confidence(
                 scope_confidence=scoped_op.scope_confidence,
                 scope_provenance_tags=scoped_op.scope_provenance_tags,
-                resolved_chapter=scoped_op.target_cols.target_chapter,
+                resolved_chapter=_frontend_target_view(scoped_op.target_selector).target_chapter,
             )
             if (
                 scoped_op.op_type == OpType.INSERT
-                and scoped_op.target_cols.target_unit_kind == "section"
-                and scoped_op.target_cols.target_chapter is not None
+                and _frontend_target_view(scoped_op.target_selector).target_unit_kind == "section"
+                and _frontend_target_view(scoped_op.target_selector).target_chapter is not None
                 and (
-                    scoped_op.target_cols.target_paragraph is not None
-                    or scoped_op.target_cols.target_item is not None
-                    or scoped_op.target_cols.target_special is not None
+                    _frontend_target_view(scoped_op.target_selector).target_paragraph is not None
+                    or _frontend_target_view(scoped_op.target_selector).target_item is not None
+                    or _frontend_target_view(scoped_op.target_selector).target_special is not None
                 )
                 and scope_witness is not None
                 and scope_witness.source is ScopeResolutionSource.CARRY_FORWARD
             ):
                 carry_forward_host = master.find_section_path(
-                    _norm_num_token(scoped_op.target_cols.target_section or ""),
-                    scoped_op.target_cols.target_chapter,
-                    scoped_op.target_cols.target_part,
+                    _norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section or ""),
+                    _frontend_target_view(scoped_op.target_selector).target_chapter,
+                    _frontend_target_view(scoped_op.target_selector).target_part,
                 )
                 if carry_forward_host is None:
                     retained_scope_tags = tuple(
@@ -7861,7 +7928,7 @@ def _enrich_ops_from_amendment_tree(
                     scope_witness = projection_scope_confidence(
                         scope_confidence=scoped_op.scope_confidence,
                         scope_provenance_tags=scoped_op.scope_provenance_tags,
-                        resolved_chapter=scoped_op.target_cols.target_chapter,
+                        resolved_chapter=_frontend_target_view(scoped_op.target_selector).target_chapter,
                     )
             inferred_part = None
             inferred_chapter = None
@@ -7877,12 +7944,12 @@ def _enrich_ops_from_amendment_tree(
                 inferred_chapter = completed_part_scope.chapter
                 inferred_rule_id = completed_part_scope.rule_id
             if inferred_chapter is None and (
-                scoped_op.target_cols.target_chapter is None or (
+                _frontend_target_view(scoped_op.target_selector).target_chapter is None or (
                 scoped_op.op_type == OpType.INSERT
-                and scoped_op.target_cols.target_unit_kind == "section"
-                and scoped_op.target_cols.target_paragraph is None
-                and scoped_op.target_cols.target_item is None
-                and scoped_op.target_cols.target_special is None
+                and _frontend_target_view(scoped_op.target_selector).target_unit_kind == "section"
+                and _frontend_target_view(scoped_op.target_selector).target_paragraph is None
+                and _frontend_target_view(scoped_op.target_selector).target_item is None
+                and _frontend_target_view(scoped_op.target_selector).target_special is None
                 and scope_witness is not None
                 and scope_witness.source
                 in {
@@ -7944,9 +8011,9 @@ def _enrich_ops_from_amendment_tree(
                         inferred_rule_id = (
                             "fi_unique_live_section_chapter_scope"
                             if master.find_section_path(
-                                _norm_num_token(scoped_op.target_cols.target_section or ""),
+                                _norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section or ""),
                                 inferred_chapter,
-                                scoped_op.target_cols.target_part,
+                                _frontend_target_view(scoped_op.target_selector).target_part,
                             )
                             is not None
                             else "fi_letter_suffix_stem_host_chapter_scope"
@@ -8010,17 +8077,17 @@ def _enrich_ops_from_amendment_tree(
                 if (
                     inferred_chapter is None
                     and _is_whole_section_insert(scoped_op)
-                    and scoped_op.target_cols.target_chapter is None
-                    and scoped_op.target_cols.target_part == last_inferred_section_part
+                    and _frontend_target_view(scoped_op.target_selector).target_chapter is None
+                    and _frontend_target_view(scoped_op.target_selector).target_part == last_inferred_section_part
                     and last_inferred_section_chapter is not None
                     and _source_body_has_flat_whole_section(
                         muutos_tree=muutos_tree,
-                        section_norm=_norm_num_token(scoped_op.target_cols.target_section),
-                        target_part=scoped_op.target_cols.target_part,
+                        section_norm=_norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section),
+                        target_part=_frontend_target_view(scoped_op.target_selector).target_part,
                     )
                     and _is_letter_suffix_section_family_continuation(
                         last_inferred_section_norm,
-                        _norm_num_token(scoped_op.target_cols.target_section),
+                        _norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section),
                     )
                 ):
                     inferred_chapter = last_inferred_section_chapter
@@ -8059,8 +8126,8 @@ def _enrich_ops_from_amendment_tree(
                 )
                 if retargeted_scope is not None:
                     retargeted_part, retargeted_chapter = retargeted_scope
-                    stale_body_part = scoped_op.target_cols.target_part
-                    stale_body_chapter = scoped_op.target_cols.target_chapter
+                    stale_body_part = _frontend_target_view(scoped_op.target_selector).target_part
+                    stale_body_chapter = _frontend_target_view(scoped_op.target_selector).target_chapter
                     retargeted_lo = (
                         _lo_with_path_update(
                             scoped_op.lo,
@@ -8122,12 +8189,12 @@ def _enrich_ops_from_amendment_tree(
             and "named_table_row_single_recovery"
             in scoped_op.extraction_provenance_tags
             and master is not None
-            and scoped_op.target_cols.target_unit_kind == "section"
-            and scoped_op.target_cols.target_section
-            and scoped_op.target_cols.target_chapter is None
-            and scoped_op.target_cols.target_part is None
+            and _frontend_target_view(scoped_op.target_selector).target_unit_kind == "section"
+            and _frontend_target_view(scoped_op.target_selector).target_section
+            and _frontend_target_view(scoped_op.target_selector).target_chapter is None
+            and _frontend_target_view(scoped_op.target_selector).target_part is None
         ):
-            target_norm = _norm_num_token(scoped_op.target_cols.target_section)
+            target_norm = _norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section)
             live_path = master.find_section_path(target_norm, None, None)
             structural_path = (
                 tuple(
@@ -8161,6 +8228,7 @@ def _enrich_ops_from_amendment_tree(
                         )
                     ),
                 )
+        scoped_target = _frontend_target_view(scoped_op.target_selector)
         # Identity-renumber-of-absent-section -> whole-section INSERT.
         # A move verb group (``... siirretään ... §, sekä N-M § seuraavasti``)
         # can over-extend across the ``sekä`` coordination and emit identity
@@ -8174,23 +8242,25 @@ def _enrich_ops_from_amendment_tree(
             master is not None
             and _is_identity_whole_section_renumber(scoped_op)
             and master.find_section_path(
-                _norm_num_token(scoped_op.target_cols.target_section),
-                scoped_op.target_cols.target_chapter,
-                scoped_op.target_cols.target_part,
+                _norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section),
+                _frontend_target_view(scoped_op.target_selector).target_chapter,
+                _frontend_target_view(scoped_op.target_selector).target_part,
             )
             is None
             and _source_body_carries_whole_section(
                 muutos_tree=muutos_tree,
-                section_norm=_norm_num_token(scoped_op.target_cols.target_section),
-                target_part=scoped_op.target_cols.target_part,
+                section_norm=_norm_num_token(_frontend_target_view(scoped_op.target_selector).target_section),
+                target_part=_frontend_target_view(scoped_op.target_selector).target_part,
                 source_model=source_model,
             )
         ):
-            declared_move_destination = (
-                scoped_op.target_cols.target_chapter is not None
-                and _norm_num_token(scoped_op.target_cols.target_section)
-                in _same_label_move_sections_for_chapter(johto, scoped_op.target_cols.target_chapter)
-            )
+            declared_move_destination = False
+            if scoped_target.target_chapter is not None:
+                declared_move_destination = _norm_num_token(
+                    scoped_target.target_section
+                ) in _same_label_move_sections_for_chapter(
+                    johto, scoped_target.target_chapter
+                )
             rewritten_lo = scoped_op.lo
             if scoped_op.lo is not None:
                 rewritten_lo = (
@@ -8260,7 +8330,7 @@ def _enrich_ops_from_amendment_tree(
             and (
                 target_version_binding_product is None
                 or not target_version_binding_product.evidence_for(
-                    enriched[-1].target_cols.target_section or ""
+                    _frontend_target_view(enriched[-1].target_selector).target_section or ""
                 )
             )
         ):
@@ -8285,7 +8355,7 @@ def _enrich_ops_from_amendment_tree(
                 source=operation_source,
                 rule_id=canonical_fallback_rule_id,
             )
-        enriched_cols = enriched[-1].target_cols
+        enriched_cols = _frontend_target_view(enriched[-1].target_selector)
         if _is_whole_section_insert(enriched[-1]) and enriched_cols.target_chapter:
             last_inferred_section_norm = _norm_num_token(enriched_cols.target_section)
             last_inferred_section_chapter = enriched_cols.target_chapter
@@ -8303,19 +8373,19 @@ def _enrich_ops_from_amendment_tree(
         for op in patched:
             target_matches = (
                 (
-                    op.target_cols.target_unit_kind == "chapter"
+                    _frontend_target_view(op.target_selector).target_unit_kind == "chapter"
                     and target.chapter is not None
-                    and _norm_num_token(op.target_cols.target_section or "")
+                    and _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
                     == _norm_num_token(target.chapter)
                 )
                 if target.chapter is not None
                 else (
                     target.chapter is None
-                    and op.target_cols.target_unit_kind == "section"
-                    and _norm_num_token(op.target_cols.target_section or "")
+                    and _frontend_target_view(op.target_selector).target_unit_kind == "section"
+                    and _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
                     == target.section
-                    and op.target_cols.target_paragraph == target.subsection
-                    and op.target_cols.target_special == target.special
+                    and _frontend_target_view(op.target_selector).target_paragraph == target.subsection
+                    and _frontend_target_view(op.target_selector).target_special == target.special
                 )
             )
             if target_matches and op.lo is not None and op.lo.source is not None:
@@ -8342,17 +8412,17 @@ def _enrich_ops_from_amendment_tree(
         next_patched: List[AmendmentOp] = []
         for op in patched:
             if (
-                op.target_cols.target_unit_kind == "section"
+                _frontend_target_view(op.target_selector).target_unit_kind == "section"
                 # Both `labels` and the target_section must pass through the
                 # SAME canonical token normalizer.  `labels` were built by
                 # `_parse_section_list_labels` (internal whitespace stripped,
                 # lowercased → e.g. "21b"); a raw ".lower()" on a spaced path
                 # label like "21 b" would miss "21b".  Normalize both sides.
-                and _norm_num_token(op.target_cols.target_section or "")
+                and _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
                 in {_norm_num_token(label) for label in labels}
                 and (
                     override.chapter is None
-                    or _norm_num_token(op.target_cols.target_chapter or "")
+                    or _norm_num_token(_frontend_target_view(op.target_selector).target_chapter or "")
                     == _norm_num_token(override.chapter)
                 )
                 and op.lo is not None
@@ -8406,7 +8476,7 @@ def _temporary_events_for_op(
         target_statute=target_statute or amendment_id,
         exact_addresses=(op.lo.target,) if op.lo is not None else (),
     )
-    event_key = op.op_id or op.target_cols.target_section or "op"
+    event_key = op.op_id or _frontend_target_view(op.target_selector).target_section or "op"
     events = [
         TemporalEvent(
             event_id=f"fi-temporary:{amendment_id}:{event_key}:commence",
@@ -8447,10 +8517,10 @@ def _body_text_for_temporary_op(
     source_model: "AmendmentSourceModel | None" = None,
 ) -> str:
     """Return amendment-body text for a section-targeted temporary op."""
-    if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+    if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
         return ""
 
-    target_label = _norm_num_token(op.target_cols.target_section)
+    target_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
     if not target_label:
         return ""
 
@@ -8600,11 +8670,11 @@ def _explicit_payload_fixed_term_expiry_date(
     existing whole-law validity parser owns that clause shape; this helper only
     binds the parsed bound to the already-typed op target carrying that payload.
     """
-    if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
+    if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
         return None
     if source_model is not None:
         has_validity_literal = source_model.unique_section_source_text_contains(
-            op.target_cols.target_section,
+            _frontend_target_view(op.target_selector).target_section,
             "voimassa",
         )
         if has_validity_literal is False:
@@ -9168,9 +9238,9 @@ def _enacting_formula_body_insert_unowned_section_findings(
         return []
 
     accepted_targets = {
-        op.target_cols.target_section
+        _frontend_target_view(op.target_selector).target_section
         for op in accepted_ops
-        if op.op_type == OpType.INSERT and op.target_cols.target_unit_kind == "section" and op.target_cols.target_section
+        if op.op_type == OpType.INSERT and _frontend_target_view(op.target_selector).target_unit_kind == "section" and _frontend_target_view(op.target_selector).target_section
     }
     if not accepted_targets:
         return []
@@ -9449,11 +9519,11 @@ def _accepted_fallback_op_findings(
                     "rule_id": rule_id,
                     "op_type": op.op_type,
                     "description": op.description(),
-                    "target_section": op.target_cols.target_section or "",
-                    "target_unit_kind": op.target_cols.target_unit_kind,
-                    "target_paragraph": op.target_cols.target_paragraph,
-                    "target_item": op.target_cols.target_item or "",
-                    "target_special": op.target_cols.target_special or "",
+                    "target_section": _frontend_target_view(op.target_selector).target_section or "",
+                    "target_unit_kind": _frontend_target_view(op.target_selector).target_unit_kind,
+                    "target_paragraph": _frontend_target_view(op.target_selector).target_paragraph,
+                    "target_item": _frontend_target_view(op.target_selector).target_item or "",
+                    "target_special": _frontend_target_view(op.target_selector).target_special or "",
                     "johto_preview": johto_preview,
                 },
                 source_statute=amendment_id,
@@ -9527,8 +9597,8 @@ def _act_wide_body_section_replace_findings(
                     ),
                     "rule_id": FI_ACT_WIDE_BODY_SECTION_REPLACE_RULE_ID,
                     "description": op.description(),
-                    "target_section": op.target_cols.target_section or "",
-                    "target_paragraph": op.target_cols.target_paragraph,
+                    "target_section": _frontend_target_view(op.target_selector).target_section or "",
+                    "target_paragraph": _frontend_target_view(op.target_selector).target_paragraph,
                     "johto_preview": _WHITESPACE_RE.sub(" ", johto or "").strip()[:240],
                 },
                 source_statute=amendment_id,
@@ -9563,7 +9633,7 @@ def _normalize_same_destination_move_replace_riders(
         scope = projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
         )
         target_path = tuple(lo.target.path) if lo is not None else ()
         destination_path = (
@@ -9574,11 +9644,11 @@ def _normalize_same_destination_move_replace_riders(
         candidate = (
             lo is not None
             and op.op_type is OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_subitem
-            and not op.target_cols.target_special
+            and _frontend_target_view(op.target_selector).target_unit_kind == "section"
+            and not _frontend_target_view(op.target_selector).target_paragraph
+            and not _frontend_target_view(op.target_selector).target_item
+            and not _frontend_target_view(op.target_selector).target_subitem
+            and not _frontend_target_view(op.target_selector).target_special
             and lo.action is StructuralAction.REPLACE
             and lo.destination is None
             and lo.move_destination is not None
@@ -9814,11 +9884,11 @@ def normalize_and_compile_ops(
                 amendment_id=amendment_id,
                 description=op.description(),
                 reason=f"{source} rejected by strict profile (allows_target_guessing=False)",
-                target_section=op.target_cols.target_section or "",
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=op.target_cols.target_chapter,
+                target_section=_frontend_target_view(op.target_selector).target_section or "",
+                target_unit_kind=_frontend_target_view(op.target_selector).target_unit_kind,
+                target_chapter=_frontend_target_view(op.target_selector).target_chapter,
                 target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+                target_item=_frontend_target_view(op.target_selector).target_item,
             )
             detail = {
                 **failed.as_detail(),
@@ -10122,11 +10192,11 @@ def normalize_and_compile_ops(
             candidate = ops[0]
             if (
                 candidate.op_type in {OpType.REPLACE, OpType.INSERT}
-                and candidate.target_cols.target_unit_kind == "section"
-                and candidate.target_cols.target_section
-                and candidate.target_cols.target_paragraph is None
-                and not candidate.target_cols.target_item
-                and not candidate.target_cols.target_special
+                and _frontend_target_view(candidate.target_selector).target_unit_kind == "section"
+                and _frontend_target_view(candidate.target_selector).target_section
+                and _frontend_target_view(candidate.target_selector).target_paragraph is None
+                and not _frontend_target_view(candidate.target_selector).target_item
+                and not _frontend_target_view(candidate.target_selector).target_special
             ):
                 # Bind the mixed-row recognizer to the typed source payload
                 # carrier.  The FI lane may expose a sectionless wrapper,
@@ -10134,15 +10204,15 @@ def normalize_and_compile_ops(
                 # normal section node; both are the same structural proof and
                 # neither should require a language-specific replay lookup.
                 sectionless_body_payload = source_model.lookup_payload_ir(
-                    candidate.target_cols.target_unit_kind,
-                    candidate.target_cols.target_section,
-                    candidate.target_cols.target_chapter,
-                    candidate.target_cols.target_part,
+                    _frontend_target_view(candidate.target_selector).target_unit_kind,
+                    _frontend_target_view(candidate.target_selector).target_section,
+                    _frontend_target_view(candidate.target_selector).target_chapter,
+                    _frontend_target_view(candidate.target_selector).target_part,
                 )
                 if sectionless_body_payload.payload_ir is None:
                     sectionless_body_payload = (
                         source_model.lookup_sectionless_body_payload_ir(
-                            candidate.target_cols.target_section
+                            _frontend_target_view(candidate.target_selector).target_section
                         )
                     )
         ops = _supplement_named_table_row_mixed_clause_ops(
@@ -10396,8 +10466,8 @@ def normalize_and_compile_ops(
             # section field by accident.
             tagged_ops: List[AmendmentOp] = []
             for op in ops:
-                target_label = _norm_num_token(op.target_cols.target_section or "")
-                if op.target_cols.target_unit_kind == "chapter":
+                target_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
+                if _frontend_target_view(op.target_selector).target_unit_kind == "chapter":
                     in_scope = target_label in {
                         _norm_num_token(label)
                         for label in _temporary_targets.chapters
@@ -10447,8 +10517,8 @@ def normalize_and_compile_ops(
                         stage="frontend_compile",
                         detail={
                             "amendment_id": amendment_id,
-                            "target_section": op.target_cols.target_section or "",
-                            "target_chapter": op.target_cols.target_chapter or "",
+                            "target_section": _frontend_target_view(op.target_selector).target_section or "",
+                            "target_chapter": _frontend_target_view(op.target_selector).target_chapter or "",
                         },
                         source_statute=amendment_id,
                         blocking=False,
@@ -10502,7 +10572,7 @@ def normalize_and_compile_ops(
             1
             for op in enriched_fallback_ops
             if op.op_type == OpType.INSERT
-            and op.target_cols.target_special is None
+            and _frontend_target_view(op.target_selector).target_special is None
         )
         for op in enriched_fallback_ops:
             # Enrichment may retarget the canonical operation after resolving
@@ -10887,7 +10957,7 @@ def normalize_and_compile_ops(
                     tag="target_scope_from_sec1_operative_body",
                     source=ScopeResolutionSource.EXPLICIT_CHUNK,
                     confidence=ScopeResolutionConfidence.EXPLICIT,
-                    resolved_chapter=op.target_cols.target_chapter,
+                    resolved_chapter=_frontend_target_view(op.target_selector).target_chapter,
                 )
             # M2: stamp the recognizer directly (replaces the deleted
             # ``sec1_body_johto_fallback`` boolean). ``stamp_recognizer`` restamps.
@@ -10911,7 +10981,7 @@ def normalize_and_compile_ops(
                 continue
             reinstated_part, reinstated_chapter = reinstated_scope
             if reinstated_chapter is None or (
-                reinstated_part == op.target_cols.target_part and reinstated_chapter == op.target_cols.target_chapter
+                reinstated_part == _frontend_target_view(op.target_selector).target_part and reinstated_chapter == _frontend_target_view(op.target_selector).target_chapter
             ):
                 reinstated_scope_ops.append(op)
                 continue

@@ -2334,14 +2334,10 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
         observed["product"] = kwargs["precomputed_legal_operation_product"]
         return SimpleNamespace(
             output=(
-                SimpleNamespace(
+                AmendmentOp(
+                    op_id="replace-9",
                     op_type=OpType.REPLACE,
-                    target_cols=SimpleNamespace(
-                        target_unit_kind="section",
-                        target_section="9",
-                        target_part=None,
-                        target_chapter="2",
-                    )
+                    **fi_section_target("9", chapter="2"),
                 ),
             )
         )
@@ -2422,14 +2418,10 @@ def test_cited_scope_reference_only_skips_candidate_lanes(
     def _normalize(*_args: object, **_kwargs: object) -> SimpleNamespace:
         return SimpleNamespace(
             output=(
-                SimpleNamespace(
+                AmendmentOp(
+                    op_id="replace-9",
                     op_type=OpType.REPLACE,
-                    target_cols=SimpleNamespace(
-                        target_unit_kind="section",
-                        target_section="9",
-                        target_part=None,
-                        target_chapter="2",
-                    ),
+                    **fi_section_target("9", chapter="2"),
                 ),
             )
         )
