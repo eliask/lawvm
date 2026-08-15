@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
-from typing import Optional, Sequence
+from typing import Optional, Sequence, cast
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import StrictProfile
@@ -96,7 +96,7 @@ class CompileGroupScopeRecoveryResult:
 class _ScopeRecoveryTargetView:
     """Typed target fields used by pre-snapshot scope recovery."""
 
-    target_unit_kind: str
+    target_unit_kind: TargetUnitKind
     target_part: str | None
     target_chapter: str | None
     target_section: str
@@ -120,7 +120,7 @@ def _scope_recovery_target_view(op: AmendmentOp) -> _ScopeRecoveryTargetView:
         None,
     )
     return _ScopeRecoveryTargetView(
-        target_unit_kind=selector.major_kind,
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
         target_part=next(
             (segment.label for segment in selector.scope.path if segment.kind == "part"),
             None,
@@ -1344,7 +1344,11 @@ def _maybe_apply_body_chapter_insert_correction(
         return PhaseResult(output=result)
     if (
         body_chapter is not None
-        and all(str(op.target_cols.target_special or "").strip() == "otsikko" for op in result.group_ops)
+        and all(
+            str(_scope_recovery_target_view(op).target_special or "").strip()
+            == "otsikko"
+            for op in result.group_ops
+        )
     ):
         resolved_body_chapter = request.source_model.retarget_heading_insert_body_chapter_from_close_live_sibling(
             section_norm=request.target_norm,
@@ -1470,19 +1474,20 @@ def _replacement_ops(
     target_norm: str,
     target_chapter: Optional[str],
 ) -> list[AmendmentOp]:
-    return [
-        op
-        for op in group_ops
+    replacements: list[AmendmentOp] = []
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
         if (
-            op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_chapter == target_chapter
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == target_norm
+            and target.target_chapter == target_chapter
             and op.op_type == OpType.REPLACE
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-        )
-    ]
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
+        ):
+            replacements.append(op)
+    return replacements
 
 
 def _johto_declares_move_destination(
@@ -1619,24 +1624,26 @@ def _maybe_apply_replace_to_insert_move(
         request.strict_profile is not None
         and not request.strict_profile.allows_context_dependent_anchor_resolution
     ):
-        failed_ops = [
-            FailedOp.from_scope(
-                amendment_id=str(op.source_statute or ""),
-                description=op.description(),
-                reason=(
-                    "section REPLACE was lowered to INSERT+MOVE because the amendment body "
-                    "placed the section under a new letter-suffix chapter"
-                ),
-                reason_code=_BODY_CHAPTER_MOVE_RULE_ID,
-                target_section=op.target_cols.target_section or request.target_norm,
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=request.target_chapter,
-                target_part=request.target_part,
-                target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+        failed_ops: list[FailedOp] = []
+        for op in replacement_ops:
+            target = _scope_recovery_target_view(op)
+            failed_ops.append(
+                FailedOp.from_scope(
+                    amendment_id=str(op.source_statute or ""),
+                    description=op.description(),
+                    reason=(
+                        "section REPLACE was lowered to INSERT+MOVE because the amendment body "
+                        "placed the section under a new letter-suffix chapter"
+                    ),
+                    reason_code=_BODY_CHAPTER_MOVE_RULE_ID,
+                    target_section=target.target_section or request.target_norm,
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=request.target_chapter,
+                    target_part=request.target_part,
+                    target_subsection=_op_target_subsection_label(op),
+                    target_item=target.target_item,
+                )
             )
-            for op in replacement_ops
-        ]
         return PhaseResult(
             output=dc_replace(result, blocked=True),
             findings=(finding, *_rejected_operation_findings(failed_ops)),
@@ -1665,17 +1672,17 @@ def _maybe_apply_descendant_body_chapter_scope(
         or not any(op.op_type == OpType.REPLACE for op in result.group_ops)
     ):
         return PhaseResult(output=result)
-    descendant_replace_ops = [
-        op
-        for op in result.group_ops
+    descendant_replace_ops: list[AmendmentOp] = []
+    for op in result.group_ops:
+        target = _scope_recovery_target_view(op)
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-            and op.target_cols.target_chapter == request.target_chapter
-            and (op.target_cols.target_paragraph or op.target_cols.target_item or op.target_cols.target_special)
-        )
-    ]
+            and target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == request.target_norm
+            and target.target_chapter == request.target_chapter
+            and (target.target_paragraph or target.target_item or target.target_special)
+        ):
+            descendant_replace_ops.append(op)
     if not descendant_replace_ops:
         return PhaseResult(output=result)
     body_scope = request.source_model.source_body_scope_for_section_target(request.target_norm)
@@ -1751,24 +1758,26 @@ def _maybe_apply_descendant_body_chapter_scope(
         request.strict_profile is not None
         and not request.strict_profile.allows_context_dependent_anchor_resolution
     ):
-        failed_ops = [
-            FailedOp.from_scope(
-                amendment_id=str(op.source_statute or ""),
-                description=op.description(),
-                reason=(
-                    "descendant section target rebounded to the source body "
-                    "chapter container"
-                ),
-                reason_code=_BODY_CHAPTER_DESCENDANT_SCOPE_RULE_ID,
-                target_section=op.target_cols.target_section or request.target_norm,
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=request.target_chapter,
-                target_part=request.target_part,
-                target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+        failed_ops: list[FailedOp] = []
+        for op in descendant_replace_ops:
+            target = _scope_recovery_target_view(op)
+            failed_ops.append(
+                FailedOp.from_scope(
+                    amendment_id=str(op.source_statute or ""),
+                    description=op.description(),
+                    reason=(
+                        "descendant section target rebounded to the source body "
+                        "chapter container"
+                    ),
+                    reason_code=_BODY_CHAPTER_DESCENDANT_SCOPE_RULE_ID,
+                    target_section=target.target_section or request.target_norm,
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=request.target_chapter,
+                    target_part=request.target_part,
+                    target_subsection=_op_target_subsection_label(op),
+                    target_item=target.target_item,
+                )
             )
-            for op in descendant_replace_ops
-        ]
         return PhaseResult(
             output=dc_replace(result, blocked=True),
             findings=(finding, *_rejected_operation_findings(failed_ops)),
@@ -1807,14 +1816,18 @@ def _maybe_retarget_live_section(
         target_norm=request.target_norm,
     ):
         return PhaseResult(output=result)
-    all_whole_section_inserts = all(
-        op.op_type == OpType.INSERT
-        and op.target_cols.target_unit_kind == "section"
-        and not op.target_cols.target_paragraph
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        for op in request.group_ops
-    )
+    all_whole_section_inserts = True
+    for op in request.group_ops:
+        target = _scope_recovery_target_view(op)
+        if not (
+            op.op_type == OpType.INSERT
+            and target.target_unit_kind == "section"
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
+        ):
+            all_whole_section_inserts = False
+            break
     if (
         request.target_unit_kind != "section"
         or not (request.target_chapter or request.target_part)
@@ -1855,15 +1868,19 @@ def _maybe_retarget_live_section(
         else None
     )
     sibling_consensus_live_scope: tuple[str | None, str] | None = None
-    group_targets_whole_section = any(
-        op.target_cols.target_unit_kind == "section"
-        and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-        and op.target_cols.target_chapter == request.target_chapter
-        and not op.target_cols.target_paragraph
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        for op in request.group_ops
-    )
+    group_targets_whole_section = False
+    for op in request.group_ops:
+        target = _scope_recovery_target_view(op)
+        if (
+            target.target_unit_kind == "section"
+            and _norm_num_token(target.target_section or "") == request.target_norm
+            and target.target_chapter == request.target_chapter
+            and not target.target_paragraph
+            and not target.target_item
+            and not target.target_special
+        ):
+            group_targets_whole_section = True
+            break
     source_owned_existing_chapter_insert_scope = False
     body_scope = request.source_model.source_body_scope_for_section_target(request.target_norm)
     if body_scope is not None:
@@ -1958,28 +1975,31 @@ def _maybe_retarget_live_section(
         request.strict_profile is not None
         and not request.strict_profile.allows_context_dependent_anchor_resolution
     ):
-        failed_ops = [
-            FailedOp.from_scope(
-                amendment_id=str(op.source_statute or ""),
-                description=op.description(),
-                reason=(
-                    "scoped section target rebounded to a body-backed unique live "
-                    "section path outside explicit source scope"
-                ),
-                reason_code=_LIVE_SECTION_RETARGET_RULE_ID,
-                target_section=op.target_cols.target_section or request.target_norm,
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=request.target_chapter,
-                target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+        failed_ops: list[FailedOp] = []
+        for op in result.group_ops:
+            target = _scope_recovery_target_view(op)
+            if not (
+                target.target_unit_kind == "section"
+                and _norm_num_token(target.target_section or "") == request.target_norm
+                and target.target_chapter == request.target_chapter
+            ):
+                continue
+            failed_ops.append(
+                FailedOp.from_scope(
+                    amendment_id=str(op.source_statute or ""),
+                    description=op.description(),
+                    reason=(
+                        "scoped section target rebounded to a body-backed unique live "
+                        "section path outside explicit source scope"
+                    ),
+                    reason_code=_LIVE_SECTION_RETARGET_RULE_ID,
+                    target_section=target.target_section or request.target_norm,
+                    target_unit_kind=target.target_unit_kind,
+                    target_chapter=request.target_chapter,
+                    target_subsection=_op_target_subsection_label(op),
+                    target_item=target.target_item,
+                )
             )
-            for op in result.group_ops
-            if (
-                op.target_cols.target_unit_kind == "section"
-                and _norm_num_token(op.target_cols.target_section or "") == request.target_norm
-                and op.target_cols.target_chapter == request.target_chapter
-            )
-        ]
         return PhaseResult(
             output=dc_replace(result, blocked=True),
             findings=(finding, *_rejected_operation_findings(failed_ops)),
@@ -2004,11 +2024,17 @@ def _maybe_retarget_live_section(
 
 
 def _body_chapter_insert_correction_candidate(group_ops: Sequence[AmendmentOp]) -> bool:
-    return all(
-        op.op_type == OpType.INSERT
-        or (op.op_type == OpType.REPLACE and str(op.target_cols.target_special or "").strip() == "otsikko")
-        for op in group_ops
-    )
+    for op in group_ops:
+        target = _scope_recovery_target_view(op)
+        if not (
+            op.op_type == OpType.INSERT
+            or (
+                op.op_type == OpType.REPLACE
+                and str(target.target_special or "").strip() == "otsikko"
+            )
+        ):
+            return False
+    return True
 
 
 def resolve_compile_group_scope_recovery(

@@ -51,6 +51,38 @@ def test_scope_recovery_target_projection_uses_typed_selector_without_legacy_cod
     monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     assert _group_has_explicit_chapter_scope([op])
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><chapter><num>7 luku</num><section><num>159 §</num></section></chapter></body>
+        </act>
+        """
+    )
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=ReplayState(
+                ir=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="7",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="159"),),
+                        ),
+                    ),
+                )
+            ),
+            target_unit_kind="section",
+            target_norm="159",
+            target_chapter="7",
+            target_part=None,
+            group_ops=[op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=None,
+        )
+    )
+    assert result.output.effective_target_chapter == "7"
 
 
 def test_compile_amendment_reuses_exact_scope_recovery_for_shadow_pruning(
