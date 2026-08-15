@@ -20,7 +20,7 @@ negative tests + strict-mode tests + no-leak tests + schema-stability.
 from __future__ import annotations
 
 import datetime as dt
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -29,6 +29,7 @@ from lawvm.finland.trigger_coverage import (
     FINLAND_DECREE_SET_TRIGGER_CLASS,
     FINLAND_SIMULTANEOUS_TRIGGER_CLASS,
     CoverageStatus,
+    CertificateProductionResult,
     DecreeSearchResult,
     TriggerCoverage,
     TriggerCoverageSearchFailure,
@@ -45,6 +46,15 @@ _TODAY = dt.date(2026, 6, 4)
 _STATUTE_ID = "2024/100"
 _AMENDMENT_ID = "2025/50"
 _PRED_ID = "fi:2024/100:2025/50:1"
+
+
+def test_certificate_production_result_is_keyword_only_and_slotted() -> None:
+    result = CertificateProductionResult(certificates=(), search_failures=())
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, CertificateProductionResult)((), ())
 
 
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:

@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Optional, final
 
 from lawvm.contracts import WireValue
 from lawvm.core.temporal import (
@@ -434,7 +434,8 @@ def make_predicate_activation_id(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CertificateProductionResult:
     """Result of producing certificates for a list of ActivationRules.
 
