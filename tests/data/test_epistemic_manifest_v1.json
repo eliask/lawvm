@@ -35933,6 +35933,367 @@
   "proposition": "the production attribution lane preserves the real Millojn source-quality candidate as typed source-footing evidence",
   "independence": "the real corpus witness is inspected through the production attribution seam; the candidate remains observation-only and oracle text does not authorize replay",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_2009_886_no_flags_full_op_set",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_2009_886_no_flags_full_op_set",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_annotation_hidden_drops_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_annotation_hidden_drops_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_1987_618_no_flags_recovered",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_1987_618_no_flags_recovered",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_subref_guard_requires_exact_emitted_descendant_coordinate",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_subref_guard_requires_exact_emitted_descendant_coordinate",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_anaphoric_descendant_witness_accounts_raw_label",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_anaphoric_descendant_witness_accounts_raw_label",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_anaphoric_descendant_witness_does_not_hide_unowned_sibling",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_anaphoric_descendant_witness_does_not_hide_unowned_sibling",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_real_cross_verb_anaphoric_rows_have_no_totality_residual",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_real_cross_verb_anaphoric_rows_have_no_totality_residual",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_subref_guard_rejects_annotation_shield_under_emitted_host",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_subref_guard_rejects_annotation_shield_under_emitted_host",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_subref_guard_does_not_cross_same_label_chapter_hosts",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_subref_guard_does_not_cross_same_label_chapter_hosts",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_section_label_cannot_certify_same_numbered_subref",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_section_label_cannot_certify_same_numbered_subref",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_section_guard_does_not_cross_same_label_chapter_hosts",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_section_guard_does_not_cross_same_label_chapter_hosts",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_section_guard_sees_inflected_chapter_host",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_section_guard_sees_inflected_chapter_host",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_section_guard_rejects_surface_only_sibling_coverage",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_section_guard_rejects_surface_only_sibling_coverage",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_descendant_guard_resets_inherited_chapter_on_explicit_part_change",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_descendant_guard_resets_inherited_chapter_on_explicit_part_change",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_chapter_guard_does_not_cross_same_label_part_hosts",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_chapter_guard_does_not_cross_same_label_part_hosts",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_primary_chapter_guard_sees_inflected_part_host",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_primary_chapter_guard_sees_inflected_part_host",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_1978_588_benign_witness_fidelity_not_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_1978_588_benign_witness_fidelity_not_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_2009_749_title_suffix_decline_not_a_silent_drop",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_2009_749_title_suffix_decline_not_a_silent_drop",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_container_context_luku_osa_not_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_container_context_luku_osa_not_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_container_guard_keeps_coordinated_sibling_chapter_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_container_guard_keeps_coordinated_sibling_chapter_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_appendix_table_part_selector_not_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_appendix_table_part_selector_not_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_2008_624_unemitted_item_21_stays_visible",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_2008_624_unemitted_item_21_stays_visible",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_corrigendum_footnote_labels_not_flagged",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_corrigendum_footnote_labels_not_flagged",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_appendix_subpart_tail_no_osa_liite_drop",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_appendix_subpart_tail_no_osa_liite_drop",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_appendix_subpart_tail_recovers_coordinated_sibling_part",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_appendix_subpart_tail_recovers_coordinated_sibling_part",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_parse_clause_totality_always_emits_silent_drop_residual",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_parse_clause_totality_always_emits_silent_drop_residual",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_parse_clause_totality_off_no_silent_drop",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_parse_clause_totality_off_no_silent_drop",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_totality_policy_modes_and_sampling",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic"
+  ],
+  "basis": "synthetic Finnish johtolause witness exercises the named no-silent-drop totality predicate and scope-guard contract",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_totality_policy_modes_and_sampling",
+  "independence": "the expected guard result follows the typed totality contract and does not use a surface predicate as replay authority",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_parse_clause_explicit_sampled_policy_can_reach_guard",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_parse_clause_explicit_sampled_policy_can_reach_guard",
+  "independence": "the corpus witness is checked through the typed totality predicate or parse seam; flags and residuals remain evidence and do not authorize replay",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_totality_predicate.py::test_silent_drop_guard_fires_through_production_compile_lane",
+  "phase": "lowering",
+  "categories": [
+    "historical_corpus_witness",
+    "production_path_liveness"
+  ],
+  "basis": "real Finland corpus witness exercises the named no-silent-drop totality regression and preserves typed residual visibility",
+  "source_or_reviewer": "E2 FI no-silent-drop totality review by complexity-reduction/test-evidence",
+  "proposition": "the Finland no-silent-drop totality seam preserves the typed coverage, scope-guard, residual, or production-liveness witness for test_silent_drop_guard_fires_through_production_compile_lane",
+  "independence": "the live frontend compile lane is driven directly and its PhaseResult finding is inspected; the guard remains observation-only and does not derive authority from oracle text",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }
