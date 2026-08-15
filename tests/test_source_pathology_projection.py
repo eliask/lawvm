@@ -35,7 +35,7 @@ def test_source_pathology_projection_is_a_non_positional_semantic_carrier() -> N
     assert not hasattr(projection, "__dict__")
     assert not hasattr(SourcePathologyProjection, "__match_args__")
     with pytest.raises(TypeError):
-        SourcePathologyProjection("id", "fi", "act", "kind", "phase", True, "lane")  # type: ignore[call-arg]
+        SourcePathologyProjection("id", "fi", "act", "kind", "phase", True, "lane")  # ty: ignore
 
 
 def test_source_pathology_projection_rejects_untyped_direct_metadata() -> None:
