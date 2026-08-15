@@ -847,6 +847,10 @@ def test_batched_separate_commencement_reuses_one_corpus_scan(monkeypatch) -> No
         first = metadata.separate_commencement_law_witnesses_for_targets(
             ("2018/947",)
         )
+        # The replay-local source-root cleanup must not discard the bounded
+        # corpus-keyed typed witness value; otherwise every parent replay
+        # rescans the complete source archive.
+        metadata.clear_replay_source_caches()
         second = metadata.separate_commencement_law_witnesses_for_targets(
             ("2018/947",)
         )

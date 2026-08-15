@@ -1556,11 +1556,15 @@ def clear_replay_source_caches() -> None:
     The separate-commencement helpers already clear these caches around their
     own scans.  A complete replay can exercise other metadata paths as well,
     so the outer replay boundary calls this small public hook before the next
-    statute enters the worker.
+    statute enters the worker.  The bounded corpus-keyed commencement witness
+    cache is intentionally not cleared here: it stores only immutable typed
+    witnesses (never parsed roots or source bytes), and retaining it across
+    amendment boundaries avoids rescanning the archive for every parent during
+    a bench run.  Tests or an explicit corpus replacement can call the private
+    clear helper when they need isolation.
     """
 
     _clear_separate_commencement_scan_tree_caches()
-    _clear_separate_commencement_target_cache()
 
 
 @lru_cache(maxsize=256)
