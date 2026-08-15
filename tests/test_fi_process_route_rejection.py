@@ -32,6 +32,7 @@ from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.metadata import CommencementExpiryOverride
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _route_context(
@@ -345,8 +346,7 @@ def test_route_rejection_title_meta_repeal_does_not_emit_vts_parent_repeals() ->
                 AmendmentOp(
                     op_id="phantom_parent_repeal",
                     op_type=OpType.REPEAL,
-                    target_section="4a",
-                    target_unit_kind="section",
+                    **fi_section_target("4a"),
                     voimaantulo_repeal=True,
                 )
             ]

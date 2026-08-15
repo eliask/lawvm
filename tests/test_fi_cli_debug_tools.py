@@ -2035,12 +2035,11 @@ def test_serialize_scope_authority_parity_surfaces_runtime_projection_agreement(
         ScopeResolutionConfidence,
         ScopeResolutionSource,
     )
+    from lawvm.finland.target_selector_facades import fi_section_target
 
     op = AmendmentOp(
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="23",
-        target_chapter="7",
+        **fi_section_target("23", chapter="7"),
     )
     op.scope_provenance_tags = ("chapter_scope_carry_forward",)
     op.scope_confidence = ScopeConfidence(
