@@ -34601,6 +34601,705 @@
       "proposition": "the typed lifecycle projection contract preserves build finland effect lifecycle rejects conflicting final graph lanes without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_swedish_expression_commencement_date_is_typed_into_shared_clock",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises swedish expression commencement date is typed into shared clock",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves swedish expression commencement date is typed into shared clock without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_inclusive_valid_until_exclusive_expires_on",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises inclusive valid until exclusive expires on",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves inclusive valid until exclusive expires on without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_governing_bound_picks_latest_eligible_under_extension",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises governing bound picks latest eligible under extension",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves governing bound picks latest eligible under extension without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_in_force_query_ignores_not_yet_enacted_bound",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises in force query ignores not yet enacted bound",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves in force query ignores not yet enacted bound without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_late_extension_gap_detected",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises late extension gap detected",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves late extension gap detected without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_extracts_one_bound_per_version",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises extracts one bound per version",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves extracts one bound per version without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_old_style_month_first_range_parses",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises old style month first range parses",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves old style month first range parses without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_year_end_with_intervening_words_parses",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises year end with intervening words parses",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves year end with intervening words parses without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_bare_toistaiseksi_is_not_a_fixed_term_candidate",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises bare toistaiseksi is not a fixed term candidate",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves bare toistaiseksi is not a fixed term candidate without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_toistaiseksi_with_hard_cap_parses_cap_as_bound",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises toistaiseksi with hard cap parses cap as bound",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves toistaiseksi with hard cap parses cap as bound without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_extended_terminal_date_families_parse",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises extended terminal date families parse",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves extended terminal date families parse without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_source_typo_forms_fold_and_parse",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises source typo forms fold and parse",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves source typo forms fold and parse without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_act_citation_dates_are_not_bounds",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises act citation dates are not bounds",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves act citation dates are not bounds without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_invalid_calendar_date_stays_blocking",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises invalid calendar date stays blocking",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves invalid calendar date stays blocking without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_per_grammar_family_rule_ids",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises per grammar family rule ids",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves per grammar family rule ids without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_anaphoric_year_ignores_statute_citation_years",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises anaphoric year ignores statute citation years",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves anaphoric year ignores statute citation years without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_anaphoric_year_with_multiple_antecedents_blocks_as_ambiguous",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises anaphoric year with multiple antecedents blocks as ambiguous",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves anaphoric year with multiple antecedents blocks as ambiguous without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_voimaantulo_heading_overrides_commencement_guard",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises voimaantulo heading overrides commencement guard",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves voimaantulo heading overrides commencement guard without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_duration_without_concrete_commencement_blocks_with_clause_text",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises duration without concrete commencement blocks with clause text",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves duration without concrete commencement blocks with clause text without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_start_only_clause_is_nonblocking_non_candidate",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises start only clause is nonblocking non candidate",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves start only clause is nonblocking non candidate without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_decree_set_commencement_is_not_expiry_residue",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises decree set commencement is not expiry residue",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves decree set commencement is not expiry residue without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_out_of_doctrine_event_bound_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises out of doctrine event bound blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves out of doctrine event bound blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_referential_voimassa_is_suppressed_non_candidate",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises referential voimassa is suppressed non candidate",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves referential voimassa is suppressed non candidate without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_other_subject_voimassa_in_aggregate_text_is_suppressed",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises other subject voimassa in aggregate text is suppressed",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves other subject voimassa in aggregate text is suppressed without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_month_end_forms_parse_to_last_day_of_month",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises month end forms parse to last day of month",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves month end forms parse to last day of month without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_said_year_end_resolves_commencement_year",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises said year end resolves commencement year",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves said year end resolves commencement year without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_body_text_validity_mention_without_commencement_is_not_candidate",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises body text validity mention without commencement is not candidate",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves body text validity mention without commencement is not candidate without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_dotted_numeric_range_and_saakka_forms_parse",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises dotted numeric range and saakka forms parse",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves dotted numeric range and saakka forms parse without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_until_event_clause_stays_unparseable",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises until event clause stays unparseable",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves until event clause stays unparseable without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_bare_year_duration_computes_under_pinned_rule",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises bare year duration computes under pinned rule",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves bare year duration computes under pinned rule without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_corresponding_day_rule_unit_edges",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises corresponding day rule unit edges",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves corresponding day rule unit edges without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_duration_years_genitive_form_computes",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises duration years genitive form computes",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves duration years genitive form computes without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_duration_months_computes_into_leap_year",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises duration months computes into leap year",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves duration months computes into leap year without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_duration_commencement_from_other_provision_of_same_statute",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises duration commencement from other provision of same statute",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves duration commencement from other provision of same statute without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_duration_with_ambiguous_statute_commencements_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises duration with ambiguous statute commencements blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves duration with ambiguous statute commencements blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_elided_year_end_resolves_from_same_sentence_commencement",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises elided year end resolves from same sentence commencement",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves elided year end resolves from same sentence commencement without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_elided_year_end_without_same_sentence_commencement_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises elided year end without same sentence commencement blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves elided year end without same sentence commencement blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_decree_set_commencement_with_duration_bound_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises decree set commencement with duration bound blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves decree set commencement with duration bound blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_non_commencement_anchored_duration_stays_residue",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises non commencement anchored duration stays residue",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves non commencement anchored duration stays residue without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_cap_form_duration_is_never_computed_as_plain_bound",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises cap form duration is never computed as plain bound",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves cap form duration is never computed as plain bound without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_inclusive_end_convention_fixtures",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises inclusive end convention fixtures",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves inclusive end convention fixtures without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_duration_expired_carries_arithmetic_provenance",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam duration expired carries arithmetic provenance",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam duration expired carries arithmetic provenance without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_scoped_chapter_form_unsupported_diagnostic",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises scoped chapter form unsupported diagnostic",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves scoped chapter form unsupported diagnostic without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_ambiguous_conflicting_bounds_same_effective",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises ambiguous conflicting bounds same effective",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves ambiguous conflicting bounds same effective without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_corpus_report_aggregates_counts",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises corpus report aggregates counts",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves corpus report aggregates counts without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_live_on_valid_until_then_expired",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam live on valid until then expired",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam live on valid until then expired without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_extension_governs_from_effective",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam extension governs from effective",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam extension governs from effective without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_late_extension_gap_revival",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam late extension gap revival",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam late extension gap revival without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_unparseable_governing_bound_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam unparseable governing bound blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam unparseable governing bound blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_ambiguous_governing_bound_blocks",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam ambiguous governing bound blocks",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam ambiguous governing bound blocks without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_seam_repeal_before_expiry_wins",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises seam repeal before expiry wins",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves seam repeal before expiry wins without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_temporary_overlay_min_with_statute_bound",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises temporary overlay min with statute bound",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves temporary overlay min with statute bound without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_temporary_overlay_outliving_statute_yields_statute_expiry",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises temporary overlay outliving statute yields statute expiry",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves temporary overlay outliving statute yields statute expiry without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_flag_off_is_noop_identical_hash",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises flag off is noop identical hash",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves flag off is noop identical hash without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_non_fixed_term_noop_identical_hash_flag_on_and_off",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic fixed-term/commencement witness exercises non fixed term noop identical hash flag on and off",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the typed fixed-term temporal contract preserves non fixed term noop identical hash flag on and off without inventing a bound or granting replay authority",
+      "independence": "the assertion inspects typed temporal candidates, bounds, or diagnostics directly and does not use oracle overlap or authorize mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_corpus_482_2024_live_mid_term",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 482/2024 fixed-term replay witness exercises corpus 482 2024 live mid term",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the production fixed-term temporal seam preserves corpus 482 2024 live mid term with typed expiry and residual accounting",
+      "independence": "the production temporal seam is inspected directly; corpus availability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_corpus_482_2024_live_on_valid_until",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 482/2024 fixed-term replay witness exercises corpus 482 2024 live on valid until",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the production fixed-term temporal seam preserves corpus 482 2024 live on valid until with typed expiry and residual accounting",
+      "independence": "the production temporal seam is inspected directly; corpus availability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_fixed_term_expiry.py::test_corpus_482_2024_expired_after_term",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 482/2024 fixed-term replay witness exercises corpus 482 2024 expired after term",
+      "source_or_reviewer": "E1 FI fixed-term expiry/commencement review by complexity-reduction/test-evidence",
+      "proposition": "the production fixed-term temporal seam preserves corpus 482 2024 expired after term with typed expiry and residual accounting",
+      "independence": "the production temporal seam is inspected directly; corpus availability remains an explicit skip and no oracle text authorizes mutation",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
