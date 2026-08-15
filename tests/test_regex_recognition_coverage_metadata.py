@@ -11,6 +11,24 @@ from lawvm.core.regex_recognition_coverage import (
 )
 
 
+def test_regex_recognition_coverage_is_keyword_only_and_non_positional() -> None:
+    coverage = _coverage()
+
+    assert not hasattr(coverage, "__dict__")
+    assert not hasattr(RegexRecognitionCoverage, "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, RegexRecognitionCoverage)(
+            "fi:regex:metadata",
+            "fi",
+            "fi_insert_subsection_fallback",
+            "surface_syntax_frontend",
+            "2020/1",
+            "hash",
+            (0, 20),
+            REGEX_RECOGNITION_FULLY_CLASSIFIED,
+        )
+
+
 def _coverage() -> RegexRecognitionCoverage:
     return RegexRecognitionCoverage(
         coverage_id="fi:regex:metadata",

@@ -67,7 +67,7 @@ class RegexRecognitionCoverageWire(TypedDict):
     detail: dict[str, Any]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RegexRecognitionCoverage:
     """Passive coverage certificate for one regex recognizer match."""
 

@@ -36903,6 +36903,16 @@
   "proposition": "candidate-set coverage certificates reject positional construction and do not expose instance dictionaries or positional pattern matching",
   "independence": "the assertion checks representation and construction shape directly; it does not claim candidate completeness, authorize replay, select a target, or compare an oracle",
   "reviewed_on": "2026-08-16"
+},
+{
+  "test_id": "tests/test_regex_recognition_coverage_metadata.py::test_regex_recognition_coverage_is_keyword_only_and_non_positional",
+  "phase": "source_pathology_authorization",
+  "categories": ["static_implementation_pin"],
+  "basis": "the passive regex-recognition coverage carrier is inspected at its evidence waist for keyword-only and non-positional shape",
+  "source_or_reviewer": "Python-audit L2 carrier review by complexity-reduction/test-evidence",
+  "proposition": "regex-recognition coverage rows reject positional construction and do not expose instance dictionaries or positional pattern matching",
+  "independence": "the assertion checks representation and construction shape directly; it does not treat a regex match as a parse, authorize replay, or promote surface evidence",
+  "reviewed_on": "2026-08-16"
 }
   ]
 }
