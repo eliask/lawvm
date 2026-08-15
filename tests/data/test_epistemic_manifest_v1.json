@@ -35753,6 +35753,71 @@
       "proposition": "the live apply_op migration seam preserves the typed lineage event contract for test_lineage_query_after_replay",
       "independence": "the production apply seam and typed migration ledger are inspected directly; rendered text and oracle output do not authorize the event",
       "reviewed_on": "2026-08-15"
-    }
+    },
+{
+  "test_id": "tests/test_fi_optype_strenum.py::test_member_is_byte_identical_to_legacy_string",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "public_contract"
+  ],
+  "basis": "synthetic typed-operation wire witness exercises the OpType compatibility contract",
+  "source_or_reviewer": "E1 FI typed-operation wire review by complexity-reduction/test-evidence",
+  "proposition": "every supported OpType member remains byte-identical to its legacy wire string across string and JSON rendering",
+  "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_optype_strenum.py::test_amendmentop_default_unchanged",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "public_contract"
+  ],
+  "basis": "synthetic typed-operation wire witness exercises the OpType compatibility contract",
+  "source_or_reviewer": "E1 FI typed-operation wire review by complexity-reduction/test-evidence",
+  "proposition": "the AmendmentOp default operation type remains the explicit REPLACE wire value",
+  "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_optype_strenum.py::test_serialize_then_readback_roundtrip",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "public_contract"
+  ],
+  "basis": "synthetic typed-operation wire witness exercises the OpType compatibility contract",
+  "source_or_reviewer": "E1 FI typed-operation wire review by complexity-reduction/test-evidence",
+  "proposition": "typed OpType serialization and read-back preserve every supported legacy operation wire value",
+  "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_optype_strenum.py::test_parquet_column_stores_plain_string",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "public_contract"
+  ],
+  "basis": "synthetic typed-operation wire witness exercises the OpType compatibility contract",
+  "source_or_reviewer": "E1 FI typed-operation wire review by complexity-reduction/test-evidence",
+  "proposition": "the parquet operation-type column stores plain legacy strings rather than enum representations",
+  "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
+  "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_optype_strenum.py::test_membership_and_set_comparisons_match_strings",
+  "phase": "lowering",
+  "categories": [
+    "independent_semantic",
+    "public_contract"
+  ],
+  "basis": "synthetic typed-operation wire witness exercises the OpType compatibility contract",
+  "source_or_reviewer": "E1 FI typed-operation wire review by complexity-reduction/test-evidence",
+  "proposition": "typed OpType values preserve legacy string membership and inequality behavior",
+  "independence": "the expected wire result follows the typed operation carrier contract and does not derive authority from rendered legal text or oracle output",
+  "reviewed_on": "2026-08-15"
+}
   ]
 }
