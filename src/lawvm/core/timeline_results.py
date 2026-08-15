@@ -42,7 +42,7 @@ _IR_NODE_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
-TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v1"
+TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v2"
 TIMELINE_INPUT_ACCOUNT_RULE_ID = "timeline.compilation_input_account.v1"
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
@@ -51,6 +51,7 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
         "TIMELINE_INPUT_TEMPORAL_EVENT_PROJECTION_UNAVAILABLE",
         "TIMELINE_INPUT_MIGRATION_WITNESS_UNPROJECTED",
         "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED",
+        "TIMELINE_INPUT_LABEL_NORMALIZATION_POLICY_WITHOUT_CALLABLE",
     }
 )
 
@@ -130,6 +131,7 @@ class TimelineCompilationInputAccount:
 
     base_statute_id: str
     base_date: str
+    base_enacted_date: str
     base_root: str
     operation_root: str
     temporal_event_root: str
@@ -139,6 +141,7 @@ class TimelineCompilationInputAccount:
     operation_count: int
     temporal_event_count: int
     migration_event_count: int
+    label_normalization_policy_id: str | None = None
     residuals: tuple[TimelineCompilationInputResidual, ...] = ()
     schema: str = TIMELINE_INPUT_ACCOUNT_SCHEMA
     replay_authorized: bool = False
@@ -155,6 +158,11 @@ class TimelineCompilationInputAccount:
         _require_text(
             self.base_date,
             "TimelineCompilationInputAccount.base_date",
+            allow_empty=True,
+        )
+        _require_text(
+            self.base_enacted_date,
+            "TimelineCompilationInputAccount.base_enacted_date",
             allow_empty=True,
         )
         for field_name, value in (
@@ -178,6 +186,11 @@ class TimelineCompilationInputAccount:
                 raise ValueError(
                     f"TimelineCompilationInputAccount.{field_name} must be a non-negative int"
                 )
+        if self.label_normalization_policy_id is not None:
+            _require_text(
+                self.label_normalization_policy_id,
+                "TimelineCompilationInputAccount.label_normalization_policy_id",
+            )
         if type(self.residuals) is not tuple or any(
             type(residual) is not TimelineCompilationInputResidual
             for residual in self.residuals
@@ -219,12 +232,14 @@ class TimelineCompilationInputAccount:
             "schema": self.schema,
             "base_statute_id": self.base_statute_id,
             "base_date": self.base_date,
+            "base_enacted_date": self.base_enacted_date,
             "base_root": self.base_root,
             "operation_root": self.operation_root,
             "temporal_event_root": self.temporal_event_root,
             "migration_event_root": self.migration_event_root,
             "authority_context_root": self.authority_context_root,
             "label_normalization_root": self.label_normalization_root,
+            "label_normalization_policy_id": self.label_normalization_policy_id,
             "operation_count": self.operation_count,
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,
@@ -239,12 +254,14 @@ class TimelineCompilationInputAccount:
             "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
             "base_statute_id": self.base_statute_id,
             "base_date": self.base_date,
+            "base_enacted_date": self.base_enacted_date,
             "base_root": self.base_root,
             "operation_root": self.operation_root,
             "temporal_event_root": self.temporal_event_root,
             "migration_event_root": self.migration_event_root,
             "authority_context_root": self.authority_context_root,
             "label_normalization_root": self.label_normalization_root,
+            "label_normalization_policy_id": self.label_normalization_policy_id,
             "operation_count": self.operation_count,
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,

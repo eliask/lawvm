@@ -393,6 +393,7 @@ def test_compile_timelines_ex_isolates_observer_failure(
     assert observed.timeline_plan is not None
     assert observed.timeline_plan.observation_status == "unavailable"
     assert observed.timeline_plan.declared_population_status == "complete"
+    assert observed.input_account is not None
     assert observed.timeline_plan.input_account_root == observed.input_account.account_root
     assert [residual.code for residual in observed.timeline_plan.input_residuals] == [
         "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
@@ -436,6 +437,60 @@ def test_timeline_plan_retains_input_account_residuals() -> None:
     assert plan.input_residuals[0].detail
     assert result.input_account is not None
     assert not result.input_account.complete
+
+
+def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> None:
+    base = IRStatute(
+        statute_id="test/input-account-v2",
+        title="Input account v2",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    rooted = compile_timelines_ex(
+        base,
+        [],
+        base_date="2024-01-01",
+        base_enacted_date="2023-06-01",
+        label_norm=lambda value: value.casefold(),
+        label_normalization_policy_id="test.labels.v1",
+    )
+    assert rooted.input_account is not None
+    assert rooted.input_account.base_enacted_date == "2023-06-01"
+    assert rooted.input_account.label_normalization_policy_id == "test.labels.v1"
+    assert rooted.input_account.complete
+    plain = compile_timelines(
+        base,
+        [],
+        base_date="2024-01-01",
+        base_enacted_date="2023-06-01",
+        label_norm=lambda value: value.casefold(),
+    )
+    assert rooted.timelines == plain
+
+    changed_date = compile_timelines_ex(
+        base,
+        [],
+        base_date="2024-01-01",
+        base_enacted_date="2023-06-02",
+        label_norm=lambda value: value.casefold(),
+        label_normalization_policy_id="test.labels.v1",
+    )
+    assert changed_date.input_account is not None
+    assert (
+        changed_date.input_account.account_root
+        != rooted.input_account.account_root
+    )
+
+    missing_callable = compile_timelines_ex(
+        base,
+        [],
+        label_normalization_policy_id="test.labels.v1",
+    )
+    assert missing_callable.input_account is not None
+    assert any(
+        residual.code
+        == "TIMELINE_INPUT_LABEL_NORMALIZATION_POLICY_WITHOUT_CALLABLE"
+        for residual in missing_callable.input_account.residuals
+    )
 
 
 def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> None:

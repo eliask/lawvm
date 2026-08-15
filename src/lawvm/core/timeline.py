@@ -599,7 +599,9 @@ def _build_timeline_compilation_input_account(
     ops: tuple[LegalOperation, ...],
     *,
     base_date: str,
+    base_enacted_date: str,
     label_norm: Callable[[str], str] | None,
+    label_normalization_policy_id: str | None,
     temporal_events: tuple[TemporalEvent, ...],
     authority_context: BranchContext,
     migration_events: tuple[MigrationEvent, ...],
@@ -708,9 +710,31 @@ def _build_timeline_compilation_input_account(
                 )
             )
 
-    if label_norm is None:
+    if label_normalization_policy_id is not None and (
+        not isinstance(label_normalization_policy_id, str)
+        or not label_normalization_policy_id.strip()
+    ):
+        raise ValueError(
+            "label_normalization_policy_id must be a non-empty string or None"
+        )
+    if label_norm is None and label_normalization_policy_id is None:
         label_projection: JsonValue = {"present": False}
-    else:
+    elif label_norm is None:
+        label_projection = {
+            "present": True,
+            "policy_id": label_normalization_policy_id,
+            "callable": False,
+        }
+        residuals.append(
+            TimelineCompilationInputResidual(
+                code="TIMELINE_INPUT_LABEL_NORMALIZATION_POLICY_WITHOUT_CALLABLE",
+                detail=(
+                    "label normalization policy identity was supplied without the "
+                    "callable that the incumbent timeline owner must execute"
+                ),
+            )
+        )
+    elif label_normalization_policy_id is None:
         label_projection = {"present": True, "identity": "callable-unrooted"}
         residuals.append(
             TimelineCompilationInputResidual(
@@ -721,6 +745,12 @@ def _build_timeline_compilation_input_account(
                 ),
             )
         )
+    else:
+        label_projection = {
+            "present": True,
+            "policy_id": label_normalization_policy_id,
+            "callable": True,
+        }
 
     authority_projection: JsonValue = {
         "authority_layer": authority_context.authority_layer,
@@ -731,6 +761,7 @@ def _build_timeline_compilation_input_account(
     return TimelineCompilationInputAccount(
         base_statute_id=base.statute_id,
         base_date=base_date,
+        base_enacted_date=base_enacted_date,
         base_root=semantic_hash(base_projection),
         operation_root=_timeline_input_rows_root(
             "lawvm.timeline_input.operations.v1", operation_rows
@@ -746,6 +777,7 @@ def _build_timeline_compilation_input_account(
         operation_count=len(ops),
         temporal_event_count=len(temporal_events),
         migration_event_count=len(migration_events),
+        label_normalization_policy_id=label_normalization_policy_id,
         residuals=tuple(residuals),
     )
 
@@ -3736,7 +3768,9 @@ def compile_timelines_ex(
     base: IRStatute,
     ops: List[LegalOperation],
     base_date: str = "",
+    base_enacted_date: str = "",
     label_norm: Optional[Callable[[str], str]] = None,
+    label_normalization_policy_id: str | None = None,
     temporal_events: Tuple[TemporalEvent, ...] = (),
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
@@ -3754,7 +3788,9 @@ def compile_timelines_ex(
         base,
         tuple(ops),
         base_date=base_date,
+        base_enacted_date=base_enacted_date,
         label_norm=label_norm,
+        label_normalization_policy_id=label_normalization_policy_id,
         temporal_events=tuple(temporal_events),
         authority_context=authority_context,
         migration_events=tuple(migration_events),
@@ -3765,6 +3801,7 @@ def compile_timelines_ex(
         base,
         ops,
         base_date=base_date,
+        base_enacted_date=base_enacted_date,
         label_norm=label_norm,
         temporal_events=temporal_events,
         issue_sink=issues,

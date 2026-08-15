@@ -214,7 +214,9 @@ class CompileFacade:
         base: "IRStatute",
         *,
         base_date: str = "",
+        base_enacted_date: str = "",
         label_norm: Optional[Callable[[str], str]] = None,
+        label_normalization_policy_id: str | None = None,
         authority_context: "BranchContext | None" = None,
     ) -> "TimelineCompilationResult":
         """Compile timelines and preserve typed timeline issues on the facade."""
@@ -222,7 +224,9 @@ class CompileFacade:
             base,
             list(self.bundle.structural_ops),
             base_date=base_date,
+            base_enacted_date=base_enacted_date,
             label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
             temporal_events=self.bundle.executable_temporal_events,
             authority_context=authority_context or DEFAULT_ENACTED_CONTEXT,
         )
@@ -232,7 +236,9 @@ class CompileFacade:
         base: "IRStatute",
         *,
         base_date: str = "",
+        base_enacted_date: str = "",
         label_norm: Optional[Callable[[str], str]] = None,
+        label_normalization_policy_id: str | None = None,
     ) -> tuple[Finding, ...]:
         """Project timeline compilation issues into governed findings.
 
@@ -244,7 +250,9 @@ class CompileFacade:
             self.compile_timelines_ex(
                 base,
                 base_date=base_date,
+                base_enacted_date=base_enacted_date,
                 label_norm=label_norm,
+                label_normalization_policy_id=label_normalization_policy_id,
             ).issues
         )
 
@@ -254,7 +262,9 @@ class CompileFacade:
         as_of: str,
         *,
         base_date: str = "",
+        base_enacted_date: str = "",
         label_norm: Optional[Callable[[str], str]] = None,
+        label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         territory: Optional[str] = None,
     ) -> "MaterializationResult":
@@ -267,7 +277,9 @@ class CompileFacade:
         compiled = self.compile_timelines_ex(
             base,
             base_date=base_date,
+            base_enacted_date=base_enacted_date,
             label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
         )
 
         result = _materialize_pit_ex(
@@ -313,7 +325,9 @@ class CompileFacade:
         as_of: str,
         *,
         base_date: str = "",
+        base_enacted_date: str = "",
         label_norm: Optional[Callable[[str], str]] = None,
+        label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         territory: Optional[str] = None,
     ) -> tuple[Finding, ...]:
@@ -323,7 +337,9 @@ class CompileFacade:
                 base,
                 as_of,
                 base_date=base_date,
+                base_enacted_date=base_enacted_date,
                 label_norm=label_norm,
+                label_normalization_policy_id=label_normalization_policy_id,
                 query_type=query_type,
                 territory=territory,
             ).issues
