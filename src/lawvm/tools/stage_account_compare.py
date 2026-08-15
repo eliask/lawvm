@@ -197,6 +197,23 @@ def _canonical(value: Any) -> str:
     return encoded[:304] + "...<truncated>"
 
 
+def _canonical_identity(value: Any) -> bytes:
+    """Exact canonical bytes for identity/equality checks.
+
+    ``_canonical`` is intentionally bounded for human-facing mismatch rows.
+    It must not be reused as an identity key: two valid ledger rows can share
+    the same first 304 bytes while differing in a later diagnostic field.
+    """
+
+    return canonical_json_bytes(value)
+
+
+def _canonical_row_set(rows: Sequence[Mapping[str, Any]]) -> frozenset[bytes]:
+    """Return exact row identities under the declared set relation."""
+
+    return frozenset(_canonical_identity(row) for row in rows)
+
+
 def _validate_rows(
     rows: Sequence[Mapping[str, Any]], *, side: str
 ) -> dict[str, Mapping[str, Any]]:
@@ -243,14 +260,20 @@ def _validate_rows(
                     StageAccountComparisonErrorCode.CORRUPT_PART,
                     f"{side} stage {stage!r} {field} must be a JSON array",
                 )
-            seen: set[str] = set()
+            seen: set[bytes] = set()
             for row_index, item in enumerate(value):
                 if not isinstance(item, Mapping):
                     raise StageAccountComparisonError(
                         StageAccountComparisonErrorCode.CORRUPT_PART,
                         f"{side} stage {stage!r} {field}[{row_index}] must be a mapping",
                     )
-                identity = _canonical(item)
+                try:
+                    identity = _canonical_identity(item)
+                except (TypeError, ValueError) as exc:
+                    raise StageAccountComparisonError(
+                        StageAccountComparisonErrorCode.CORRUPT_PART,
+                        f"{side} stage {stage!r} {field}[{row_index}] is not canonical JSON: {exc}",
+                    ) from exc
                 if identity in seen:
                     raise StageAccountComparisonError(
                         StageAccountComparisonErrorCode.DUPLICATE_ROW,
@@ -369,13 +392,29 @@ def compare_stage_account_rows(
     for stage in sorted(expected_stages & actual_stages):
         left = expected_by_stage[stage]
         right = actual_by_stage[stage]
-        if _canonical(left["residual_rows"]) != _canonical(right["residual_rows"]):
+        if _canonical_row_set(left["residual_rows"]) != _canonical_row_set(
+            right["residual_rows"]
+        ):
             mismatches.append(
-                _mismatch("residual_rows", stage, "set", left["residual_rows"], right["residual_rows"])
+                _mismatch(
+                    "residual_rows",
+                    stage,
+                    "set",
+                    left["residual_rows"],
+                    right["residual_rows"],
+                )
             )
-        if _canonical(left["finding_rows"]) != _canonical(right["finding_rows"]):
+        if _canonical_row_set(left["finding_rows"]) != _canonical_row_set(
+            right["finding_rows"]
+        ):
             mismatches.append(
-                _mismatch("finding_rows", stage, "set", left["finding_rows"], right["finding_rows"])
+                _mismatch(
+                    "finding_rows",
+                    stage,
+                    "set",
+                    left["finding_rows"],
+                    right["finding_rows"],
+                )
             )
         if left["coverage_row"] != right["coverage_row"]:
             mismatches.append(

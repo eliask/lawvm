@@ -54,6 +54,49 @@ def _row(
     )
 
 
+def _long_residual_row(
+    stage_id: str,
+    *,
+    reverse: bool = False,
+    owned: int = 0,
+    total: int = 2,
+) -> dict[str, Any]:
+    common = "shared-prefix-" + ("x" * 420)
+    residuals = (
+        Residual(
+            kind="typed_residual",
+            reason="long_row_a",
+            scope="chapter:1/section:1",
+            source_unit_id="fixture-a",
+            text=common + "-a",
+            blocking=False,
+        ),
+        Residual(
+            kind="typed_residual",
+            reason="long_row_b",
+            scope="chapter:1/section:1",
+            source_unit_id="fixture-b",
+            text=common + "-b",
+            blocking=False,
+        ),
+    )
+    if reverse:
+        residuals = tuple(reversed(residuals))
+    return build_stage_account_row(
+        stage_id,
+        StageResult(
+            value=None,
+            residuals=residuals,
+            coverage=CoverageCertificate(
+                unit="rows",
+                total=total,
+                owned=owned,
+                residual=2,
+            ),
+        ),
+    )
+
+
 def test_equal_rows_use_root_fast_path_and_keep_declared_dispositions() -> None:
     result = compare_stage_account_rows([_row("stage.a")], [_row("stage.a")])
     assert result.equivalent is True
@@ -125,6 +168,25 @@ def test_duplicate_account_row_and_corrupt_declared_root_refuse() -> None:
             [_row("stage.a")], [_row("stage.a")], actual_declared_root="sha256:" + "0" * 64
         )
     assert exc_info.value.code is StageAccountComparisonErrorCode.DECLARED_ROOT
+
+
+def test_long_distinct_rows_are_not_collapsed_by_bounded_display_projection() -> None:
+    row = _long_residual_row("stage.long")
+
+    result = compare_stage_account_rows([row], [row])
+
+    assert result.equivalent is True
+
+
+def test_residual_row_comparison_obeys_declared_set_semantics() -> None:
+    expected = _long_residual_row("stage.long")
+    actual = _long_residual_row("stage.long", reverse=True, owned=1, total=3)
+
+    result = compare_stage_account_rows([expected], [actual])
+
+    assert result.equivalent is False
+    assert any(row.field == "coverage_row" for row in result.mismatches)
+    assert not any(row.field == "residual_rows" for row in result.mismatches)
 
 
 def test_human_projection_is_bounded() -> None:
