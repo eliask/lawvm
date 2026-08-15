@@ -39,13 +39,14 @@ from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.recovery_kind import RecoveryKind
 
 import datetime as dt
-from typing import List, Optional, Set, Tuple
+from typing import List, Optional, Set, Tuple, cast
 
 import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.apply_structure_ops import _apply_container_op
 from lawvm.finland.apply_runtime_support import (
@@ -63,6 +64,58 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.restructure_plan import resolved_op_is_owned_by_restructure_plan as _resolved_op_is_owned_by_restructure_plan
 from tests.corpus_pin_helpers import pinned_replay
+
+
+def _target_unit_kind(op: AmendmentOp) -> TargetUnitKind:
+    return cast(TargetUnitKind, op.target_selector.relative_path[0].kind)
+
+
+def _target_section(op: AmendmentOp) -> str:
+    return op.target_selector.relative_path[0].label
+
+
+def _target_chapter(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.scope.path
+            if segment.kind == "chapter"
+        ),
+        None,
+    )
+
+
+def _target_part(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.scope.path
+            if segment.kind == "part"
+        ),
+        None,
+    )
+
+
+def _target_paragraph(op: AmendmentOp) -> int | None:
+    return next(
+        (
+            int(segment.label)
+            for segment in op.target_selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+
+
+def _target_item(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.relative_path
+            if segment.kind == "item"
+        ),
+        None,
+    )
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -130,26 +183,26 @@ def _rop(op: AmendmentOp, muutos_ir: Optional[IRNode] = None) -> ResolvedOp:
     semantics in isolation.
     """
     path: list[tuple[str, str]] = []
-    if op.target_cols.target_unit_kind == "chapter":
-        path.append(("chapter", str(op.target_cols.target_section or "")))
-    elif op.target_cols.target_unit_kind == "part":
-        path.append(("part", str(op.target_cols.target_section or "")))
+    if _target_unit_kind(op) == "chapter":
+        path.append(("chapter", _target_section(op)))
+    elif _target_unit_kind(op) == "part":
+        path.append(("part", _target_section(op)))
     else:
-        if op.target_cols.target_chapter:
-            path.append(("chapter", str(op.target_cols.target_chapter)))
-        path.append(("section", str(op.target_cols.target_section or "")))
-    if op.target_cols.target_paragraph is not None:
-        path.append(("subsection", str(op.target_cols.target_paragraph)))
-    if op.target_cols.target_item is not None:
-        path.append(("item", str(op.target_cols.target_item)))
+        if _target_chapter(op):
+            path.append(("chapter", _target_chapter(op) or ""))
+        path.append(("section", _target_section(op)))
+    if _target_paragraph(op) is not None:
+        path.append(("subsection", str(_target_paragraph(op))))
+    if _target_item(op) is not None:
+        path.append(("item", _target_item(op) or ""))
 
     return ResolvedOp.from_amendment_op(
         op=op,
         muutos_ir=muutos_ir,
         cross_ir=None,
-        target_unit_kind=op.target_cols.target_unit_kind,
-        target_norm=op.target_cols.target_section or "",
-        target_chapter=op.target_cols.target_chapter,
+        target_unit_kind=_target_unit_kind(op),
+        target_norm=_target_section(op),
+        target_chapter=_target_chapter(op),
         target_address=LegalAddress(path=tuple(path)),
     )
 
@@ -274,8 +327,8 @@ class TestChapterQualifiedDualRunGuards:
 
         _peg_ch_labels: Set[Tuple[Optional[str], str]] = set()
         for _op in ops:
-            if _op.target_cols.target_unit_kind == "section" and _op.target_cols.target_section:
-                _peg_ch_labels.add((_op.target_cols.target_chapter, _norm_num_token(_op.target_cols.target_section)))
+            if _target_unit_kind(_op) == "section" and _target_section(_op):
+                _peg_ch_labels.add((_target_chapter(_op), _norm_num_token(_target_section(_op))))
 
         # Guard set should contain ('2', '1')
         assert ("2", "1") in _peg_ch_labels, (
@@ -314,8 +367,8 @@ class TestChapterQualifiedDualRunGuards:
 
         _peg_ch_labels: Set[Tuple[Optional[str], str]] = set()
         for _op in ops:
-            if _op.target_cols.target_unit_kind == "section" and _op.target_cols.target_section:
-                _peg_ch_labels.add((_op.target_cols.target_chapter, _norm_num_token(_op.target_cols.target_section)))
+            if _target_unit_kind(_op) == "section" and _target_section(_op):
+                _peg_ch_labels.add((_target_chapter(_op), _norm_num_token(_target_section(_op))))
 
         assert (None, "1") in _peg_ch_labels, (
             f"Unscoped PEG op should produce (None, '1') in guard set, got: {_peg_ch_labels!r}."
@@ -340,8 +393,8 @@ class TestChapterQualifiedDualRunGuards:
 
         _peg_targeted_sections: Set[Tuple[Optional[str], str]] = set()
         for _op in ops:
-            if _op.target_cols.target_unit_kind == "section" and _op.target_cols.target_section:
-                _peg_targeted_sections.add((_op.target_cols.target_chapter, _norm_num_token(_op.target_cols.target_section)))
+            if _target_unit_kind(_op) == "section" and _target_section(_op):
+                _peg_targeted_sections.add((_target_chapter(_op), _norm_num_token(_target_section(_op))))
 
         # Guard should contain ('2', '1')
         assert ("2", "1") in _peg_targeted_sections, (
@@ -1531,8 +1584,8 @@ class TestPartLevelInsertionViaSeka:
 
         assert any(
             op.op_type == "INSERT"
-            and op.target_cols.target_unit_kind == "part"
-            and op.target_cols.target_section == "2a"
+            and _target_unit_kind(op) == "part"
+            and _target_section(op) == "2a"
             for op in ops
         )
 
@@ -1619,9 +1672,9 @@ def test_2019_371_renumber_ops_bind_typed_intent_with_compound_source_parent_pat
         renumber_op,
         muutos_ir=None,
         cross_ir=None,
-        target_unit_kind=renumber_op.target_cols.target_unit_kind,
-        target_norm=renumber_op.target_cols.target_section or "",
-        target_chapter=renumber_op.target_cols.target_chapter,
+        target_unit_kind=_target_unit_kind(renumber_op),
+        target_norm=_target_section(renumber_op),
+        target_chapter=_target_chapter(renumber_op),
     )
 
     assert rop.intent is not None
@@ -1692,7 +1745,7 @@ def test_1992_110_2017_48_reinstatement_chain_compiles_insert_13_and_materialize
     )
 
     assert any(
-        op.op_type == "INSERT" and op.target_cols.target_unit_kind == "section" and op.target_cols.target_section == "13"
+        op.op_type == "INSERT" and _target_unit_kind(op) == "section" and _target_section(op) == "13"
         for op in phase.output
     ), "Expected compile output to include INSERT 13 § for 1992/110 <- 2017/48."
 
@@ -1721,7 +1774,7 @@ def test_1994_201_2018_253_does_not_false_repeal_section_3_via_voimaantulo_extra
 
     ops = extract_voimaantulo_repeals(xml_bytes, statute_id, parent_title="Kotikuntalaki")
     assert not any(
-        op.target_cols.target_unit_kind == "section" and op.target_cols.target_section == "3" and not op.target_cols.target_chapter
+        _target_unit_kind(op) == "section" and _target_section(op) == "3" and not _target_chapter(op)
         for op in ops
     ), "Expected 2018/253 not to emit a false-positive REPEAL 3 § against 1994/201."
 
@@ -2799,7 +2852,7 @@ def test_letter_suffix_insert_inherits_same_amendment_stem_scope() -> None:
         source_model=AmendmentSourceModel.from_tree(source),
     )
 
-    assert retargeted[1].target_cols.target_chapter == "3"
+    assert _target_chapter(retargeted[1]) == "3"
     assert retargeted[1].lo is not None
     assert retargeted[1].lo.target.path == (("chapter", "3"), ("section", "10a"))
     assert retargeted[1].scope_confidence is not None
@@ -2876,8 +2929,8 @@ def test_letter_suffix_insert_keeps_unique_source_wrapper_over_conflicting_stem(
         source_model=AmendmentSourceModel.from_tree(source),
     )
 
-    assert retargeted[1].target_cols.target_chapter == "8"
-    assert retargeted[1].target_cols.target_part is None
+    assert _target_chapter(retargeted[1]) == "8"
+    assert _target_part(retargeted[1]) is None
     assert retargeted[1].scope_provenance_tags == ()
 
 
@@ -2954,7 +3007,7 @@ def test_letter_suffix_insert_ignores_descendant_scope_as_stem_owner() -> None:
         source_model=AmendmentSourceModel.from_tree(source),
     )
 
-    assert retargeted[1].target_cols.target_chapter == "2"
+    assert _target_chapter(retargeted[1]) == "2"
     assert retargeted[1].lo is not None
     assert retargeted[1].lo.target.path == (("chapter", "2"), ("section", "5a"))
     assert retargeted[1].scope_provenance_tags == ()
@@ -3015,7 +3068,7 @@ def test_whole_section_replace_strips_stale_body_chapter_when_live_section_is_ro
     )
 
     assert stripped is not None
-    assert stripped.target_cols.target_chapter is None
+    assert _target_chapter(stripped) is None
     assert stripped.lo is not None
     assert stripped.lo.target.path == (("section", "106"),)
 
@@ -3223,7 +3276,7 @@ def test_letter_suffix_insert_does_not_inherit_chaptered_stem_scope_when_live_st
         master=master,
     )
 
-    assert retargeted[1].target_cols.target_chapter is None
+    assert _target_chapter(retargeted[1]) is None
     assert retargeted[1].lo is not None
     assert retargeted[1].lo.target.path == (("section", "106a"),)
 
@@ -3296,7 +3349,7 @@ def test_letter_suffix_insert_same_amendment_stem_scope_preserves_explicit_suffi
         source_model=AmendmentSourceModel.from_tree(source),
     )
 
-    assert retargeted[1].target_cols.target_chapter == "9"
+    assert _target_chapter(retargeted[1]) == "9"
     assert retargeted[1].lo is not None
     assert retargeted[1].lo.target.path == (("chapter", "9"), ("section", "10a"))
     assert retargeted[1].scope_confidence is None
@@ -3405,8 +3458,8 @@ def test_letter_suffix_insert_keeps_carried_scope_when_body_confirms_exact_home(
     )
 
     for suffix_op in (retargeted[2], retargeted[3]):
-        assert suffix_op.target_cols.target_part == "3"
-        assert suffix_op.target_cols.target_chapter == "8"
+        assert _target_part(suffix_op) == "3"
+        assert _target_chapter(suffix_op) == "8"
         assert suffix_op.scope_confidence is not None
         assert suffix_op.scope_confidence.source is ScopeResolutionSource.CARRY_FORWARD
         assert "chapter_scope_from_same_amendment_stem" not in suffix_op.scope_provenance_tags
