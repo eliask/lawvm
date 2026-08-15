@@ -2512,10 +2512,11 @@ def _merge_sparse_plain_subsection_shell_continuations(
             (
                 op
                 for op in group_ops
+                for target_view in (_payload_target_view(op),)
                 if (
-                    op.target_cols.target_paragraph == binding.target_paragraph
-                    and not op.target_cols.target_item
-                    and not op.target_cols.target_special
+                    target_view.target_paragraph == binding.target_paragraph
+                    and not target_view.target_item
+                    and not target_view.target_special
                     and assignment.for_op(op) is shell
                 )
             ),
@@ -2527,10 +2528,11 @@ def _merge_sparse_plain_subsection_shell_continuations(
             (
                 op
                 for op in group_ops
+                for target_view in (_payload_target_view(op),)
                 if (
-                    op.target_cols.target_paragraph == binding.target_paragraph - 1
-                    and not op.target_cols.target_item
-                    and op.target_cols.target_special == "johd"
+                    target_view.target_paragraph == binding.target_paragraph - 1
+                    and not target_view.target_item
+                    and target_view.target_special == "johd"
                     and assignment.for_op(op) is amend_subs[assigned_idx - 1]
                 )
             ),
@@ -2584,7 +2586,7 @@ def _merge_sparse_plain_subsection_shell_continuations(
                 "sparse_subsection_elaboration",
                 intro_op_description=intro_op.description(),
                 op_description=target_op.description(),
-                intro_target_paragraph=intro_op.target_cols.target_paragraph,
+                intro_target_paragraph=_payload_target_view(intro_op).target_paragraph,
                 target_paragraph=binding.target_paragraph,
                 intro_slot=f"{assigned_idx}:{intro_slot.label or ''}",
                 shell_slot=f"{assigned_idx + 1}:{shell.label or ''}",
@@ -2608,10 +2610,11 @@ def _merge_sparse_plain_subsection_shell_continuations(
             (
                 op
                 for op in group_ops
+                for target_view in (_payload_target_view(op),)
                 if (
-                    op.target_cols.target_paragraph == binding.target_paragraph
-                    and not op.target_cols.target_item
-                    and not op.target_cols.target_special
+                    target_view.target_paragraph == binding.target_paragraph
+                    and not target_view.target_item
+                    and not target_view.target_special
                     and assignment.for_op(op) is shell
                 )
             ),
@@ -2675,9 +2678,10 @@ def _assign_item_prefix_slot_ops(
     state: SubsectionSlotAssignmentState,
 ) -> None:
     for op in slot_inputs.payload_subsec_ops:
-        if op in state.subsec_map or not op.target_cols.target_item:
+        target_view = _payload_target_view(op)
+        if op in state.subsec_map or not target_view.target_item:
             continue
-        item_norm = leaf_label_identity_key(str(op.target_cols.target_item))
+        item_norm = leaf_label_identity_key(str(target_view.target_item))
         for idx, sub in enumerate(slot_inputs.amend_subs):
             if idx in state.used_subs:
                 continue
@@ -2707,11 +2711,18 @@ def _assign_highest_insert_slot_op(
     insert_ops = [
         op
         for op in slot_inputs.payload_subsec_ops
-        if op.op_type == OpType.INSERT and op.target_cols.target_paragraph and not op.target_cols.target_item
+        if (
+            op.op_type == OpType.INSERT
+            and _payload_target_view(op).target_paragraph
+            and not _payload_target_view(op).target_item
+        )
     ]
     if not insert_ops:
         return
-    highest = max(insert_ops, key=lambda op: op.target_cols.target_paragraph or 0)
+    highest = max(
+        insert_ops,
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
+    )
     if highest not in state.subsec_map:
         if _plain_target_is_inadmissible_for_positional_fallback(slot_inputs, state, highest):
             if not _should_bind_lone_insert_to_trailing_slot(slot_inputs, state, highest):
@@ -2729,7 +2740,9 @@ def _assign_highest_insert_slot_op(
                 _obs(
                     "ELAB.TRAILING_SPARSE_INSERT_BINDING",
                     "sparse_subsection_elaboration",
-                    target_paragraph=int(highest.target_cols.target_paragraph or 0),
+                    target_paragraph=int(
+                        _payload_target_view(highest).target_paragraph or 0
+                    ),
                     payload_slot_label=str(slot_inputs.amend_subs[last_unused_idx].label or ""),
                     op_description=highest.description(),
                 )
@@ -2754,7 +2767,11 @@ def _assign_intro_slot_ops(
     slot_inputs: SubsectionSlotInputs,
     state: SubsectionSlotAssignmentState,
 ) -> None:
-    intro_ops = [op for op in slot_inputs.intro_subsec_ops if op.target_cols.target_paragraph is not None]
+    intro_ops = [
+        op
+        for op in slot_inputs.intro_subsec_ops
+        if _payload_target_view(op).target_paragraph is not None
+    ]
     if not intro_ops:
         return
 
@@ -2765,13 +2782,18 @@ def _assign_intro_slot_ops(
     mixed_intro_group = len(intro_ops) > 1 or bool(slot_inputs.payload_subsec_ops)
 
     for op in intro_ops:
-        if op.target_cols.target_paragraph is None:
+        target_view = _payload_target_view(op)
+        if target_view.target_paragraph is None:
             continue
         shared = next(
             (
                 state.subsec_map.for_op(other)
                 for other in slot_inputs.payload_subsec_ops
-                if other.target_cols.target_paragraph == op.target_cols.target_paragraph and state.subsec_map.for_op(other) is not None
+                if (
+                    _payload_target_view(other).target_paragraph
+                    == target_view.target_paragraph
+                    and state.subsec_map.for_op(other) is not None
+                )
             ),
             None,
         )
@@ -2782,7 +2804,9 @@ def _assign_intro_slot_ops(
             (
                 idx
                 for idx, sub in enumerate(slot_inputs.amend_subs)
-                if idx not in state.used_subs and _norm_num_token(sub.label or "") == str(op.target_cols.target_paragraph)
+                if idx not in state.used_subs
+                and _norm_num_token(sub.label or "")
+                == str(target_view.target_paragraph)
             ),
             None,
         )
@@ -2820,16 +2844,18 @@ def _assign_remaining_insert_slot_ops(
         if (
             op.op_type == OpType.INSERT
             and op not in state.subsec_map
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and _payload_target_view(op).target_paragraph is not None
+            and not _payload_target_view(op).target_item
+            and not _payload_target_view(op).target_special
         )
     ]
     remaining_slots = [(idx, sub) for idx, sub in enumerate(slot_inputs.amend_subs) if idx not in state.used_subs]
     if not remaining_inserts or len(remaining_inserts) != len(remaining_slots):
         return
 
-    remaining_inserts.sort(key=lambda op: op.target_cols.target_paragraph or 0)
+    remaining_inserts.sort(
+        key=lambda op: _payload_target_view(op).target_paragraph or 0
+    )
     remaining_slots.sort(
         key=lambda pair: (
             int(_norm_num_token(pair[1].label or "0") or "0"),
@@ -2859,11 +2885,12 @@ def _assign_renumber_destination_slot_ops(
 ) -> None:
     """Bind carried source payload slots to explicit subsection renumber destinations."""
     for op in slot_inputs.renumber_subsec_ops:
+        target_view = _payload_target_view(op)
         if (
             op in state.subsec_map
-            or op.target_cols.target_paragraph is None
-            or op.target_cols.target_item
-            or op.target_cols.target_special
+            or target_view.target_paragraph is None
+            or target_view.target_item
+            or target_view.target_special
             or not _renumber_consumes_source_payload(op)
         ):
             continue
@@ -2885,7 +2912,7 @@ def _assign_renumber_destination_slot_ops(
             _obs(
                 "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT",
                 "sparse_subsection_elaboration",
-                source_target_paragraph=int(op.target_cols.target_paragraph),
+                source_target_paragraph=int(target_view.target_paragraph),
                 destination_paragraph=int(destination_label),
                 payload_slot_label=str(sub.label or ""),
                 op_description=op.description(),
@@ -2970,8 +2997,11 @@ def prepare_payload_surface(
     )
     if table_labels:
         has_non_table_child_targets = any(
-            op.target_cols.target_paragraph is not None or op.target_cols.target_item or op.target_cols.target_special
+            target.target_paragraph is not None
+            or target.target_item
+            or target.target_special
             for op in group_ops
+            for target in (_payload_target_view(op),)
         )
         if not has_non_table_child_targets:
             table_merge = merge_numbered_table_targets_into_live_section(
@@ -3029,9 +3059,9 @@ def _single_plain_insert_sparse_payload_is_self_contained(
         for op in group_ops
         if (
             op.op_type == OpType.INSERT
-            and op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and _payload_target_view(op).target_paragraph is not None
+            and not _payload_target_view(op).target_item
+            and not _payload_target_view(op).target_special
         )
     ]
     if len(group_ops) != 1 or len(plain_insert_ops) != 1:
@@ -3100,16 +3130,26 @@ def _fold_intro_list_continuation_subsection_before_omission(
 
     plain_subsection_targets = sorted(
         {
-            int(op.target_cols.target_paragraph)
+            int(target.target_paragraph)
             for op in (group_ops or [])
-            if (op.target_cols.target_paragraph is not None and not op.target_cols.target_item and op.op_type in (OpType.REPLACE, OpType.INSERT))
+            for target in (_payload_target_view(op),)
+            if (
+                target.target_paragraph is not None
+                and not target.target_item
+                and op.op_type in (OpType.REPLACE, OpType.INSERT)
+            )
         }
     )
     subsection_payload_count = sum(1 for child in muutos_ir.children if child.kind is IRNodeKind.SUBSECTION)
     item_subsection_targets = {
-        int(op.target_cols.target_paragraph)
+        int(target.target_paragraph)
         for op in (group_ops or [])
-        if (op.target_cols.target_paragraph is not None and bool(op.target_cols.target_item) and op.op_type in (OpType.REPLACE, OpType.INSERT))
+        for target in (_payload_target_view(op),)
+        if (
+            target.target_paragraph is not None
+            and bool(target.target_item)
+            and op.op_type in (OpType.REPLACE, OpType.INSERT)
+        )
     }
 
     children = list(muutos_ir.children)
@@ -3254,19 +3294,23 @@ def _split_fused_restarted_subsection_across_consecutive_replaces(
         [
             op
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
                 op.op_type == OpType.REPLACE
-                and op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         ],
-        key=lambda op: op.target_cols.target_paragraph or 0,
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
     )
     if len(replace_ops) < 2:
         return muutos_ir, False
 
-    targets = [int(op.target_cols.target_paragraph or 0) for op in replace_ops]
+    targets = [
+        int(_payload_target_view(op).target_paragraph or 0)
+        for op in replace_ops
+    ]
     if any(curr != prev + 1 for prev, curr in pairwise(targets)):
         return muutos_ir, False
 
@@ -3357,18 +3401,22 @@ def _split_flattened_insert_subsection_tail(
         [
             op
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
                 op.op_type == OpType.INSERT
-                and op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         ],
-        key=lambda op: op.target_cols.target_paragraph or 0,
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
     )
     if len(insert_ops) != 2:
         return muutos_ir, False
-    targets = [int(op.target_cols.target_paragraph or 0) for op in insert_ops]
+    targets = [
+        int(_payload_target_view(op).target_paragraph or 0)
+        for op in insert_ops
+    ]
     if targets[1] != targets[0] + 1:
         return muutos_ir, False
 
@@ -3440,7 +3488,12 @@ def _fold_single_insert_subsection_list_tail(
     plain_insert_ops = [
         op
         for op in group_ops
-        if (op.op_type == OpType.INSERT and op.target_cols.target_paragraph is not None and not op.target_cols.target_item and not op.target_cols.target_special)
+        if (
+            op.op_type == OpType.INSERT
+            and _payload_target_view(op).target_paragraph is not None
+            and not _payload_target_view(op).target_item
+            and not _payload_target_view(op).target_special
+        )
     ]
     if len(plain_insert_ops) != 1:
         return muutos_ir, None
@@ -3449,7 +3502,9 @@ def _fold_single_insert_subsection_list_tail(
     if master_sec is None or master_sec.kind is not IRNodeKind.SECTION:
         return muutos_ir, None
     live_subsecs = [child for child in master_sec.children if child.kind == IRNodeKind.SUBSECTION]
-    target = int(plain_insert_ops[0].target_cols.target_paragraph or 0)
+    target = int(
+        _payload_target_view(plain_insert_ops[0]).target_paragraph or 0
+    )
     if target != len(live_subsecs) + 1:
         return muutos_ir, None
 
