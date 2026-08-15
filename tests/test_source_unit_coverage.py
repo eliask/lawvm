@@ -15,6 +15,23 @@ from lawvm.core.source_unit_coverage import (
 )
 
 
+def test_source_unit_coverage_is_keyword_only_and_non_positional() -> None:
+    coverage = _coverage()
+
+    assert not hasattr(coverage, "__dict__")
+    assert not hasattr(SourceUnitCoverage, "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, SourceUnitCoverage)(
+            "fi:coverage:1",
+            "fi",
+            "2020/1",
+            "2020/1",
+            "source_chain_elaboration",
+            SOURCE_UNIT_LINEAGE_WITNESSED,
+            "source_lineage",
+        )
+
+
 def _coverage(
     *,
     source_role: str = "lineage",

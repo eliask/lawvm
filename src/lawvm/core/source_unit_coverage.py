@@ -49,7 +49,7 @@ SOURCE_UNIT_DETAIL_RULE_ID = "source_unit_coverage.typed_detail_mapping"
 SOURCE_UNIT_STRING_TUPLE_RULE_ID = "source_unit_coverage.string_tuple"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceUnitCoverage:
     """Passive row for one source unit in a declared coverage scope."""
 
