@@ -57,6 +57,11 @@ from lawvm.finland.apply_runtime_support import (
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp, get_replay_profile
+from lawvm.finland.target_selector_facades import (
+    fi_chapter_target,
+    fi_part_target,
+    fi_section_target,
+)
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_history_emission import EXACT_ITEM_NODE_PROJECTION_RULE_ID
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
@@ -162,14 +167,39 @@ def _op(
     target_paragraph: Optional[int] = None,
     target_item: Optional[str] = None,
 ) -> AmendmentOp:
+    if target_kind is TargetKind.SECTION:
+        target_selector = fi_section_target(
+            target_section,
+            chapter=target_chapter,
+            subsection=target_paragraph,
+            item=target_item,
+        )
+    elif target_kind is TargetKind.CHAPTER:
+        target_selector = fi_chapter_target(
+            target_section,
+            subsection=target_paragraph,
+            item=target_item,
+        )
+    elif target_kind is TargetKind.PART:
+        if target_chapter is not None:
+            raise ValueError(
+                "test_fi_session_regressions._op cannot encode a part target "
+                f"with target_chapter={target_chapter!r}"
+            )
+        target_selector = fi_part_target(
+            target_section,
+            subsection=target_paragraph,
+            item=target_item,
+        )
+    else:
+        raise ValueError(
+            "test_fi_session_regressions._op requires SECTION, CHAPTER, or "
+            f"PART target kind, got {target_kind!r}"
+        )
     return AmendmentOp(
         op_id="test_op",
         op_type=op_type,
-        target_section=target_section,
-        target_kind=target_kind,
-        target_chapter=target_chapter,
-        target_paragraph=target_paragraph,
-        target_item=target_item,
+        **target_selector,
         source_statute="2020/1",
         source_issue_date=_DATE,
     )
