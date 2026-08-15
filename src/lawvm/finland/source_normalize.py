@@ -153,7 +153,9 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_TAIL_PROSE_ABSORB,
     BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
     BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT,
+    BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD,
     BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
+    FORMULA_CONTINUATION_SUBSECTION_FOLD_RULE_ATTR,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR,
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
@@ -208,6 +210,32 @@ _EXPRESSION_LEADING_NUMERIC_INTRO_RE = re.compile(r"^\s*(?P<label>\d+)\.\s+", re
 _EXPRESSION_POSITIONAL_NUMERIC_MARKER_RE = re.compile(
     r"^\s*(?P<label>\d+)\s*(?:[.)])?\s+",
     re.S,
+)
+_FORMULA_CONTINUATION_WORD_RE = re.compile(r"^\s*(?P<word>[^\W\d_]+)", re.UNICODE)
+_FORMULA_CONTINUATION_LEADERS = frozenset(
+    {
+        # Finnish and Swedish connective forms used when a formula sentence
+        # continues in a separately serialized subsection slot.  These are
+        # source-language tokens only; they never become LegalAddress labels.
+        "där",
+        "därav",
+        "därmed",
+        "därvid",
+        "joka",
+        "jolloin",
+        "jossa",
+        "josta",
+        "jotka",
+        "jotkin",
+        "jonka",
+        "jonkin",
+        "joissa",
+        "jota",
+        "mikä",
+        "mikäli",
+        "missä",
+        "mitä",
+    }
 )
 
 
@@ -2064,6 +2092,160 @@ def _fold_unlabelled_paragraph_list_subsection_wrappers(
         )
         changed = True
         i += 2
+
+    return rewritten if changed else children
+
+
+def _formula_subsection_marker(node: IRNode) -> int | None:
+    """Return a dotted moment marker carried by one subsection's source text.
+
+    The XML importer may have assigned a positional ``label`` to an unlabeled
+    subsection, so that label is deliberately ignored here.  The marker must
+    be present in the typed source payload itself (normally the first NUM/text
+    token), keeping this repair at the source-normalization waist.
+    """
+
+    if node.kind is not IRNodeKind.SUBSECTION:
+        return None
+    match = _DOTTED_MOMENT_INTRO_RE.match(irnode_to_text(node))
+    return int(match.group(1)) if match is not None else None
+
+
+def _formula_continuation_leader(node: IRNode) -> bool:
+    text = irnode_to_text(node).strip()
+    match = _FORMULA_CONTINUATION_WORD_RE.match(text)
+    return match is not None and match.group("word").casefold() in _FORMULA_CONTINUATION_LEADERS
+
+
+def _formula_subsection_is_source_slot(node: IRNode) -> bool:
+    """Return whether a subsection has no explicit structural number child."""
+
+    return node.kind is IRNodeKind.SUBSECTION and not any(
+        child.kind is IRNodeKind.NUM for child in node.children
+    )
+
+
+def _relabel_formula_terminal(node: IRNode, marker: int) -> IRNode:
+    label = str(marker)
+    if node.label == label and node.attrs.get("lawvm_source_normalization_rule") == FORMULA_CONTINUATION_SUBSECTION_FOLD_RULE_ATTR:
+        return node
+    attrs = dict(node.attrs)
+    if node.label not in {None, label}:
+        attrs["lawvm_source_normalization_original_label"] = str(node.label)
+    attrs["lawvm_source_normalization_rule"] = FORMULA_CONTINUATION_SUBSECTION_FOLD_RULE_ATTR
+    return IRNode(
+        kind=node.kind,
+        label=label,
+        text=node.text,
+        attrs=attrs,
+        children=node.children,
+    )
+
+
+def _fold_formula_continuation_subsections(
+    children: List[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+) -> List[IRNode]:
+    """Fold a numbered formula split across subsection transport slots.
+
+    A small source grammar proves this repair: a slot begins with ``N.``;
+    one or more adjacent unnumbered subsection slots follow, the first of
+    which begins with a Finnish/Swedish connective; and the next slot begins
+    with exactly ``N+1.``.  Only those continuation children are attached to
+    the first host.  Positional importer labels are retained as evidence and
+    never decide the fold.
+    """
+
+    if len(children) < 3:
+        return children
+
+    rewritten: list[IRNode] = []
+    changed = False
+    index = 0
+    while index < len(children):
+        first = children[index]
+        first_marker = _formula_subsection_marker(first)
+        if first_marker is None or not _formula_subsection_is_source_slot(first):
+            rewritten.append(first)
+            index += 1
+            continue
+
+        terminal_index = index + 1
+        while terminal_index < len(children) and _formula_subsection_marker(children[terminal_index]) is None:
+            terminal_index += 1
+        if terminal_index == index + 1 or terminal_index >= len(children):
+            rewritten.append(first)
+            index += 1
+            continue
+
+        terminal = children[terminal_index]
+        if (
+            _formula_subsection_marker(terminal) != first_marker + 1
+            or not _formula_subsection_is_source_slot(terminal)
+            or not _formula_continuation_leader(children[index + 1])
+            or any(
+                not _formula_subsection_is_source_slot(candidate)
+                or not irnode_to_text(candidate).strip()
+                for candidate in children[index + 1 : terminal_index]
+            )
+            or any(
+                irnode_to_text(candidate).rstrip().endswith((".", "!", "?", ";", ":"))
+                for candidate in children[index : terminal_index - 1]
+            )
+        ):
+            rewritten.append(first)
+            index += 1
+            continue
+
+        continuation_slots = children[index + 1 : terminal_index]
+        host_attrs = dict(first.attrs)
+        host_attrs["lawvm_source_normalization_rule"] = FORMULA_CONTINUATION_SUBSECTION_FOLD_RULE_ATTR
+        host_attrs["lawvm_formula_continuation_source_labels"] = tuple(
+            str(slot.label or "") for slot in continuation_slots
+        )
+        folded_host = IRNode(
+            kind=first.kind,
+            label=str(first_marker),
+            text=first.text,
+            attrs=host_attrs,
+            children=tuple(
+                child
+                for slot in (first, *continuation_slots)
+                for child in slot.children
+            ),
+        )
+        relabelled_terminal = _relabel_formula_terminal(
+            terminal, _formula_subsection_marker(terminal) or first_marker + 1
+        )
+        rewritten.extend((folded_host, relabelled_terminal))
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=(
+                    f"subsection source slots {[str(slot.label or '') for slot in (first, *continuation_slots, terminal)]!r}; "
+                    f"markers={[first_marker, *[None for _ in continuation_slots], first_marker + 1]!r}; "
+                    f"continuation={irnode_to_text(continuation_slots[0])[:300]!r}"
+                ),
+                after=(
+                    f"folded {len(continuation_slots)} continuation slot(s) into subsection:{first_marker}; "
+                    f"terminal source marker relabelled subsection:{first_marker + 1}"
+                ),
+                explanation=(
+                    "The source XML split one numbered formula moment across "
+                    "unlabelled subsection transport slots. The exact dotted "
+                    "successor marker and connective-led continuation prove the "
+                    "local fold; positional importer labels remain evidence only."
+                ),
+                path=parent_path + (_node_path_label(first),),
+                confidence=0.98,
+            )
+        )
+        changed = True
+        index = terminal_index + 1
 
     return rewritten if changed else children
 
@@ -6597,6 +6779,9 @@ def normalize_source_ir(
             initial_children, statute_id, current_path, facts
         )
         initial_children = _fold_unlabelled_paragraph_list_subsection_wrappers(
+            initial_children, statute_id, current_path, facts
+        )
+        initial_children = _fold_formula_continuation_subsections(
             initial_children, statute_id, current_path, facts
         )
         if not preserve_explicit_subsection_boundaries:

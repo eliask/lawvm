@@ -42,6 +42,7 @@ from lawvm.finland.source_model import (
 from lawvm.finland.source_normalization_kinds import (
     BASE_DIGIT_RESET_SPLIT,
     BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION,
+    BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD,
     BASE_DASH_BULLET_ITEM_CONTINUATION,
     BASE_INTRO_LIST_RESTART_SPLIT,
     BASE_DUPLICATE_SIBLING_DROP,
@@ -77,6 +78,10 @@ def test_source_normalization_fact_finding_kind_resolves_registered_base_codes()
     assert (
         source_normalization_fact_finding_kind("base_dotted_paragraph_subsection_promotion")
         == "BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION"
+    )
+    assert (
+        source_normalization_fact_finding_kind(BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD)
+        == "BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD"
     )
     assert (
         source_normalization_fact_finding_kind("base_intro_list_tail_moment_split")
@@ -3522,4 +3527,112 @@ def test_table_continuation_subsection_merge_keeps_real_table_moment() -> None:
     assert [subsection.label for subsection in subsections] == ["1", "2", "3"]
     assert not any(
         fact.kind_value == BASE_TABLE_CONTINUATION_SUBSECTION_MERGE for fact in facts
+    )
+
+
+def test_formula_continuation_subsection_fold_is_shared_by_fi_and_sv_profiles() -> None:
+    """A dotted successor plus connective-led tail proves one source moment."""
+
+    for first_text, continuation in (
+        (
+            "1. Puoliperävaunun katsotaan täyttävän vaatimuksen, jos mitta ei ole suurempi kuin",
+            "jossa",
+        ),
+        (
+            "1. En påhängsvagn anses uppfylla detta krav om avståndet inte är större än",
+            "där",
+        ),
+    ):
+        raw = fi_xml_to_ir_node(
+            etree.fromstring(
+                f"""
+                <section><num>218 a §</num>
+                  <subsection><content><p>{first_text}</p></content></subsection>
+                  <subsection><content><p>{continuation}</p></content></subsection>
+                  <subsection><content><p>L on ajoneuvon leveys.</p></content></subsection>
+                  <subsection><content><p>2. Valmistajan pyynnöstä vaatimus voidaan tarkistaa.</p></content></subsection>
+                </section>
+                """
+            ),
+            _fi_label_postprocessor,
+            preserve_positional_label_witness=True,
+        )
+        for profile in (
+            SourceNormalizationProfile.NATIVE_FINLEX,
+            SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        ):
+            normalized, facts = normalize_source_ir(
+                raw,
+                "formula-continuation-fixture",
+                preserve_explicit_subsection_boundaries=True,
+                profile=profile,
+            )
+            subsections = [
+                child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION
+            ]
+            assert [child.label for child in subsections] == ["1", "2"]
+            assert continuation in irnode_to_text(subsections[0])
+            assert "2. Valmistajan" in irnode_to_text(subsections[1])
+            formula_facts = [
+                fact
+                for fact in facts
+                if fact.kind_value == BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD
+            ]
+            assert len(formula_facts) == 1
+            assert formula_facts[0].basis is SourceNormalizationBasis.PROFILE_INVALID
+            assert check_invariants(normalized) == []
+
+
+def test_formula_continuation_subsection_fold_rejects_closed_first_slot() -> None:
+    """A terminal first slot is not a continuation proof."""
+
+    raw = fi_xml_to_ir_node(
+        etree.fromstring(
+            """
+            <section><num>3 §</num>
+              <subsection><content><p>1. Ensimmäinen momentti päättyy.</p></content></subsection>
+              <subsection><content><p>där tämä on itsenäinen tekstikatkelma.</p></content></subsection>
+              <subsection><content><p>2. Toinen momentti.</p></content></subsection>
+            </section>
+            """
+        ),
+        _fi_label_postprocessor,
+        preserve_positional_label_witness=True,
+    )
+
+    normalized, facts = normalize_source_ir(
+        raw,
+        "formula-continuation-negative-fixture",
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    subsections = [child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION]
+    assert [child.label for child in subsections] == ["1", "2", "3"]
+    assert not any(
+        fact.kind_value == BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD for fact in facts
+    )
+
+
+def test_real_1997_671_formula_continuation_is_folded_in_source_ir() -> None:
+    from lawvm.corpus_store import get_corpus_store
+
+    xml = get_corpus_store().read_source("1997/671")
+    assert xml is not None
+    root = etree.fromstring(xml if isinstance(xml, bytes) else xml.encode("utf-8"))
+    section = next(
+        element
+        for element in root.iter()
+        if etree.QName(element).localname == "section"
+        and "218" in "".join(element.findtext("{*}num") or "")
+    )
+    raw = fi_xml_to_ir_node(section, _fi_label_postprocessor)
+
+    normalized, facts = normalize_source_ir(raw, "1997/671")
+
+    subsections = [child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION]
+    assert [child.label for child in subsections] == ["1", "2"]
+    assert "jossa" in irnode_to_text(subsections[0])
+    assert "L on perävaunun leveys" in irnode_to_text(subsections[0])
+    assert any(
+        fact.kind_value == BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD for fact in facts
     )

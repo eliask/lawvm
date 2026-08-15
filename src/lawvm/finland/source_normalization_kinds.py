@@ -27,6 +27,17 @@ BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER: Final[str] = (
 BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT: Final[str] = (
     "base_expression_payload_nested_numeric_subsection_split"
 )
+# Finlex can split one numbered formula moment across unlabelled subsection
+# slots: the first slot starts with ``1.``, one or more source-language
+# continuation slots carry the connective/formula tail, and the next slot
+# starts with the exact successor marker.  This is a shared FI source-shape
+# repair for native and paired-language bodies, never a Swedish address rule.
+BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD: Final[str] = (
+    "base_formula_continuation_subsection_fold"
+)
+FORMULA_CONTINUATION_SUBSECTION_FOLD_RULE_ATTR: Final[str] = (
+    "fi_formula_continuation_subsection_fold_v1"
+)
 EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR: Final[str] = (
     "fi_expression_payload_nested_numeric_subsection_split_v1"
 )
@@ -82,6 +93,7 @@ FINLAND_SOURCE_NORMALIZATION_KINDS: Final[tuple[str, ...]] = (
     BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
     BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
     BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT,
+    BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD,
     BASE_DASH_BULLET_ITEM_CONTINUATION,
     BASE_NUM_IN_INTRO_RECOVERED,
     BASE_NUM_IN_INTRO_MISMATCH,

@@ -78,9 +78,7 @@ from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
 )
-from lawvm.finland.source_normalization_kinds import (
-    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
-)
+from lawvm.finland.source_normalization_kinds import FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
@@ -4521,6 +4519,55 @@ def test_real_1997_671_projects_nested_swedish_moments_onto_fi_structure() -> No
         store.close()
 
 
+def test_real_1997_671_folds_swedish_formula_continuation_slots() -> None:
+    """The Swedish 218a payload shares the FI formula-slot source repair."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1997/671")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1997/671 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1997/671",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        raw_payload = model.lookup_payload_ir(
+            "section", "218a", target_chapter="13"
+        ).payload_ir
+        assert raw_payload is not None
+        payload, facts = normalize_source_ir(
+            raw_payload,
+            "1997/671",
+            allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=True,
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+        subsections = [
+            child for child in payload.children if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert [child.label for child in subsections] == ["1", "2"]
+        assert "där" in irnode_to_text(subsections[0])
+        assert "L är påhängsvagnens bredd" in irnode_to_text(subsections[0])
+        assert any(
+            fact.kind_value == "base_formula_continuation_subsection_fold"
+            for fact in facts
+        )
+    finally:
+        store.close()
+
+
 def test_real_1997_671_projects_nested_swedish_section_32a_moments() -> None:
     """Section 32a keeps a typed Swedish 4--5 moment continuation."""
 
@@ -5724,9 +5771,18 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
 
         section = result.materialized_state.find_section("218a", "13")
         assert section is not None
+        subsections = [
+            child for child in section.children if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert [child.label for child in subsections] == ["1", "2"]
         text = irnode_to_text(section)
         assert "1. En påhängsvagn skall kunna vända" in text
         assert "2. På tillverkarens begäran kan kraven" in text
+        assert any(
+            finding.kind == "BASE_FORMULA_CONTINUATION_SUBSECTION_FOLD"
+            and finding.source_statute == "1997/671"
+            for finding in result.findings
+        )
     finally:
         store.close()
 
