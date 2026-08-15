@@ -42,6 +42,7 @@ from lawvm.finland.body_pairing import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.johtolause.types import ParsedOp
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from typing import Optional
 
 
@@ -1084,6 +1085,38 @@ class TestClauseAstFromAmendmentOps:
         node = ast.verb_groups[0].nodes[0]
         assert isinstance(node, RefAmend)
         assert node.target.leaf_kind() == "chapter"
+
+    def test_selector_bridge_avoids_legacy_target_projection(self, monkeypatch) -> None:
+        op = AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_section="5",
+            target_kind=TargetKind.SECTION,
+            target_part="II",
+            target_chapter="2",
+            target_paragraph=3,
+            target_item="b",
+            target_special="otsikko",
+        )
+
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("body pairing bridge must use typed selector")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+        ast = clause_ast_from_amendment_ops([op])
+        node = ast.verb_groups[0].nodes[0]
+        assert isinstance(node, LabelAmend)
+        assert node.target.path == (
+            ("part", "2"),
+            ("chapter", "2"),
+            ("section", "5"),
+            ("subsection", "3"),
+            ("item", "b"),
+        )
+        claims = build_clause_claims_from_ops([op], "1994/1280")
+        assert claims[0].target_address == "5"
+        assert claims[0].chapter == "2"
+        assert claims[0].part == "2"
 
     def test_multi_verb_groups(self) -> None:
         ops = [

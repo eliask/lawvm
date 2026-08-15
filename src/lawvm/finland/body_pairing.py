@@ -581,6 +581,41 @@ _TARGET_UNIT_KIND_TO_ADDR: dict[str, str] = {
 }
 
 
+def _selector_scope_label(op: AmendmentOp, kind: str) -> str:
+    return next(
+        (segment.label for segment in op.target_selector.scope.path if segment.kind == kind),
+        "",
+    )
+
+
+def _selector_focus_target_fields(
+    op: AmendmentOp,
+) -> tuple[str | None, str, str, str, int | None, str | None, str | None]:
+    """Read the legacy bridge fields from the typed selector owner."""
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    addr_kind = _TARGET_UNIT_KIND_TO_ADDR.get(focus.kind)
+    paragraph_label = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "subsection"),
+        None,
+    )
+    target_paragraph = int(paragraph_label) if paragraph_label is not None else None
+    target_item = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "item"),
+        None,
+    )
+    target_special = selector.special_raw
+    return (
+        addr_kind,
+        focus.label,
+        _selector_scope_label(op, "chapter"),
+        _selector_scope_label(op, "part"),
+        target_paragraph,
+        target_item,
+        target_special,
+    )
+
+
 def clause_ast_from_amendment_ops(ops: list[AmendmentOp]) -> ClauseAST:
     """Build a ClauseAST from a list of AmendmentOps.
 
@@ -622,46 +657,54 @@ def clause_ast_from_amendment_ops(ops: list[AmendmentOp]) -> ClauseAST:
                     pass  # fall through to direct construction
 
             # Direct construction from AmendmentOp fields
-            addr_kind = _TARGET_UNIT_KIND_TO_ADDR.get(op.target_cols.target_unit_kind)
+            (
+                addr_kind,
+                target_label,
+                target_chapter,
+                target_part,
+                target_paragraph,
+                target_item,
+                target_special,
+            ) = _selector_focus_target_fields(op)
             if addr_kind is None:
                 continue
             path: list[tuple[str, str]] = []
-            if op.target_cols.target_part:
+            if target_part:
                 path.append(
                     (
                         "part",
                         canonical_structural_label(
-                            "part", _norm_num_token(op.target_cols.target_part)
+                            "part", _norm_num_token(target_part)
                         ),
                     )
                 )
-            if op.target_cols.target_chapter:
+            if target_chapter:
                 path.append(
                     (
                         "chapter",
                         canonical_structural_label(
-                            "chapter", _norm_num_token(op.target_cols.target_chapter)
+                            "chapter", _norm_num_token(target_chapter)
                         ),
                     )
                 )
-            if op.target_cols.target_section:
-                path.append((addr_kind, op.target_cols.target_section))
-            if op.target_cols.target_paragraph:
-                path.append(("subsection", str(op.target_cols.target_paragraph)))
-                if op.target_cols.target_item:
-                    path.append(("item", op.target_cols.target_item))
+            if target_label:
+                path.append((addr_kind, target_label))
+            if target_paragraph:
+                path.append(("subsection", str(target_paragraph)))
+                if target_item:
+                    path.append(("item", target_item))
 
             if not path:
                 continue
 
             special: Optional[FacetKind] = None
-            if op.target_cols.target_special:
-                special = {"otsikko": FacetKind.HEADING, "johd": FacetKind.INTRO}.get(op.target_cols.target_special)
+            if target_special:
+                special = {"otsikko": FacetKind.HEADING, "johd": FacetKind.INTRO}.get(target_special)
 
             target = LegalAddress(path=tuple(path), special=special)
             op_action = _OP_TYPE_TO_ACTION.get(op.op_type, StructuralAction.REPLACE)
 
-            if op.op_type == OpType.RENUMBER or op.target_cols.target_special == "otsikko":
+            if op.op_type == OpType.RENUMBER or target_special == "otsikko":
                 la = LabelAction.RENUMBER if op.op_type == OpType.RENUMBER else LabelAction.HEADING_REPLACE
                 nodes.append(
                     LabelAmend(
@@ -857,13 +900,19 @@ def build_clause_claims_from_ops(
             witness = op.witness
         elif isinstance(op, AmendmentOp):
             op_type = op.op_type
-            maybe_kind = TargetKind.for_leaf_kind(op.target_cols.target_unit_kind)
+            (
+                maybe_kind,
+                number,
+                chapter,
+                part,
+                _target_paragraph,
+                _target_item,
+                _target_special,
+            ) = _selector_focus_target_fields(op)
+            maybe_kind = TargetKind.for_leaf_kind(maybe_kind) if maybe_kind is not None else None
             if maybe_kind is None:
                 continue
             kind = maybe_kind
-            number = op.target_cols.target_section
-            chapter = op.target_cols.target_chapter or ""
-            part = op.target_cols.target_part or ""
             witness = op.witness_rule_id
         else:
             continue
