@@ -248,22 +248,48 @@ def _op(
 
 def _rop(op: AmendmentOp) -> ResolvedOp:
     path: list[tuple[str, str]] = []
-    if op.target_cols.target_unit_kind == "chapter":
-        path.append(("chapter", str(op.target_cols.target_section)))
-    elif op.target_cols.target_unit_kind == "part":
-        path.append(("part", str(op.target_cols.target_section)))
+    target_kind = cast(TargetUnitKind, op.target_selector.relative_path[0].kind)
+    target_label = op.target_selector.relative_path[0].label
+    if target_kind == "chapter":
+        path.append(("chapter", target_label))
+    elif target_kind == "part":
+        path.append(("part", target_label))
     else:
-        if op.target_cols.target_chapter:
-            path.append(("chapter", str(op.target_cols.target_chapter)))
-        path.append(("section", str(op.target_cols.target_section)))
-    if op.target_cols.target_paragraph is not None:
-        path.append(("subsection", str(op.target_cols.target_paragraph)))
-    if op.target_cols.target_item is not None:
-        path.append(("item", str(op.target_cols.target_item)))
+        target_chapter = next(
+            (
+                segment.label
+                for segment in op.target_selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        )
+        if target_chapter:
+            path.append(("chapter", target_chapter))
+        path.append(("section", target_label))
+    target_paragraph = next(
+        (
+            int(segment.label)
+            for segment in op.target_selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    if target_paragraph is not None:
+        path.append(("subsection", str(target_paragraph)))
+    target_item = next(
+        (
+            segment.label
+            for segment in op.target_selector.relative_path
+            if segment.kind == "item"
+        ),
+        None,
+    )
+    if target_item is not None:
+        path.append(("item", target_item))
     special = None
-    if op.target_cols.target_special in {"otsikko", "otsikko_edella"}:
+    if op.target_selector.special_raw in {"otsikko", "otsikko_edella"}:
         special = FacetKind.HEADING
-    elif op.target_cols.target_special == "johd":
+    elif op.target_selector.special_raw == "johd":
         special = FacetKind.INTRO
 
     return ResolvedOp(
@@ -272,11 +298,13 @@ def _rop(op: AmendmentOp) -> ResolvedOp:
         cross_ir=None,
         amend_sub_ir=None,
         op_id=op.op_id,
-        target_unit_kind=op.target_cols.target_unit_kind,
-        target_norm=op.target_cols.target_section,
+        target_unit_kind=target_kind,
+        target_norm=target_label,
         _op_type_seed=op.op_type,
         _target_special_override=(
-            op.target_cols.target_special if op.target_cols.target_special not in {None, "otsikko", "johd"} else None
+            op.target_selector.special_raw
+            if op.target_selector.special_raw not in {None, "otsikko", "johd"}
+            else None
         ),
         _stamped_recognizers=op._stamped_recognizers,
         post_repeal_item_shift_label=op.post_repeal_item_shift_label,
