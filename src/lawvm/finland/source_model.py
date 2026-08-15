@@ -576,11 +576,17 @@ class _LetteredTailProjection:
     typed projection result rather than two drifting copies.
     """
 
-    status: Literal["not_applicable", "proved", "unresolved"]
+    projection_status: Literal["not_applicable", "proved", "unresolved"]
     projected_children: tuple[IRNode, ...] = ()
     payload_parent_omission_consumed: bool = False
     intro_preserved: bool = False
     residual: str = ""
+
+    @property
+    def status(self) -> Literal["not_applicable", "proved", "unresolved"]:
+        """Compatibility view for existing expression-lane callers/tests."""
+
+        return self.projection_status
 
 
 def _project_lettered_tail_children(
@@ -643,7 +649,7 @@ def _project_lettered_tail_children(
         )
     )
     if not basic_shape:
-        return _LetteredTailProjection(status="not_applicable")
+        return _LetteredTailProjection(projection_status="not_applicable")
 
     operation_labels = tuple(
         _norm_num_token(str(child.label or "")) for child in operation_paragraphs
@@ -656,7 +662,7 @@ def _project_lettered_tail_children(
         or len(set(payload_labels)) != len(payload_labels)
     ):
         return _LetteredTailProjection(
-            status="unresolved",
+            projection_status="unresolved",
             residual="lettered paragraph labels are duplicated after normalization",
         )
 
@@ -734,7 +740,7 @@ def _project_lettered_tail_children(
         )
     ):
         return _LetteredTailProjection(
-            status="unresolved",
+            projection_status="unresolved",
             residual="lettered parent intro, NUM, or tail is not structurally typed",
         )
 
@@ -756,7 +762,7 @@ def _project_lettered_tail_children(
         != len(operation_nested_labels + operation_tail_labels)
     ):
         return _LetteredTailProjection(
-            status="unresolved",
+            projection_status="unresolved",
             residual="lettered parent nested labels are not aligned",
         )
 
@@ -794,7 +800,7 @@ def _project_lettered_tail_children(
             != _norm_num_token(str(payload_node.label or ""))
         ):
             return _LetteredTailProjection(
-                status="unresolved",
+                projection_status="unresolved",
                 residual="lettered nested subparagraph is not aligned",
             )
         projected_nested[_norm_num_token(str(operation_node.label or ""))] = IRNode(
@@ -812,7 +818,7 @@ def _project_lettered_tail_children(
         elif child.kind is IRNodeKind.INTRO:
             if not payload_parent_intros:
                 return _LetteredTailProjection(
-                    status="unresolved",
+                    projection_status="unresolved",
                     residual="lettered parent intro is not retained",
                 )
             projected_parent_children.append(
@@ -828,7 +834,7 @@ def _project_lettered_tail_children(
             nested = projected_nested.get(_norm_num_token(str(child.label or "")))
             if nested is None:
                 return _LetteredTailProjection(
-                    status="unresolved",
+                    projection_status="unresolved",
                     residual="lettered operation subparagraph is not retained",
                 )
             projected_parent_children.append(nested)
@@ -855,7 +861,7 @@ def _project_lettered_tail_children(
         payload_parts = num_content_parts(payload_node)
         if operation_parts is None or payload_parts is None:
             return _LetteredTailProjection(
-                status="unresolved",
+                projection_status="unresolved",
                 residual="lettered item is not a typed NUM/CONTENT carrier",
             )
         projected_prefix[_norm_num_token(str(operation_node.label or ""))] = IRNode(
@@ -876,7 +882,7 @@ def _project_lettered_tail_children(
         payload_parts = num_content_parts(payload_node)
         if operation_parts is None or payload_parts is None:
             return _LetteredTailProjection(
-                status="unresolved",
+                projection_status="unresolved",
                 residual="lettered tail item is not a typed NUM/CONTENT carrier",
             )
         projected_tail[_norm_num_token(str(operation_node.label or ""))] = IRNode(
@@ -906,7 +912,7 @@ def _project_lettered_tail_children(
                 projected = projected_tail.get(key)
             if projected is None:
                 return _LetteredTailProjection(
-                    status="unresolved",
+                    projection_status="unresolved",
                     residual="lettered operation paragraph is not retained",
                 )
             projected_children.append(projected)
@@ -914,12 +920,12 @@ def _project_lettered_tail_children(
             projected_children.append(operation_child)
         else:
             return _LetteredTailProjection(
-                status="unresolved",
+                projection_status="unresolved",
                 residual="lettered subsection contains unsupported child",
             )
 
     return _LetteredTailProjection(
-        status="proved",
+        projection_status="proved",
         projected_children=tuple(projected_children),
         payload_parent_omission_consumed=bool(payload_parent_omissions),
         intro_preserved=bool(payload_parent_intros),
