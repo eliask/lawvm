@@ -14,6 +14,7 @@ from lawvm.finland.effect_terminal_account import (
     FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
     PayloadBindingJoinMode,
     build_fi_sv_effect_terminal_account,
+    summarize_fi_sv_effect_terminal_strata,
 )
 from lawvm.finland.helpers import canonical_structural_address
 from lawvm.finland.ops import (
@@ -135,6 +136,11 @@ def test_fi_sv_effect_terminal_coverage_proves_each_source_occurrence_once() -> 
         (FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE, 1),
         (FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD, 1),
     )
+    assert coverage.stratum_counts[0].action_family == "repeal"
+    assert coverage.stratum_counts[0].target_granularity == "section"
+    assert coverage.stratum_counts[0].source_decade == "2020s"
+    assert coverage.stratum_counts[0].payload_mode == "payload_free"
+    assert sum(item.count for item in coverage.stratum_counts) == 2
     observation = coverage.to_observation(source_statute="2020/1")
     detail = observation["detail"]
     assert isinstance(detail, dict)
@@ -142,6 +148,32 @@ def test_fi_sv_effect_terminal_coverage_proves_each_source_occurrence_once() -> 
         "APPLIED_PAYLOAD_FREE": 1,
         "APPLIED_WITH_EXACT_SV_PAYLOAD": 1,
     }
+    assert detail["stratum_counts"]
+
+
+def test_terminal_strata_keep_unresolved_target_and_source_explicit() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "<unbound-source>",
+                "detail": {
+                    "op_id": "orphan-1",
+                    "action_type": "replace",
+                    "target_norm": "chapter:7kap",
+                    "disposition": "APPLY_FAILED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    strata = summarize_fi_sv_effect_terminal_strata(rows)
+    assert len(strata) == 1
+    assert strata[0].target_granularity == "UNRESOLVED"
+    assert strata[0].source_decade == "UNKNOWN"
+    assert strata[0].action_family == "replace"
 
 
 def test_fi_sv_effect_terminal_coverage_rejects_duplicate_identity() -> None:

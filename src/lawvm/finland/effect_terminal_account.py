@@ -39,6 +39,10 @@ FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
 FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"
 FI_SV_EFFECT_TERMINAL_COVERAGE_KIND = "APPLY.SV_EFFECT_TERMINAL_COVERAGE"
 FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID = "fi.sv.effect_terminal_account.coverage.v1"
+# Evidence-only partition of the terminal occurrence account.  This is a
+# reporting rule, not a target/action resolver: it groups already-typed
+# terminal rows without re-reading source prose or changing replay authority.
+FI_SV_EFFECT_TERMINAL_STRATUM_RULE_ID = "fi.sv.effect_terminal_account.stratum.v1"
 # This is an evidence-plane crosswalk only.  The FI scope resolver has already
 # selected the live target; this rule permits the terminal account to join the
 # source-model payload witness when that typed target moved chapters while
@@ -85,6 +89,120 @@ class FiSvEffectTerminalStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class FiSvEffectTerminalStratum:
+    """One typed partition cell for the terminal occurrence account.
+
+    ``payload_mode`` is intentionally the mode emitted by the terminal
+    account (``exact_sv_payload``, ``payload_free``, ``missing`` or
+    ``ambiguous``), not an inferred subtree-size claim.  A future source
+    payload owner may add a true cardinality carrier without changing this
+    conservative partition.
+    """
+
+    action_family: str
+    target_granularity: str
+    source_decade: str
+    payload_mode: str
+    status: FiSvEffectTerminalStatus
+    count: int
+    rule_id: str = FI_SV_EFFECT_TERMINAL_STRATUM_RULE_ID
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "action_family",
+            "target_granularity",
+            "source_decade",
+            "payload_mode",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if type(self.status) is not FiSvEffectTerminalStatus:
+            raise TypeError("status must be FiSvEffectTerminalStatus")
+        if type(self.count) is not int or self.count <= 0:
+            raise ValueError("count must be a positive integer")
+
+    def sort_key(self) -> tuple[str, str, str, str, str]:
+        return (
+            self.action_family,
+            self.target_granularity,
+            self.source_decade,
+            self.payload_mode,
+            self.status.value,
+        )
+
+    def to_observation(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "action_family": self.action_family,
+                "target_granularity": self.target_granularity,
+                "source_decade": self.source_decade,
+                "payload_mode": self.payload_mode,
+                "status": self.status.value,
+                "count": self.count,
+            },
+            path="FiSvEffectTerminalStratum.to_observation",
+        )
+
+
+def _source_decade(source_statute: str) -> str:
+    """Return a display-only decade from a typed ``YYYY/n`` source id."""
+
+    year, separator, _number = source_statute.partition("/")
+    if separator and len(year) == 4 and year.isdecimal():
+        return f"{year[:3]}0s"
+    return "UNKNOWN"
+
+
+def _terminal_target_granularity(row: "FiSvEffectTerminal") -> str:
+    """Use only the typed target address for granularity; never parse labels."""
+
+    if row.target_address is None or not row.target_address.path:
+        return "UNRESOLVED"
+    return row.target_address.leaf_kind() or "UNRESOLVED"
+
+
+def summarize_fi_sv_effect_terminal_strata(
+    terminals: Sequence["FiSvEffectTerminal"],
+) -> tuple[FiSvEffectTerminalStratum, ...]:
+    """Partition terminal rows by action, target, decade, payload mode, status."""
+
+    counts: Counter[tuple[str, str, str, str, FiSvEffectTerminalStatus]] = Counter()
+    for row in terminals:
+        if type(row) is not FiSvEffectTerminal:
+            raise TypeError("terminal strata require FiSvEffectTerminal rows")
+        counts[
+            (
+                row.action_type,
+                _terminal_target_granularity(row),
+                _source_decade(row.source_statute),
+                row.payload_mode,
+                row.status,
+            )
+        ] += 1
+    strata = tuple(
+        FiSvEffectTerminalStratum(
+            action_family=action_family,
+            target_granularity=target_granularity,
+            source_decade=source_decade,
+            payload_mode=payload_mode,
+            status=status,
+            count=count,
+        )
+        for (
+            action_family,
+            target_granularity,
+            source_decade,
+            payload_mode,
+            status,
+        ), count in counts.items()
+    )
+    return tuple(sorted(strata, key=FiSvEffectTerminalStratum.sort_key))
+
+
+@dataclass(frozen=True, slots=True)
 class FiSvEffectTerminalCoverage:
     """Proof that the FI→SV effect occurrence inventory was closed exactly once.
 
@@ -111,6 +229,10 @@ class FiSvEffectTerminalCoverage:
     # aggregate count prevents a run from looking complete while one status
     # family was accidentally omitted from the persisted evidence.
     status_counts: tuple[tuple[FiSvEffectTerminalStatus, int], ...] = ()
+    # A multidimensional partition for root-cause triage.  The
+    # ``status_counts`` partition remains the conservation proof; these cells
+    # explain which action/target/source/payload strata make it up.
+    stratum_counts: tuple[FiSvEffectTerminalStratum, ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -147,6 +269,20 @@ class FiSvEffectTerminalCoverage:
             raise ValueError(
                 "complete coverage requires status_counts to partition terminal rows"
             )
+        previous_key: tuple[str, str, str, str, str] | None = None
+        for stratum in self.stratum_counts:
+            if type(stratum) is not FiSvEffectTerminalStratum:
+                raise TypeError("stratum_counts must contain typed stratum rows")
+            key = stratum.sort_key()
+            if previous_key is not None and key <= previous_key:
+                raise ValueError("stratum_counts must be sorted and unique")
+            previous_key = key
+        if self.complete and self.stratum_counts and sum(
+            stratum.count for stratum in self.stratum_counts
+        ) != self.terminal_row_count:
+            raise ValueError(
+                "complete coverage requires stratum_counts to partition terminal rows"
+            )
 
     def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
         """Project the proof into the evidence observation plane."""
@@ -172,6 +308,9 @@ class FiSvEffectTerminalCoverage:
                     "status_counts": {
                         status.value: count for status, count in self.status_counts
                     },
+                    "stratum_counts": [
+                        stratum.to_observation() for stratum in self.stratum_counts
+                    ],
                 },
             },
             path="FiSvEffectTerminalCoverage.to_observation",
@@ -1303,6 +1442,7 @@ def assess_fi_sv_effect_terminal_coverage(
         missing_source_keys=missing_source_keys,
         complete=complete,
         status_counts=status_counts,
+        stratum_counts=summarize_fi_sv_effect_terminal_strata(terminals),
     )
 
 
@@ -2015,11 +2155,14 @@ def build_fi_sv_effect_terminal_account(
 __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
+    "FI_SV_EFFECT_TERMINAL_STRATUM_RULE_ID",
     "FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID",
     "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
     "FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID",
     "FiSvEffectTerminal",
     "FiSvEffectTerminalStatus",
+    "FiSvEffectTerminalStratum",
     "PayloadBindingJoinMode",
     "build_fi_sv_effect_terminal_account",
+    "summarize_fi_sv_effect_terminal_strata",
 ]
