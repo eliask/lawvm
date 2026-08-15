@@ -36,6 +36,8 @@ from lawvm.finland.effect_lifecycle_signals import EffectRelationSignal
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
+    EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_PROOF_REF,
+    EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_RULE_ID,
     SourceMetadataSeed,
     content_digest_witness,
 )
@@ -555,6 +557,12 @@ class ProcessAcquisitionContext:
             detail["reconciled_structure_section_labels"] = (
                 list(reconciled_structure_labels)
             )
+            detail["reconciled_structure_rule_id"] = (
+                EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_RULE_ID
+            )
+            detail["reconciled_structure_proof_ref"] = (
+                EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_PROOF_REF
+            )
         pair_kind = (
             "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
             if pair.missing_payload_section_labels
@@ -610,6 +618,12 @@ class ProcessAcquisitionContext:
                     ),
                     "structure_witness_role": "normalized_source_model_shape",
                     "strict_disposition": "record_reconciled_source_shape",
+                    "reconciliation_rule_id": (
+                        EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_RULE_ID
+                    ),
+                    "reconciliation_proof_ref": (
+                        EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_PROOF_REF
+                    ),
                 },
                 role="observation",
                 blocking=False,

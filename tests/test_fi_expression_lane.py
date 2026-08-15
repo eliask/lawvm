@@ -4972,6 +4972,71 @@ def test_real_1999_754_raw_shape_is_reconciled_by_fi_source_model() -> None:
         store.close()
 
 
+def test_real_2014_432_effect_scoped_shape_is_reconciled_by_fi_source_model() -> None:
+    """A sparse SV unit is reconciled against the FI effect scope only.
+
+    The FI source retains an unmodified contextual subsection in §12 while
+    the Swedish expression carries the targeted §12(2) body in one
+    positional subsection.  The source model may classify that raw shape as
+    reconciled because the typed effect target and payload binding agree; it
+    must not turn the payload into whole-section replay authority.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2014/432")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2014/432 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2014/432",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        assert model.reconciled_expression_structure_sections(("12",)) == ("12",)
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2010/756",
+                mode="legal_pit",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        reconciled = [
+            finding
+            for finding in result.findings
+            if finding.kind == "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED"
+            and finding.source_statute == "2014/432"
+        ]
+        assert reconciled
+        assert reconciled[0].detail["target_path"] == (("section", "12"),)
+        assert (
+            reconciled[0].detail["reconciliation_rule_id"]
+            == "fi.expression_payload.source_structure_reconciliation.v1"
+        )
+        assert (
+            reconciled[0].detail["reconciliation_proof_ref"]
+            == "fi_sv_source_structure_reconciled"
+        )
+
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> None:
     """A complete 2016/72 section replace owns its explicit heading member.
 

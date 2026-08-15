@@ -124,6 +124,12 @@ EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF = (
 EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF = (
     "fi_operation_terminal_content_count_proved"
 )
+EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_RULE_ID = (
+    "fi.expression_payload.source_structure_reconciliation.v1"
+)
+EXPRESSION_PAYLOAD_SOURCE_STRUCTURE_RECONCILIATION_PROOF_REF = (
+    "fi_sv_source_structure_reconciled"
+)
 EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID = (
     "fi.expression_payload.whole_section_positional_structure_projection.v1"
 )
@@ -4238,6 +4244,54 @@ class AmendmentSourceModel:
                 return tuple(sorted(counts.items()))
 
             if direct_counts(operation_ir) == direct_counts(payload_ir):
+                reconciled.append(label)
+                continue
+
+            # A sparse translated expression can carry only the subsection
+            # named by the FI effect while the FI operation source retains an
+            # unmodified contextual subsection beside it.  The raw pair is
+            # therefore structurally divergent, but the typed source model
+            # has already proved the payload's source address and effect
+            # target.  Record this as a reconciliation observation without
+            # pretending that the payload authorizes a whole-section write.
+            positional_payload_subsections = tuple(
+                child
+                for child in payload_ir.children
+                if child.kind is IRNodeKind.SUBSECTION
+                and child.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            )
+            operation_subsections = tuple(
+                child
+                for child in operation_ir.children
+                if child.kind is IRNodeKind.SUBSECTION
+            )
+            target_subsections = tuple(
+                target
+                for target in self._fi_effect_targets()
+                if target.path[-2:-1] == (("section", label),)
+                and len(target.path) >= 2
+                and target.path[-1][0] == "subsection"
+            )
+            if (
+                len(operation_subsections) >= 2
+                and len(positional_payload_subsections) == 1
+                and len(target_subsections) == 1
+                and len(
+                    tuple(
+                        child
+                        for child in operation_subsections
+                        if _norm_num_token(str(child.label or ""))
+                        == _norm_num_token(str(target_subsections[0].path[-1][1]))
+                    )
+                )
+                == 1
+                and binding.payload_source_address is not None
+                and binding.payload_source_address.path[-2:-1]
+                == (("section", label),)
+                and binding.payload_source_address.path[-1][0] == "subsection"
+                and _norm_num_token(str(binding.payload_source_address.path[-1][1]))
+                == _norm_num_token(str(target_subsections[0].path[-1][1]))
+            ):
                 reconciled.append(label)
         return tuple(reconciled)
 
