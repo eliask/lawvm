@@ -16149,7 +16149,9 @@ def test_supplement_item_shift_extra_repeal_ignores_inexact_existing_facet() -> 
     assert exact.post_repeal_item_shift_label is None
 
 
-def test_johtolause_supplements_item_shift_delegates_to_canonical_clause_surface() -> None:
+def test_johtolause_supplements_item_shift_delegates_to_canonical_clause_surface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Q4 demotion invariant: the supplement lane owns NO rival item-shift regex.
 
     The ``jolloin … muuttuvat kohdiksi`` family has a single canonical parser in
@@ -16159,6 +16161,11 @@ def test_johtolause_supplements_item_shift_delegates_to_canonical_clause_surface
     """
     from lawvm.finland.johtolause import clause_surface as _clause_surface
     from lawvm.finland import johtolause_supplements as _supplements
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("item-shift supplement must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     # No private item-shift parser survives in the supplement module.
     assert not hasattr(_supplements, "_parse_item_shift_clauses")
@@ -16468,7 +16475,14 @@ def test_supplement_item_and_moment_clause_ops_recovers_item_targets() -> None:
     assert got[0].extraction_provenance_tags == ("item_and_moment_target_supplement",)
 
 
-def test_supplement_jolloin_moment_renumber_ops_recovers_insert_continuation_shift() -> None:
+def test_supplement_jolloin_moment_renumber_ops_recovers_insert_continuation_shift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("jolloin supplement must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
     ops = [
         AmendmentOp(
             op_id="insert_15_2",
@@ -16484,6 +16498,7 @@ def test_supplement_jolloin_moment_renumber_ops_recovers_insert_continuation_shi
     )
 
     got = _supplement_jolloin_moment_renumber_ops(ops, johto)
+    monkeypatch.undo()
     recovered_inserts = [
         op
         for op in got

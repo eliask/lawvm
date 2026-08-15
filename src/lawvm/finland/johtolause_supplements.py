@@ -32,7 +32,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field, replace as dc_replace
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, cast
 
 from lawvm.core.frontend_phase_surface import (
     FrontendDiagnostic,
@@ -185,6 +185,67 @@ _SPARSE_OSALTA_ROW_OMISSION_RE = re.compile(
     r"(?P<row>[a-zåäö][a-zåäö-]{1,80})\s+sivutoimiston\s+osalta\s+seuraavasti\b",
     flags=re.I,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _SupplementTargetView:
+    """Typed target fields used by the supplement binding lane."""
+
+    target_unit_kind: TargetUnitKind
+    target_part: str | None
+    target_chapter: str | None
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_subitem: str | None
+    target_special: str | None
+
+
+def _supplement_target_view(op: AmendmentOp) -> _SupplementTargetView:
+    """Read supplement target fields from the owned typed selector."""
+
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    paragraph_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    return _SupplementTargetView(
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_part=next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        ),
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_section=focus.label,
+        target_paragraph=(
+            int(paragraph_label) if paragraph_label is not None else None
+        ),
+        target_item=next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        ),
+        target_subitem=next(
+            (
+                segment.label
+                for segment in selector.relative_path
+                if segment.kind == "subitem"
+            ),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -551,6 +612,7 @@ def _item_shift_extra_repeal_binding_finding(
     """Project one exact trailing-repeal binding onto the governed evidence ledger."""
 
     op = binding.operation
+    target = _supplement_target_view(op)
     disposition = (
         "synthesized_operation"
         if synthesized
@@ -588,10 +650,10 @@ def _item_shift_extra_repeal_binding_finding(
             "execution_authorization_minted": False,
             "op_ids": bound_op_ids,
             "op_type": op.op_type,
-            "target_unit_kind": op.target_cols.target_unit_kind,
-            "target_part": op.target_cols.target_part or "",
-            "target_chapter": op.target_cols.target_chapter or "",
-            "target_section": op.target_cols.target_section,
+            "target_unit_kind": target.target_unit_kind,
+            "target_part": target.target_part or "",
+            "target_chapter": target.target_chapter or "",
+            "target_section": target.target_section,
             "target_paragraph": binding.extra_repeal_target_paragraph,
             "source_clause": binding.source_clause,
             "source_span": binding.source_span,
@@ -650,30 +712,36 @@ def _tag_explicit_item_shift_after_repeal_hints(
             )
             continue
         repealed = clause.target_items[0]
-        coarse_candidate_pairs = tuple(
-            (
-                position,
-                op,
-                ItemShiftBindingCandidate(
-                    op_id=op.op_id,
-                    target_unit_kind=op.target_cols.target_unit_kind,
-                    target_part=op.target_cols.target_part or "",
-                    target_chapter=op.target_cols.target_chapter or "",
-                    target_section=op.target_cols.target_section,
-                    target_paragraph=op.target_cols.target_paragraph,
-                    target_item=op.target_cols.target_item or "",
-                    target_subitem=op.target_cols.target_subitem or "",
-                    target_special=op.target_cols.target_special or "",
-                ),
-            )
-            for position, op in enumerate(tagged_ops)
-            if (
+        coarse_candidate_pairs_list: list[
+            tuple[int, AmendmentOp, ItemShiftBindingCandidate]
+        ] = []
+        for position, op in enumerate(tagged_ops):
+            target = _supplement_target_view(op)
+            if not (
                 op.op_type == OpType.REPEAL
-                and op.target_cols.target_section == clause.target_section
-                and op.target_cols.target_paragraph == clause.target_paragraph
-                and normalized_label_key(op.target_cols.target_item or "") == repealed
+                and target.target_section == clause.target_section
+                and target.target_paragraph == clause.target_paragraph
+                and normalized_label_key(target.target_item or "") == repealed
+            ):
+                continue
+            coarse_candidate_pairs_list.append(
+                (
+                    position,
+                    op,
+                    ItemShiftBindingCandidate(
+                        op_id=op.op_id,
+                        target_unit_kind=target.target_unit_kind,
+                        target_part=target.target_part or "",
+                        target_chapter=target.target_chapter or "",
+                        target_section=target.target_section,
+                        target_paragraph=target.target_paragraph,
+                        target_item=target.target_item or "",
+                        target_subitem=target.target_subitem or "",
+                        target_special=target.target_special or "",
+                    ),
+                )
             )
-        )
+        coarse_candidate_pairs = tuple(coarse_candidate_pairs_list)
         candidate_pairs = tuple(
             (position, op, candidate)
             for position, op, candidate in coarse_candidate_pairs
@@ -862,20 +930,23 @@ def _supplement_missing_repeals_after_item_shift_clause(
     supplemented = list(ops)
     for binding in results:
         extra_op = binding.operation
+        extra_target = _supplement_target_view(extra_op)
         already_present = tuple(
             op
             for op in supplemented
             if (
                 op.op_type == OpType.REPEAL
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_part == extra_op.target_cols.target_part
-                and op.target_cols.target_chapter == extra_op.target_cols.target_chapter
-                and op.target_cols.target_section == extra_op.target_cols.target_section
-                and op.target_cols.target_paragraph
-                == extra_op.target_cols.target_paragraph
-                and not op.target_cols.target_item
-                and not op.target_cols.target_subitem
-                and not op.target_cols.target_special
+                and (
+                    target := _supplement_target_view(op)
+                ).target_unit_kind
+                == "section"
+                and target.target_part == extra_target.target_part
+                and target.target_chapter == extra_target.target_chapter
+                and target.target_section == extra_target.target_section
+                and target.target_paragraph == extra_target.target_paragraph
+                and not target.target_item
+                and not target.target_subitem
+                and not target.target_special
             )
         )
         if already_present:
@@ -993,9 +1064,10 @@ def _supplement_jolloin_moment_renumber_ops(
         for op in supplemented:
             if op.op_type != OpType.RENUMBER:
                 continue
-            if _norm_num_token(op.target_cols.target_section or "") != clause.section:
+            target_view = _supplement_target_view(op)
+            if _norm_num_token(target_view.target_section or "") != clause.section:
                 continue
-            if op.target_cols.target_paragraph != clause.source_moment:
+            if target_view.target_paragraph != clause.source_moment:
                 continue
             destination = op.lo.destination if op.lo is not None else None
             if destination is None:
@@ -1055,14 +1127,18 @@ def _supplement_jolloin_moment_renumber_ops(
             op.restamp_provenance()
         supplemented.extend(renumber_ops)
         for moment in clause.inserted_moments:
-            insert_already_present = any(
-                op.op_type == OpType.INSERT
-                and _norm_num_token(op.target_cols.target_section or "") == clause.section
-                and op.target_cols.target_paragraph == moment
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
-                for op in supplemented
-            )
+            insert_already_present = False
+            for op in supplemented:
+                target_view = _supplement_target_view(op)
+                if (
+                    op.op_type == OpType.INSERT
+                    and _norm_num_token(target_view.target_section or "") == clause.section
+                    and target_view.target_paragraph == moment
+                    and not target_view.target_item
+                    and not target_view.target_special
+                ):
+                    insert_already_present = True
+                    break
             if insert_already_present:
                 continue
             supplemented.append(
@@ -1620,13 +1696,14 @@ def _tag_numbered_table_target_clause_ops(
     for idx, (section, table_labels) in enumerate(targets_by_section.items()):
         tagged = False
         for pos, op in enumerate(supplemented):
+            target = _supplement_target_view(op)
             if (
                 op.op_type == OpType.REPLACE
-                and op.target_cols.target_section == section
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_paragraph is None
-                and op.target_cols.target_item is None
-                and not op.target_cols.target_special
+                and target.target_section == section
+                and target.target_unit_kind == "section"
+                and target.target_paragraph is None
+                and target.target_item is None
+                and not target.target_special
             ):
                 supplemented[pos] = _with_numbered_table_targets(op, table_labels)
                 tagged = True
@@ -1722,7 +1799,7 @@ class _MixedExplicitOpIndex:
         return index
 
     def add(self, op: AmendmentOp) -> None:
-        target = op.target_cols
+        target = _supplement_target_view(op)
         section = target.target_section
         if (
             target.target_unit_kind != "section"
@@ -1782,16 +1859,19 @@ def _has_op(
     item: str | None,
     chapter: str | None | object = _ANY_CHAPTER,
 ) -> bool:
-    return any(
-        op.op_type == op_type
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == section
-        and _chapter_matches(op.target_cols.target_chapter, chapter)
-        and op.target_cols.target_paragraph == moment
-        and (op.target_cols.target_item or None) == item
-        and not op.target_cols.target_special
-        for op in ops
-    )
+    for op in ops:
+        target = _supplement_target_view(op)
+        if (
+            op.op_type == op_type
+            and target.target_unit_kind == "section"
+            and target.target_section == section
+            and _chapter_matches(target.target_chapter, chapter)
+            and target.target_paragraph == moment
+            and (target.target_item or None) == item
+            and not target.target_special
+        ):
+            return True
+    return False
 
 
 def _blocks_moment_supplement(
@@ -1801,18 +1881,21 @@ def _blocks_moment_supplement(
     chapter: str | None,
 ) -> bool:
     chapter_filter: str | None | object = chapter if chapter is not None else _ANY_CHAPTER
-    return any(
-        op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == section
-        and _chapter_matches(op.target_cols.target_chapter, chapter_filter)
-        and (
-            op.target_cols.target_paragraph is not None
-            or bool(op.target_cols.target_item)
-            or bool(op.target_cols.target_special)
-            or not op.numbered_table_targets
-        )
-        for op in ops
-    )
+    for op in ops:
+        target = _supplement_target_view(op)
+        if (
+            target.target_unit_kind == "section"
+            and target.target_section == section
+            and _chapter_matches(target.target_chapter, chapter_filter)
+            and (
+                target.target_paragraph is not None
+                or bool(target.target_item)
+                or bool(target.target_special)
+                or not op.numbered_table_targets
+            )
+        ):
+            return True
+    return False
 
 
 def _append_unique_op(
@@ -1854,16 +1937,21 @@ def _append_unique_op(
             chapter=chapter_filter,
         )
     else:
-        whole_section_present = moment is None and any(
-            op.op_type == op_type
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section == section
-            and _chapter_matches(op.target_cols.target_chapter, chapter_filter)
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-            for op in ops
-        )
+        whole_section_present = False
+        if moment is None:
+            for op in ops:
+                target = _supplement_target_view(op)
+                if (
+                    op.op_type == op_type
+                    and target.target_unit_kind == "section"
+                    and target.target_section == section
+                    and _chapter_matches(target.target_chapter, chapter_filter)
+                    and target.target_paragraph is None
+                    and not target.target_item
+                    and not target.target_special
+                ):
+                    whole_section_present = True
+                    break
     if moment is None and whole_section_present:
         return
     op = AmendmentOp(
