@@ -8,7 +8,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, final
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
@@ -193,7 +193,8 @@ class ExecuteRestructurePlanSinks:
     findings_out: Optional[list[Finding]] = None
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExecuteRestructurePlanResult:
     """Result of executing a StructuralTransformPlan inside replay."""
 
