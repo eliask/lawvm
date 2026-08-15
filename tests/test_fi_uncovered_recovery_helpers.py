@@ -227,9 +227,7 @@ def test_peg_owned_section_targets_uses_typed_selector_without_legacy_projection
     op = AmendmentOp(
         op_id="replace_section_4",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="4",
-        target_chapter="11",
+        **fi_section_target("4", chapter="11"),
     )
 
     def _forbidden_projection(_selector: Any) -> Any:
