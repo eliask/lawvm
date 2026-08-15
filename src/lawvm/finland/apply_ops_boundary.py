@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
+    from lawvm.finland.fi_creation_population import FiCreationApplyObservation
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,3 +188,8 @@ class ApplyOpsSinks:
     promotion_apply_terminal_residuals_out: List[
         "FiPromotionApplyTerminalResidual"
     ] = field(default_factory=list)
+    # FI-C0B compact creation observations emitted at the exact resolved-op
+    # apply result boundary; observation-only and never replay input.
+    fi_creation_observations_out: Optional[
+        List["FiCreationApplyObservation"]
+    ] = None

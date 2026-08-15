@@ -195,6 +195,10 @@ from lawvm.finland.promotion_apply_occurrence import (
     capture_fi_migration_event,
     observe_fi_idempotent_no_write,
 )
+from lawvm.finland.fi_creation_population import (
+    FiCreationApplyObservation,
+    capture_fi_creation_apply_observation,
+)
 # Public companion accounting seam for callers that already depend on this
 # apply boundary.  The explicit same-name alias is a deliberate re-export; the
 # finalizer remains implemented in its FI-local module and has no mutation
@@ -521,6 +525,10 @@ class ApplyResolvedOpSinks:
     promotion_apply_terminal_residuals_out: list[FiPromotionApplyTerminalResidual] = field(
         default_factory=list
     )
+    # FI-C0B evidence-only compact observation.  The apply boundary owns the
+    # exact before/after state, receipt, audit, finding, failure, and migration
+    # slices; the detached carrier retains hashes/projections only.
+    fi_creation_observations_out: list[FiCreationApplyObservation] | None = None
     ordinary_apply_subject_crosswalk_rejections_out: list[
         FiOrdinaryApplySubjectCrosswalkRejection
     ] | None = None
@@ -1189,9 +1197,112 @@ def apply_resolved_op_with_audit(
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
     """Apply one resolved op with a bounded per-op path-resolution memo."""
+    if sinks.fi_creation_observations_out is not None and type(
+        sinks.fi_creation_observations_out
+    ) is not list:
+        raise TypeError("fi_creation_observations_out must be an exact list")
+    observe_creation = (
+        sinks.fi_creation_observations_out is not None
+        and request.rop.resolved_action_type == "INSERT"
+    )
+    receipt_cursor = len(sinks.write_receipts_out)
+    audit_cursor = len(sinks.write_audits_out)
+    finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
+    failed_cursor = len(sinks.failed_ops_out) if sinks.failed_ops_out is not None else 0
+    migration_cursor = (
+        len(request.migration_ledger.events)
+        if request.migration_ledger is not None
+        else 0
+    )
+    before_ir = request.state.ir
     token = _APPLY_PATH_RESOLUTION_SCOPE.set({})
     try:
-        return _apply_resolved_op_with_audit(request, sinks)
+        result = _apply_resolved_op_with_audit(request, sinks)
+    except Exception:
+        # This is an apply-boundary capture, not a recovery fallback: retain a
+        # named APPLY_EXCEPTION observation and re-raise the original failure.
+        if observe_creation:
+            observations = sinks.fi_creation_observations_out
+            assert observations is not None
+            observations.append(
+                capture_fi_creation_apply_observation(
+                    operation=(
+                        request.rop.op.lo
+                        if isinstance(request.rop.op.lo, LegalOperation)
+                        else None
+                    ),
+                    source=request.rop.resolved_op_source,
+                    target_path=(
+                        tuple(request.rop.resolved_target_address.path)
+                        if request.rop.resolved_target_address is not None
+                        else None
+                    ),
+                    disposition="apply_exception",
+                    before_ir=before_ir,
+                    after_ir=None,
+                    landed_evidence=None,
+                    receipts=tuple(sinks.write_receipts_out[receipt_cursor:]),
+                    audits=tuple(sinks.write_audits_out[audit_cursor:]),
+                    findings=(
+                        tuple(sinks.findings_out[finding_cursor:])
+                        if sinks.findings_out is not None
+                        else ()
+                    ),
+                    failures=(
+                        tuple(sinks.failed_ops_out[failed_cursor:])
+                        if sinks.failed_ops_out is not None
+                        else ()
+                    ),
+                    migrations=(
+                        tuple(request.migration_ledger.events[migration_cursor:])
+                        if request.migration_ledger is not None
+                        else ()
+                    ),
+                    residual_codes=("apply_exception",),
+                )
+            )
+        raise
+    else:
+        if observe_creation:
+            observations = sinks.fi_creation_observations_out
+            assert observations is not None
+            observations.append(
+                capture_fi_creation_apply_observation(
+                    operation=(
+                        request.rop.op.lo
+                        if isinstance(request.rop.op.lo, LegalOperation)
+                        else None
+                    ),
+                    source=request.rop.resolved_op_source,
+                    target_path=(
+                        tuple(request.rop.resolved_target_address.path)
+                        if request.rop.resolved_target_address is not None
+                        else None
+                    ),
+                    disposition=result.disposition,
+                    before_ir=before_ir,
+                    after_ir=result.state.ir,
+                    landed_evidence=result.landed_evidence,
+                    receipts=tuple(sinks.write_receipts_out[receipt_cursor:]),
+                    audits=tuple(sinks.write_audits_out[audit_cursor:]),
+                    findings=(
+                        tuple(sinks.findings_out[finding_cursor:])
+                        if sinks.findings_out is not None
+                        else ()
+                    ),
+                    failures=(
+                        tuple(sinks.failed_ops_out[failed_cursor:])
+                        if sinks.failed_ops_out is not None
+                        else ()
+                    ),
+                    migrations=(
+                        tuple(request.migration_ledger.events[migration_cursor:])
+                        if request.migration_ledger is not None
+                        else ()
+                    ),
+                )
+            )
+        return result
     finally:
         # The cache is deliberately per apply operation.  Resetting the
         # ContextVar releases any root-valued result immediately and prevents

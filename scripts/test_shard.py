@@ -932,6 +932,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # FI-C0 creation-witness census: real replay occurrence population plus
         # synthetic exact ABSENT -> SUBSTANTIVE falsifiers.
         "test_fi_creation_witness_census.py",
+        # FI-C0B canonical INSERT/apply population and the conditional FI-C1
+        # observation-only projection; all rows remain evidence, never replay
+        # or admission authority.
+        "test_fi_creation_canonical_population.py",
         # A3a banked ordinary-candidate population scaffold; evidence-only and
         # intentionally not wired to replay/apply authority.
         "test_fi_ordinary_candidate_population.py",

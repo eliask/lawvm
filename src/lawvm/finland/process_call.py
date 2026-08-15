@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
+    from lawvm.finland.fi_creation_population import FiCreationApplyObservation
+    from lawvm.finland.fi_creation_population import FiCreationCanonicalMember
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -181,6 +183,8 @@ class ResolvedProcessAmendmentCall:
     promotion_apply_terminal_residuals_out: Optional[
         list["FiPromotionApplyTerminalResidual"]
     ]
+    fi_creation_observations_out: Optional[list["FiCreationApplyObservation"]]
+    fi_creation_canonical_members_out: Optional[list["FiCreationCanonicalMember"]]
 
 
 def resolve_process_amendment_call(
@@ -274,5 +278,9 @@ def resolve_process_amendment_call(
         ),
         promotion_apply_terminal_residuals_out=(
             sinks.promotion_apply_terminal_residuals_out
+        ),
+        fi_creation_observations_out=sinks.fi_creation_observations_out,
+        fi_creation_canonical_members_out=(
+            sinks.fi_creation_canonical_members_out
         ),
     )

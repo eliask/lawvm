@@ -58,6 +58,11 @@ if TYPE_CHECKING:
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyTerminalResidual,
     )
+    from lawvm.finland.fi_creation_population import (
+        FiCreationApplyObservation,
+        FiCreationC1ObservationProjection,
+        FiCreationPopulationAccount,
+    )
     from lawvm.finland.fi_fi_checkpoints import (
         FiFiReplayTransitionArtifactResidual,
         FiFiTransitionAccountRootResolution,
@@ -180,6 +185,17 @@ class ReplayXmlSinks:
     promotion_apply_terminal_residuals_out: Optional[
         list["FiPromotionApplyTerminalResidual"]
     ] = None
+    # FI-C0B evidence-only apply observations and the completed canonical
+    # INSERT population account. Neither is replay input or authority.
+    fi_creation_observations_out: Optional[
+        list["FiCreationApplyObservation"]
+    ] = None
+    fi_creation_population_accounts_out: Optional[
+        list["FiCreationPopulationAccount"]
+    ] = None
+    fi_creation_c1_projections_out: Optional[
+        list["FiCreationC1ObservationProjection"]
+    ] = None
     # Inert transition artifacts and fail-closed residuals emitted from the
     # complete replay checkpoint boundary.  These are evidence outputs only;
     # replay never consumes them as state or authorization.
@@ -264,6 +280,15 @@ class ResolvedReplayXmlCall:
     promotion_apply_terminal_residuals_out: Optional[
         list["FiPromotionApplyTerminalResidual"]
     ]
+    fi_creation_observations_out: Optional[
+        list["FiCreationApplyObservation"]
+    ]
+    fi_creation_population_accounts_out: Optional[
+        list["FiCreationPopulationAccount"]
+    ]
+    fi_creation_c1_projections_out: Optional[
+        list["FiCreationC1ObservationProjection"]
+    ]
     fi_transition_artifacts_out: Optional[list["ReplayTransitionArtifactV0"]]
     fi_transition_artifact_residuals_out: Optional[
         list["FiFiReplayTransitionArtifactResidual"]
@@ -341,6 +366,9 @@ def _call_replay_xml_unsuppressed(
         or sinks.ordinary_operation_account_results_out is not None
         or sinks.ordinary_apply_subject_crosswalk_rejections_out is not None
         or sinks.promotion_apply_terminal_residuals_out is not None
+        or sinks.fi_creation_observations_out is not None
+        or sinks.fi_creation_population_accounts_out is not None
+        or sinks.fi_creation_c1_projections_out is not None
         or sinks.fi_transition_artifacts_out is not None
         or sinks.fi_transition_artifact_residuals_out is not None
         or request.fi_transition_account_root_provider is not None
@@ -431,6 +459,15 @@ def resolve_replay_xml_request(
     for name, sink in (
         ("fi_transition_artifacts_out", artifact_sink),
         ("fi_transition_artifact_residuals_out", residual_sink),
+        ("fi_creation_observations_out", sinks.fi_creation_observations_out),
+        (
+            "fi_creation_population_accounts_out",
+            sinks.fi_creation_population_accounts_out,
+        ),
+        (
+            "fi_creation_c1_projections_out",
+            sinks.fi_creation_c1_projections_out,
+        ),
     ):
         if sink is not None and type(sink) is not list:
             raise TypeError(f"{name} must be an exact list")
@@ -485,6 +522,13 @@ def resolve_replay_xml_request(
         ),
         promotion_apply_terminal_residuals_out=(
             sinks.promotion_apply_terminal_residuals_out
+        ),
+        fi_creation_observations_out=sinks.fi_creation_observations_out,
+        fi_creation_population_accounts_out=(
+            sinks.fi_creation_population_accounts_out
+        ),
+        fi_creation_c1_projections_out=(
+            sinks.fi_creation_c1_projections_out
         ),
         fi_transition_artifacts_out=sinks.fi_transition_artifacts_out,
         fi_transition_artifact_residuals_out=(

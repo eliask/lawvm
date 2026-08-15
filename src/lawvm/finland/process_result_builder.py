@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
+    from lawvm.finland.fi_creation_population import FiCreationApplyObservation
+    from lawvm.finland.fi_creation_population import FiCreationCanonicalMember
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -274,6 +276,13 @@ class ProcessAmendmentSinks:
     ] = None
     promotion_apply_terminal_residuals_out: Optional[
         List["FiPromotionApplyTerminalResidual"]
+    ] = None
+    # FI-C0B apply-local compact observations; evidence only.
+    fi_creation_observations_out: Optional[
+        List["FiCreationApplyObservation"]
+    ] = None
+    fi_creation_canonical_members_out: Optional[
+        List["FiCreationCanonicalMember"]
     ] = None
 
 

@@ -29,6 +29,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
+    from lawvm.finland.fi_creation_population import (
+        FiCreationApplyObservation,
+        FiCreationCanonicalMember,
+    )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
@@ -229,6 +233,9 @@ class ReplaySignalBuffers:
     promotion_apply_terminal_residuals: list[
         "FiPromotionApplyTerminalResidual"
     ]
+    fi_creation_observations: list["FiCreationApplyObservation"]
+    fi_creation_canonical_members: list["FiCreationCanonicalMember"]
+    fi_creation_capture_enabled: bool
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -260,6 +267,9 @@ class ReplaySignalBuffers:
             promotion_apply_occurrences=[],
             ordinary_apply_subject_crosswalk_rejections=[],
             promotion_apply_terminal_residuals=[],
+            fi_creation_observations=[],
+            fi_creation_canonical_members=[],
+            fi_creation_capture_enabled=False,
         )
 
     @classmethod
@@ -290,6 +300,12 @@ class ReplaySignalBuffers:
         ] = None,
         promotion_apply_terminal_residuals_out: Optional[
             List["FiPromotionApplyTerminalResidual"]
+        ] = None,
+        fi_creation_observations_out: Optional[
+            List["FiCreationApplyObservation"]
+        ] = None,
+        fi_creation_canonical_members_out: Optional[
+            List["FiCreationCanonicalMember"]
         ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
@@ -358,6 +374,20 @@ class ReplaySignalBuffers:
                 if promotion_apply_terminal_residuals_out is not None
                 else []
             ),
+            fi_creation_observations=(
+                fi_creation_observations_out
+                if fi_creation_observations_out is not None
+                else []
+            ),
+            fi_creation_canonical_members=(
+                fi_creation_canonical_members_out
+                if fi_creation_canonical_members_out is not None
+                else []
+            ),
+            fi_creation_capture_enabled=(
+                fi_creation_observations_out is not None
+                or fi_creation_canonical_members_out is not None
+            ),
         )
 
     def process_sinks(
@@ -392,7 +422,31 @@ class ReplaySignalBuffers:
         promotion_apply_terminal_residuals_out: Optional[
             List["FiPromotionApplyTerminalResidual"]
         ] = None,
+        fi_creation_observations_out: Optional[
+            List["FiCreationApplyObservation"]
+        ] = None,
+        fi_creation_canonical_members_out: Optional[
+            List["FiCreationCanonicalMember"]
+        ] = None,
     ) -> ProcessAmendmentSinks:
+        fi_creation_observation_sink = (
+            (
+                fi_creation_observations_out
+                if fi_creation_observations_out is not None
+                else self.fi_creation_observations
+            )
+            if self.fi_creation_capture_enabled
+            else None
+        )
+        fi_creation_canonical_member_sink = (
+            (
+                fi_creation_canonical_members_out
+                if fi_creation_canonical_members_out is not None
+                else self.fi_creation_canonical_members
+            )
+            if self.fi_creation_capture_enabled
+            else None
+        )
         return ProcessAmendmentSinks(
             compiled_ops_out=compiled_ops_out,
             lo_ops_out=lo_ops_out,
@@ -444,6 +498,8 @@ class ReplaySignalBuffers:
                 if promotion_apply_terminal_residuals_out is not None
                 else self.promotion_apply_terminal_residuals
             ),
+            fi_creation_observations_out=fi_creation_observation_sink,
+            fi_creation_canonical_members_out=fi_creation_canonical_member_sink,
         )
 
 
@@ -1221,6 +1277,9 @@ def execute_replay_plan(
     promotion_apply_terminal_residuals_out: Optional[
         List["FiPromotionApplyTerminalResidual"]
     ] = None,
+    fi_creation_observations_out: Optional[
+        List["FiCreationApplyObservation"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -1254,6 +1313,7 @@ def execute_replay_plan(
         promotion_apply_terminal_residuals_out=(
             promotion_apply_terminal_residuals_out
         ),
+        fi_creation_observations_out=fi_creation_observations_out,
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(
@@ -1612,6 +1672,12 @@ def execute_replay_plan(
                 ),
                 promotion_apply_terminal_residuals_out=(
                     signals.promotion_apply_terminal_residuals
+                ),
+                fi_creation_observations_out=(
+                    signals.fi_creation_observations
+                ),
+                fi_creation_canonical_members_out=(
+                    signals.fi_creation_canonical_members
                 ),
             ),
         )

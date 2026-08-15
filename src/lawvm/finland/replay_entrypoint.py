@@ -92,6 +92,10 @@ from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
     aggregate_structural_stage,
 )
+from lawvm.finland.fi_creation_population import (
+    build_fi_creation_population_account,
+    project_fi_creation_c1_observations,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, resolve_replay_xml_request
 from lawvm.finland.statute import OracleSelectorInfo, ReplayResult
 
@@ -166,6 +170,13 @@ def replay_xml(
     )
     promotion_apply_terminal_residuals_out = (
         replay_call.promotion_apply_terminal_residuals_out
+    )
+    fi_creation_observations_out = replay_call.fi_creation_observations_out
+    fi_creation_population_accounts_out = (
+        replay_call.fi_creation_population_accounts_out
+    )
+    fi_creation_c1_projections_out = (
+        replay_call.fi_creation_c1_projections_out
     )
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
@@ -275,6 +286,18 @@ def replay_xml(
                 build_full_products=build_full_products,
             )
         )
+        fi_creation_population_requested = (
+            fi_creation_population_accounts_out is not None
+            or fi_creation_c1_projections_out is not None
+        )
+        fi_creation_observation_capture = (
+            fi_creation_observations_out
+            if fi_creation_observations_out is not None
+            else ([] if fi_creation_population_requested else None)
+        )
+        fi_creation_canonical_member_capture = (
+            [] if fi_creation_population_requested else None
+        )
         signals = ReplaySignalBuffers.from_legacy_sinks(
             findings_out=checkpoint_findings_out,
             migration_events_out=replay_call.migration_ledger,
@@ -295,6 +318,10 @@ def replay_xml(
             ),
             promotion_apply_terminal_residuals_out=(
                 promotion_apply_terminal_residuals_out
+            ),
+            fi_creation_observations_out=fi_creation_observation_capture,
+            fi_creation_canonical_members_out=(
+                fi_creation_canonical_member_capture
             ),
         )
         seed_replay_base_evidence_signals(
@@ -662,6 +689,24 @@ def replay_xml(
                     )
                 )
             ordinary_operation_accounts_exported = True
+        if fi_creation_population_accounts_out is not None or fi_creation_c1_projections_out is not None:
+            canonical_members = signals.fi_creation_canonical_members
+            if canonical_members is None:
+                raise RuntimeError(
+                    "FI-C0B canonical operation capture was unavailable at the "
+                    "population-account boundary"
+                )
+            account = build_fi_creation_population_account(
+                tuple(canonical_members),
+                tuple(signals.fi_creation_observations),
+                source_population_complete=True,
+            )
+            if fi_creation_population_accounts_out is not None:
+                fi_creation_population_accounts_out.append(account)
+            if fi_creation_c1_projections_out is not None:
+                fi_creation_c1_projections_out.extend(
+                    project_fi_creation_c1_observations(account)
+                )
         return result
     finally:
         # A requested evidence sink must also observe a typed pre-builder

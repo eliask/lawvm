@@ -79,6 +79,9 @@ from lawvm.finland.no_write_observation import (
     FiNormalNoWriteObservation,
     prior_repeal_operation_ids,
 )
+from lawvm.finland.fi_creation_population import (
+    rebind_fi_creation_observations_to_canonical_operations,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.tree_ops import Path
@@ -1079,6 +1082,9 @@ def _apply_ops_to_tree_typed(
                     promotion_apply_terminal_residuals_out=(
                         sinks.promotion_apply_terminal_residuals_out
                     ),
+                    fi_creation_observations_out=(
+                        sinks.fi_creation_observations_out
+                    ),
                     ordinary_apply_subject_crosswalk_rejections_out=(
                         sinks.ordinary_apply_subject_crosswalk_rejections_out
                     ),
@@ -1506,6 +1512,15 @@ def _apply_ops_to_tree_typed(
             ),
         )
         state = supplemental_result.state
+
+    if (
+        sinks.fi_creation_observations_out is not None
+        and lo_ops_out is not None
+    ):
+        rebind_fi_creation_observations_to_canonical_operations(
+            sinks.fi_creation_observations_out,
+            tuple(lo_ops_out),
+        )
 
     if pilot_prewrite_commit is not None:
         from lawvm.core.promotion_chain_carriers.state_snapshot import (

@@ -130,6 +130,9 @@ from lawvm.finland.fi_s2_member_account import (
     FiS2MemberSlotScopeAccount,
     build_fi_s2_member_slot_scope_account,
 )
+from lawvm.finland.fi_creation_population import (
+    project_fi_creation_canonical_member,
+)
 from lawvm.finland.ordinary_candidate_population import (
     FiOrdinaryCandidateDossier,
     FiOrdinaryCandidateDossierRejection,
@@ -493,6 +496,10 @@ def process_muutoslaki_resolved(
     )
     promotion_apply_terminal_residuals_out = (
         process_call.promotion_apply_terminal_residuals_out
+    )
+    fi_creation_observations_out = process_call.fi_creation_observations_out
+    fi_creation_canonical_members_out = (
+        process_call.fi_creation_canonical_members_out
     )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
@@ -2232,6 +2239,7 @@ def process_muutoslaki_resolved(
                     if promotion_apply_terminal_residuals_out is not None
                     else []
                 ),
+                fi_creation_observations_out=fi_creation_observations_out,
             ),
         )
         if pilot_main_fold_publications is not None:
@@ -2696,6 +2704,12 @@ def process_muutoslaki_resolved(
             sanitize_timeline_projection_operation(operation)
             for operation in final_candidate_admission.accepted_items
         )
+        if fi_creation_canonical_members_out is not None:
+            fi_creation_canonical_members_out.extend(
+                project_fi_creation_canonical_member(operation)
+                for operation in amendment_timeline_candidates
+                if operation.action is StructuralAction.INSERT
+            )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
             # exposes its canonical typed temporal-selection account. The
