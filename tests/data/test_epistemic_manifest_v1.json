@@ -32537,6 +32537,96 @@
       "proposition": "unsupported Finnish target identity yields an explicit status and no URL rather than a guessed link",
       "independence": "negative production projection path; it preserves an unresolved target and never promotes projection data to legal state",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_plain_replace_projection_accepted_by_carrier",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic fully populated replace operation is projected through the closed execution-subject adapter",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "a complete typed replace operation binds to the closed execution subject without dropping required fields",
+      "independence": "the expected accepted shape follows the closed carrier contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_projection_shape_and_key_fields",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the synthetic replace projection is inspected for its named typed subject fields and read-set identity",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "the closed projection retains the canonical operation identity, target, payload, and declared read-set fields",
+      "independence": "field expectations are stated from the adapter contract, not reconstructed from rendered text or a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_scoped_composite_projection_rejects_foreign_same_value_rider",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a scoped operation with a same-valued but foreign rider is sent through the composite projection validator",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "a rider from a different subject is rejected even when its scalar value happens to match",
+      "independence": "the rejection follows exact subject binding and does not rely on confidence, replay output, or oracle agreement",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_scoped_composite_projection_rejects_lo_and_rop_rider_substitution",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the scoped composite adapter receives a substitution between the inner LegalOperation and resolved carrier rider",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "cross-carrier rider substitution is rejected rather than silently joining incompatible evidence subjects",
+      "independence": "the exact-subject diagnostic is asserted from the typed projection contract, not from a rival compiler or oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_projection_artifact_roundtrip_and_deterministic_rebuild",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed operation projection is serialized, decoded, and rebuilt twice through the closed artifact schema",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "the projection artifact round-trips losslessly and rebuilds deterministically without becoming replay authority",
+      "independence": "the expected wire identity follows the closed schema and deterministic rebuild contract, not an oracle or rendered statute",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_projection_artifact_rejects_old_generation_and_stale_fields",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the closed projection artifact decoder is given stale generation and field data",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "stale or unknown projection fields fail loudly instead of being ignored or treated as current evidence",
+      "independence": "the rejection is determined by the versioned artifact schema and does not consult replay or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_absent_intent_fails_closed",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved operation with no canonical intent is passed to the closed subject extractor",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "missing typed intent yields a named rejection and never degrades to legacy field dispatch",
+      "independence": "the fail-closed result follows the typed adapter boundary and does not infer action meaning from raw text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_absent_legal_operation_fails_closed",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved operation without its source LegalOperation is sent through the closed subject extractor",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "missing source operation evidence remains an explicit rejection rather than an invented executable subject",
+      "independence": "the expected residual follows the adapter contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_execution_subject_adapter.py::test_absent_source_statute_fails_closed",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved operation with missing source-statute provenance is projected through the closed boundary",
+      "source_or_reviewer": "E1 FI execution-subject projection review by complexity-reduction/test-evidence",
+      "proposition": "missing source identity blocks the execution subject instead of being filled from a lossy fallback field",
+      "independence": "the rejection is checked directly against the typed provenance contract, not derived from an oracle or rendered text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
