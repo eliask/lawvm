@@ -136,6 +136,7 @@ from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "State",
+    "RegionMetricInput",
     "Region",
     "RegionMetric",
     "IR_PATH_METRIC",
@@ -470,6 +471,19 @@ def no_op_provenance(_op: LegalOperation) -> Optional[OpAcceptance]:
 # only hands it to the materializer and the metric.
 State = TypeVar("State")
 
+
+class RegionMetricInput(Protocol):
+    """Opaque before/after state at the generic metric plug-in seam.
+
+    ``apply_op`` is parametric over the jurisdiction's state carrier.  The
+    metric protocol therefore cannot name one legal-state shape here; each
+    metric validates its concrete input at runtime before computing a region.
+    This marker keeps that deliberate opacity named and typed instead of
+    exposing a bare ``object`` at the public protocol boundary.
+    """
+
+    pass
+
 ValidatorState = TypeVar("ValidatorState", contravariant=True)
 
 
@@ -635,7 +649,9 @@ class RegionMetric(Protocol[Region]):
     change (design §3.4 open detail).
     """
 
-    def observed_region(self, before: object, after: object) -> Region:
+    def observed_region(
+        self, before: RegionMetricInput, after: RegionMetricInput
+    ) -> Region:
         """The region the op actually edited (before → after)."""
         ...
 
@@ -655,7 +671,9 @@ class _IRPathMetric:
     diff, not a parallel one.
     """
 
-    def observed_region(self, before: object, after: object) -> frozenset[TreePath]:
+    def observed_region(
+        self, before: RegionMetricInput, after: RegionMetricInput
+    ) -> frozenset[TreePath]:
         assert isinstance(before, IRNode) and isinstance(after, IRNode), (
             "IR_PATH_METRIC.observed_region requires IRNode before/after state"
         )
@@ -680,7 +698,9 @@ class _IRStatutePathMetric:
     distinct evidence coordinates.
     """
 
-    def observed_region(self, before: object, after: object) -> frozenset[TreePath]:
+    def observed_region(
+        self, before: RegionMetricInput, after: RegionMetricInput
+    ) -> frozenset[TreePath]:
         if type(before) is not IRStatute or type(after) is not IRStatute:
             raise TypeError(
                 "IR_STATUTE_PATH_METRIC.observed_region requires exact "
