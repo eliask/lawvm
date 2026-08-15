@@ -1592,8 +1592,7 @@ def test_ev05_op_without_authorization_rule_strict_blocks() -> None:
     op = AmendmentOp(
         op_id="",  # no stable identity -> no execution-authorization rule resolves
         op_type=cast(Any, "REPLACE"),
-        target_kind=TargetKind.SECTION,
-        target_section="1",
+        **fi_section_target("1"),
     )
     rop = ResolvedOp.from_amendment_op(
         op,
@@ -2492,9 +2491,7 @@ def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
     op = AmendmentOp(
         op_id="replace_part_ii_section_8",
         op_type=OpType.REPLACE,
-        target_kind=TargetKind.SECTION,
-        target_section="8",
-        target_part="II",
+        **fi_section_target("8", part="II"),
     )
     rop = ResolvedOp.from_amendment_op(
         op,
