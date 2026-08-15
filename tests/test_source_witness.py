@@ -80,6 +80,14 @@ def test_source_witness_keeps_valid_empty_optional_fields() -> None:
     assert witness.locator == ""
 
 
+def test_source_witness_is_a_non_positional_semantic_carrier() -> None:
+    witness = SourceWitness(source_role="source")
+    assert not hasattr(witness, "__dict__")
+    assert not hasattr(SourceWitness, "__match_args__")
+    with pytest.raises(TypeError):
+        SourceWitness("source")  # type: ignore[call-arg]
+
+
 @pytest.mark.parametrize(
     ("field_name", "field_value", "diagnostic_field"),
     (
