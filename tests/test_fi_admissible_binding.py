@@ -24,6 +24,7 @@ from lawvm.finland.payload_normalize import (
     SubsectionSlotInputs,
     _assign_subsection_slots,
 )
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 # ---------------------------------------------------------------------------
@@ -142,11 +143,12 @@ def _make_op(
     """Create a minimal AmendmentOp for slot-assignment tests."""
     return AmendmentOp(
         op_type=op_type,
-        target_section="1",
-        target_unit_kind="section",
-        target_paragraph=target_paragraph,
-        target_item=target_item,
-        target_special=target_special,
+        **fi_section_target(
+            "1",
+            subsection=target_paragraph,
+            item=target_item,
+            special_raw=target_special,
+        ),
         source_statute=source_statute,
     )
 

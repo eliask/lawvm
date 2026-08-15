@@ -27,6 +27,7 @@ from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.source_model import AmendmentSourceModel
 from tests.corpus_pin_helpers import pinned_replay
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _dotted_source_ir(*, include_target: bool = True) -> IRNode:
@@ -208,10 +209,7 @@ def test_flat_dotted_payload_lookup_admits_only_requested_sv_descendants() -> No
     operation = AmendmentOp(
         op_id="synthetic-flat-dotted-replace",
         op_type=OpType.REPLACE,
-        target_section="1",
-        target_unit_kind="section",
-        target_paragraph=4,
-        target_item="1",
+        **fi_section_target("1", subsection=4, item="1"),
         source_statute="2003/101",
     )
     surface = build_group_surface(
