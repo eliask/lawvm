@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 from lxml import etree
 
+from lawvm.finland.corrigendum_records import (
+    load_oracle_override_records,
+    load_oracle_override_report,
+)
 from lawvm.semantic.projection import semantic_structure_from_oracle
 
 
@@ -196,3 +203,62 @@ def test_finlex_transport_projection_keeps_dotted_peer_when_following_item_prove
         defect.endswith("finlex_dotted_peer_v1") for defect in projected.defects
     )
     assert etree.tostring(node) == before
+
+
+def _oracle_override_row(rule_id: str = "FINLAND.ORACLE.TEST") -> dict[str, object]:
+    return {
+        "rule_id": rule_id,
+        "statute_id": "301/2004",
+        "target_address": "chapter:4/section:20",
+        "override_kind": "stale_editorial",
+        "source_witness": {"kind": "later_corrigendum"},
+        "evidence_summary": "reviewed comparison-only witness",
+        "strict_mode": "block",
+        "verified_at": "2026-08-15",
+    }
+
+
+def _write_oracle_overrides(path: Path, value: object) -> None:
+    import yaml
+
+    path.write_text(yaml.safe_dump(value, sort_keys=False), encoding="utf-8")
+
+
+def test_oracle_override_loader_has_typed_total_accounting(tmp_path: Path) -> None:
+    path = tmp_path / "overrides.yaml"
+    _write_oracle_overrides(path, [_oracle_override_row()])
+
+    report = load_oracle_override_report(path)
+
+    assert report.complete
+    assert report.accepted_count == 1
+    assert report.accepted_records[0]["source_witness"]["kind"] == "later_corrigendum"
+    assert load_oracle_override_records(path) == [_oracle_override_row()]
+
+
+def test_oracle_override_loader_preserves_rejections_and_refuses_precedence(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "overrides.yaml"
+    _write_oracle_overrides(
+        path,
+        [_oracle_override_row(), _oracle_override_row(), {"statute_id": "301/2004"}, "bad"],
+    )
+
+    report = load_oracle_override_report(path)
+
+    assert report.raw_count == 4
+    assert report.accepted_count == 1
+    assert [row.reason_code for row in report.rejections] == [
+        "duplicate_subject",
+        "required_field",
+        "entry_not_mapping",
+    ]
+    with pytest.raises(ValueError, match="oracle override load rejected"):
+        load_oracle_override_records(path)
+
+
+def test_missing_oracle_override_file_is_empty_complete_report(tmp_path: Path) -> None:
+    report = load_oracle_override_report(tmp_path / "missing.yaml")
+    assert report.complete
+    assert report.accepted_records == ()

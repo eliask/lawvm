@@ -58,9 +58,7 @@ def _op(
     return AmendmentOp(
         op_id=f"{op_type.value}-{section}",
         op_type=op_type,
-        target_unit_kind="section",
-        target_section=section,
-        target_chapter=chapter,
+        **fi_section_target(section, chapter=chapter),
     )
 
 
