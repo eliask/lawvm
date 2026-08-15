@@ -31577,6 +31577,136 @@
       "proposition": "chapter/part/section target kind, scope, descendants, and raw facet used by restructure planning derive from the stored TargetSelector without reading target_cols",
       "independence": "the production plan retains its chapter-insert and uncovered-body signals from typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_mainitun_lain_resolves_to_preceding_named_act",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic named-act antecedent checks anaphora resolution to the nearest preceding act",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Mainitun lain resolves to the preceding named act with a typed cross-statute act-level reference",
+      "independence": "expected statute identity and reference kind are stated from the recognizer contract, not an oracle or second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_kyseisen_lain_also_resolves_to_named_antecedent",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic named-act antecedent checks a second anaphoric determiner family",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Kyseisen lain resolves to the named antecedent without inventing a different statute identity",
+      "independence": "the expected target is derived from the typed antecedent rule, not a competing parser or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_edella_mainitun_lain_fronted_cue_resolves",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic fronted-cue sentence checks the elaborated anaphoric reference",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Edellä mainitun lain resolves to the preceding named act while preserving the cross-statute target kind",
+      "independence": "the expected target follows the typed nearest-antecedent contract, not an oracle or replay result",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_mainitussa_pykalassa_resolves_to_preceding_section",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic section antecedent checks kind-matched provision resolution",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Mainitussa pykälässä resolves to the preceding section in the citing statute, not to an act-level target",
+      "independence": "section identity and internal kind are checked against the typed reference contract, not a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_taman_lain_resolves_to_citing_statute",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic self-reference checks the determinate citing-statute binding",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Tämän lain binds to the citing statute as an exact internal reference with its stated section",
+      "independence": "the self-reference expectation is fixed by the typed recognizer rule, not oracle text or replay output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_taman_lain_resolves_self_even_without_known_id",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic self-reference without a known statute id checks total typed binding",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "Tämän lain remains a resolved internal self-reference even when the citing statute id is empty",
+      "independence": "the empty-id result is asserted from the self-reference contract, not a fallback comparison implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_anaphor_without_antecedent_is_open",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic missing-antecedent sentence checks typed open residual behavior",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an anaphor without an antecedent remains OPEN with open confidence and no fabricated target",
+      "independence": "the absence and confidence assertions follow the residual contract, not an oracle or replay result",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_provision_anaphor_with_only_act_antecedent_is_open",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic kind-mismatch sentence checks that an act antecedent cannot authorize a provision target",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a provision anaphor with only an act-level antecedent remains OPEN rather than widening scope",
+      "independence": "the kind-matching negative expectation is stated from the typed reference contract, not a second recognizer",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_two_competing_antecedents_are_ambiguous",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic equal-recency sentence checks typed ambiguity and candidate preservation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "equally recent section antecedents produce AMBIGUOUS status, preserve both candidates, and select none",
+      "independence": "candidate ids and finding presence are checked against the ambiguity contract, not oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_anaphor_binds_to_nearest_not_earliest_act",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic two-act sentence checks nearest kind-matched antecedent precedence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "the nearest preceding named act wins over an earlier act without relying on iteration order",
+      "independence": "the expected identity is derived from the explicit nearest-antecedent rule, not another implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_guard_returns_empty_without_determiner",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic non-anaphoric sentence checks the recognizer guard boundary",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "text without an anaphoric determiner produces no reference observations",
+      "independence": "the empty-result expectation is a direct guard contract, not an oracle or replay comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_locate_offset_signals_located_vs_fallback",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic offset cases check located-versus-fallback witness preservation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "offset lookup distinguishes cursor and whole-text matches from an honest fallback location",
+      "independence": "expected offsets and booleans are specified by the helper contract, not a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anaphora.py::test_downgrade_for_approximate_floors_at_exact_only",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic confidence values check monotone downgrade without confidence inflation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "approximate offset recovery lowers EXACT confidence only and never raises weaker confidence levels",
+      "independence": "the monotone confidence expectation is asserted from the typed helper contract, not oracle output",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
