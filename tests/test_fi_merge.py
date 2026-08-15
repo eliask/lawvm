@@ -25,6 +25,7 @@ from lawvm.finland.merge import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp, get_replay_profile
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_section_target
 
 # ---------------------------------------------------------------------------
 # IRNode fixture helpers
@@ -80,9 +81,7 @@ def _op(
     return AmendmentOp(
         op_id=f"{op_type.lower()}_{target_section}_{target_paragraph or 'sec'}",
         op_type=op_type,
-        target_section=target_section,
-        target_unit_kind="section",
-        target_paragraph=target_paragraph,
+        **fi_section_target(target_section, subsection=target_paragraph),
         source_statute="2006/395",
     )
 
