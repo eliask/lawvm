@@ -15,7 +15,7 @@ from lawvm.core.ir import (
     ScopePredicate,
     TargetVersionDependency,
 )
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline import (
@@ -113,7 +113,7 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert plan.observation_status == "complete"
     assert plan.declared_population_status == "complete"
     assert plan.identity_capture_status == "partial"
-    assert plan.execution_observation_status == "observed"
+    assert plan.execution_observation_status == "not_observed"
     input_account = with_plan.input_account
     assert input_account is not None
     assert plan.input_account_root == input_account.account_root
@@ -257,6 +257,53 @@ def test_timeline_plan_keeps_repeated_operation_occurrences_distinct() -> None:
     ] == [0, 1]
 
 
+def test_timeline_plan_retains_duplicate_intrinsic_identity_as_residual() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/duplicate-identity",
+        title="Duplicate identity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    source_anchor = SourceAnchor(
+        source_artifact_id="fi:duplicate-identity",
+        byte_offset=0,
+        byte_len=4,
+        quote_hash="sha256:" + "a" * 64,
+    )
+
+    def operation() -> LegalOperation:
+        return LegalOperation(
+            op_id="same-coordinate",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=OperationSource(
+                statute_id="2024/duplicate-identity",
+                effective="2024-01-01",
+                source_anchor=source_anchor,
+            ),
+        )
+
+    result = compile_timelines_ex(
+        base,
+        [operation(), operation()],
+        include_plan=True,
+    )
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert plan.observation_status == "degraded"
+    assert plan.identity_capture_status == "partial"
+    assert [residual.code for residual in plan.input_residuals] == [
+        "TIMELINE_PLAN_OPERATION_IDENTITY_COLLISION"
+    ]
+    assert plan.input_residuals[0].subject == "occurrences=0,1"
+
+
 def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
@@ -291,7 +338,7 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
     assert len(observed_plan) == 1
     assert observed_plan[0].observation_status == "unavailable"
     assert observed_plan[0].declared_population_status == "unavailable"
-    assert observed_plan[0].execution_observation_status == "observed"
+    assert observed_plan[0].execution_observation_status == "not_observed"
     assert [residual.code for residual in observed_plan[0].input_residuals] == [
         "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
     ]

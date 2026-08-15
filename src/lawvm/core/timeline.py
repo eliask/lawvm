@@ -3363,9 +3363,10 @@ def compile_timelines(
                     observation_status="unavailable",
                     declared_population_status="unavailable",
                     identity_capture_status="unavailable",
-                    execution_observation_status=(
-                        "observed" if issue_sink is not None else "not_observed"
-                    ),
+                    # The observer does not own per-attempt receipts or
+                    # before/after state.  Issue-sink availability alone must
+                    # not overclaim execution observation.
+                    execution_observation_status="not_observed",
                     operations=(),
                     events=(),
                     migrations=(),
@@ -3392,9 +3393,7 @@ def compile_timelines(
                 observation_status="unavailable",
                 declared_population_status="unavailable",
                 identity_capture_status="unavailable",
-                execution_observation_status=(
-                    "observed" if issue_sink is not None else "not_observed"
-                ),
+                execution_observation_status="not_observed",
                 operations=(),
                 events=(),
                 migrations=(),
@@ -3544,6 +3543,38 @@ def compile_timelines(
                 )
             )
 
+        identity_occurrences: dict[tuple[str, str], list[int]] = {}
+        for operation in operation_rows:
+            identity = operation.reference.identity
+            if identity.effect_id and identity.occurrence_id:
+                identity_occurrences.setdefault(
+                    (identity.effect_id, identity.occurrence_id),
+                    [],
+                ).append(operation.reference.occurrence_index)
+        identity_collision_residuals = tuple(
+            TimelinePlanInputResidual(
+                code="TIMELINE_PLAN_OPERATION_IDENTITY_COLLISION",
+                subject=(
+                    "occurrences="
+                    + ",".join(str(index) for index in occurrence_indexes)
+                ),
+                detail=(
+                    "distinct declared operation occurrences share the same "
+                    "intrinsic effect/occurrence identity; the accounting "
+                    "coordinate retains both rows, but semantic identity "
+                    "remains unresolved"
+                ),
+                blocking=True,
+            )
+            for occurrence_indexes in sorted(
+                (
+                    tuple(sorted(indexes))
+                    for indexes in identity_occurrences.values()
+                    if len(indexes) > 1
+                )
+            )
+        )
+
         event_rows: list[TimelinePlanEvent] = []
         for event in temporal_events:
             source_id = event.source.statute_id if event.source is not None else ""
@@ -3589,7 +3620,7 @@ def compile_timelines(
             )
         )
         observed_status = "unavailable" if issue_sink is None else (
-            "degraded" if observed_issues else "complete"
+            "degraded" if observed_issues or identity_collision_residuals else "complete"
         )
         issue_rows = tuple(
             sorted(
@@ -3621,7 +3652,9 @@ def compile_timelines(
             operation.reference.identity.identity_status
             for operation in operation_rows
         )
-        if "unavailable" in identity_statuses:
+        if identity_collision_residuals:
+            identity_capture_status = "partial"
+        elif "unavailable" in identity_statuses:
             identity_capture_status = "unavailable"
         elif any(status in {"partial", "unresolved"} for status in identity_statuses):
             identity_capture_status = "partial"
@@ -3633,9 +3666,7 @@ def compile_timelines(
                 observation_status=observed_status,
                 declared_population_status="complete",
                 identity_capture_status=identity_capture_status,
-                execution_observation_status=(
-                    "observed" if issue_sink is not None else "not_observed"
-                ),
+                execution_observation_status="not_observed",
                 operations=tuple(
                     sorted(
                         operation_rows,
@@ -3686,6 +3717,7 @@ def compile_timelines(
                 ),
                 issue_kinds=tuple(sorted(issue.kind for issue in observed_issues)),
                 issue_count=len(issue_rows),
+                input_residuals=identity_collision_residuals,
                 issues=issue_rows,
             )
         )
@@ -3738,16 +3770,27 @@ def compile_timelines_ex(
     )
     timeline_plan = plan_out[0] if plan_out else None
     if timeline_plan is not None:
+        input_residuals = tuple(
+            TimelinePlanInputResidual(
+                code=residual.code,
+                detail=residual.detail,
+                subject=residual.subject,
+                blocking=residual.blocking,
+            )
+            for residual in input_account.residuals
+        )
         timeline_plan = dc_replace(
             timeline_plan,
             input_residuals=tuple(
-                TimelinePlanInputResidual(
-                    code=residual.code,
-                    detail=residual.detail,
-                    subject=residual.subject,
-                    blocking=residual.blocking,
+                sorted(
+                    (*timeline_plan.input_residuals, *input_residuals),
+                    key=lambda residual: (
+                        residual.code,
+                        residual.subject,
+                        residual.detail,
+                        residual.blocking,
+                    ),
                 )
-                for residual in input_account.residuals
             ),
             declared_population_status=(
                 "complete"
