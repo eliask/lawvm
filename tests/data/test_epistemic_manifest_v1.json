@@ -32137,6 +32137,86 @@
       "proposition": "an overlay claim rejects relabelling as replay authority rather than accepting a confidence or flag-based promotion",
       "independence": "the invariant is asserted directly from the typed overlay contract, not from replay output or an oracle",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_reason_space_is_partitioned",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the fallback-residue registry is checked for disjoint ownership and complete reason coverage",
+      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "every generalized fallback reason belongs to exactly one named residue class",
+      "independence": "the registry partition is asserted directly and does not use replay output, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_extraction_failure_is_a_typed_residue_audit_row",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the real fallback-residue audit entrypoint is driven through a synthetic extraction failure and must retain a bounded source witness",
+      "source_or_reviewer": "production audit seam fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an extraction failure becomes a typed residual row with its source snippet instead of being dropped or guessed",
+      "independence": "production-path liveness only; the audit uses the canonical residual carrier and does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_class_ids_are_unique",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the closed fallback-residue catalog is checked for unique class identifiers",
+      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "each registered fallback-residue class has one stable identifier",
+      "independence": "the identifier contract is checked directly without replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_classify_is_total_over_registered_and_none_over_unknown",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "registered decline reasons and unknown inputs exercise the total classifier boundary",
+      "source_or_reviewer": "synthetic classifier fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "known reasons classify to their registered residue class while unknown reasons remain unresolved rather than being bucketed by default",
+      "independence": "the expected total/unknown partition follows the typed classifier contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_baselines_are_internally_consistent",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "registered class counts, total baseline, future paths, and strict dispositions are cross-checked",
+      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "the fallback-residue baseline is internally coherent and every class declares a reviewed future path and strict disposition",
+      "independence": "the assertion checks registry metadata directly, not replay output or oracle overlap",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_closed_set_every_reason_registered",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "archive-gated corpus audit checks that every live generalized decline reason is registered",
+      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the production fallback audit has no unregistered reason residual when the canonical archive is available",
+      "independence": "historical corpus and production-path evidence; this is not an independent parser or oracle comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_total_declined_does_not_exceed_baseline",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "archive-gated corpus audit checks that total fallback declines do not grow silently beyond the registered baseline",
+      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the production fallback residual population remains within its explicitly reviewed total baseline",
+      "independence": "historical corpus and production-path evidence; the baseline is an accounting guard, not an oracle-derived expected text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_per_class_counts_do_not_exceed_baseline",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "archive-gated corpus audit checks per-class fallback residual counts against their reviewed baselines",
+      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
+      "proposition": "no named fallback-residue class grows beyond its pinned baseline without deliberate review",
+      "independence": "historical corpus and production-path evidence; this is a residual-accounting guard rather than oracle overlap",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
