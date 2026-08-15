@@ -7664,13 +7664,20 @@ def test_lo_with_path_update_does_not_skip_duplicate_path_canonicalization() -> 
     assert got.target.path == (("chapter", "3"), ("section", "23"))
 
 
-def test_dedupe_fallback_ops_considers_exact_duplicate_targets() -> None:
+def test_dedupe_fallback_ops_considers_exact_duplicate_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ops = [
         AmendmentOp(op_id="", op_type=OpType.REPEAL, target_kind=TargetKind.CHAPTER, target_section="3"),
         AmendmentOp(op_id="", op_type=OpType.REPEAL, target_kind=TargetKind.CHAPTER, target_section="3"),
         AmendmentOp(op_id="", op_type=OpType.REPEAL, target_kind=TargetKind.SECTION, target_section="47", target_paragraph=7),
         AmendmentOp(op_id="", op_type=OpType.REPEAL, target_kind=TargetKind.SECTION, target_section="47", target_paragraph=7),
     ]
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("fallback normalization must use the typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     deduped = _dedupe_fallback_ops_ir(ops)
 

@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from functools import lru_cache
-from typing import List, Optional, Set, Tuple
+from typing import List, Optional, Set, Tuple, cast
 
 import lxml.etree as etree
 
@@ -30,6 +30,7 @@ from lawvm.core.regex_recognition_coverage import (
     RegexRecognitionCoverage,
     regex_source_text_hash,
 )
+from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.finland.helpers import _expand_section_range, _norm_num_token
 from lawvm.finland.ops import (
     AmendmentOp,
@@ -131,6 +132,61 @@ _INSERT_ITEM_FALLBACK_RE = re.compile(
 class FallbackParseResult:
     ops: List[AmendmentOp]
     regex_recognition_coverage: tuple[RegexRecognitionCoverage, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _NormalizeTargetView:
+    """Typed target fields used by fallback-op normalization and deduplication."""
+
+    target_unit_kind: TargetUnitKind
+    target_part: str | None
+    target_chapter: str | None
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _normalize_target_view(op: AmendmentOp) -> _NormalizeTargetView:
+    """Read fallback-normalization fields from the owned typed selector."""
+
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_paragraph_label = next(
+        (
+            segment.label
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    target_paragraph = (
+        int(target_paragraph_label)
+        if target_paragraph_label is not None
+        else None
+    )
+    return _NormalizeTargetView(
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_part=next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        ),
+        target_chapter=next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        ),
+        target_section=focus.label,
+        target_paragraph=target_paragraph,
+        target_item=next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        ),
+        target_special=selector.special_raw,
+    )
 
 # ---------------------------------------------------------------------------
 # LO repair chain — operate on LegalOperation lists before AmendmentOp.from_lo
@@ -842,33 +898,36 @@ def _extract_root_replace_ops_from_body_fallback(
 
 
 def _op_signature(op: AmendmentOp) -> Tuple[object, ...]:
-    cols = op.target_cols
+    target = _normalize_target_view(op)
     return (
         op.op_type,
-        cols.target_unit_kind,
-        cols.target_chapter,
-        cols.target_section,
-        cols.target_paragraph,
-        cols.target_item,
-        cols.target_special,
+        target.target_unit_kind,
+        target.target_chapter,
+        target.target_section,
+        target.target_paragraph,
+        target.target_item,
+        target.target_special,
     )
 
 
 def _is_root_insert_op(op: AmendmentOp) -> bool:
-    cols = op.target_cols
+    target = _normalize_target_view(op)
     return (
-        op.op_type == OpType.INSERT and cols.target_paragraph is None and cols.target_item is None and cols.target_special is None
+        op.op_type == OpType.INSERT
+        and target.target_paragraph is None
+        and target.target_item is None
+        and target.target_special is None
     )
 
 
 def _same_root_insert_target(lhs: AmendmentOp, rhs: AmendmentOp) -> bool:
-    lhs_cols = lhs.target_cols
-    rhs_cols = rhs.target_cols
+    lhs_target = _normalize_target_view(lhs)
+    rhs_target = _normalize_target_view(rhs)
     return (
         _is_root_insert_op(lhs)
         and _is_root_insert_op(rhs)
-        and lhs_cols.target_unit_kind == rhs_cols.target_unit_kind
-        and lhs_cols.target_section == rhs_cols.target_section
+        and lhs_target.target_unit_kind == rhs_target.target_unit_kind
+        and lhs_target.target_section == rhs_target.target_section
     )
 
 
@@ -893,16 +952,16 @@ def _dedupe_fallback_ops_ir(ops: List[AmendmentOp]) -> List[AmendmentOp]:
             dest_path = tuple(op.lo.destination.path)
             if dest_path:
                 destination_label = "/".join(f"{kind}:{label}" for kind, label in dest_path if label)
-        cols = op.target_cols
+        target = _normalize_target_view(op)
         key = (
             op.op_type,
-            cols.target_unit_kind,
-            _norm_num_token(cols.target_section) if cols.target_section else "",
-            cols.target_paragraph,
-            cols.target_item,
-            cols.target_special,
-            _norm_num_token(cols.target_chapter) if cols.target_chapter else None,
-            _norm_num_token(cols.target_part) if cols.target_part else None,
+            target.target_unit_kind,
+            _norm_num_token(target.target_section) if target.target_section else "",
+            target.target_paragraph,
+            target.target_item,
+            target.target_special,
+            _norm_num_token(target.target_chapter) if target.target_chapter else None,
+            _norm_num_token(target.target_part) if target.target_part else None,
             destination_label,
         )
         if key in seen:
@@ -1159,9 +1218,9 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
     for sec, mom in insert_matches:
         if not any(
             op.op_type == OpType.INSERT
-            and op.target_cols.target_section == sec
-            and op.target_cols.target_paragraph == mom
-            and not op.target_cols.target_item
+            and (target := _normalize_target_view(op)).target_section == sec
+            and target.target_paragraph == mom
+            and not target.target_item
             for op in ops
         ):
             ops.append(
@@ -1180,22 +1239,22 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
     ):
         sec_norm = _RE_WHITESPACE.sub("", sec)
         for i, op in enumerate(ops):
-            cols = op.target_cols
+            target = _normalize_target_view(op)
             if (
                 op.op_type == OpType.REPLACE
-                and cols.target_section == sec_norm
-                and cols.target_paragraph == int(old_mom)
-                and not cols.target_item
+                and target.target_section == sec_norm
+                and target.target_paragraph == int(old_mom)
+                and not target.target_item
             ):
                 ops[i] = dc_replace(op, **replace_target(op, target_paragraph=int(new_mom)))
                 break
     if fallback_insert_ops:
         fallback_insert_keys = {
             (
-                _RE_WHITESPACE.sub("", str(op.target_cols.target_section or "")).lower(),
-                op.target_cols.target_paragraph,
-                str(op.target_cols.target_item or "") or None,
-                str(op.target_cols.target_special or "") or None,
+                _RE_WHITESPACE.sub("", _normalize_target_view(op).target_section).lower(),
+                _normalize_target_view(op).target_paragraph,
+                str(_normalize_target_view(op).target_item or "") or None,
+                str(_normalize_target_view(op).target_special or "") or None,
             )
             for op in fallback_insert_ops
         }
@@ -1205,10 +1264,10 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
             if (
                 op.op_type == OpType.INSERT
                 or (
-                    _RE_WHITESPACE.sub("", str(op.target_cols.target_section or "")).lower(),
-                    op.target_cols.target_paragraph,
-                    str(op.target_cols.target_item or "") or None,
-                    str(op.target_cols.target_special or "") or None,
+                    _RE_WHITESPACE.sub("", _normalize_target_view(op).target_section).lower(),
+                    _normalize_target_view(op).target_paragraph,
+                    str(_normalize_target_view(op).target_item or "") or None,
+                    str(_normalize_target_view(op).target_special or "") or None,
                 )
                 not in fallback_insert_keys
             )
@@ -1305,8 +1364,12 @@ def parse_ops_title_fallback(title: str) -> List[AmendmentOp]:
     deduped: List[AmendmentOp] = []
     seen: Set[Tuple[str, str, str]] = set()
     for op in ops:
-        cols = op.target_cols
-        key = (op.op_type, cols.target_unit_kind, _norm_num_token(cols.target_section))
+        target = _normalize_target_view(op)
+        key = (
+            op.op_type,
+            target.target_unit_kind,
+            _norm_num_token(target.target_section),
+        )
         if key in seen:
             continue
         seen.add(key)
