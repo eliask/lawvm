@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import ClassVar, final
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.occupancy import OccupancyClass
@@ -73,7 +73,8 @@ def _text(value: object, field_name: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityNotComputedReport:
     """Evidence report for one selected-state subject lacking identity.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -26,6 +27,15 @@ from lawvm.core.provision_identity import (
     ProvisionVersionId,
     SelectionDisposition,
 )
+
+
+def test_identity_report_is_keyword_only_and_non_positional() -> None:
+    """The durable identity residual report must not regain tuple semantics."""
+
+    assert "__dict__" not in IdentityNotComputedReport.__slots__
+    assert not hasattr(IdentityNotComputedReport, "__match_args__")
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, IdentityNotComputedReport)("positional")
 
 
 def _hash(seed: str) -> str:
