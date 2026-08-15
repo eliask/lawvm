@@ -64,6 +64,10 @@ from lawvm.finland.ops import (
     SectionPathResolutionReason,
 )
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.target_selector_facades import (
+    fi_chapter_target,
+    fi_section_target,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -99,8 +103,7 @@ def _resolved_op(op_id: str, action: str) -> ResolvedOp:
     op = AmendmentOp(
         op_id=op_id,
         op_type=cast("Any", action),
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
         source_statute="2020/1",
     )
     return ResolvedOp.from_amendment_op(
@@ -395,8 +398,7 @@ def test_bare_repeal_receipt_qualifies_only_one_unique_live_section() -> None:
     op = AmendmentOp(
         op_id="repeal_27a",
         op_type=cast("Any", "REPEAL"),
-        target_section="27a",
-        target_unit_kind="section",
+        **fi_section_target("27a"),
         source_statute="2005/937",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -442,8 +444,7 @@ def test_bare_repeal_receipt_does_not_choose_between_duplicate_live_sections() -
     op = AmendmentOp(
         op_id="ambiguous_repeal_27a",
         op_type=cast("Any", "REPEAL"),
-        target_section="27a",
-        target_unit_kind="section",
+        **fi_section_target("27a"),
         source_statute="2099/1",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -489,8 +490,7 @@ def test_placeholder_shadow_receipt_binds_only_typed_unique_substantive_target()
     op = AmendmentOp(
         op_id="replace_8",
         op_type=cast("Any", "REPLACE"),
-        target_section="8",
-        target_unit_kind="section",
+        **fi_section_target("8"),
         source_statute="2018/1313",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -577,8 +577,7 @@ def test_placeholder_shadow_receipt_refuses_two_substantive_owners() -> None:
     op = AmendmentOp(
         op_id="replace_8",
         op_type=cast("Any", "REPLACE"),
-        target_section="8",
-        target_unit_kind="section",
+        **fi_section_target("8"),
         source_statute="2099/8",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -636,8 +635,7 @@ def test_whole_chapter_repeal_receipt_refines_root_diff_to_exact_container() -> 
     op = AmendmentOp(
         op_id="repeal_chapter_2a",
         op_type=cast("Any", "REPEAL"),
-        target_section="2a",
-        target_unit_kind="chapter",
+        **fi_chapter_target("2a"),
         source_statute="2022/1386",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -673,8 +671,7 @@ def _chapter_insert_rop(payload: IRNode) -> ResolvedOp:
     op = AmendmentOp(
         op_id="insert_chapter_8",
         op_type=cast("Any", "INSERT"),
-        target_section="8",
-        target_unit_kind="chapter",
+        **fi_chapter_target("8"),
         source_statute="1990/811",
     )
     return ResolvedOp.from_amendment_op(
@@ -827,8 +824,7 @@ def test_duplicate_chapter_identity_withholds_exact_replace_authority() -> None:
     op = AmendmentOp(
         op_id="replace_ambiguous_chapter_8",
         op_type=cast("Any", "REPLACE"),
-        target_section="8",
-        target_unit_kind="chapter",
+        **fi_chapter_target("8"),
         source_statute="2099/8",
     )
     rop = ResolvedOp.from_amendment_op(
@@ -976,9 +972,7 @@ def test_root_coarse_diff_refines_only_proved_exact_subsection_repeal() -> None:
     op = AmendmentOp(
         op_id="repeal_section_9_subsection_1",
         op_type=cast("Any", "REPEAL"),
-        target_section="9",
-        target_paragraph=1,
-        target_unit_kind="section",
+        **fi_section_target("9", subsection=1),
         source_statute="2099/9",
     )
     rop = ResolvedOp.from_amendment_op(
