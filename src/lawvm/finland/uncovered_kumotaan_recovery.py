@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, List, Optional, Sequence, Set, cast
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -82,6 +82,47 @@ class KumotaanRecoveryResult:
     """Result of uncovered ``kumotaan`` recovery."""
 
     state: "ReplayState"
+
+
+@dataclass(frozen=True, slots=True)
+class _KumotaanTargetView:
+    """Typed target fields used by uncovered-repeal ownership checks."""
+
+    target_unit_kind: TargetUnitKind
+    target_label: str
+    target_chapter: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _kumotaan_target_view(op: AmendmentOp) -> _KumotaanTargetView:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_unit_kind = cast(TargetUnitKind, focus.kind)
+    target_chapter = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+        None,
+    )
+    target_paragraph_label = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "subsection"),
+        None,
+    )
+    target_paragraph = (
+        int(target_paragraph_label) if target_paragraph_label is not None else None
+    )
+    target_item = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "item"),
+        None,
+    )
+    return _KumotaanTargetView(
+        target_unit_kind=target_unit_kind,
+        target_label=focus.label,
+        target_chapter=target_chapter,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
 
 
 def _section_root_path(
@@ -168,45 +209,49 @@ def _apply_uncovered_kumotaan_typed(
     findings_out = sinks.findings_out
     source_pathologies_out = sinks.source_pathologies_out
 
+    op_views = tuple((op, _kumotaan_target_view(op)) for op in ops)
     vts_section_targets = [
         (
-            _norm_num_token(op.target_cols.target_chapter)
-            if op.target_cols.target_chapter
+            _norm_num_token(view.target_chapter)
+            if view.target_chapter
             else None,
-            _norm_num_token(op.target_cols.target_section),
+            _norm_num_token(view.target_label),
         )
-        for op in ops
+        for op, view in op_views
         if (
             op.voimaantulo_repeal
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section
-            and not op.target_cols.target_paragraph
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and view.target_unit_kind == "section"
+            and view.target_label
+            and not view.target_paragraph
+            and not view.target_item
+            and not view.target_special
         )
     ]
     vts_granular_section_targets = {
         (
-            _norm_num_token(op.target_cols.target_chapter)
-            if op.target_cols.target_chapter
+            _norm_num_token(view.target_chapter)
+            if view.target_chapter
             else None,
-            _norm_num_token(op.target_cols.target_section),
+            _norm_num_token(view.target_label),
         )
-        for op in ops
+        for op, view in op_views
         if (
             op.voimaantulo_repeal
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section
-            and (op.target_cols.target_paragraph or op.target_cols.target_item or op.target_cols.target_special)
+            and view.target_unit_kind == "section"
+            and view.target_label
+            and (
+                view.target_paragraph
+                or view.target_item
+                or view.target_special
+            )
         )
     }
     vts_container_refs: dict[TargetUnitKind, list[str]] = {"chapter": [], "part": []}
-    for op in ops:
-        cols = op.target_cols
-        if not op.voimaantulo_repeal or not cols.target_section:
+    for op, view in op_views:
+        if not op.voimaantulo_repeal or not view.target_label:
             continue
-        if cols.target_unit_kind in ("chapter", "part"):
-            vts_container_refs[cols.target_unit_kind].append(_norm_num_token(cols.target_section))
+        if view.target_unit_kind in ("chapter", "part"):
+            vts_container_refs[view.target_unit_kind].append(_norm_num_token(view.target_label))
 
     if not johto or "kumotaan" not in johto.lower():
         if not vts_section_targets and not vts_container_refs["chapter"] and not vts_container_refs["part"]:
@@ -220,28 +265,27 @@ def _apply_uncovered_kumotaan_typed(
 
     declared_section_owners: Set[CoveredSectionKey] = set()
     covered_containers: Set[CoveredContainerKey] = set()
-    for op in ops:
+    for op, view in op_views:
         if op.voimaantulo_repeal:
             continue
-        cols = op.target_cols
-        if cols.target_unit_kind == "section" and cols.target_section:
-            if cols.target_special in {"otsikko", "otsikko_edella"}:
+        if view.target_unit_kind == "section" and view.target_label:
+            if view.target_special in {"otsikko", "otsikko_edella"}:
                 continue
             declared_section_owners.add(
                 CoveredSectionKey(
                     chapter=(
-                        _norm_num_token(cols.target_chapter)
-                        if cols.target_chapter
+                        _norm_num_token(view.target_chapter)
+                        if view.target_chapter
                         else None
                     ),
-                    label=_norm_num_token(cols.target_section),
+                    label=_norm_num_token(view.target_label),
                 )
             )
-        elif cols.target_unit_kind in ("chapter", "part") and cols.target_section:
+        elif view.target_unit_kind in ("chapter", "part") and view.target_label:
             covered_containers.add(
                 CoveredContainerKey(
-                    target_unit_kind=cols.target_unit_kind,
-                    label=_norm_num_token(cols.target_section),
+                    target_unit_kind=view.target_unit_kind,
+                    label=_norm_num_token(view.target_label),
                 )
             )
     covered_section_paths = _same_amendment_non_repeal_section_paths(

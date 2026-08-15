@@ -9368,7 +9368,10 @@ class TestSameEffectiveContainerRepealShadow:
         assert result.find("chapter", "9") is None
         assert pathologies == []
 
-    def test_uncovered_kumotaan_container_repeal_respects_same_effective_shadow(self) -> None:
+    def test_uncovered_kumotaan_container_repeal_respects_same_effective_shadow(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         state = self._state_with_chapter_9()
         lo_ops = [self._prior_chapter_insert()]
         pathologies: list[SourcePathology] = []
@@ -9377,6 +9380,11 @@ class TestSameEffectiveContainerRepealShadow:
             effective="2013-07-01",
             enacted="2013-06-28",
         )
+
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("kumotaan recovery must use typed selector")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
         result = _apply_uncovered_kumotaan_typed(
             KumotaanRecoveryRequest(
