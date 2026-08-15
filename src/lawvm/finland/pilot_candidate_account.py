@@ -104,10 +104,10 @@ from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validati
 
 FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v4"
 FI_PILOT_V3_CANDIDATE_ID = (
-    "sha256:ce7ba7cb70e51876ec0e7b6c31d32efa1b3469d11f5c86ac0a79c9da87864508"
+    "sha256:85b0e5892ef30933e0984be573be1d17ba68769f3bcd76023b5d85f195c287a5"
 )
 FI_PILOT_V4_CANDIDATE_ID = (
-    "sha256:db737aef1306ccbd32b895a8c6dbdfbd28ec1645e5c3c202ff4abbb176a3d3bd"
+    "sha256:a0575ecfdeee7aa22a12b8c03b7a193ebe825357c18c40a707ac3d4664ee8a95"
 )
 
 _ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v5"
