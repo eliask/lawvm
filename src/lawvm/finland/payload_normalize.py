@@ -6826,32 +6826,43 @@ def _collect_subsection_slot_inputs(
     subsec_ops = [
         op
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph
+            target.target_paragraph
             and op.op_type in (OpType.REPLACE, OpType.INSERT)
-            and (not op.target_cols.target_special or op.target_cols.target_special == "johd")
+            and (not target.target_special or target.target_special == "johd")
         )
     ]
     renumber_subsec_ops = [
         op
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph
+            target.target_paragraph
             and op.op_type == OpType.RENUMBER
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            and not target.target_item
+            and not target.target_special
             and _destination_subsection_label_for_renumber(op)
         )
     ]
-    subsec_ops.sort(key=lambda op: (op.target_cols.target_paragraph or 0, op.target_cols.target_item or ""))
+    subsec_ops.sort(
+        key=lambda op: (
+            _payload_target_view(op).target_paragraph or 0,
+            _payload_target_view(op).target_item or "",
+        )
+    )
     renumber_subsec_ops.sort(
         key=lambda op: (
             int(_destination_subsection_label_for_renumber(op) or "0"),
-            op.target_cols.target_paragraph or 0,
+            _payload_target_view(op).target_paragraph or 0,
         )
     )
-    payload_subsec_ops = [op for op in subsec_ops if op.target_cols.target_special != "johd"]
-    intro_subsec_ops = [op for op in subsec_ops if op.target_cols.target_special == "johd"]
+    payload_subsec_ops = [
+        op for op in subsec_ops if _payload_target_view(op).target_special != "johd"
+    ]
+    intro_subsec_ops = [
+        op for op in subsec_ops if _payload_target_view(op).target_special == "johd"
+    ]
     if muutos_ir is None or not (subsec_ops or renumber_subsec_ops):
         return None
     amend_subs = [child for child in muutos_ir.children if child.kind == IRNodeKind.SUBSECTION]
@@ -6874,12 +6885,16 @@ def _collect_subsection_slot_inputs(
         return None
     duplicate_targets = sorted(
         {
-            op.target_cols.target_paragraph
+            target.target_paragraph
             for op in payload_subsec_ops
-            if op.target_cols.target_paragraph is not None
+            for target in (_payload_target_view(op),)
+            if target.target_paragraph is not None
             and any(
-                other is not op and other.target_cols.target_paragraph == op.target_cols.target_paragraph and not other.target_cols.target_item
+                other is not op
+                and other_target.target_paragraph == target.target_paragraph
+                and not other_target.target_item
                 for other in payload_subsec_ops
+                for other_target in (_payload_target_view(other),)
             )
         }
     )
@@ -6938,11 +6953,19 @@ def _attach_terminal_section_omission_to_tail_subsection(
         return muutos_ir, assignment
 
     highest_plain = max(
-        (op for op in group_ops if not op.target_cols.target_item and op.target_cols.target_paragraph is not None),
-        key=lambda op: op.target_cols.target_paragraph or 0,
+        (
+            op
+            for op in group_ops
+            for target in (_payload_target_view(op),)
+            if not target.target_item and target.target_paragraph is not None
+        ),
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
         default=None,
     )
-    if highest_plain is None or highest_plain.target_cols.target_paragraph != len(live_subsecs):
+    if (
+        highest_plain is None
+        or _payload_target_view(highest_plain).target_paragraph != len(live_subsecs)
+    ):
         return muutos_ir, assignment
 
     mapped = assignment.for_op(highest_plain)
