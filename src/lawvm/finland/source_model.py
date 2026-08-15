@@ -115,6 +115,15 @@ EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID = (
 EXPRESSION_PAYLOAD_POSITIONAL_STRUCTURAL_RECONCILIATION_RULE_ID = (
     "fi.expression_payload.positional_structural_reconciliation.v1"
 )
+EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID = (
+    "fi.expression_payload.terminal_content_reconciliation.v1"
+)
+EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF = (
+    "fi_sv_terminal_content_fragment_reconciled"
+)
+EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF = (
+    "fi_operation_terminal_content_count_proved"
+)
 EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID = (
     "fi.expression_payload.whole_section_positional_structure_projection.v1"
 )
@@ -4584,6 +4593,266 @@ class AmendmentSourceModel:
             ),
         )
 
+    def _project_expression_payload_terminal_content_reconciliation(
+        self,
+        *,
+        target_norm: str,
+        target_chapter: Optional[str],
+        target_part: Optional[str],
+        operation_address: LegalAddress,
+        fi_target_proof: _FIEffectTargetProof,
+        operation_ir: IRNode,
+        operation_scope_reconciled: bool,
+        payload_ir: IRNode,
+    ) -> ExpressionPayloadStructureProjection:
+        """Project one typed terminal-content segmentation difference.
+
+        A small historical FI/SV family keeps the final numbered FI paragraph
+        as two ``CONTENT`` children while the paired Swedish body keeps one
+        final content child and carries the terminal tail in the subsection
+        intro.  This seam admits only the exact source shape: one positional
+        subsection on each side, equal contiguous numeric paragraph labels,
+        one FI terminal paragraph with exactly two content children, and one
+        typed SV content child for every paragraph.  The FI tree supplies
+        labels and NUM markers; SV supplies all visible body text.
+        """
+
+        rule_id = EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID
+
+        def result(
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
+            *,
+            projected: IRNode | None = None,
+            payload_address: LegalAddress | None = None,
+            proof_refs: tuple[str, ...] = (),
+            before_shape: tuple[str, ...] = (),
+            after_shape: tuple[str, ...] = (),
+            residual: str = "",
+        ) -> ExpressionPayloadStructureProjection:
+            return ExpressionPayloadStructureProjection(
+                projection_status=projection_status,
+                projection_rule_id=rule_id,
+                payload_ir=projected,
+                operation_source_address=operation_address,
+                payload_source_address=payload_address,
+                proof_refs=proof_refs,
+                before_shape=before_shape,
+                after_shape=after_shape,
+                residual=residual[:400],
+            )
+
+        operation_subsections = tuple(
+            child
+            for child in operation_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        payload_subsections = tuple(
+            child
+            for child in payload_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        if (
+            operation_ir.kind is not IRNodeKind.SECTION
+            or payload_ir.kind is not IRNodeKind.SECTION
+            or len(operation_subsections) != 1
+            or len(payload_subsections) != 1
+            or not operation_subsections[0].attrs.get("lawvm_source_positional_label")
+            or not payload_subsections[0].attrs.get(
+                EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
+            )
+        ):
+            return result("not_applicable")
+        if (
+            tuple(child.kind for child in operation_ir.children)
+            != tuple(child.kind for child in payload_ir.children)
+            or _norm_num_token(str(operation_subsections[0].label or ""))
+            != _norm_num_token(str(payload_subsections[0].label or ""))
+        ):
+            return result("not_applicable")
+
+        operation_subsection, payload_subsection = (
+            operation_subsections[0],
+            payload_subsections[0],
+        )
+        operation_children = tuple(operation_subsection.children)
+        payload_children = tuple(payload_subsection.children)
+        operation_intros = tuple(
+            child for child in operation_children if child.kind is IRNodeKind.INTRO
+        )
+        payload_intros = tuple(
+            child for child in payload_children if child.kind is IRNodeKind.INTRO
+        )
+        operation_paragraphs = tuple(
+            child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
+        )
+        payload_paragraphs = tuple(
+            child for child in payload_children if child.kind is IRNodeKind.PARAGRAPH
+        )
+        if (
+            len(operation_intros) != 1
+            or len(payload_intros) != 1
+            or len(operation_paragraphs) < 2
+            or len(operation_paragraphs) != len(payload_paragraphs)
+            or any(
+                child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH}
+                for child in operation_children
+            )
+            or any(
+                child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH}
+                for child in payload_children
+            )
+        ):
+            return result("not_applicable")
+
+        operation_labels = tuple(str(child.label or "") for child in operation_paragraphs)
+        payload_labels = tuple(str(child.label or "") for child in payload_paragraphs)
+        if (
+            operation_labels != payload_labels
+            or any(not label.isdigit() for label in operation_labels)
+            or tuple(map(int, operation_labels))
+            != tuple(range(int(operation_labels[0]), int(operation_labels[0]) + len(operation_labels)))
+        ):
+            return result("not_applicable")
+
+        def parts(node: IRNode) -> tuple[IRNode, tuple[IRNode, ...]] | None:
+            nums = tuple(child for child in node.children if child.kind is IRNodeKind.NUM)
+            contents = tuple(
+                child for child in node.children if child.kind is IRNodeKind.CONTENT
+            )
+            if (
+                len(nums) != 1
+                or not contents
+                or any(
+                    child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+                    for child in node.children
+                )
+                or any(not irnode_to_text(content).strip() for content in contents)
+            ):
+                return None
+            return nums[0], contents
+
+        operation_parts = tuple(parts(node) for node in operation_paragraphs)
+        payload_parts = tuple(parts(node) for node in payload_paragraphs)
+        if any(part is None for part in operation_parts) or any(
+            part is None for part in payload_parts
+        ):
+            return result("not_applicable")
+        operation_parts = tuple(part for part in operation_parts if part is not None)
+        payload_parts = tuple(part for part in payload_parts if part is not None)
+        if (
+            tuple(len(contents) for _num, contents in operation_parts[:-1])
+            != (1,) * (len(operation_parts) - 1)
+            or len(operation_parts[-1][1]) != 2
+            or any(len(contents) != 1 for _num, contents in payload_parts)
+        ):
+            return result("not_applicable")
+        if not irnode_to_text(payload_intros[0]).strip():
+            return result("unresolved", residual="SV terminal-content intro is empty")
+
+        projected_paragraphs = tuple(
+            IRNode(
+                kind=operation_node.kind,
+                label=operation_node.label,
+                text=operation_node.text,
+                attrs=_expression_payload_projection_attrs(operation_node.attrs),
+                children=(operation_num, payload_contents[0]),
+            )
+            for operation_node, (operation_num, _operation_contents), (
+                _payload_num,
+                payload_contents,
+            ) in zip(operation_paragraphs, operation_parts, payload_parts, strict=True)
+        )
+        projected_subsection = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=operation_subsection.label,
+            text=operation_subsection.text,
+            attrs=_expression_payload_projection_attrs(operation_subsection.attrs),
+            children=(
+                IRNode(
+                    kind=IRNodeKind.INTRO,
+                    label=operation_intros[0].label,
+                    text=payload_intros[0].text,
+                    attrs=_expression_payload_projection_attrs(payload_intros[0].attrs),
+                    children=payload_intros[0].children,
+                ),
+                *projected_paragraphs,
+            ),
+        )
+        projected_children: list[IRNode] = []
+        inserted = False
+        payload_heading = next(
+            (child for child in payload_ir.children if child.kind is IRNodeKind.HEADING),
+            None,
+        )
+        for operation_child in operation_ir.children:
+            if operation_child.kind is IRNodeKind.SUBSECTION:
+                projected_children.append(projected_subsection)
+                inserted = True
+            elif operation_child.kind is IRNodeKind.NUM:
+                projected_children.append(operation_child)
+            elif operation_child.kind is IRNodeKind.HEADING:
+                if payload_heading is None:
+                    return result("unresolved", residual="SV section heading is missing")
+                projected_children.append(
+                    IRNode(
+                        kind=IRNodeKind.HEADING,
+                        label=operation_child.label,
+                        text=payload_heading.text,
+                        attrs=_expression_payload_projection_attrs(operation_child.attrs),
+                        children=payload_heading.children,
+                    )
+                )
+            elif operation_child.kind is IRNodeKind.OMISSION:
+                projected_children.append(operation_child)
+            else:
+                return result(
+                    "unresolved",
+                    residual=f"section contains unsupported child {operation_child.kind.value}",
+                )
+        if not inserted:
+            return result("unresolved", residual="FI subsection was not projected")
+        binding = self._proved_expression_payload_binding(
+            target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+        if binding is None:
+            return result("unresolved", residual="paired payload source binding is not proved at projection seam")
+        proof_refs = tuple(
+            dict.fromkeys(
+                (
+                    *fi_target_proof.proof_refs,
+                    *binding.proof_refs,
+                    rule_id,
+                    EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF,
+                    EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF,
+                    "fi_operation_source_scope_reconciled"
+                    if operation_scope_reconciled
+                    else "",
+                )
+            )
+        )
+        proof_refs = tuple(ref for ref in proof_refs if ref)
+        projected = IRNode(
+            kind=IRNodeKind.SECTION,
+            label=operation_ir.label,
+            text=payload_ir.text,
+            attrs=_expression_payload_projection_attrs(operation_ir.attrs),
+            children=tuple(projected_children),
+        )
+        return result(
+            "proved",
+            projected=projected,
+            payload_address=binding.payload_source_address,
+            proof_refs=proof_refs,
+            before_shape=tuple(
+                f"{child.kind.value}:{child.label or ''}" for child in payload_ir.children
+            ),
+            after_shape=tuple(
+                f"{child.kind.value}:{child.label or ''}" for child in projected.children
+            ),
+        )
+
     def _project_expression_payload_positional_structural_reconciliation(
         self,
         *,
@@ -7022,6 +7291,21 @@ class AmendmentSourceModel:
         )
         if positional_structural_reconciliation.projection_status != "not_applicable":
             return positional_structural_reconciliation
+
+        terminal_content_reconciliation = (
+            self._project_expression_payload_terminal_content_reconciliation(
+                target_norm=target_norm,
+                target_chapter=target_chapter,
+                target_part=target_part,
+                operation_address=operation_address,
+                fi_target_proof=fi_target_proof,
+                operation_ir=operation_ir,
+                operation_scope_reconciled=operation_scope_reconciled,
+                payload_ir=payload_ir,
+            )
+        )
+        if terminal_content_reconciliation.projection_status != "not_applicable":
+            return terminal_content_reconciliation
 
         unlabelled_subsection_projection = (
             self._project_expression_payload_unlabelled_subsection(

@@ -55,6 +55,9 @@ from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF,
+    EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF,
+    EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF,
+    EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID,
     EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
@@ -1442,6 +1445,64 @@ def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> N
     assert projection.payload_ir.children[-1].kind is IRNodeKind.OMISSION
 
 
+def test_expression_payload_reconciles_terminal_fi_content_tail() -> None:
+    """A terminal FI content fragment may be carried by the SV intro."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>Muutetaan 4 § seuraavasti:</p></formula></preamble>
+      <body><section><num>4 §</num><heading>FI heading</heading>
+        <subsection><intro><p>FI intro.</p></intro>
+          <paragraph><num>1)</num><content><p>FI one.</p></content></paragraph>
+          <paragraph><num>2)</num><content><p>FI two.</p></content></paragraph>
+          <paragraph><num>3)</num><content><p>FI three.</p></content><content><p>FI tail.</p></content></paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>4 § ändras som följer:</p></formula></preamble>
+      <body><section><num>4 §</num><heading>SV heading</heading>
+        <subsection><intro><p>SV intro with the terminal tail.</p></intro>
+          <paragraph><num>1)</num><content><p>SV one.</p></content></paragraph>
+          <paragraph><num>2)</num><content><p>SV two.</p></content></paragraph>
+          <paragraph><num>3)</num><content><p>SV three.</p></content></paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/445",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "4").payload_ir
+    assert payload is not None
+    projection = model.project_expression_payload_operation_structure(
+        "section", "4", None, None, "", payload
+    )
+    assert projection.status == "proved", projection.residual
+    assert (
+        projection.projection_rule_id
+        == EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID
+    )
+    assert {
+        EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_PROOF_REF,
+        EXPRESSION_PAYLOAD_TERMINAL_CONTENT_COUNT_PROOF_REF,
+    } <= set(projection.proof_refs)
+    assert projection.payload_ir is not None
+    projected_text = irnode_to_text(projection.payload_ir)
+    assert "SV intro with the terminal tail." in projected_text
+    assert "FI tail." not in projected_text
+
+
 def test_expression_payload_projects_sv_content_onto_fi_positional_intro() -> None:
     """A one-fragment SV content slot keeps the FI subsection intro shape."""
 
@@ -2127,6 +2188,86 @@ def test_real_positional_structural_reconciliations_use_fi_shape(
         assert projection.status == "proved"
         assert projection.payload_ir is not None
         assert proof_ref in projection.proof_refs
+    finally:
+        store.close()
+
+
+def test_real_2011_393_reconciles_terminal_content_tail_on_fi_shape() -> None:
+    """The 2011/393 §4 tail is carried by the Swedish subsection intro."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2011/393")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2011/393 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2011/393",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        raw_payload = model.lookup_payload_ir("section", "4").payload_ir
+        assert raw_payload is not None
+        payload, _facts = normalize_source_ir(
+            raw_payload,
+            "2011/393",
+            allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=True,
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+        projection = model.project_expression_payload_operation_structure(
+            "section", "4", None, None, "", payload
+        )
+        assert projection.status == "proved", projection.residual
+        assert (
+            projection.projection_rule_id
+            == EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID
+        )
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2010/756",
+                mode="legal_pit",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        projected_findings = [
+            finding
+            for finding in result.findings
+            if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "2011/393"
+        ]
+        assert projected_findings, [
+            (finding.source_statute, finding.detail) for finding in result.findings
+            if finding.source_statute == "2011/393"
+        ]
+        assert any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "2011/393"
+            and finding.detail.get("projection_status") == "proved"
+            and finding.detail.get("rule_id")
+            == EXPRESSION_PAYLOAD_TERMINAL_CONTENT_RECONCILIATION_RULE_ID
+            for finding in result.findings
+        ), [finding.detail for finding in projected_findings]
+        assert not any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+            and finding.source_statute == "2011/393"
+            for finding in result.findings
+        )
     finally:
         store.close()
 
