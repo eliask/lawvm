@@ -657,8 +657,9 @@ def _expression_nested_numeric_moment(
 
     The accepted shape is deliberately small: one numeric source marker, one
     INTRO plus a contiguous letter-item run, optionally followed by unlabelled
-    nested nodes of the same shape; or one numeric NUM + CONTENT pair for a
-    content-only moment.  Everything else is left to adjudication.
+    nested nodes of the same shape and one terminal source omission; or one
+    numeric NUM + CONTENT pair for a content-only moment.  Everything else is
+    left to adjudication.
     """
 
     marker_info = _expression_numeric_marker(node)
@@ -683,6 +684,9 @@ def _expression_nested_numeric_moment(
         for child in children
         if child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
         and child.label is not None
+    )
+    terminal_omissions = tuple(
+        child for child in children if child.kind is IRNodeKind.OMISSION
     )
 
     if not intro_children and not nested_children and not letter_children:
@@ -711,8 +715,19 @@ def _expression_nested_numeric_moment(
 
     if len(intro_children) != 1 or not letter_children:
         return None
+    if len(terminal_omissions) > 1 or (
+        terminal_omissions
+        and children[-1] is not terminal_omissions[0]
+    ):
+        return None
     if any(
-        child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
+        child.kind
+        not in {
+            IRNodeKind.INTRO,
+            IRNodeKind.PARAGRAPH,
+            IRNodeKind.SUBPARAGRAPH,
+            IRNodeKind.OMISSION,
+        }
         or (
             child.kind is IRNodeKind.SUBPARAGRAPH
             and child.label is None
@@ -749,7 +764,7 @@ def _expression_nested_numeric_moment(
         label=str(marker),
         text=node.text,
         attrs=attrs,
-        children=(intro, *converted),
+        children=(intro, *converted, *terminal_omissions),
     )
     return (subsection, *nested_nodes), (marker, *nested_markers), nested_seen
 
@@ -847,7 +862,7 @@ def _normalize_expression_nested_numeric_subsections(
     direct_moments = tuple(
         child
         for child in host.children
-        if child.kind is IRNodeKind.PARAGRAPH
+        if child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
         and _expression_numeric_marker(child) is not None
     )
     direct_letters = tuple(
@@ -859,9 +874,9 @@ def _normalize_expression_nested_numeric_subsections(
     if not direct_moments or not direct_letters:
         return children
     if any(
-        child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH}
+        child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
         or (
-            child.kind is IRNodeKind.PARAGRAPH
+            child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
             and child not in direct_letters
             and child not in direct_moments
         )
@@ -897,7 +912,12 @@ def _normalize_expression_nested_numeric_subsections(
         parsed_subsections, markers, nested = parsed
         expanded.extend(parsed_subsections)
         marker_sequence.extend(markers)
-        nested_found = nested_found or nested
+        # A numeric moment carried as an unlabelled SUBPARAGRAPH is itself the
+        # source-shape witness: the parser preserved the later moment's intro
+        # and lettered children under the preceding numbered run.  Do not
+        # require an additional nested peer after this node; the typed numeric
+        # marker plus its lettered children already proves the split.
+        nested_found = nested_found or nested or moment.kind is IRNodeKind.SUBPARAGRAPH
     if not nested_found:
         return children
     if marker_sequence != list(range(marker_sequence[0], marker_sequence[0] + len(marker_sequence))):

@@ -136,6 +136,12 @@ EXPRESSION_PAYLOAD_CONTENT_PARAGRAPH_RECONCILIATION_PROOF_REF = (
 EXPRESSION_PAYLOAD_POSITIONAL_PARAGRAPH_RECONCILIATION_PROOF_REF = (
     "fi_sv_positional_paragraph_reconciled"
 )
+EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF = (
+    "fi_expression_payload_nested_numeric_target_relabel.v1"
+)
+EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF = (
+    "fi_effect_target_descendant_label_sequence_proved"
+)
 EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.exact_structure_projection.v1"
 )
@@ -6246,7 +6252,47 @@ class AmendmentSourceModel:
             )
         operation_labels = tuple(str(child.label or "") for child in operation_subsections)
         payload_labels = tuple(str(child.label or "") for child in payload_subsections)
-        if operation_labels != payload_labels or len(set(operation_labels)) != len(operation_labels):
+        scope_reconciled = (
+            operation_scope_reconciled
+            or fi_target_proof.target_proof_status == "scope_reconciled"
+        )
+        target_labels = tuple(
+            str(target.path[-1][1])
+            for target in self._fi_effect_targets()
+            if target.path[-1][0] == "subsection"
+            and (
+                (
+                    len(target.path) == len(operation_address.path) + 1
+                    and target.path[: len(operation_address.path)]
+                    == operation_address.path
+                )
+                or (
+                    scope_reconciled
+                    and len(target.path) >= 2
+                    and target.path[-2] == operation_address.path[-1]
+                )
+            )
+        )
+        positional_target_relabel = (
+            len(target_labels) == len(payload_labels)
+            and len(set(target_labels)) == len(target_labels)
+            and payload_labels == target_labels
+            and len(operation_labels) == len(payload_labels)
+            and all(
+                operation_label == payload_label
+                or operation_subsection.attrs.get("lawvm_source_positional_label")
+                for operation_subsection, operation_label, payload_label in zip(
+                    operation_subsections,
+                    operation_labels,
+                    payload_labels,
+                    strict=True,
+                )
+            )
+        )
+        if (
+            (operation_labels != payload_labels and not positional_target_relabel)
+            or len(set(operation_labels)) != len(operation_labels)
+        ):
             return result(
                 "unresolved",
                 residual=(
@@ -6282,10 +6328,16 @@ class AmendmentSourceModel:
                 operation_label = _norm_num_token(str(operation_node.label or ""))
                 payload_label = _norm_num_token(str(payload_node.label or ""))
                 if operation_label != payload_label:
-                    mismatch.append(
-                        f"label mismatch {payload_label!r} vs {operation_label!r}"
-                    )
-                    return None
+                    if not (
+                        positional_target_relabel
+                        and operation_node.kind is IRNodeKind.SUBSECTION
+                        and operation_node.attrs.get("lawvm_source_positional_label")
+                        and payload_label in target_labels
+                    ):
+                        mismatch.append(
+                            f"label mismatch {payload_label!r} vs {operation_label!r}"
+                        )
+                        return None
             if operation_node.kind in {
                 IRNodeKind.SECTION,
                 IRNodeKind.SUBSECTION,
@@ -6309,7 +6361,12 @@ class AmendmentSourceModel:
                     projected_children.append(projected_child)
                 return IRNode(
                     kind=operation_node.kind,
-                    label=operation_node.label,
+                    label=(
+                        payload_node.label
+                        if positional_target_relabel
+                        and operation_node.kind is IRNodeKind.SUBSECTION
+                        else operation_node.label
+                    ),
                     text=payload_node.text,
                     attrs=_expression_payload_projection_attrs(operation_node.attrs),
                     children=tuple(projected_children),
@@ -6368,6 +6425,14 @@ class AmendmentSourceModel:
                     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
                     "fi_operation_nested_numeric_subsection_structure_unique",
                     "sv_payload_nested_numeric_subsection_source_witness",
+                    *(
+                        (
+                            EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF,
+                            EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
+                        )
+                        if positional_target_relabel
+                        else ()
+                    ),
                     *(
                         ("fi_operation_source_scope_reconciled",)
                         if operation_scope_reconciled

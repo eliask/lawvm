@@ -52,7 +52,9 @@ from lawvm.finland.replay_history_emission import (
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
+    EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
+    EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF,
     EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
@@ -688,6 +690,69 @@ def test_expression_payload_profile_splits_witnessed_nested_numeric_moments() ->
         fact.kind_value == "base_expression_payload_nested_numeric_subsection_split"
         for fact in facts
     ) == 1
+
+
+def test_expression_payload_profile_preserves_terminal_nested_omission() -> None:
+    """A terminal source omission stays attached to its typed moment slot."""
+
+    section = _nested_numeric_expression_section()
+    first = next(child for child in section.children if child.label == "1")
+    second = next(child for child in first.children if child.label == "2.")
+    nested_four_index = next(
+        index
+        for index, child in enumerate(second.children)
+        if any(
+            descendant.kind is IRNodeKind.INTRO
+            and str(descendant.text or "").startswith("4.")
+            for descendant in child.children
+        )
+    )
+    nested_four = second.children[nested_four_index]
+    nested_four = replace(
+        nested_four,
+        children=(*nested_four.children, IRNode(kind=IRNodeKind.OMISSION, text="omitted")),
+    )
+    second = replace(
+        second,
+        children=(
+            *second.children[:nested_four_index],
+            nested_four,
+            *second.children[nested_four_index + 1 :],
+        ),
+    )
+    second_index = first.children.index(next(child for child in first.children if child.label == "2."))
+    first = replace(
+        first,
+        children=(
+            *first.children[:second_index],
+            second,
+            *first.children[second_index + 1 :],
+        ),
+    )
+    first_index = section.children.index(next(child for child in section.children if child.label == "1"))
+    section = replace(
+        section,
+        children=(
+            *section.children[:first_index],
+            first,
+            *section.children[first_index + 1 :],
+        ),
+    )
+
+    normalized, _facts = normalize_source_ir(
+        section,
+        "2099/24a",
+        allow_dotted_paragraph_subsection_promotion=False,
+        preserve_explicit_subsection_boundaries=True,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    subsection_four = next(
+        child
+        for child in normalized.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "4"
+    )
+    assert subsection_four.children[-1].kind is IRNodeKind.OMISSION
 
 
 def test_expression_payload_profile_rejects_nested_numeric_marker_gap() -> None:
@@ -3916,6 +3981,112 @@ def test_real_1997_671_projects_nested_swedish_moments_onto_fi_structure() -> No
             node.attrs.get("lawvm_source_normalization_rule")
             != "fi_expression_payload_nested_numeric_subsection_split_v1"
             for node in _iter_ir_nodes(projection.payload_ir)
+        )
+    finally:
+        store.close()
+
+
+def test_real_1997_671_projects_nested_swedish_section_32a_moments() -> None:
+    """Section 32a keeps a typed Swedish 4--5 moment continuation."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1997/671")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1997/671 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1997/671",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        raw_payload = model.lookup_payload_ir("section", "32a", target_chapter="5").payload_ir
+        assert raw_payload is not None
+        payload, facts = normalize_source_ir(
+            raw_payload,
+            "1997/671",
+            allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=True,
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+        assert any(
+            fact.kind_value == "base_expression_payload_nested_numeric_subsection_split"
+            for fact in facts
+        )
+        assert [
+            child.label
+            for child in payload.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ] == ["3", "4", "5"]
+        projection = model.project_expression_payload_operation_structure(
+            "section",
+            "32a",
+            "5",
+            None,
+            "",
+            payload,
+        )
+        assert projection.status == "proved", projection.residual
+        assert (
+            projection.projection_rule_id
+            == EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID
+        )
+        assert projection.payload_ir is not None
+        assert {
+            EXPRESSION_PAYLOAD_NESTED_NUMERIC_TARGET_RELABEL_PROOF_REF,
+            EXPRESSION_PAYLOAD_EFFECT_TARGET_DESCENDANT_SEQUENCE_PROOF_REF,
+        } <= set(projection.proof_refs)
+        assert [
+            child.label
+            for child in projection.payload_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ] == ["3", "4", "5"]
+        projected_text = irnode_to_text(projection.payload_ir)
+        assert "Utöver den tillverkarskylt" in projected_text
+        assert "Valmistajan" not in projected_text
+        assert any(
+            child.kind is IRNodeKind.OMISSION
+            for child in projection.payload_ir.children[-1].children
+        )
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="legal_pit",
+                as_of="2018-06-27",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        strict_32a = [
+            finding
+            for finding in result.findings
+            if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+            and finding.source_statute == "1997/671"
+            and "section:32a" in str(finding.detail.get("target") or "")
+        ]
+        assert not strict_32a, [
+            (finding.detail.get("target"), finding.detail.get("reason_code"))
+            for finding in strict_32a
+        ]
+        assert any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "1997/671"
+            and finding.detail.get("projection_status") == "proved"
+            and finding.detail.get("operation_source_address")
+            == "chapter:5/section:32a"
+            for finding in result.findings
         )
     finally:
         store.close()
