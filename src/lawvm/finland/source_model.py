@@ -103,6 +103,12 @@ FI_EFFECT_TARGET_SCOPE_DEDUP_RULE_ID = (
 FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF = (
     "fi_effect_target_scoped_canonical_witness"
 )
+FI_EFFECT_TARGET_RENUMBER_SCOPE_RULE_ID = (
+    "fi.effect_target.jolloin_renumber_scope_preservation.v1"
+)
+FI_EFFECT_TARGET_RENUMBER_SCOPE_PROOF_REF = (
+    "fi_jolloin_renumber_scoped_candidates_preserved"
+)
 EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.operation_structure_projection.v1"
 )
@@ -2625,6 +2631,38 @@ class AmendmentSourceModel:
                     for kind, _label in item.address.path[: -len(address.path)]
                 )
             )
+            if (
+                scoped_canonical
+                and "fi.jolloin_renumber" in supplemented.proof_refs
+            ):
+                # The canonical ClauseAST already owns every scoped source
+                # target for a ``jolloin`` renumber wave.  Its supplement
+                # carrier has no enclosing chapter by design, so retaining
+                # that carrier as an additional unscoped target would mint a
+                # false payload container (or force a spurious ambiguity).
+                # Preserve the renumber witness on each canonical candidate;
+                # do not invent a scope or erase the candidate set.
+                for canonical in scoped_canonical:
+                    index = next(
+                        index
+                        for index, item in enumerate(evidence)
+                        if item.address == canonical.address
+                    )
+                    current = evidence[index]
+                    evidence[index] = _FIEffectTargetEvidence(
+                        address=current.address,
+                        proof_refs=tuple(
+                            dict.fromkeys(
+                                (
+                                    *current.proof_refs,
+                                    *supplemented.proof_refs,
+                                    FI_EFFECT_TARGET_RENUMBER_SCOPE_RULE_ID,
+                                    FI_EFFECT_TARGET_RENUMBER_SCOPE_PROOF_REF,
+                                )
+                            )
+                        ),
+                    )
+                continue
             if len(scoped_canonical) == 1:
                 canonical = scoped_canonical[0]
                 index = next(

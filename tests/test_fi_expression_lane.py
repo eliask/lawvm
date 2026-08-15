@@ -50,6 +50,8 @@ from lawvm.finland.replay_history_emission import (
     _paired_source_payload_exact_timeline_rule_id,
 )
 from lawvm.finland.source_model import (
+    FI_EFFECT_TARGET_RENUMBER_SCOPE_RULE_ID,
+    FI_EFFECT_TARGET_RENUMBER_SCOPE_PROOF_REF,
     FI_EFFECT_TARGET_SCOPE_DEDUP_PROOF_REF,
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
@@ -2890,8 +2892,8 @@ def test_real_1995_1691_does_not_emit_unscoped_carried_chapter_target() -> None:
         store.close()
 
 
-def test_real_1997_677_keeps_ambiguous_unscoped_renumber_evidence() -> None:
-    """A destination shared by two chapters remains an explicit residual."""
+def test_real_1997_677_preserves_scoped_renumber_candidates() -> None:
+    """A ``jolloin`` destination keeps every parser-owned chapter candidate."""
 
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -2913,8 +2915,58 @@ def test_real_1997_677_keeps_ambiguous_unscoped_renumber_evidence() -> None:
             payload_language=LanguageTag(value="sv"),
         )
         targets = {str(target) for target in model.fi_effect_target_addresses()}
-        assert "section:1/subsection:2" in targets
+        assert "section:1/subsection:2" not in targets
         assert "chapter:18/section:1/subsection:2" in targets
+        assert "chapter:21/section:1/subsection:2" in targets
+        for address in (
+            "chapter:18/section:1/subsection:2",
+            "chapter:21/section:1/subsection:2",
+        ):
+            evidence = next(
+                item for item in model._fi_effect_target_evidence()
+                if str(item.address) == address
+            )
+            assert FI_EFFECT_TARGET_RENUMBER_SCOPE_RULE_ID in evidence.proof_refs
+            assert FI_EFFECT_TARGET_RENUMBER_SCOPE_PROOF_REF in evidence.proof_refs
+    finally:
+        store.close()
+
+
+def test_real_1996_936_preserves_both_scoped_renumber_destinations() -> None:
+    """An inherited ``jolloin`` list does not create an unscoped target."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1996/936")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1996/936 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1996/936",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        targets = {str(target) for target in model.fi_effect_target_addresses()}
+        assert "section:4/subsection:2" not in targets
+        for address in (
+            "chapter:18/section:4/subsection:2",
+            "chapter:24/section:4/subsection:2",
+        ):
+            assert address in targets
+            evidence = next(
+                item for item in model._fi_effect_target_evidence()
+                if str(item.address) == address
+            )
+            assert FI_EFFECT_TARGET_RENUMBER_SCOPE_RULE_ID in evidence.proof_refs
+            assert FI_EFFECT_TARGET_RENUMBER_SCOPE_PROOF_REF in evidence.proof_refs
     finally:
         store.close()
 
