@@ -1891,6 +1891,16 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    # The paired payload tree is owned by this one source model. Keep the
+    # parser-facing clause beside the recognizer cache so repeated
+    # binding/evidence probes do not rescan the same lxml root. This is a
+    # per-amendment cache only; it carries no replay authority and cannot
+    # retain source roots across the replay cache boundary.
+    _payload_johtolause_cache: str | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
     _swedish_payload_binding_candidates_cache: tuple[
         _PayloadBindingCandidate, ...
     ] | None = field(default=None, init=False, repr=False)
@@ -3460,6 +3470,22 @@ class AmendmentSourceModel:
             language=language,
         )
 
+    def _payload_johtolause(self) -> str:
+        """Return the parser-facing clause from the paired payload root.
+
+        The source model owns the paired root for one amendment acquisition,
+        so memoizing this pure extraction here avoids repeated mutation-safe
+        XML scans from binding diagnostics and compilation.
+        """
+
+        if self._payload_johtolause_cache is None:
+            from lawvm.finland.metadata import get_johtolause_from_tree
+
+            self._payload_johtolause_cache = get_johtolause_from_tree(
+                self._payload_muutos_tree
+            ).strip()
+        return self._payload_johtolause_cache
+
     def payload_language_scoped_references(
         self,
     ) -> tuple[SwedishSourceReference, ...]:
@@ -3478,9 +3504,7 @@ class AmendmentSourceModel:
         ):
             return ()
         if self._swedish_source_reference_parse_cache is None:
-            from lawvm.finland.metadata import get_johtolause_from_tree
-
-            payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
+            payload_johto = self._payload_johtolause()
             self._swedish_source_reference_parse_cache = (
                 parse_swedish_source_references(payload_johto)
             )
@@ -3924,9 +3948,7 @@ class AmendmentSourceModel:
                 ),
             )
 
-        from lawvm.finland.metadata import get_johtolause_from_tree
-
-        payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
+        payload_johto = self._payload_johtolause()
         payload_expression_ref = self._payload_expression_ref()
         # The coordinate grammar is language-owned.  Swedish has the one
         # bounded recognizer currently available; another payload language

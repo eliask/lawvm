@@ -76,6 +76,34 @@ def test_explicit_conflicting_sv_scope_is_not_an_alias() -> None:
     assert binding.replay_authorized is False
 
 
+def test_payload_johtolause_is_extracted_once_per_source_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Binding/evidence probes share one mutation-safe payload scan."""
+
+    from lawvm.finland import metadata
+
+    model = _model(sv_formula="ändras 16 § som följer:")
+    original = metadata.get_johtolause_from_tree
+    calls = 0
+
+    def counted(tree: etree._Element) -> str:
+        nonlocal calls
+        calls += 1
+        return original(tree)
+
+    monkeypatch.setattr(metadata, "get_johtolause_from_tree", counted)
+
+    references = model.payload_language_scoped_references()
+    binding = model.payload_realization_binding(
+        "section", "16", target_chapter="3"
+    )
+
+    assert references == ()
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert calls == 1
+
+
 def test_real_1995_1171_uses_sv_chapter_four_for_fi_chapter_three_section() -> None:
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
