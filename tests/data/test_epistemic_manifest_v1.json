@@ -31967,6 +31967,146 @@
       "proposition": "the production corpus scan emits zero plain_text_fallback mentions after the residue lane retirement",
       "independence": "the census is a bounded liveness and historical-residue witness, not an oracle source of legal text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_finland_xml_manual_frontier_kinds_are_registered",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the typed manual-claim registry is queried for all shipped FI XML frontier kinds and their semantic layers",
+      "source_or_reviewer": "manual-frontier registry review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontier claim kinds retain their declared registration, layer, and semantic-compilation status",
+      "independence": "the assertion pins registry metadata only and does not grant replay authority or derive legal text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_shipped_evidence_policy_covers_xml_manual_frontier_kinds",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the shipped FI evidence-policy projection is checked for every XML manual-frontier kind",
+      "source_or_reviewer": "manual-frontier evidence-policy review inspected by complexity-reduction/test-evidence",
+      "proposition": "each registered XML frontier claim kind has an explicit evidence-policy predicate",
+      "independence": "policy coverage is checked as a declaration contract, not used as replay authority or oracle truth",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_corrigendum_source_correction_validates_grounded_quote",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic corrigendum claim and source span exercise grounded-quote validation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a corrigendum source-correction claim passes only when its quote and entailment are grounded in the cited bytes",
+      "independence": "the expected validator results follow the typed manual-claim contract, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_xml_manual_frontier_rejects_missing_grounding_quote",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic frontier claim with an absent source quote exercises fail-closed entailment",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a manual frontier claim with no grounded source quote is rejected with source_quote_absent",
+      "independence": "the rejection code follows the typed validator contract, not an oracle comparison or replay result",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_xml_manual_frontier_rejects_wrong_pathology_family",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic sparse-slot claim with an incompatible pathology code exercises family validation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a sparse-slot resolution claim rejects a mismatched pathology family instead of widening its authority",
+      "independence": "the mismatch result follows the named claim-kind validator, not a second implementation or oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_sparse_slot_resolution_requires_phase_gate_proof_refs",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic sparse-slot claim omitting required proof references exercises typed completeness checking",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse-slot resolution remains rejected until target, payload, candidate-accounting, and mutation-boundary proofs are present",
+      "independence": "required-field diagnostics follow the claim schema and do not promote the candidate into replay",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_failed_operation_resolution_validates_without_pathology_code",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic failed-operation claim exercises grounded resolution evidence without a pathology code",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a failed-operation resolution can validate from a grounded quote and explicit no-deterministic-path reason without inventing a pathology family",
+      "independence": "the acceptance follows the typed failed-operation schema, not replay output or oracle agreement",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_source_pathology_resolution_validates_grounded_quote",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic source-pathology claim exercises grounded alternative-source evidence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a source-pathology resolution validates only with its quoted witness and bounded alternative-source basis",
+      "independence": "the validator result follows the manual-claim contract, not replay output or a rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_source_unit_enumeration_certificate_validates_grounded_quote",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic source-unit certificate exercises grounded enumeration evidence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a source-unit enumeration certificate validates its quoted unit list and digest-coverage reference",
+      "independence": "the result follows the certificate schema directly and does not authorize replay or consult an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_operation_cue_exhaustiveness_certificate_validates_grounded_quote",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic operation-cue certificate exercises grounded cue-coverage evidence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an operation-cue exhaustiveness certificate validates its quoted detector and classified cue set",
+      "independence": "the result follows the typed certificate contract, not replay output or oracle overlap",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_unsupported_corrigendum_patch_resolution_validates_without_pathology_code",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic unsupported-corrigendum claim exercises grounded patch-boundary evidence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an unsupported corrigendum patch resolution validates from its quote, correction kind, and mutation-boundary proof without a guessed pathology code",
+      "independence": "the validator result follows the named corrigendum schema, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_semantic_xml_manual_frontier_claim_validates_but_composer_blocks_replay",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic semantic frontier claim crosses validation into composition without a phase-local gate",
+      "source_or_reviewer": "synthetic authority-boundary fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a validated semantic manual claim remains blocked from replay when no matching phase-local gate is supplied",
+      "independence": "the non-authorization result is asserted from the composition contract, not from confidence or oracle agreement",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_semantic_xml_manual_frontier_claim_requires_matching_phase_gate",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic semantic frontier claim and matching phase gate exercise proof-carrying admission",
+      "source_or_reviewer": "synthetic authority-boundary fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a validated semantic claim is admitted only when the matching phase-local gate supplies all required proofs",
+      "independence": "the admission result follows exact claim/gate subject matching, not an author-carried authorization flag",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_xml_manual_frontier_claims.py::test_semantic_xml_manual_frontier_claim_rejects_mismatched_phase_gate",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic semantic frontier claim and mismatched gate exercise exact-subject rejection",
+      "source_or_reviewer": "synthetic authority-boundary fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a phase gate for a different frontier is rejected and cannot authorize the semantic claim",
+      "independence": "the rejection follows exact frontier identity matching, not confidence, replay output, or an oracle",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
