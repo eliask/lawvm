@@ -398,6 +398,23 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
                     "language_neutral_address_normalization_collapse"
                 ],
             },
+            "terminal_stratum_tally": {
+                "rule_id": "fi.sv.effect_terminal_account.stratum.v1",
+                "coverage_row_count": 2,
+                "complete_row_count": 2,
+                "terminal_row_count": 5,
+                "stratum_count": 2,
+                "strata": [
+                    {
+                        "action_family": "replace",
+                        "target_granularity": "section",
+                        "source_decade": "2020s",
+                        "payload_mode": "exact_sv_payload",
+                        "status": "APPLIED_WITH_EXACT_SV_PAYLOAD",
+                        "count": 5,
+                    }
+                ],
+            },
             "section_score": False,
             "levenshtein_score": True,
             "worker_count": 8,
@@ -413,6 +430,7 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
     assert report["summary"]["statute_count"] == 2
     assert report["summary"]["status_counts"] == {"OK": 2}
     assert report["summary"]["semantic_event_tally"]["weighted_event_count"] == 3
+    assert report["summary"]["terminal_stratum_tally"]["terminal_row_count"] == 5
     assert report["summary"]["semantic_event_weighted_count"] == 3
     assert report["summary"]["terminal_coverage_row_count"] == 2
     assert report["semantic_event_tally"]["language"] == "sv"

@@ -38,6 +38,13 @@ def finland_bench_run_evidence_surface(
         and semantic_event_tally_raw
         else {}
     )
+    terminal_stratum_tally_raw = payload.get("terminal_stratum_tally")
+    terminal_stratum_tally = (
+        dict(terminal_stratum_tally_raw)
+        if isinstance(terminal_stratum_tally_raw, Mapping)
+        and terminal_stratum_tally_raw
+        else {}
+    )
     semantic_event_weighted_count = int(
         payload.get("semantic_event_weighted_count")
         or semantic_event_tally.get("weighted_event_count")
@@ -65,6 +72,8 @@ def finland_bench_run_evidence_surface(
     }
     if semantic_event_tally:
         summary["semantic_event_tally"] = semantic_event_tally
+    if terminal_stratum_tally:
+        summary["terminal_stratum_tally"] = terminal_stratum_tally
     oracle_adjusted = payload.get("oracle_stale_adjusted")
     if isinstance(oracle_adjusted, Mapping):
         summary["oracle_stale_adjusted_mean"] = oracle_adjusted.get("mean")
@@ -109,6 +118,8 @@ def finland_bench_run_evidence_surface(
     }
     if semantic_event_tally:
         detail["semantic_event_tally"] = semantic_event_tally
+    if terminal_stratum_tally:
+        detail["terminal_stratum_tally"] = terminal_stratum_tally
     return EvidenceSurfaceReport(
         jurisdiction="fi",
         report_kind="finland_bench_run",
