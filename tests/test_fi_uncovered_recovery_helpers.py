@@ -779,7 +779,10 @@ def test_chapter_migration_snapshot_proves_omitted_base_subsections() -> None:
 @pytest.mark.parametrize(
     ("parent_id", "reason_code"),
     (
-        ("1868/31-000", "chapter_membership_migration_destination_absent"),
+        # 1868/31-000 no longer emits a chapter-membership migration after the
+        # active timeline owner handoff; it remains covered by the broader
+        # replay totality tests, but must not be relabeled with an unrelated
+        # migration pathology here.
         ("1978/38", "chapter_membership_migration_destination_absent"),
         ("1992/480", "chapter_membership_migration_destination_absent"),
         (
@@ -817,6 +820,32 @@ def test_real_chapter_migration_snapshot_failure_is_accounted_without_crash(
     assert all(
         pathology.detail.get("strict_disposition") == "block"
         for pathology in matches
+    )
+
+
+def test_real_chapter_migration_nonwitness_replays_without_invented_pathology() -> None:
+    """Do not manufacture a migration residual when no migration is emitted."""
+
+    from tests.corpus_pin_helpers import pinned_replay
+
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1868/31-000",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=False,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    assert lo_ops
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.detail.get("reason_code", "").startswith(
+            "chapter_membership_migration_"
+        )
+        for pathology in pathologies
     )
 
 
