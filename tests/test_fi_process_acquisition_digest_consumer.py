@@ -249,8 +249,8 @@ def test_source_witness_projection_rejects_unbound_source_correction() -> None:
             locator="finlex://sd/2020/100/fin/main.xml",
             source_lane="finlex_farchive_cache",
             digest=DigestWitness(
-                "sha256",
-                model.pre_correction_digest.digest,
+                digest_algorithm="sha256",
+                digest=model.pre_correction_digest.digest,
             ),
         ),
         source_admission=None,

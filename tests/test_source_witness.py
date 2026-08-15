@@ -27,7 +27,7 @@ def test_digest_witness_is_a_non_positional_semantic_carrier() -> None:
     assert not hasattr(witness, "__dict__")
     assert not hasattr(DigestWitness, "__match_args__")
     with pytest.raises(TypeError):
-        DigestWitness("sha256", "a" * 64)  # type: ignore[call-arg]
+        cast(Any, DigestWitness)("sha256", "a" * 64)
 
 
 def test_source_witness_rejects_untyped_identity_fields() -> None:
