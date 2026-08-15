@@ -412,7 +412,9 @@ def test_build_canonical_intent_uses_resolvedop_addresses_without_lo() -> None:
         target_norm="73",
         _op_type_seed=OpType.RENUMBER,
         _target_special_override=(
-            op.target_cols.target_special if op.target_cols.target_special not in {None, "otsikko", "johd"} else None
+            op.target_selector.special_raw
+            if op.target_selector.special_raw not in {None, "otsikko", "johd"}
+            else None
         ),
         _stamped_recognizers=op._stamped_recognizers,
         post_repeal_item_shift_label=op.post_repeal_item_shift_label,
@@ -451,7 +453,9 @@ def test_build_canonical_intent_without_target_address_gracefully_returns_none()
         target_norm="5",
         _op_type_seed=OpType.REPLACE,
         _target_special_override=(
-            op.target_cols.target_special if op.target_cols.target_special not in {None, "otsikko", "johd"} else None
+            op.target_selector.special_raw
+            if op.target_selector.special_raw not in {None, "otsikko", "johd"}
+            else None
         ),
         _stamped_recognizers=op._stamped_recognizers,
         post_repeal_item_shift_label=op.post_repeal_item_shift_label,

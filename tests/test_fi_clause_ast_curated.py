@@ -403,7 +403,10 @@ class TestMoveCases:
         ]
         assert moved_legal_ops
         assert all(
-            op.target_cols.target_part == "I"
+            any(
+                segment.kind == "part" and segment.label == "I"
+                for segment in op.target_selector.scope.path
+            )
             for lo in moved_legal_ops
             for op in AmendmentOp.from_lo(lo, 0)
         )

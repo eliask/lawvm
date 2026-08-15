@@ -763,7 +763,9 @@ def _make_relabel_rop(
         target_norm=target_section,
         _op_type_seed=OpType.RENUMBER,
         _target_special_override=(
-            op.target_cols.target_special if op.target_cols.target_special not in {None, "otsikko", "johd"} else None
+            op.target_selector.special_raw
+            if op.target_selector.special_raw not in {None, "otsikko", "johd"}
+            else None
         ),
         _stamped_recognizers=op._stamped_recognizers,
         post_repeal_item_shift_label=op.post_repeal_item_shift_label,
@@ -878,7 +880,9 @@ class TestMigrationLedgerIntegration:
             target_norm="3",
             _op_type_seed=OpType.RENUMBER,
             _target_special_override=(
-                op.target_cols.target_special if op.target_cols.target_special not in {None, "otsikko", "johd"} else None
+                op.target_selector.special_raw
+                if op.target_selector.special_raw not in {None, "otsikko", "johd"}
+                else None
             ),
             _stamped_recognizers=op._stamped_recognizers,
                 post_repeal_item_shift_label=op.post_repeal_item_shift_label,
@@ -951,7 +955,9 @@ class TestMigrationLedgerIntegration:
             target_norm="5a",
             _op_type_seed=OpType.RENUMBER,
             _target_special_override=(
-                op2.target_cols.target_special if op2.target_cols.target_special not in {None, "otsikko", "johd"} else None
+                op2.target_selector.special_raw
+                if op2.target_selector.special_raw not in {None, "otsikko", "johd"}
+                else None
             ),
             _stamped_recognizers=op2._stamped_recognizers,
             post_repeal_item_shift_label=op2.post_repeal_item_shift_label,
