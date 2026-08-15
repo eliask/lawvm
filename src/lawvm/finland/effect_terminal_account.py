@@ -100,6 +100,17 @@ class FiSvEffectTerminalStatus(StrEnum):
     SOURCE_EXPRESSION_CONTRADICTION = "SOURCE_EXPRESSION_CONTRADICTION"
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class _FiSvEffectTerminalStratumSortKey:
+    """Typed ordering key for deterministic evidence-stratum projection."""
+
+    action_family: str
+    target_granularity: str
+    source_decade: str
+    payload_mode: str
+    status: str
+
+
 @dataclass(frozen=True, slots=True)
 class FiSvEffectTerminalStratum:
     """One typed partition cell for the terminal occurrence account.
@@ -135,13 +146,13 @@ class FiSvEffectTerminalStratum:
         if type(self.count) is not int or self.count <= 0:
             raise ValueError("count must be a positive integer")
 
-    def sort_key(self) -> tuple[str, str, str, str, str]:
-        return (
-            self.action_family,
-            self.target_granularity,
-            self.source_decade,
-            self.payload_mode,
-            self.status.value,
+    def sort_key(self) -> _FiSvEffectTerminalStratumSortKey:
+        return _FiSvEffectTerminalStratumSortKey(
+            action_family=self.action_family,
+            target_granularity=self.target_granularity,
+            source_decade=self.source_decade,
+            payload_mode=self.payload_mode,
+            status=self.status.value,
         )
 
     def to_observation(self) -> dict[str, WireValue]:
@@ -281,7 +292,7 @@ class FiSvEffectTerminalCoverage:
             raise ValueError(
                 "complete coverage requires status_counts to partition terminal rows"
             )
-        previous_key: tuple[str, str, str, str, str] | None = None
+        previous_key: _FiSvEffectTerminalStratumSortKey | None = None
         for stratum in self.stratum_counts:
             if type(stratum) is not FiSvEffectTerminalStratum:
                 raise TypeError("stratum_counts must contain typed stratum rows")
@@ -509,6 +520,18 @@ class FiSvEffectTerminal:
 
 
 @dataclass(frozen=True, slots=True)
+class _TerminalOccurrenceKey:
+    """Typed intrinsic identity for one source-backed terminal occurrence."""
+
+    source_statute: str
+    op_id: str
+    target_norm: str
+
+    def as_string(self) -> str:
+        return "\x1f".join((self.source_statute, self.op_id, self.target_norm))
+
+
+@dataclass(frozen=True, slots=True)
 class _TerminalOccurrence:
     """One typed source occurrence entering the terminal-account projection."""
 
@@ -521,8 +544,12 @@ class _TerminalOccurrence:
     reconciliation_rule_id: str = ""
 
     @property
-    def key(self) -> tuple[str, str, str]:
-        return (self.source_statute, self.op_id, self.target_norm)
+    def key(self) -> _TerminalOccurrenceKey:
+        return _TerminalOccurrenceKey(
+            source_statute=self.source_statute,
+            op_id=self.op_id,
+            target_norm=self.target_norm,
+        )
 
 
 def _action_name(operation: LegalOperation) -> str:
@@ -1325,7 +1352,7 @@ def _source_occurrence_keys(
     """Return intrinsic keys for the producer-owned source occurrence stream."""
 
     return tuple(
-        "\x1f".join(occurrence.key)
+        occurrence.key.as_string()
         for occurrence in _terminal_occurrences(
             legal_operations=legal_operations,
             resolved_operations=resolved_operations,
@@ -1348,7 +1375,7 @@ def _terminal_occurrences(
     """
 
     occurrences: list[_TerminalOccurrence] = []
-    resolved_keys: set[tuple[str, str, str]] = set()
+    resolved_keys: set[_TerminalOccurrenceKey] = set()
     for operation in resolved_operations:
         source_ref = operation.resolved_op_source
         source_statute = (
@@ -1981,7 +2008,7 @@ def build_fi_sv_effect_terminal_account(
         legal_operations=legal_operations,
         resolved_operations=resolved_operations,
     )
-    resolved_operation_by_occurrence: dict[tuple[str, str, str], ResolvedOp] = {}
+    resolved_operation_by_occurrence: dict[_TerminalOccurrenceKey, ResolvedOp] = {}
     for operation in resolved_operations:
         source_ref = operation.resolved_op_source
         source_statute = (
@@ -1994,7 +2021,13 @@ def build_fi_sv_effect_terminal_account(
         operation_target = (
             str(target) if target is not None else operation.target_norm or "<unbound-target>"
         )
-        resolved_operation_by_occurrence[(source_statute, op_id, operation_target)] = operation
+        resolved_operation_by_occurrence[
+            _TerminalOccurrenceKey(
+                source_statute=source_statute,
+                op_id=op_id,
+                target_norm=operation_target,
+            )
+        ] = operation
 
     # The canonical-op StageResult is the producer-owned inventory for
     # candidates that were rejected before a ResolvedOp could exist.  Keep one
@@ -2114,6 +2147,7 @@ def build_fi_sv_effect_terminal_account(
         )
 
     expected = {occurrence.key for occurrence in occurrence_rows}
+    expected_strings = {key.as_string() for key in expected}
     occurrence_counts = Counter(occurrence.key for occurrence in occurrence_rows)
     rows: list[FiSvEffectTerminal] = []
     for occurrence in occurrence_rows:
@@ -2289,7 +2323,8 @@ def build_fi_sv_effect_terminal_account(
         unmatched = [
             detail
             for detail in matching
-            if (key[0], key[1], _audit_target_identity(detail)) not in expected
+            if "\x1f".join((key[0], key[1], _audit_target_identity(detail)))
+            not in expected_strings
         ]
         for detail in unmatched:
             rows.append(

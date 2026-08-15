@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 import re
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.align import align_semantic_facets, align_semantic_trees
 from lawvm.semantic.model import (
     SemanticDiffEvent,
@@ -34,7 +35,10 @@ _DEGREE_C_SPACING_RE = re.compile(r"(?<=\d)\s*[oº˚°]\s*C\b")
 # immediately following a digit and ending at a token boundary; an ordinary
 # ``ø`` in a word must never be rewritten.  This helper owns presentation
 # equality only and is not used by parsing, payload normalization, or replay.
-_DEGREE_GLYPH_RE = re.compile(r"(?<=\d)[º˚°ø](?=\s|[.,;:!?()\[\]{}]|$)")
+_DEGREE_GLYPH_RE = compile_classifier_regex(
+    r"(?<=\d)[º˚°ø](?=\s|[.,;:!?()\[\]{}]|$)",
+    classifier_id="semantic.diff.degree_glyph",
+)
 _DOUBLE_QUOTE_VARIANTS_RE = re.compile(r'[\u201c\u201d\u201e\u201f\u2033\u2036]')
 _SINGLE_QUOTE_VARIANTS_RE = re.compile(r"[\u2018\u2019\u201a\u201b\u2032\u2035]")
 # Older Finlex body serializers split a vehicle-category token (``M 1`` /
@@ -42,9 +46,19 @@ _SINGLE_QUOTE_VARIANTS_RE = re.compile(r"[\u2018\u2019\u201a\u201b\u2032\u2035]"
 # word space.  These are bounded comparison-only presentation folds: they do
 # not enter parsing, target resolution, or replay, and the category/unit
 # vocabulary is deliberately small so ordinary prose is left alone.
-_VEHICLE_CATEGORY_SPACING_RE = re.compile(r"\b([LMNO])\s+([1-9][0-9]?)\b")
-_SQUARED_SPEED_UNIT_SPACING_RE = re.compile(r"\b(m/s|km/h)\s+2\b", re.IGNORECASE)
-_DOUBLE_QUOTE_RUN_RE = re.compile(r'"{2,}')
+_VEHICLE_CATEGORY_SPACING_RE = compile_classifier_regex(
+    r"\b([LMNO])\s+([1-9][0-9]?)\b",
+    classifier_id="semantic.diff.vehicle_category_spacing",
+)
+_SQUARED_SPEED_UNIT_SPACING_RE = compile_classifier_regex(
+    r"\b(m/s|km/h)\s+2\b",
+    re.IGNORECASE,
+    classifier_id="semantic.diff.squared_speed_unit_spacing",
+)
+_DOUBLE_QUOTE_RUN_RE = compile_classifier_regex(
+    r'"{2,}',
+    classifier_id="semantic.diff.double_quote_run",
+)
 _SPACE_BEFORE_PUNCTUATION_RE = re.compile(r"\s+([.,;:)])")
 _HYPHEN_SPACED_BOTH_RE = re.compile(r"(\w)\s+-\s+(\w)")
 _HYPHEN_SPACED_LEFT_RE = re.compile(r"(\w)\s+-(\w)")
