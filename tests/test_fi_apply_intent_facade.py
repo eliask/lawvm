@@ -24,6 +24,7 @@ from lawvm.finland.apply_intent_facade import (
     classify_apply_dispatch_lane,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _sec(label: str, text: str = "body") -> IRNode:
@@ -38,8 +39,7 @@ def _rop(
     op = AmendmentOp(
         op_id="test_op",
         op_type=cast(Any, op_type),
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
         source_statute="2020/1",
     )
     rop = ResolvedOp.from_amendment_op(

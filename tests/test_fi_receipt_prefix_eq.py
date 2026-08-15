@@ -69,6 +69,7 @@ from lawvm.finland.apply_resolved_op import (
 )
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.target_selector_facades import fi_section_target
 
 # ---------------------------------------------------------------------------
 # helpers — IR fixtures
@@ -127,8 +128,7 @@ def _resolved_op_with_bound(op_id: str, bound_path: tuple[tuple[str, str], ...])
     op = AmendmentOp(
         op_id=op_id,
         op_type=cast("Any", "REPLACE"),
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
         source_statute="2020/1",
     )
     rop = ResolvedOp.from_amendment_op(

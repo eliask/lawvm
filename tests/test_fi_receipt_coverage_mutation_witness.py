@@ -17,6 +17,7 @@ from lawvm.finland.apply_resolved_op import (
 )
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _section(text: str) -> IRNode:
@@ -37,8 +38,7 @@ def _request(state: ReplayState) -> ApplyResolvedOpRequest:
     operation = AmendmentOp(
         op_id="fi_receipt_coverage_witness",
         op_type=cast(Any, "REPLACE"),
-        target_section="1",
-        target_unit_kind="section",
+        **fi_section_target("1"),
     )
     rop = ResolvedOp.from_amendment_op(
         operation,

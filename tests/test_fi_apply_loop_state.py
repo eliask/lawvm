@@ -38,6 +38,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.target_kind import TargetKind
+from lawvm.finland.target_selector_facades import fi_section_target
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
     FiMutationBoundaryDisposition.CLEAR
@@ -48,9 +49,9 @@ def _rop(label: str) -> ResolvedOp:
     """A real ResolvedOp keyed by section label (op_id carries the label)."""
     op = AmendmentOp(
         op_type=OpType.REPLACE,
-        target_kind=TargetKind.SECTION,
-        target_section=label,
         op_id=label,
+        target_kind=TargetKind.SECTION,
+        **fi_section_target(label),
     )
     return ResolvedOp.from_amendment_op(
         op,
@@ -142,8 +143,8 @@ def test_primary_ownership_closes_over_full_resolved_population() -> None:
     op = AmendmentOp(
         op_type=OpType.REPEAL,
         target_kind=TargetKind.SECTION,
-        target_section="11",
         op_id="withheld-primary",
+        **fi_section_target("11"),
     )
     target = LegalAddress(
         path=(("chapter", "2"), ("section", "11"))
