@@ -32407,6 +32407,136 @@
       "proposition": "RX failure witnesses preserve page identity and bounded diagnostic fields across the packet evidence seam",
       "independence": "the bounds are asserted from the typed carrier contract without replay, oracle, or alternate packet formatter",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_qwen_local_backend.py::test_qwen_local_backend_smoke",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the optional local-provider smoke drives the proposal backend and checks its typed result boundary when the provider is available",
+      "source_or_reviewer": "E1 optional-overlay backend review by complexity-reduction/test-evidence",
+      "proposition": "a local LLM proposal is returned through the typed claim carrier, while provider parse failure remains visible and never grants replay authority",
+      "independence": "provider-backed and optionally skipped; this is liveness evidence for the overlay seam, not independent legal evidence or replay authorization",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_gold_tool.py::test_cmd_verify_replays_quietly",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the gold verification command is driven through its replay adapter with a typed quiet invocation",
+      "source_or_reviewer": "E1 FI tooling seam review by complexity-reduction/test-evidence",
+      "proposition": "gold verification routes the requested statute and mode to replay and requests quiet operation without changing replay semantics",
+      "independence": "a production command seam is exercised with a controlled replay double; this does not prove gold agreement or authorize the gold projection",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_gold_tool.py::test_cmd_verify_suppresses_raw_replay_chatter",
+      "phase": "apply",
+      "categories": ["public_contract"],
+      "basis": "the gold verification output contract is checked against representative replay chatter",
+      "source_or_reviewer": "E1 FI tooling seam review by complexity-reduction/test-evidence",
+      "proposition": "the verification projection keeps its user-facing header while suppressing raw replay diagnostics when quiet mode is requested",
+      "independence": "projection-only output behavior; it neither interprets source prose nor treats gold text as legal-state authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_invariant_bisect_chapter_seeding.py::test_invariant_bisect_no_false_occupancy_for_seeded_section",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the invariant-bisect tool replays the real 1958/370 chapter-seeding witness through the authoritative path",
+      "source_or_reviewer": "E1 FI invariant-tool fidelity review by complexity-reduction/test-evidence",
+      "proposition": "authoritative chapter seeding prevents a false absence/occupancy report for the inserted 136a section",
+      "independence": "real-corpus production replay is exercised directly; the assertion preserves a known historical witness and is not an oracle-based mutation permit",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_invariant_bisect_chapter_seeding.py::test_invariant_bisect_still_reports_genuine_mixed_hierarchy",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the same authoritative replay retains the genuine mixed-hierarchy violation in the historical 1958/370 witness",
+      "source_or_reviewer": "E1 FI invariant-tool fidelity review by complexity-reduction/test-evidence",
+      "proposition": "aligning invariant-bisect with full replay removes the false alarm without suppressing a real mixed-hierarchy finding",
+      "independence": "real-corpus production replay preserves a typed detector finding; no oracle overlap or text-only predicate authorizes the result",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_source_dump.py::test_build_source_dump_returns_line_numbered_section_snippet",
+      "phase": "source_pathology_authorization",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "the source-dump projection is built from a controlled source artifact and checked for address-scoped line numbering",
+      "source_or_reviewer": "E1 FI source-tool projection review by complexity-reduction/test-evidence",
+      "proposition": "source dump selects the requested section and exposes bounded XML context with stable line-numbered presentation",
+      "independence": "projection semantics are checked against a synthetic source fixture; the dump is evidence, not a source of replay authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_source_dump.py::test_source_dump_main_prints_line_numbered_xml",
+      "phase": "source_pathology_authorization",
+      "categories": ["public_contract"],
+      "basis": "the source-dump CLI renders its typed selection fields and numbered XML view",
+      "source_or_reviewer": "E1 FI source-tool projection review by complexity-reduction/test-evidence",
+      "proposition": "the CLI projection includes statute, address, selected kind, and numbered source XML without rewriting the source artifact",
+      "independence": "user-facing projection only; output formatting cannot authorize legal state or replace parsed source facts",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_candidate_db_paths_prefers_local_default_first",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the audit helper's candidate ordering is pinned at the local publication-database boundary",
+      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
+      "proposition": "the local default database path is the first and only candidate for the configured audit input",
+      "independence": "path-selection implementation contract; it does not infer source truth or authorize replay",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_resolve_db_path_falls_back_to_local_default",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "the audit helper resolves a missing configured path through its named local fallback",
+      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
+      "proposition": "path recovery remains explicit and bounded to the local default candidate rather than silently widening search",
+      "independence": "synthetic filesystem witness for a tool boundary; no legal target or replay state is inferred",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_resolve_db_path_errors_with_attempted_candidates",
+      "phase": "source_pathology_authorization",
+      "categories": ["production_path_liveness"],
+      "basis": "the audit helper fails loudly and reports the attempted paths when no publication database exists",
+      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
+      "proposition": "missing audit input is a typed/user-visible failure rather than an empty or guessed publication source",
+      "independence": "negative production helper path with no source fallback; it preserves residual visibility and grants no authority",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_interlink_targets.py::test_fi_interlink_target_row_has_urls_and_oracle_preview",
+      "phase": "source_pathology_authorization",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "the interlink projection builds canonical URLs and a bounded oracle preview from a controlled source fixture",
+      "source_or_reviewer": "E1 FI interlink projection review by complexity-reduction/test-evidence",
+      "proposition": "a supported Finnish target receives canonical/source-publication links and a hierarchy-bound preview without turning the preview into replay state",
+      "independence": "projection and URL contract checked against a synthetic oracle fixture; oracle text remains comparison/evidence only",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_interlink_targets.py::test_fi_interlink_target_row_does_not_deeplink_bare_section_without_oracle_match",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the interlink resolver preserves a statute-level URL when the oracle has no matching section",
+      "source_or_reviewer": "E1 FI interlink projection review by complexity-reduction/test-evidence",
+      "proposition": "an unmatched section does not receive an invented deep link or preview fragment",
+      "independence": "negative projection witness; absence of an oracle match remains visible and cannot authorize a target",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_interlink_targets.py::test_fi_interlink_target_row_rejects_unstatute_target_id",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the interlink production helper rejects an unsupported statute identifier at its typed target boundary",
+      "source_or_reviewer": "E1 FI interlink projection review by complexity-reduction/test-evidence",
+      "proposition": "unsupported Finnish target identity yields an explicit status and no URL rather than a guessed link",
+      "independence": "negative production projection path; it preserves an unresolved target and never promotes projection data to legal state",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
