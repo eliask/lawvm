@@ -442,6 +442,21 @@ def test_real_uk_e1_profile_qualifies_named_rows_from_full_batch() -> None:
     assert qualification.input_count > len(qualification.witness_rows)
     assert qualification.unselected_account_residual_count > 0
 
+    portfolio = build_uk_operation_account_residual_portfolio(account)
+    residual_indices = tuple(
+        row.input_index
+        for row in account.rows
+        if row.row_status is UKOperationAccountRowStatus.RESIDUAL
+    )
+    assert portfolio.input_count == account.input_count
+    assert tuple(row.input_index for row in portfolio.residual_rows) == residual_indices
+    assert portfolio.account_violations == account.violations
+    assert portfolio.residual_rows
+    assert portfolio.complete is (not account.violations)
+    assert portfolio.portfolio_root == portfolio._recompute_root()
+    assert portfolio.replay_authorized is False
+    assert portfolio.authorizes_mutation is False
+
 
 def test_conserved_replay_exposes_composed_account_only_when_requested() -> None:
     raw = b"amend one"
