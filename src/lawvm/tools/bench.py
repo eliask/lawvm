@@ -2601,6 +2601,35 @@ def _sv_base_source_oracle_omission_candidate(
         "move",
     }:
         return None
+    if source_path != replay_path:
+        oracle_cutoff = str(
+            getattr(commensurability, "keeper_date_consolidated", "") or ""
+        ).strip()
+        if not oracle_cutoff:
+            return None
+        try:
+            cutoff_date = date.fromisoformat(oracle_cutoff)
+        except ValueError:
+            return None
+        relocation_effects = tuple(
+            effect
+            for effect in source_effects
+            if _source_effect_touches_event_path(effect, source_path)
+            or _source_effect_touches_event_path(effect, replay_path)
+        )
+
+        def _effect_before_cutoff(effect: EffectRef) -> bool:
+            try:
+                return date.fromisoformat(effect.source_instrument.effective) <= cutoff_date
+            except ValueError:
+                return False
+
+        if not any(
+            _effect_before_cutoff(effect)
+            for effect in relocation_effects
+            if effect.source_instrument.effective.strip()
+        ):
+            return None
     pair = getattr(master, "base_expression_source_pair", None)
     payload_bytes = getattr(pair, "payload_bytes", None)
     if not isinstance(payload_bytes, bytes) or not payload_bytes:
