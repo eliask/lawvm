@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from lxml import etree
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 from lawvm.semantic.projection import semantic_structure_from_oracle
 from lawvm.finland.labels import roman_to_arabic
@@ -43,11 +44,16 @@ _HEADING_PRINTED_RE = re.compile(
     r"(?:\.(?P<leaf>\d+))?\.\s*(?P<body>.*?)\s*$",
     re.DOTALL,
 )
-_LETTERED_OWNER_INTRO_RE = re.compile(
-    r"^\s*(?P<label>[a-zäöå])\)\s+(?P<body>.+?)\s*$",
+_LETTERED_OWNER_INTRO_RE = compile_classifier_regex(
+    r"^\s*(?P<label>[a-zäöå])\)\s+(?P<body>\S.*)$",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="fi.oracle_projection.lettered_owner_intro_re",
 )
-_LETTER_LABEL_RE = re.compile(r"^[a-zäöå]$", re.IGNORECASE)
+_LETTER_LABEL_RE = compile_classifier_regex(
+    r"^[a-zäöå]$",
+    re.IGNORECASE,
+    classifier_id="fi.oracle_projection.letter_label_re",
+)
 
 
 def _wording_text(node: SemanticStructureNode) -> str:
