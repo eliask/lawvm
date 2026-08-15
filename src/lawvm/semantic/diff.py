@@ -37,6 +37,14 @@ _DEGREE_C_SPACING_RE = re.compile(r"(?<=\d)\s*[oº˚°]\s*C\b")
 _DEGREE_GLYPH_RE = re.compile(r"(?<=\d)[º˚°ø](?=\s|[.,;:!?()\[\]{}]|$)")
 _DOUBLE_QUOTE_VARIANTS_RE = re.compile(r'[\u201c\u201d\u201e\u201f\u2033\u2036]')
 _SINGLE_QUOTE_VARIANTS_RE = re.compile(r"[\u2018\u2019\u201a\u201b\u2032\u2035]")
+# Older Finlex body serializers split a vehicle-category token (``M 1`` /
+# ``N 2``) or a squared speed unit (``m/s 2``) at the same place as a normal
+# word space.  These are bounded comparison-only presentation folds: they do
+# not enter parsing, target resolution, or replay, and the category/unit
+# vocabulary is deliberately small so ordinary prose is left alone.
+_VEHICLE_CATEGORY_SPACING_RE = re.compile(r"\b([LMNO])\s+([1-9][0-9]?)\b")
+_SQUARED_SPEED_UNIT_SPACING_RE = re.compile(r"\b(m/s|km/h)\s+2\b", re.IGNORECASE)
+_DOUBLE_QUOTE_RUN_RE = re.compile(r'"{2,}')
 _SPACE_BEFORE_PUNCTUATION_RE = re.compile(r"\s+([.,;:)])")
 _HYPHEN_SPACED_BOTH_RE = re.compile(r"(\w)\s+-\s+(\w)")
 _HYPHEN_SPACED_LEFT_RE = re.compile(r"(\w)\s+-(\w)")
@@ -99,6 +107,8 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
     - Presentation spaces in § inflection suffixes and numeric citations
       (40 §: n vs 40 §:n, 216/ 69 vs 216/69)
     - Quote mark variants (curly quotes → ASCII quotes)
+    - Bounded legacy vehicle-category/unit token spacing (``M 1`` → ``M1``,
+      ``m/s 2`` → ``m/s2``) and doubled ASCII quote runs
     - Degree-sign presentation variants after digits (20 o C vs 20°C)
     - Trailing whitespace before punctuation (artifact of some serializers)
     - Space before/after hyphens in compounds (EU -asianajaja → EU-asianajaja)
@@ -131,6 +141,11 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
     text = _DOUBLE_QUOTE_VARIANTS_RE.sub('"', text)  # curly/fancy → ASCII "
     text = _SINGLE_QUOTE_VARIANTS_RE.sub("'", text)  # curly single → ASCII '
     text = text.replace("''", '"')
+    text = _DOUBLE_QUOTE_RUN_RE.sub('"', text)
+    text = _VEHICLE_CATEGORY_SPACING_RE.sub(r"\1\2", text)
+    text = _SQUARED_SPEED_UNIT_SPACING_RE.sub(
+        lambda match: f"{match.group(1)}2", text
+    )
     text = _SPACE_BEFORE_PUNCTUATION_RE.sub(r"\1", text)
     text = _SECTION_SUFFIX_SPACING_RE.sub(r"§:\1", text)
     text = _HYPHEN_SPACED_BOTH_RE.sub(r"\1-\2", text)  # "EU - asianajaja" → "EU-asianajaja"

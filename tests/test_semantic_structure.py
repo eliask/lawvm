@@ -1989,6 +1989,10 @@ def test_wording_attribution_suffix_normalized() -> None:
         ("avvikelsen är ±3º", "avvikelsen är ±3°"),
         ("EU - asianajaja", "EU-asianajaja"),
         ("''vakuutuskassa''", '"vakuutuskassa"'),
+        ("fordon i kategori M 1 och N 2", "fordon i kategori M1 och N2"),
+        ("accelerationen är 9 m/s 2", "accelerationen är 9 m/s2"),
+        ("fälgdiameter på högst 13''", 'fälgdiameter på högst 13"'),
+        ('fälgdiameter på högst 13""', 'fälgdiameter på högst 13"'),
     ],
 )
 def test_wording_presentation_artifact_variants_normalized(left: str, right: str) -> None:
@@ -2004,6 +2008,17 @@ def test_wording_degree_glyph_guard_does_not_rewrite_ordinary_o_stem() -> None:
 
     assert _normalize_wording_for_diff("øverste organ") == "øverste organ"
     assert _normalize_wording_for_diff("20øret") == "20øret"
+
+
+def test_wording_category_and_unit_folds_are_bounded() -> None:
+    """Presentation folds do not join arbitrary letter/number words."""
+    from lawvm.semantic.diff import _normalize_wording_for_diff
+
+    assert _normalize_wording_for_diff("M 1") == "M1"
+    assert _normalize_wording_for_diff("N 2") == "N2"
+    assert _normalize_wording_for_diff("A 1") == "A 1"
+    assert _normalize_wording_for_diff("m/s 2") == "m/s2"
+    assert _normalize_wording_for_diff("m/s 3") == "m/s 3"
 
 
 # ---------------------------------------------------------------------------
