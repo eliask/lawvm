@@ -31707,6 +31707,216 @@
       "proposition": "approximate offset recovery lowers EXACT confidence only and never raises weaker confidence levels",
       "independence": "the monotone confidence expectation is asserted from the typed helper contract, not oracle output",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_cnf_projection_failure_retains_section_witness",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic projection failure checks that a section witness and typed failure survive CNF extraction",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a CNF projection failure is typed and retains the affected section and cause witness instead of becoming an empty projection",
+      "independence": "the expected failure fields follow the projection-boundary contract, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_replay_text_projection_failure_is_not_an_empty_string",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic replay text projection failure checks fail-loud evidence ownership",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "replay text projection failure remains an AnchorProjectionFailure rather than silently returning empty text",
+      "independence": "the diagnostic rule and subject are asserted from the typed projection contract, not a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_replay_structure_projection_failure_is_not_an_empty_map",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic replay structure projection failure checks structural residual preservation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "replay structure projection failure remains typed with its affected section rather than returning an empty map",
+      "independence": "the failure subject follows the evidence-plane contract, not an oracle or replay comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_touch_set_flags_only_changed_and_appearing_keys",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic anchor pair checks touch-set conservation for changed, removed, and appearing keys",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "touch-set accounting includes only changed, removed, or newly appearing keys and preserves stable keys",
+      "independence": "the expected set follows the pure touch relation contract, not oracle overlap or replay output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_spontaneous_appearance_convicts_oracle",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic anchor window checks spontaneous appearance attribution",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an untouched replay unit that spontaneously diverges is classified as oracle-suspect without naming a touching amendment",
+      "independence": "the verdict follows the stated attribution calculus, not an independent comparator or rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_spontaneous_healing_convicts_oracle",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic anchor window checks spontaneous healing attribution",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an untouched divergent unit that heals is classified as oracle-suspect rather than a replay bug",
+      "independence": "the verdict is derived from the typed touch relation, not an oracle or rival implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_spontaneous_healing_when_no_prior_match",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic first-scored anchor window checks the no-prior-match healing branch",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "first-anchor healing without a prior match emits the dedicated spontaneous-healing oracle residual",
+      "independence": "the branch result follows the attribution contract and does not compare a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_persistent_post_touch_divergence_is_candidate_bug",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic touched anchor window checks persistent post-touch candidate localization",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a touched unit that remains divergent is classified as a candidate replay bug and localized to the touching amendment",
+      "independence": "the localization follows the typed attribution rule, not oracle text or a competing replay",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_structure_touch_set_ignores_wording_only_change",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic anchor structures separate wording touches from structural reshaping",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "structure touch-set accounting ignores wording-only changes while retaining reshaped units",
+      "independence": "the expected structural set is specified by the pure relation contract, not an oracle or alternate parser",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_structure_only_divergence_with_wording_touch_is_oracle_side",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic wording-touch and stable-replay-shape window checks oracle-side structural attribution",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a structural-only divergence with unchanged replay shape remains oracle-suspect even when wording was touched",
+      "independence": "the verdict is checked against the structure-aware attribution contract, not a rival implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_structural_reshaping_by_replay_stays_candidate_bug",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic changed-replay-shape window checks that real structural mutation remains candidate-owned",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a structural-only divergence where replay actually reshaped the unit remains a persistent candidate replay bug",
+      "independence": "the verdict and touching amendment follow the typed attribution rule, not oracle agreement",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_standing_untouched_divergence_is_oracle_side",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic untouched anchor lifetime checks standing divergence attribution",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a divergence that remains untouched across the anchor life is classified as oracle-side without a touching amendment",
+      "independence": "the standing-untouched result follows the attribution calculus, not a second compiler or oracle projection",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_per_anchor_commensurability_suspect_gates_all_divergences",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic suspect-anchor window checks temporal-mismatch gating",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a commensurability-suspect anchor gates every divergence to temporal mismatch before touch attribution",
+      "independence": "the gate ordering is checked against the typed attribution contract, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_gate_clean_vs_candidate_bug_statute_property",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic statute attribution windows check candidate-bug and gated-clean properties",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "candidate replay bugs prevent a statute from being gated clean while oracle-only divergences permit the clean gate",
+      "independence": "the property assertions follow the typed statute-attribution contract, not an oracle score",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_hidden_mid_life_divergence_detection",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic three-anchor lifetime checks detection of a hidden middle divergence",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "minimum-over-life scoring retains a mid-life divergence even when the latest anchor recovers",
+      "independence": "the minimum/latest relationship is asserted from the statute-attribution contract, not oracle comparison",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_observation_to_residual_maps_families",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic attribution observation checks typed evidence-plane residual projection",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an oracle-side touch observation projects to a blocked editorial-pathology residual with replay authorization explicitly forbidden",
+      "independence": "the residual fields follow the named projector contract, not replay output or oracle truth",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_diff_manifest_cnf_drift_is_the_137_failure_mode",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic frozen/fresh manifest pair checks content-address drift detection",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "normative CNF drift under a fixed amendment pin is surfaced as a non-empty preregistered delta",
+      "independence": "the delta kind follows the manifest diff contract, not a replay comparison or rendered oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_diff_manifest_editorial_only_artifact_drift",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic manifest pair separates artifact-byte drift from stable normative content",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "artifact-only drift with stable CNF is classified as editorial-only and does not become CNF drift",
+      "independence": "the distinction is asserted from the content-address diff contract, not oracle overlap",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_diff_manifest_added_removed_and_stable",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic manifest additions/removals check total diff accounting",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "manifest diff emits added and removed anchors while omitting unchanged anchors",
+      "independence": "expected delta kinds follow the pure diff contract, not replay output or an oracle",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_diff_manifest_stable_is_empty",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic identical manifest pair checks no-op diff behavior",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "identical frozen and fresh manifests produce an explicitly empty diff",
+      "independence": "the empty-result expectation is a direct diff contract, not a second implementation",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_anchor_manifest.py::test_cnf_hash_is_order_independent_and_deterministic",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic CNF maps check order independence and content sensitivity of the hash",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "CNF hash identity is deterministic across map order while changing when normative content changes",
+      "independence": "the hash properties follow the named helper contract, not an oracle or replay output",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
