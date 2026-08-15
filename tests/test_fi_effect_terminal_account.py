@@ -282,8 +282,16 @@ def test_fi_sv_terminal_account_reconciles_legal_operation_after_resolved_stage(
         payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="3"),
         source=OperationSource(statute_id=source_statute),
     )
+    timeline_projection = LegalOperation(
+        op_id="exact_descendant_timeline_replace-section-1",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        source=OperationSource(statute_id=source_statute),
+    )
     rows = build_fi_sv_effect_terminal_account(
-        legal_operations=(post_lowering,),
+        legal_operations=(post_lowering, timeline_projection),
         resolved_operations=(resolved,),
         observations=(
             {
@@ -308,7 +316,7 @@ def test_fi_sv_terminal_account_reconciles_legal_operation_after_resolved_stage(
     )
     assert reconciled.disposition == "MISSING_AUDIT"
     coverage = assess_fi_sv_effect_terminal_coverage(
-        legal_operations=(post_lowering,),
+        legal_operations=(post_lowering, timeline_projection),
         resolved_operations=(resolved,),
         observations=(
             {
