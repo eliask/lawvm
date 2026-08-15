@@ -32277,6 +32277,46 @@
       "proposition": "failure witness fields retain bounded diagnostic shape instead of allowing unbounded source payloads across the evidence seam",
       "independence": "the field limits are asserted from the carrier contract with no replay, oracle, or alternate formatter",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_lowering.py::test_candidate_op_lowers_to_non_authorized_insert_operation",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production proposal-to-legal-operation lowerer maps an INSERT while retaining proposal-only authorization",
+      "source_or_reviewer": "E1 FI HE branch lowering slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a lowered proposal operation remains non-executable and cannot authorize enacted replay",
+      "independence": "the typed operation, address, source witness, and authorization fields are asserted without replay output or oracle overlap",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_lowering.py::test_empty_provision_ref_lowers_to_statute_root_address",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production lowerer handles an explicit empty provision reference",
+      "source_or_reviewer": "E1 FI HE branch lowering slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an empty provision reference is represented by the statute-root address while proposal authorization remains false",
+      "independence": "the root address and non-authority carrier are checked from the typed lowering contract, not replay or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_lowering.py::test_conditional_branch_lowers_to_draft_branch_and_would_amend_edge",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a consultation-draft conditional branch is lowered to the non-enacted authority layer and a would-insert edge",
+      "source_or_reviewer": "E1 FI HE branch lowering slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "draft branch lowering preserves non-enacted authority and projects an explanatory edge instead of an enacted mutation",
+      "independence": "the branch layer, edge kind, target, and source identity follow the typed branch-lowering contract without replay or oracle output",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_he_branch_lowering.py::test_would_amend_edge_for_generic_action",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a generic proposal action exercises the explicit would-amend edge fallback",
+      "source_or_reviewer": "E1 FI HE branch lowering slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an unmapped proposal action retains a would-amend explanatory edge rather than acquiring a mutation edge",
+      "independence": "the edge fallback is asserted from the named branch-lowering contract without replay, oracle, or a second mapper",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
