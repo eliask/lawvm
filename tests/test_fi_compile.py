@@ -80,6 +80,58 @@ from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 
 
+def _target_unit_kind(op: AmendmentOp) -> str:
+    return op.target_selector.relative_path[0].kind
+
+
+def _target_section(op: AmendmentOp) -> str:
+    return op.target_selector.relative_path[0].label
+
+
+def _target_chapter(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.scope.path
+            if segment.kind == "chapter"
+        ),
+        None,
+    )
+
+
+def _target_part(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.scope.path
+            if segment.kind == "part"
+        ),
+        None,
+    )
+
+
+def _target_paragraph(op: AmendmentOp) -> int | None:
+    return next(
+        (
+            int(segment.label)
+            for segment in op.target_selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+
+
+def _target_item(op: AmendmentOp) -> str | None:
+    return next(
+        (
+            segment.label
+            for segment in op.target_selector.relative_path
+            if segment.kind == "item"
+        ),
+        None,
+    )
+
+
 def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
     lo = LegalOperation(
         op_id="lo-source-metadata",
@@ -147,7 +199,7 @@ def test_amendment_op_source_metadata_falls_back_when_lo_target_changes() -> Non
     )
 
     assert actual == expected
-    assert actual.target_cols.target_section == "3"
+    assert _target_section(actual) == "3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,7 +325,7 @@ def test_normalize_and_compile_ops_promotes_payload_fixed_term_section_to_tempor
 
     assert len(phase.output) == 1
     op = phase.output[0]
-    assert op.target_cols.target_section == "8a"
+    assert _target_section(op) == "8a"
     assert op.is_temporary is True
     assert op.lo is not None
     assert op.lo.source is not None
@@ -470,10 +522,10 @@ def test_amendment_op_with_lo_derives_target_unit_without_section_default() -> N
 
     op = AmendmentOp(op_id="part-scoped-section", op_type=OpType.RENUMBER, lo=lo)
 
-    assert op.target_cols.target_unit_kind == "section"
-    assert op.target_cols.target_part == "II"
-    assert op.target_cols.target_chapter == "2"
-    assert op.target_cols.target_section == "5"
+    assert _target_unit_kind(op) == "section"
+    assert _target_part(op) == "II"
+    assert _target_chapter(op) == "2"
+    assert _target_section(op) == "5"
 
 
 def test_amendment_op_with_unsupported_lo_target_does_not_default_to_section() -> None:
@@ -1294,15 +1346,15 @@ def test_2020_1256_compile_keeps_vi_part_scope_for_chapter_26_28_renumbers() -> 
         str(op.lo.destination.path[-1][1]): op
         for op in phase.output
         if op.op_type == "RENUMBER"
-        and op.target_cols.target_unit_kind == "chapter"
+        and _target_unit_kind(op) == "chapter"
         and getattr(op, "lo", None) is not None
         and op.lo.destination is not None
         and str(op.lo.destination.path[-1][1]) in {"26", "27", "28"}
     }
 
-    assert by_dest["26"].target_cols.target_part == "VI"
-    assert by_dest["27"].target_cols.target_part == "VI"
-    assert by_dest["28"].target_cols.target_part == "VI"
+    assert _target_part(by_dest["26"]) == "VI"
+    assert _target_part(by_dest["27"]) == "VI"
+    assert _target_part(by_dest["28"]) == "VI"
 
 
 def test_strict_fail_reasons_materializes_iterables_once() -> None:
@@ -3831,9 +3883,9 @@ def test_normalize_and_compile_ops_2021_1289_rehomes_reinstatement_list_to_prior
     )
 
     reinstated = {
-        op.target_cols.target_section: op
+        _target_section(op): op
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_section in {"6", "7", "16", "17"}
+        if op.op_type == "INSERT" and _target_section(op) in {"6", "7", "16", "17"}
     }
 
     assert {label: op.description() for label, op in reinstated.items()} == {
@@ -3873,7 +3925,7 @@ def test_normalize_and_compile_ops_1734_4_keeps_chapter_scoped_reinstatement_in_
     section_17 = next(
         op
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_section == "17" and op.target_cols.target_unit_kind == "section"
+        if op.op_type == "INSERT" and _target_section(op) == "17" and _target_unit_kind(op) == "section"
     )
 
     assert section_17.description() == "INSERT 21 luku 17 §"
@@ -3903,7 +3955,7 @@ def test_normalize_and_compile_ops_1993_1054_keeps_lisataan_chapter_scoped_reins
     section_3 = next(
         op
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_section == "3" and op.target_cols.target_unit_kind == "section"
+        if op.op_type == "INSERT" and _target_section(op) == "3" and _target_unit_kind(op) == "section"
     )
 
     assert section_3.description() == "INSERT 7 luku 3 §"
@@ -3934,8 +3986,8 @@ def test_normalize_and_compile_ops_2016_1227_scopes_flat_79_replace_from_sibling
         op
         for op in phase.output
         if op.op_type == "REPLACE"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "79"
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "79"
     ]
 
     assert [op.description() for op in section_79_ops] == ["REPLACE 8 luku 79 § 1 mom"]
@@ -3978,8 +4030,8 @@ def test_normalize_and_compile_ops_2004_485_scopes_flat_20a_replace_from_sibling
         op
         for op in phase.output
         if op.op_type == "REPLACE"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "20a"
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "20a"
     ]
 
     assert [op.description() for op in section_20a_ops] == ["REPLACE 4 luku 20a §"]
@@ -4053,7 +4105,7 @@ def test_normalize_and_compile_ops_1979_1062_keeps_bare_lukuun_reinstatement_loc
     inserted_sections = {
         op.description()
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_unit_kind == "section" and op.target_cols.target_section in {"12", "13", "14"}
+        if op.op_type == "INSERT" and _target_unit_kind(op) == "section" and _target_section(op) in {"12", "13", "14"}
     }
 
     assert {
@@ -4065,7 +4117,7 @@ def test_normalize_and_compile_ops_1979_1062_keeps_bare_lukuun_reinstatement_loc
     assert all(
         op.lo is None or op.lo.witness_rule_id != "fi_reinstated_section_scope_from_prior_repeal_address"
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_unit_kind == "section" and op.target_cols.target_section in {"12", "13", "14"}
+        if op.op_type == "INSERT" and _target_unit_kind(op) == "section" and _target_section(op) in {"12", "13", "14"}
     )
 
 
@@ -4100,12 +4152,12 @@ def test_compile_amendment_ops_2004_1287_keeps_live_stem_inserts_in_chapter_2() 
     )
     target_labels = {"14a", "14b", "14c", "15a", "15b", "15c", "15d", "15e"}
     normalized_inserts = {
-        op.target_cols.target_section: op
+        _target_section(op): op
         for op in phase.output
-        if op.op_type == "INSERT" and op.target_cols.target_unit_kind == "section" and op.target_cols.target_section in target_labels
+        if op.op_type == "INSERT" and _target_unit_kind(op) == "section" and _target_section(op) in target_labels
     }
     assert set(normalized_inserts) == target_labels
-    assert {op.target_cols.target_chapter for op in normalized_inserts.values()} == {"2"}
+    assert {_target_chapter(op) for op in normalized_inserts.values()} == {"2"}
 
     compiled_rows: list[dict[str, object]] = []
     compile_result = compile_amendment_ops(
@@ -4361,7 +4413,7 @@ def test_compile_amendment_ops_owns_1977_18_terminal_editorial_omission() -> Non
         strict_profile=None,
     )
     ops = phase2.output
-    sec2_ops = [op for op in ops if op.target_cols.target_section == "2"]
+    sec2_ops = [op for op in ops if _target_section(op) == "2"]
 
     result = compile_amendment_ops(
         before.state,
@@ -4421,7 +4473,7 @@ def test_1986_508_1996_755_body_only_fallback_binds_wrapper_orphan_subsections()
         strict_profile=None,
     )
     targets = {
-        (op.op_type, op.target_cols.target_section, op.target_cols.target_paragraph, op.target_cols.target_item)
+        (op.op_type, _target_section(op), _target_paragraph(op), _target_item(op))
         for op in phase2.output
     }
     assert targets == {
@@ -4562,7 +4614,7 @@ def test_act_wide_body_section_replace_formula_uses_body_section_witness(
         strict_profile=None,
     )
 
-    assert [(op.op_type, op.target_cols.target_section, op.target_cols.target_paragraph, op.target_cols.target_unit_kind) for op in phase2.output] == [
+    assert [(op.op_type, _target_section(op), _target_paragraph(op), _target_unit_kind(op)) for op in phase2.output] == [
         ("REPLACE", "3", 3, "section"),
         ("REPLACE", "3", 4, "section"),
     ]
@@ -4627,7 +4679,7 @@ def test_2023_608_2026_159_act_wide_body_section_replace_regression() -> None:
         strict_profile=None,
     )
 
-    assert [(op.op_type, op.target_cols.target_section, op.target_cols.target_paragraph) for op in phase2.output] == [
+    assert [(op.op_type, _target_section(op), _target_paragraph(op)) for op in phase2.output] == [
         ("REPLACE", "3", 3),
         ("REPLACE", "3", 4),
     ]
@@ -4658,9 +4710,9 @@ def test_normalize_and_compile_ops_parses_1980_1037_spaced_pykala_genitive_as_mo
         strict_profile=None,
     )
     ops = phase2.output
-    sec1_ops = [op for op in ops if op.target_cols.target_section == "1"]
+    sec1_ops = [op for op in ops if _target_section(op) == "1"]
 
-    assert [op.target_cols.target_paragraph for op in sec1_ops] == [3]
+    assert [_target_paragraph(op) for op in sec1_ops] == [3]
 
 
 def test_normalize_and_compile_ops_parses_1979_1032_reinstated_subsection_insert() -> None:
@@ -4684,7 +4736,7 @@ def test_normalize_and_compile_ops_parses_1979_1032_reinstated_subsection_insert
     ops = phase2.output
 
     sec6_insert_ops = [
-        op for op in ops if op.op_type == "INSERT" and op.target_cols.target_section == "6" and op.target_cols.target_paragraph == 4
+        op for op in ops if op.op_type == "INSERT" and _target_section(op) == "6" and _target_paragraph(op) == 4
     ]
 
     assert len(sec6_insert_ops) == 1
@@ -4709,9 +4761,9 @@ def test_normalize_and_compile_ops_2017_571_keeps_doc_ill_subsection_insert_targ
         strict_profile=None,
     )
     ops = phase2.output
-    sec1_insert_ops = [op for op in ops if op.op_type == "INSERT" and op.target_cols.target_section == "1"]
+    sec1_insert_ops = [op for op in ops if op.op_type == "INSERT" and _target_section(op) == "1"]
 
-    assert [(op.target_cols.target_section, op.target_cols.target_paragraph, op.target_cols.target_item) for op in sec1_insert_ops] == [("1", 2, None)]
+    assert [(_target_section(op), _target_paragraph(op), _target_item(op)) for op in sec1_insert_ops] == [("1", 2, None)]
 
 
 def test_normalize_and_compile_ops_2018_1330_keeps_late_grouped_insert_targets() -> None:
@@ -4735,7 +4787,7 @@ def test_normalize_and_compile_ops_2018_1330_keeps_late_grouped_insert_targets()
     ops = phase2.output
 
     grouped_inserts = {
-        (op.target_cols.target_chapter, op.target_cols.target_section, op.target_cols.target_paragraph, op.target_cols.target_item)
+        (_target_chapter(op), _target_section(op), _target_paragraph(op), _target_item(op))
         for op in ops
         if op.op_type == "INSERT"
     }
@@ -4929,7 +4981,7 @@ def test_normalize_and_compile_ops_forwards_fallback_regex_coverage(
     )
 
     assert [
-        (op.op_type, op.target_cols.target_section, op.target_cols.target_paragraph)
+        (op.op_type, _target_section(op), _target_paragraph(op))
         for op in phase2.output
     ] == [("INSERT", "5", 2)]
     assert len(coverage_rows) == 1
@@ -4969,7 +5021,7 @@ def test_strip_impossible_chapter_scope_for_bare_body_section_op_clears_no_chapt
     )
 
     assert patched is not None
-    assert patched.target_cols.target_chapter is None
+    assert _target_chapter(patched) is None
 
 
 def test_strip_impossible_chapter_scope_for_bare_body_section_op_keeps_real_chaptered_parent() -> None:
@@ -5397,12 +5449,12 @@ def test_normalize_and_compile_ops_1993_1390_1995_64_scopes_duplicate_17_by_head
         op
         for op in phase2.output
         if op.op_type == "REPLACE"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "17"
-        and op.target_cols.target_paragraph is None
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "17"
+        and _target_paragraph(op) is None
     ]
     assert len(section17) == 1
-    assert section17[0].target_cols.target_chapter == "5"
+    assert _target_chapter(section17[0]) == "5"
     assert section17[0].witness_rule_id == "fi_duplicate_section_scope_from_source_heading"
 
 
@@ -5428,15 +5480,15 @@ def test_normalize_and_compile_ops_1996_627_does_not_leak_parent_title_chapter_s
     target_ops = [
         op
         for op in phase2.output
-        if op.target_cols.target_unit_kind == "section" and op.target_cols.target_section == "1"
+        if _target_unit_kind(op) == "section" and _target_section(op) == "1"
     ]
     assert target_ops
-    assert all(not op.target_cols.target_chapter for op in target_ops)
+    assert all(not _target_chapter(op) for op in target_ops)
     assert any(
         op.op_type == "INSERT"
-        and op.target_cols.target_paragraph == 1
-        and op.target_cols.target_item == "21"
-        and not op.target_cols.target_chapter
+        and _target_paragraph(op) == 1
+        and _target_item(op) == "21"
+        and not _target_chapter(op)
         for op in target_ops
     )
 
@@ -5461,32 +5513,32 @@ def test_normalize_and_compile_ops_1968_360_2019_308_does_not_leak_heading_chapt
     )
 
     inserted_subsections = {
-        op.target_cols.target_section: op
+        _target_section(op): op
         for op in phase2.output
         if op.op_type == "INSERT"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph == 2
-        and op.target_cols.target_section in {"1", "2", "7"}
+        and _target_unit_kind(op) == "section"
+        and _target_paragraph(op) == 2
+        and _target_section(op) in {"1", "2", "7"}
     }
-    assert inserted_subsections["1"].target_cols.target_chapter is None
-    assert inserted_subsections["2"].target_cols.target_chapter is None
-    assert inserted_subsections["7"].target_cols.target_chapter == "2"
+    assert _target_chapter(inserted_subsections["1"]) is None
+    assert _target_chapter(inserted_subsections["2"]) is None
+    assert _target_chapter(inserted_subsections["7"]) == "2"
 
     scoped_whole_section_inserts = {
-        op.target_cols.target_section: op.target_cols.target_chapter
+        _target_section(op): _target_chapter(op)
         for op in phase2.output
         if op.op_type == "INSERT"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_paragraph is None
-        and op.target_cols.target_section in {"42a"}
+        and _target_unit_kind(op) == "section"
+        and _target_paragraph(op) is None
+        and _target_section(op) in {"42a"}
     }
     assert scoped_whole_section_inserts["42a"] == "3"
     assert any(
         op.op_type == "INSERT"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "53"
-        and op.target_cols.target_paragraph == 3
-        and op.target_cols.target_chapter == "3"
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "53"
+        and _target_paragraph(op) == 3
+        and _target_chapter(op) == "3"
         for op in phase2.output
     )
 
@@ -5519,18 +5571,18 @@ def test_normalize_and_compile_ops_2014_120_2017_601_keeps_minus_range_subsectio
     )
 
     section3_inserts = sorted(
-        op.target_cols.target_paragraph
+        _target_paragraph(op)
         for op in phase2.output
         if op.op_type == "INSERT"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "3"
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "3"
     )
     assert section3_inserts == [8, 9, 10]
     assert any(
         op.op_type == "INSERT"
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == "5a"
-        and op.target_cols.target_paragraph is None
+        and _target_unit_kind(op) == "section"
+        and _target_section(op) == "5a"
+        and _target_paragraph(op) is None
         for op in phase2.output
     )
 
@@ -5563,7 +5615,7 @@ def test_normalize_and_compile_ops_1734_3_1973_390_keeps_chapter_reinsert_sectio
     )
 
     assert [
-        (op.op_type, op.target_cols.target_unit_kind, op.target_cols.target_chapter, op.target_cols.target_section)
+        (op.op_type, _target_unit_kind(op), _target_chapter(op), _target_section(op))
         for op in phase2.output
     ] == [
         ("REPLACE", "chapter", None, "12"),
@@ -5605,8 +5657,8 @@ def test_normalize_and_compile_ops_2011_516_2011_582_keeps_short_operative_pream
     assert [
         (
             op.op_type,
-            op.target_cols.target_unit_kind,
-            op.target_cols.target_section,
+            _target_unit_kind(op),
+            _target_section(op),
             has_recognizer(op.provenance, RecognizerId.SEC1_BODY_JOHTO),
         )
         for op in phase2.output
@@ -5707,7 +5759,7 @@ def test_normalize_and_compile_ops_records_unowned_enacting_formula_body_section
         strict_profile=None,
     )
 
-    assert [op.target_cols.target_section for op in phase2.output] == ["5a"]
+    assert [_target_section(op) for op in phase2.output] == ["5a"]
     unowned = [
         finding
         for finding in phase2.findings()
@@ -5767,7 +5819,7 @@ def test_normalize_and_compile_ops_does_not_record_unowned_body_section_for_full
         strict_profile=None,
     )
 
-    assert [op.target_cols.target_section for op in phase2.output] == ["5a"]
+    assert [_target_section(op) for op in phase2.output] == ["5a"]
     assert [
         finding
         for finding in phase2.findings()
@@ -5847,10 +5899,10 @@ def test_normalize_and_compile_ops_keeps_sec1_keeper_act_repeal_list_on_peg_path
     assert [
         (
             op.op_type,
-            op.target_cols.target_section,
-            op.target_cols.target_paragraph,
-            op.target_cols.target_item,
-            op.target_cols.target_special,
+            _target_section(op),
+            _target_paragraph(op),
+            _target_item(op),
+            op.target_selector.special_raw,
         )
         for op in phase2.output
     ] == [
