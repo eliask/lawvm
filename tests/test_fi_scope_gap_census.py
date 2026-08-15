@@ -1104,7 +1104,7 @@ def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> No
 
 
 def test_real_section_heading_host_normalization_is_evidence_only() -> None:
-    """The four current heading-host rows are projection evidence, not scope guesses."""
+    """Heading targets remain exact or projection evidence, never scope guesses."""
     from lawvm.finland._compile import compile_fi_facade
     from lawvm.core.compile_facade import CompileFacade
 
@@ -1132,11 +1132,25 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
         )
     assert len(findings) == len(cases)
     assert all(finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE for finding in findings)
-    assert {
-        finding.detail["scope_evidence"]["reason_code"]
+    reason_by_subject = {
+        (finding.source_statute, finding.detail["op_id"]): finding.detail[
+            "scope_evidence"
+        ]["reason_code"]
         for finding in findings
-    } == {
-        ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT.value
+    }
+    assert reason_by_subject == {
+        ("2021/1278", "op_6"): (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT.value
+        ),
+        ("2025/990", "op_2"): (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+        ),
+        ("2015/1305", "op_11"): (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+        ),
+        ("2015/1305", "op_23"): (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+        ),
     }
     assert all(
         finding.detail["scope_evidence"]["authorizes_replay"] is False
@@ -1145,7 +1159,7 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
 
 
 def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
-    """Every remaining pre-fix part-qualified section row has a resolver witness."""
+    """Part-qualified section rows retain exact typed resolution evidence."""
     from lawvm.finland._compile import compile_fi_facade
     from lawvm.core.compile_facade import CompileFacade
 
@@ -1193,16 +1207,28 @@ def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
         )
     assert len(findings) == 16
     assert all(finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE for finding in findings)
-    assert {
-        finding.detail["scope_evidence"]["reason_code"]
+    evidence_by_subject = {
+        (finding.source_statute, finding.detail["op_id"]): finding.detail[
+            "scope_evidence"
+        ]
         for finding in findings
-    } == {
-        ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT.value
     }
+    assert len(evidence_by_subject) == len(findings)
+    passthrough_subject = ("2006/1425", "op_1")
+    assert evidence_by_subject[passthrough_subject]["reason_code"] == (
+        ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+    )
+    resolver_bound_subjects = set(evidence_by_subject) - {passthrough_subject}
     assert all(
-        finding.detail["scope_evidence"]["resolver_binding"]["rung_id"]
+        evidence_by_subject[subject]["reason_code"]
+        == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT.value
+        for subject in resolver_bound_subjects
+    )
+    assert evidence_by_subject[passthrough_subject]["resolver_binding"] is None
+    assert all(
+        evidence_by_subject[subject]["resolver_binding"]["rung_id"]
         == RUNG_SCOPED_FIND
-        for finding in findings
+        for subject in resolver_bound_subjects
     )
     assert all(
         finding.detail["scope_evidence"]["authorizes_replay"] is False
