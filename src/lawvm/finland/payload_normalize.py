@@ -1576,11 +1576,18 @@ def _assign_multi_paragraph_item_slot_ops(
     item_ops = [
         op
         for op in slot_inputs.payload_subsec_ops
-        if op.target_cols.target_item and op.target_cols.target_paragraph is not None and op not in state.subsec_map
+        if _payload_target_view(op).target_item
+        and _payload_target_view(op).target_paragraph is not None
+        and op not in state.subsec_map
     ]
     if not item_ops:
         return
-    ordered_paragraphs = sorted({int(op.target_cols.target_paragraph or 0) for op in item_ops})
+    ordered_paragraphs = sorted(
+        {
+            int(_payload_target_view(op).target_paragraph or 0)
+            for op in item_ops
+        }
+    )
     if len(ordered_paragraphs) < 2:
         return
     free_slots = [(idx, sub) for idx, sub in enumerate(slot_inputs.amend_subs) if idx not in state.used_subs]
@@ -1588,7 +1595,9 @@ def _assign_multi_paragraph_item_slot_ops(
         return
     paragraph_to_slot = dict(zip(ordered_paragraphs, free_slots, strict=True))
     for op in item_ops:
-        idx, sub = paragraph_to_slot[int(op.target_cols.target_paragraph or 0)]
+        idx, sub = paragraph_to_slot[
+            int(_payload_target_view(op).target_paragraph or 0)
+        ]
         state.subsec_map.assign(op, sub)
         state.used_subs.add(idx)
 
@@ -1618,19 +1627,22 @@ def _assign_same_target_item_slot_bundles(
     """
     grouped: dict[int, list[AmendmentOp]] = {}
     for op in slot_inputs.payload_subsec_ops:
+        target = _payload_target_view(op)
         if (
             op in state.subsec_map
-            or not op.target_cols.target_item
-            or op.target_cols.target_paragraph is None
+            or not target.target_item
+            or target.target_paragraph is None
         ):
             continue
-        grouped.setdefault(int(op.target_cols.target_paragraph), []).append(op)
+        grouped.setdefault(int(target.target_paragraph), []).append(op)
 
     for target_paragraph, ops in grouped.items():
         if len(ops) < 2 or any(op.op_type is not OpType.REPLACE for op in ops):
             continue
         item_labels = tuple(
-            dict.fromkeys(str(op.target_cols.target_item or "") for op in ops)
+            dict.fromkeys(
+                str(_payload_target_view(op).target_item or "") for op in ops
+            )
         )
         if any(not item_label for item_label in item_labels):
             continue
@@ -1654,11 +1666,11 @@ def _assign_same_target_item_slot_bundles(
                 if state.subsec_map.for_op(owner) is subsection
             )
             if owners and any(
-                owner.target_cols.target_item is None
-                and owner.target_cols.target_special is None
+                _payload_target_view(owner).target_item is None
+                and _payload_target_view(owner).target_special is None
                 for owner in owners
             ) and all(
-                owner.target_cols.target_paragraph == target_paragraph
+                _payload_target_view(owner).target_paragraph == target_paragraph
                 for owner in owners
             ):
                 complete_candidates.append((idx, subsection))
@@ -1729,10 +1741,11 @@ def _item_table_row_payload_subsection(
     op: AmendmentOp,
     row_text: str,
 ) -> IRNode:
-    item_label = str(op.target_cols.target_item or "")
+    target = _payload_target_view(op)
+    item_label = str(target.target_item or "")
     return IRNode(
         kind=IRNodeKind.SUBSECTION,
-        label=str(op.target_cols.target_paragraph or source_subsection.label or ""),
+        label=str(target.target_paragraph or source_subsection.label or ""),
         attrs=dict(source_subsection.attrs),
         children=(
             IRNode(
@@ -1757,18 +1770,25 @@ def _assign_unlabeled_table_item_row_ops(
         for op in slot_inputs.payload_subsec_ops
         if (
             op not in state.subsec_map
-            and op.target_cols.target_item
-            and op.target_cols.target_paragraph is not None
+            and _payload_target_view(op).target_item
+            and _payload_target_view(op).target_paragraph is not None
             and op.op_type in {OpType.REPLACE, OpType.INSERT}
         )
     ]
     if len(item_ops) < 2:
         return
 
-    paragraphs = sorted({int(op.target_cols.target_paragraph or 0) for op in item_ops})
+    paragraphs = sorted(
+        {
+            int(_payload_target_view(op).target_paragraph or 0)
+            for op in item_ops
+        }
+    )
     for paragraph in paragraphs:
         ops_for_paragraph = [
-            op for op in item_ops if int(op.target_cols.target_paragraph or 0) == paragraph
+            op
+            for op in item_ops
+            if int(_payload_target_view(op).target_paragraph or 0) == paragraph
         ]
         if len(ops_for_paragraph) < 2:
             continue
@@ -1793,8 +1813,8 @@ def _assign_unlabeled_table_item_row_ops(
                 _obs(
                     "ELAB.UNLABELED_TABLE_ITEM_ROW_SOURCE_ORDER",
                     "sparse_subsection_elaboration",
-                    target_paragraph=op.target_cols.target_paragraph,
-                    target_item=str(op.target_cols.target_item or ""),
+                    target_paragraph=_payload_target_view(op).target_paragraph,
+                    target_item=str(_payload_target_view(op).target_item or ""),
                     payload_slot_label=str(sub.label or ""),
                     op_description=op.description(),
                 )
@@ -1811,7 +1831,8 @@ def _assign_item_matched_slot_ops(
             # Already bound by an earlier, more specific pass (e.g. per-momentti
             # source-order binding). Do not let item-number matching overwrite it.
             continue
-        target_tok = str(op.target_cols.target_item or "")
+        target = _payload_target_view(op)
+        target_tok = str(target.target_item or "")
         if not target_tok:
             continue
         # Prefer an already-owned slot for the same legal moment when that
@@ -1828,8 +1849,8 @@ def _assign_item_matched_slot_ops(
                 for other in slot_inputs.payload_subsec_ops
                 if (
                     other is not op
-                    and other.target_cols.target_paragraph
-                    == op.target_cols.target_paragraph
+                    and _payload_target_view(other).target_paragraph
+                    == target.target_paragraph
                     and (shared_slot := state.subsec_map.for_op(other)) is not None
                     and (
                         _slot_ir_is_in_place_merge(shared_slot)
@@ -1847,7 +1868,7 @@ def _assign_item_matched_slot_ops(
                 _obs(
                     "ELAB.SAME_TARGET_ITEM_SLOT_SHARING",
                     "sparse_subsection_elaboration",
-                    target_paragraph=op.target_cols.target_paragraph,
+                    target_paragraph=target.target_paragraph,
                     target_item=target_tok,
                     payload_slot_label=str(same_target_owned_slot.label or ""),
                     op_description=op.description(),
@@ -1857,18 +1878,22 @@ def _assign_item_matched_slot_ops(
             continue
         same_target_slot = None
         has_same_target_intro_op = any(
-            intro.target_cols.target_paragraph == op.target_cols.target_paragraph
-            and intro.target_cols.target_special == "johd"
+            _payload_target_view(intro).target_paragraph == target.target_paragraph
+            and _payload_target_view(intro).target_special == "johd"
             for intro in slot_inputs.intro_subsec_ops
         )
         has_plain_subsection_op = any(
-            candidate.target_cols.target_paragraph is not None
-            and not candidate.target_cols.target_item
-            and not candidate.target_cols.target_special
+            _payload_target_view(candidate).target_paragraph is not None
+            and not _payload_target_view(candidate).target_item
+            and not _payload_target_view(candidate).target_special
             for candidate in slot_inputs.payload_subsec_ops
         )
         for other in slot_inputs.payload_subsec_ops:
-            if other is op or other.target_cols.target_paragraph != op.target_cols.target_paragraph:
+            if (
+                other is op
+                or _payload_target_view(other).target_paragraph
+                != target.target_paragraph
+            ):
                 continue
             shared_slot = state.subsec_map.for_op(other)
             if (
@@ -1887,8 +1912,8 @@ def _assign_item_matched_slot_ops(
                 _obs(
                     "ELAB.SAME_TARGET_ITEM_SLOT_SHARING",
                     "sparse_subsection_elaboration",
-                    target_paragraph=op.target_cols.target_paragraph,
-                    target_item=str(op.target_cols.target_item or ""),
+                    target_paragraph=target.target_paragraph,
+                    target_item=str(target.target_item or ""),
                     payload_slot_label=str(same_target_slot.label or ""),
                     op_description=op.description(),
                 )
@@ -1924,7 +1949,12 @@ def _assign_shared_sparse_item_slot_ops(
     state: SubsectionSlotAssignmentState,
 ) -> None:
     for op in slot_inputs.payload_subsec_ops:
-        if op in state.subsec_map or not op.target_cols.target_item or op.target_cols.target_paragraph is None:
+        target = _payload_target_view(op)
+        if (
+            op in state.subsec_map
+            or not target.target_item
+            or target.target_paragraph is None
+        ):
             continue
         for other in slot_inputs.payload_subsec_ops:
             if other is op:
