@@ -17,6 +17,7 @@ import hashlib
 from typing import cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
+from lawvm.core.effect_lifecycle import EffectRef
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind
@@ -74,6 +75,12 @@ FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID = (
 # replay authority or infer a target.
 FI_SV_TERMINAL_LEGAL_OPERATION_RECONCILIATION_RULE_ID = (
     "fi.sv.effect_terminal_account.legal_operation_reconciliation.v1"
+)
+# Evidence-only crosswalk for source effects that have no corresponding
+# operation terminal.  The row is deliberately a contradiction/unresolved
+# receipt; it never promotes an EffectRef into replay authority.
+FI_SV_TERMINAL_SOURCE_EFFECT_RECONCILIATION_RULE_ID = (
+    "fi.sv.effect_terminal_account.source_effect_reconciliation.v1"
 )
 
 
@@ -256,6 +263,14 @@ class FiSvEffectTerminalCoverage:
     # ``status_counts`` partition remains the conservation proof; these cells
     # explain which action/target/source/payload strata make it up.
     stratum_counts: tuple[FiSvEffectTerminalStratum, ...] = ()
+    # Source-effect inventory is a separate producer partition from canonical
+    # operation occurrences.  An EffectRef may be operation-backed (and hence
+    # share an operation terminal) or may be temporal/composed/unresolved; the
+    # latter must have an explicit source-effect terminal row.
+    source_effect_count: int = 0
+    unaccounted_source_effect_count: int = 0
+    duplicate_source_effect_ids: tuple[str, ...] = ()
+    missing_source_effect_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -267,6 +282,8 @@ class FiSvEffectTerminalCoverage:
             "rejected_terminal_count",
             "orphan_terminal_count",
             "closed_status_count",
+            "source_effect_count",
+            "unaccounted_source_effect_count",
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
@@ -275,6 +292,10 @@ class FiSvEffectTerminalCoverage:
             raise TypeError("complete must be bool")
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError("rule_id must be non-empty text")
+        if self.unaccounted_source_effect_count > self.source_effect_count:
+            raise ValueError(
+                "unaccounted_source_effect_count cannot exceed source_effect_count"
+            )
         previous_status = ""
         for status, count in self.status_counts:
             if type(status) is not FiSvEffectTerminalStatus:
@@ -327,6 +348,10 @@ class FiSvEffectTerminalCoverage:
                     "duplicate_source_keys": self.duplicate_source_keys,
                     "duplicate_terminal_keys": self.duplicate_terminal_keys,
                     "missing_source_keys": self.missing_source_keys,
+                    "source_effect_count": self.source_effect_count,
+                    "unaccounted_source_effect_count": self.unaccounted_source_effect_count,
+                    "duplicate_source_effect_ids": self.duplicate_source_effect_ids,
+                    "missing_source_effect_ids": self.missing_source_effect_ids,
                     "complete": self.complete,
                     "status_counts": {
                         status.value: count for status, count in self.status_counts
@@ -422,6 +447,11 @@ class FiSvEffectTerminal:
     payload_binding_ref: str = ""
     payload_binding_join_mode: PayloadBindingJoinMode | None = None
     payload_binding_join_rule_id: str = ""
+    # Non-empty only for a source-effect reconciliation row.  Operation rows
+    # keep the historical intrinsic (source, op, target) identity; effect rows
+    # use the typed EffectRef id so temporal/composed effects are not forced
+    # through an invented operation id.
+    effect_id: str = ""
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -463,6 +493,8 @@ class FiSvEffectTerminal:
             raise TypeError("payload_binding_ref must be str")
         if type(self.payload_binding_join_rule_id) is not str:
             raise TypeError("payload_binding_join_rule_id must be str")
+        if type(self.effect_id) is not str:
+            raise TypeError("effect_id must be str")
         if self.payload_binding_join_mode is not None and type(
             self.payload_binding_join_mode
         ) is not PayloadBindingJoinMode:
@@ -513,6 +545,7 @@ class FiSvEffectTerminal:
                         else ""
                     ),
                     "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
+                    "effect_id": self.effect_id,
                 },
             },
             path="FiSvEffectTerminal.to_observation",
@@ -558,6 +591,87 @@ def _action_name(operation: LegalOperation) -> str:
 
 def _resolved_action_name(operation: ResolvedOp) -> str:
     return str(operation.resolved_action_type.value).strip().lower()
+
+
+_TEMPORAL_EFFECT_RULE = "fi.temporal_event.lifecycle_projection"
+
+
+def _effect_target_matches_operation(
+    effect: EffectRef,
+    occurrence: "_TerminalOccurrence",
+) -> bool:
+    """Join an EffectRef to an already-typed operation occurrence.
+
+    The source provision span is the producer-owned operation discriminator;
+    the target comparison is structural and permits only the late target facet
+    enrichment used by ``ResolvedOp``.  No rendered label or live-tree search
+    participates in this evidence crosswalk.
+    """
+
+    source_provision = effect.source_provision
+    if source_provision is None or not source_provision.span_id:
+        return False
+    if effect.source_instrument.instrument_id != occurrence.source_statute:
+        return False
+    if source_provision.span_id != occurrence.op_id:
+        return False
+    effect_target = _canonical_target_address(effect.target_address)
+    occurrence_target = occurrence.target_address
+    if effect_target is None or occurrence_target is None:
+        return effect_target is None and occurrence_target is None
+    if effect_target.path != occurrence_target.path:
+        return False
+    # The resolved operation may carry a typed heading/intro facet that is not
+    # repeated in the source-effect target.  The structural path remains the
+    # exact subject; a conflicting explicit facet is not a match.
+    return effect_target.special in {None, occurrence_target.special}
+
+
+def _effect_matches_legal_operation(
+    effect: EffectRef,
+    operation: LegalOperation,
+) -> bool:
+    """Join a source effect to the producer's canonical LegalOperation.
+
+    The canonical operation is the authoritative source-span crosswalk when a
+    later resolved-op projection deliberately normalizes its operation id.
+    This is still an evidence join: it does not select a target or mutate the
+    operation stream.
+    """
+
+    source_provision = effect.source_provision
+    source = operation.source
+    if source_provision is None or not source_provision.span_id or source is None:
+        return False
+    if effect.source_instrument.instrument_id != source.statute_id:
+        return False
+    if source_provision.span_id != operation.op_id:
+        return False
+    effect_target = _canonical_target_address(effect.target_address)
+    operation_target = _canonical_target_address(operation.target)
+    if effect_target is None or operation_target is None:
+        return effect_target is None and operation_target is None
+    if effect_target.path != operation_target.path:
+        return False
+    return effect_target.special in {None, operation_target.special}
+
+
+def _source_effect_terminal_status(effect: EffectRef) -> tuple[
+    FiSvEffectTerminalStatus, str
+]:
+    """Choose a conservative status for an unjoined typed source effect."""
+
+    source_provision = effect.source_provision
+    rule_id = source_provision.rule_id if source_provision is not None else ""
+    if rule_id == _TEMPORAL_EFFECT_RULE:
+        return (
+            FiSvEffectTerminalStatus.TEMPORAL_BINDING_UNRESOLVED,
+            "typed temporal source effect has no matching operation or lifecycle terminal",
+        )
+    return (
+        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+        "typed source effect has no matching operation terminal",
+    )
 
 
 def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | None:
@@ -1537,6 +1651,7 @@ def assess_fi_sv_effect_terminal_coverage(
     *,
     legal_operations: Sequence[LegalOperation],
     resolved_operations: Sequence[ResolvedOp] = (),
+    source_effects: Sequence[EffectRef] = (),
     canonical_op_residuals: Sequence[Residual] = (),
     observations: Sequence[Mapping[str, object]],
     findings: Sequence[Finding],
@@ -1552,6 +1667,17 @@ def assess_fi_sv_effect_terminal_coverage(
     source_keys = _source_occurrence_keys(
         legal_operations=legal_operations,
         resolved_operations=resolved_operations,
+    )
+    source_occurrences = _terminal_occurrences(
+        legal_operations=legal_operations,
+        resolved_operations=resolved_operations,
+    )
+    typed_source_effects = tuple(source_effects)
+    if any(type(effect) is not EffectRef for effect in typed_source_effects):
+        raise TypeError("source_effects must contain EffectRef records")
+    source_effect_id_counts = Counter(effect.effect_id for effect in typed_source_effects)
+    duplicate_source_effect_ids = tuple(
+        sorted(effect_id for effect_id, count in source_effect_id_counts.items() if count > 1)
     )
     source_key_counts = Counter(source_keys)
     expected_source_keys = set(source_keys)
@@ -1582,6 +1708,12 @@ def assess_fi_sv_effect_terminal_coverage(
     source_terminal_rows = [
         row for row in terminals if row.disposition != "CANONICAL_OP_REJECTED"
     ]
+    source_effect_terminal_rows = [
+        row for row in source_terminal_rows if row.effect_id
+    ]
+    operation_terminal_rows = [
+        row for row in source_terminal_rows if not row.effect_id
+    ]
     source_terminal_keys = tuple(
         "\x1f".join(
             (
@@ -1592,7 +1724,7 @@ def assess_fi_sv_effect_terminal_coverage(
                 else row.target_norm,
             )
         )
-        for row in source_terminal_rows
+        for row in operation_terminal_rows
     )
     terminal_key_counts = Counter(source_terminal_keys)
     duplicate_source_keys = tuple(
@@ -1607,6 +1739,22 @@ def assess_fi_sv_effect_terminal_coverage(
     orphan_terminal_count = sum(
         1 for key in source_terminal_keys if key not in expected_source_keys
     )
+    effect_terminal_ids = Counter(row.effect_id for row in source_effect_terminal_rows)
+    matched_source_effect_ids = {
+        effect.effect_id
+        for effect in typed_source_effects
+        if any(_effect_target_matches_operation(effect, occurrence) for occurrence in source_occurrences)
+        or any(_effect_matches_legal_operation(effect, operation) for operation in legal_operations)
+    }
+    reconciled_source_effect_ids = matched_source_effect_ids | set(effect_terminal_ids)
+    missing_source_effect_ids = tuple(
+        sorted(
+            effect_id
+            for effect_id in source_effect_id_counts
+            if effect_id not in reconciled_source_effect_ids
+        )
+    )
+    unaccounted_source_effect_count = len(source_effect_terminal_rows)
     closed_status_count = sum(
         1 for row in terminals if type(row.status) is FiSvEffectTerminalStatus
     )
@@ -1623,13 +1771,27 @@ def assess_fi_sv_effect_terminal_coverage(
         )
     )
     expected_occurrence_count = (
-        len(source_keys) + rejected_occurrence_count + orphan_audit_count
+        len(source_keys)
+        + rejected_occurrence_count
+        + orphan_audit_count
+        + unaccounted_source_effect_count
     )
     complete = (
         expected_occurrence_count == len(terminals)
-        and len(source_terminal_rows) - orphan_terminal_count == len(source_keys)
+        and len(operation_terminal_rows) - orphan_terminal_count == len(source_keys)
         and rejected_terminal_count == rejected_occurrence_count
         and orphan_terminal_count == orphan_audit_count
+        and unaccounted_source_effect_count
+        == len(
+            [
+                effect
+                for effect in typed_source_effects
+                if not any(_effect_target_matches_operation(effect, occurrence) for occurrence in source_occurrences)
+                and not any(_effect_matches_legal_operation(effect, operation) for operation in legal_operations)
+            ]
+        )
+        and not duplicate_source_effect_ids
+        and not missing_source_effect_ids
         and closed_status_count == len(terminals)
         and sum(count for _, count in status_counts) == len(terminals)
         and not duplicate_source_keys
@@ -1651,6 +1813,10 @@ def assess_fi_sv_effect_terminal_coverage(
         complete=complete,
         status_counts=status_counts,
         stratum_counts=summarize_fi_sv_effect_terminal_strata(terminals),
+        source_effect_count=len(typed_source_effects),
+        unaccounted_source_effect_count=unaccounted_source_effect_count,
+        duplicate_source_effect_ids=duplicate_source_effect_ids,
+        missing_source_effect_ids=missing_source_effect_ids,
     )
 
 
@@ -1977,6 +2143,7 @@ def build_fi_sv_effect_terminal_account(
     *,
     legal_operations: Sequence[LegalOperation],
     resolved_operations: Sequence[ResolvedOp] = (),
+    source_effects: Sequence[EffectRef] = (),
     canonical_op_residuals: Sequence[Residual] = (),
     observations: Sequence[Mapping[str, object]],
     findings: Sequence[Finding],
@@ -1988,6 +2155,9 @@ def build_fi_sv_effect_terminal_account(
     """
 
     finding_index = _TerminalFindingIndex.build(findings)
+    typed_source_effects = tuple(source_effects)
+    if any(type(effect) is not EffectRef for effect in typed_source_effects):
+        raise TypeError("source_effects must contain EffectRef records")
 
     audits: dict[tuple[str, str], list[Mapping[str, object]]] = {}
     for observation in observations:
@@ -2325,6 +2495,42 @@ def build_fi_sv_effect_terminal_account(
             )
         )
 
+    # Temporal/composed source effects can be present without a canonical
+    # operation occurrence.  Preserve one explicit evidence terminal for every
+    # such EffectRef instead of letting the source-effect inventory disappear
+    # between lifecycle projection and the SV account.  This branch is
+    # deliberately non-authoritative: it never invents an operation, target,
+    # payload, or replay mutation.
+    for effect in typed_source_effects:
+        if any(_effect_target_matches_operation(effect, occurrence) for occurrence in occurrence_rows) or any(
+            _effect_matches_legal_operation(effect, operation)
+            for operation in legal_operations
+        ):
+            continue
+        status, reason = _source_effect_terminal_status(effect)
+        source_provision = effect.source_provision
+        rule_id = (
+            source_provision.rule_id if source_provision is not None else ""
+        )
+        target_address = _canonical_target_address(effect.target_address)
+        rows.append(
+            FiSvEffectTerminal(
+                source_statute=effect.source_instrument.instrument_id,
+                op_id=f"effect:{effect.effect_id}",
+                action_type=("temporal" if rule_id == _TEMPORAL_EFFECT_RULE else "source_effect"),
+                target_norm=(
+                    str(target_address) if target_address is not None else "<unbound-target>"
+                ),
+                disposition="SOURCE_EFFECT_UNACCOUNTED",
+                status=status,
+                payload_mode="unknown",
+                reason=reason,
+                witness_rule_id=FI_SV_TERMINAL_SOURCE_EFFECT_RECONCILIATION_RULE_ID,
+                target_address=target_address,
+                effect_id=effect.effect_id,
+            )
+        )
+
     for (
         source_statute,
         op_id,
@@ -2378,6 +2584,7 @@ __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
     "FI_SV_EFFECT_TERMINAL_STRATUM_RULE_ID",
+    "FI_SV_TERMINAL_SOURCE_EFFECT_RECONCILIATION_RULE_ID",
     "FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID",
     "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
     "FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID",

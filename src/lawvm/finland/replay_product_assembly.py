@@ -294,6 +294,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         terminal_account = build_fi_sv_effect_terminal_account(
             legal_operations=tuple(request.capture_sinks.legal_operations or ()),
             resolved_operations=resolved_operations,
+            source_effects=tuple(products.source_effects),
             canonical_op_residuals=tuple(
                 residual
                 for stage in request.signals.canonical_op_stages
@@ -305,6 +306,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         terminal_coverage = assess_fi_sv_effect_terminal_coverage(
             legal_operations=tuple(request.capture_sinks.legal_operations or ()),
             resolved_operations=resolved_operations,
+            source_effects=tuple(products.source_effects),
             canonical_op_residuals=tuple(
                 residual
                 for stage in request.signals.canonical_op_stages

@@ -2,6 +2,7 @@ from typing import cast
 
 import pytest
 
+from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
@@ -9,6 +10,7 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
+    FI_SV_TERMINAL_SOURCE_EFFECT_RECONCILIATION_RULE_ID,
     FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
     FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
     FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
@@ -57,6 +59,88 @@ def _audit(op_id: str, action: str, disposition: str) -> dict[str, object]:
             "disposition": disposition,
         },
     }
+
+
+def _source_effect(
+    effect_id: str,
+    *,
+    span_id: str,
+    target: LegalAddress | None,
+    rule_id: str = "fi.temporal_event.lifecycle_projection",
+) -> EffectRef:
+    instrument = SourceInstrumentRef(instrument_id="2020/1")
+    return EffectRef(
+        effect_id=effect_id,
+        source_instrument=instrument,
+        target_statute="1968/360",
+        target_address=target,
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            path=(span_id,),
+            span_id=span_id,
+            rule_id=rule_id,
+        ),
+    )
+
+
+def test_sv_terminal_account_retains_unjoined_temporal_source_effect() -> None:
+    effect = _source_effect(
+        "fi-effect:2020/1:temporal-1",
+        span_id="temporal-1",
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        source_effects=(effect,),
+        observations=(),
+        findings=(),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].effect_id == effect.effect_id
+    assert rows[0].status is FiSvEffectTerminalStatus.TEMPORAL_BINDING_UNRESOLVED
+    assert rows[0].witness_rule_id == FI_SV_TERMINAL_SOURCE_EFFECT_RECONCILIATION_RULE_ID
+
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(),
+        source_effects=(effect,),
+        observations=(),
+        findings=(),
+        terminals=rows,
+    )
+    assert coverage.complete
+    assert coverage.source_effect_count == 1
+    assert coverage.unaccounted_source_effect_count == 1
+    assert coverage.missing_source_effect_ids == ()
+
+
+def test_sv_terminal_account_joins_operation_backed_source_effect_once() -> None:
+    operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
+    effect = _source_effect(
+        "fi-effect:2020/1:replace-1",
+        span_id="replace-1",
+        target=operation.target,
+        rule_id="fi.legal_operation.effect_declaration",
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        source_effects=(effect,),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(_payload_binding_finding(),),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].effect_id == ""
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(operation,),
+        source_effects=(effect,),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(_payload_binding_finding(),),
+        terminals=rows,
+    )
+    assert coverage.complete
+    assert coverage.source_effect_count == 1
+    assert coverage.unaccounted_source_effect_count == 0
 
 
 def _payload_binding_finding(
