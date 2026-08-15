@@ -428,6 +428,70 @@ def test_timeline_plan_accounts_branch_exclusion_without_authorizing_it() -> Non
     assert operation.reference.operation_id == "proposal-op"
     assert plan.issue_count == len(plan.issues) == 1
     assert plan.issues[0].kind == "excluded_authority_context"
+
+
+def test_timeline_plan_accepts_event_and_migration_only_populations() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    base = IRStatute(
+        statute_id="test/event-migration-only",
+        title="Event and migration only",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    event = TemporalEvent(
+        event_id="event-only",
+        kind="commence",
+        effective="2024-01-01",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(address,),
+        ),
+    )
+    migration = MigrationEvent(
+        event_id="migration-only",
+        kind="renumber",
+        from_address=address,
+        to_address=destination,
+        effective="2024-01-01",
+        source_statute="2024/event-migration-only",
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [],
+        temporal_events=(event,),
+        migration_events=(migration,),
+        include_plan=True,
+    )
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert plan.observation_status == "complete"
+    assert plan.declared_population_status == "complete"
+    assert plan.operations == ()
+    assert [row.event_id for row in plan.events] == ["event-only"]
+    assert [row.event_id for row in plan.migrations] == ["migration-only"]
+
+
+def test_timeline_plan_accepts_intentionally_empty_population() -> None:
+    base = IRStatute(
+        statute_id="test/intentionally-empty",
+        title="Intentionally empty",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+
+    result = compile_timelines_ex(base, [], include_plan=True)
+
+    plan = result.timeline_plan
+    assert plan is not None
+    assert plan.observation_status == "complete"
+    assert plan.declared_population_status == "complete"
+    assert plan.operations == ()
+    assert plan.events == ()
+    assert plan.migrations == ()
     assert plan.replay_authorized is False
 
 
