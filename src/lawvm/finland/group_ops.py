@@ -230,14 +230,15 @@ class CompiledOpTargetScope:
 
     @classmethod
     def from_amendment_op(cls, op: AmendmentOp) -> "CompiledOpTargetScope":
+        target = _GroupTargetView.from_amendment_op(op)
         return cls(
-            target_unit_kind=op.target_cols.target_unit_kind,
-            target_norm=_norm_num_token(op.target_cols.target_section) if op.target_cols.target_section else "",
-            target_chapter=_norm_num_token(op.target_cols.target_chapter) if op.target_cols.target_chapter else "",
-            target_part=_norm_num_token(op.target_cols.target_part) if op.target_cols.target_part else "",
-            target_paragraph=str(op.target_cols.target_paragraph) if op.target_cols.target_paragraph is not None else "",
-            target_item=str(op.target_cols.target_item).strip() if op.target_cols.target_item is not None else "",
-            target_special=str(op.target_cols.target_special).strip() if op.target_cols.target_special is not None else "",
+            target_unit_kind=target.unit_kind,
+            target_norm=_norm_num_token(target.section) if target.section else "",
+            target_chapter=_norm_num_token(target.chapter) if target.chapter else "",
+            target_part=_norm_num_token(target.part) if target.part else "",
+            target_paragraph=str(target.paragraph) if target.paragraph is not None else "",
+            target_item=str(target.item).strip() if target.item is not None else "",
+            target_special=str(target.special).strip() if target.special is not None else "",
         )
 
     @classmethod
@@ -287,6 +288,7 @@ class _GroupTargetView:
     part: str | None
     paragraph: int | None
     item: str | None
+    subitem: str | None
     special: str | None
 
     @classmethod
@@ -298,6 +300,7 @@ class _GroupTargetView:
         part: str | None = None
         paragraph: int | None = None
         item: str | None = None
+        subitem: str | None = None
         for segment in selector.scope.path:
             if segment.kind == "chapter":
                 chapter = segment.label
@@ -311,6 +314,8 @@ class _GroupTargetView:
                 paragraph = int(segment.label)
             elif segment.kind == "item":
                 item = segment.label
+            elif segment.kind == "subitem":
+                subitem = segment.label
         if focus_kind is None:
             raise ValueError(
                 "AmendmentOp target selector has no structural focus segment: "
@@ -323,6 +328,7 @@ class _GroupTargetView:
             part=part,
             paragraph=paragraph,
             item=item,
+            subitem=subitem,
             special=selector.special_raw,
         )
 

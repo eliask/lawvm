@@ -13,6 +13,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.constraints import DEBUG
 from lawvm.finland.elaborated_group import ElaboratedGroup
 from lawvm.finland.group_ops import (
+    _GroupTargetView,
     append_compiled_group_ops,
     sort_group_ops_for_apply,
     stabilize_insert_order,
@@ -108,14 +109,15 @@ def _group_is_exact_vacating_relabel_then_insert(
     if len(siblings) != 1:
         return False
     relabel = siblings[0]
+    relabel_view = _GroupTargetView.from_amendment_op(relabel)
+    op_view = _GroupTargetView.from_amendment_op(op)
     return (
         relabel.op_type is OpType.RENUMBER
         and relabel.lo is not None
         and relabel.lo.target == op.lo.target
         and relabel.lo.destination is not None
         and relabel.lo.destination != relabel.lo.target
-        and relabel.target_cols.target_unit_kind
-        == op.target_cols.target_unit_kind
+        and relabel_view.unit_kind == op_view.unit_kind
     )
 
 
@@ -141,7 +143,7 @@ def _bind_complete_whole_unit_payload(
     """
 
     lo = op.lo
-    cols = op.target_cols
+    target_view = _GroupTargetView.from_amendment_op(op)
     expected_kind = {
         "section": IRNodeKind.SECTION,
         "chapter": IRNodeKind.CHAPTER,
@@ -156,12 +158,12 @@ def _bind_complete_whole_unit_payload(
         lo is None
         or not (singleton_owner or vacated_target_owner)
         or expected_kind is None
-        or cols.target_unit_kind != target_unit_kind
+        or target_view.unit_kind != target_unit_kind
         or op.op_type not in {OpType.REPLACE, OpType.INSERT}
-        or cols.target_paragraph is not None
-        or bool(cols.target_item)
-        or bool(cols.target_subitem)
-        or bool(cols.target_special)
+        or target_view.paragraph is not None
+        or bool(target_view.item)
+        or bool(target_view.subitem)
+        or bool(target_view.special)
         or muutos_ir is None
         or muutos_ir.kind is not expected_kind
         or _norm_num_token(muutos_ir.label or "") != _norm_num_token(target_norm)
@@ -286,7 +288,8 @@ def lower_group(
             target_live_node=target_ctx.live_node,
         )
         op_muutos_ir = _resolved_payload_for_op(op, muutos_ir)
-        resolved_target_chapter = op.target_cols.target_chapter if op.target_cols.target_chapter is not None else target_chapter
+        target_view = _GroupTargetView.from_amendment_op(op)
+        resolved_target_chapter = target_view.chapter if target_view.chapter is not None else target_chapter
         target_address = op.lo.target if op.lo is not None else None
         destination_address = (op.lo.destination if op.lo is not None else None) or (
             op.lo.anchor if op.lo is not None else None
@@ -294,22 +297,22 @@ def lower_group(
         if (
             op.target_version_statute_id
             and op.lo is not None
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_section
-            and tuple(op.lo.target.path) == (("section", op.target_cols.target_section),)
+            and target_view.unit_kind == "section"
+            and target_view.section
+            and tuple(op.lo.target.path) == (("section", target_view.section),)
             and master is not None
-            and _norm_num_token(op.target_cols.target_section) not in master.duplicate_section_labels
+            and _norm_num_token(target_view.section) not in master.duplicate_section_labels
         ):
-            cited_live_path = master.find_section_path(op.target_cols.target_section, None, op.target_cols.target_part)
+            cited_live_path = master.find_section_path(target_view.section, None, target_view.part)
             if cited_live_path is not None and any(kind in {"chapter", "part"} for kind, _label in cited_live_path):
                 target_address = LegalAddress(path=tuple(cited_live_path))
         if (
             op.move_clause_target_unit_kind is not None
             and op.lo is not None
-            and op.target_cols.target_unit_kind == "section"
+            and target_view.unit_kind == "section"
             and muutos_ir is None
         ):
-            source_path = master.find_section_path(op.target_cols.target_section, None, op.target_cols.target_part) if master is not None else None
+            source_path = master.find_section_path(target_view.section, None, target_view.part) if master is not None else None
             if source_path is not None:
                 target_address = LegalAddress(path=tuple(source_path))
             if target_address is not None:

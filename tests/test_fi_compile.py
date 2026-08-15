@@ -6964,11 +6964,17 @@ def test_group_surface_preserves_paired_local_slots_for_late_intro_target() -> N
     assert finding.detail["disposition"] == "preserved_explicit_source_slots"
 
 
-def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
+def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(monkeypatch) -> None:
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.finland.compile_group_lowering import (
         _bind_complete_whole_unit_payload,
     )
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("whole-unit payload binding must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     target = LegalAddress(path=(("chapter", "6"), ("section", "24e")))
     payload = IRNode(kind=IRNodeKind.SECTION, label="24e", text="new occupant")
@@ -7023,6 +7029,37 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
     assert (
         "fi.elaboration.complete_payload_after_vacating_relabel.v1"
         in got.lo.provenance_tags
+    )
+
+
+def test_compiled_op_target_scope_from_amendment_op_reads_typed_selector(monkeypatch) -> None:
+    from lawvm.finland.group_ops import CompiledOpTargetScope
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    op = AmendmentOp(
+        op_id="typed-target-scope",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="22a",
+        target_chapter="4",
+        target_paragraph=2,
+        target_item="b",
+        target_special="otsikko_edella",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("compiled target scope must use typed selector")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert CompiledOpTargetScope.from_amendment_op(op) == CompiledOpTargetScope(
+        target_unit_kind="section",
+        target_norm="22a",
+        target_chapter="4",
+        target_part="",
+        target_paragraph="2",
+        target_item="b",
+        target_special="otsikko_edella",
     )
 
 
