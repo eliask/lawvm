@@ -103,6 +103,19 @@ class TimelinePlanOperationIdentity:
             raise ValueError(
                 "TimelinePlanOperationIdentity.identity_status is not supported"
             )
+        status_has_effect = bool(self.effect_id)
+        status_has_occurrence = self.occurrence_id is not None
+        expected_shape = {
+            "resolved": (True, True),
+            "partial": (True, False),
+            "unresolved": (False, False),
+            "unavailable": (False, False),
+        }[self.identity_status]
+        if (status_has_effect, status_has_occurrence) != expected_shape:
+            raise ValueError(
+                "TimelinePlanOperationIdentity.identity_status does not match "
+                "its effect/occurrence identity shape"
+            )
         if type(self.residual_codes) is not tuple or any(
             type(value) is not str or not value.strip() for value in self.residual_codes
         ):

@@ -224,6 +224,7 @@ class _TimelineExecutionSelection:
     operation_rows: tuple[TemporalOperationSelectionRow, ...]
     withheld_operation_rows: tuple[TemporalOperationSelectionRow, ...]
     standalone_events: tuple[TemporalStandaloneEvent, ...]
+    replay_authorized: bool = False
 
     def __post_init__(self) -> None:
         if type(self.selection_account) is not TemporalEventSelectionAccount:
@@ -266,6 +267,10 @@ class _TimelineExecutionSelection:
             raise ValueError(
                 "_TimelineExecutionSelection.standalone_events must preserve "
                 "the exact selection-account standalone population"
+            )
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "_TimelineExecutionSelection.replay_authorized is fixed false"
             )
 
 

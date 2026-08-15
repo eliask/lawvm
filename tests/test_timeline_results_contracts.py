@@ -35,7 +35,11 @@ from lawvm.core.timeline_results import (
     TimelineIssue,
     TimelineIssueFindingDetail,
 )
-from lawvm.core.timeline_plan import TimelineCompilationPlan, TimelineDiagnosticExplanation
+from lawvm.core.timeline_plan import (
+    TimelineCompilationPlan,
+    TimelineDiagnosticExplanation,
+    TimelinePlanOperationIdentity,
+)
 
 
 def _address() -> LegalAddress:
@@ -177,6 +181,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert selection.operation_rows[0].operation is operation
     assert selection.withheld_operation_rows == ()
     assert selection.standalone_events == ()
+    assert selection.replay_authorized is False
     assert selection.selection_account.operation_rows == selection.operation_rows
     content = result.timelines[address].versions[-1].content
     assert content is not None
@@ -186,6 +191,30 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
 def test_timeline_issue_rejects_unknown_kind() -> None:
     with pytest.raises(ValueError, match="kind"):
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
+
+
+@pytest.mark.parametrize(
+    ("identity_status", "effect_id", "occurrence_id"),
+    [
+        ("resolved", "", "sha256:occurrence"),
+        ("resolved", "sha256:effect", None),
+        ("partial", "", None),
+        ("partial", "sha256:effect", "sha256:occurrence"),
+        ("unresolved", "sha256:effect", None),
+        ("unavailable", "sha256:effect", None),
+    ],
+)
+def test_timeline_plan_identity_status_cannot_overclaim_shape(
+    identity_status: str,
+    effect_id: str,
+    occurrence_id: str | None,
+) -> None:
+    with pytest.raises(ValueError, match="identity_status|occurrence_id"):
+        TimelinePlanOperationIdentity(
+            identity_status=cast(Any, identity_status),
+            effect_id=effect_id,
+            occurrence_id=occurrence_id,
+        )
 
 
 def test_timeline_plan_retains_input_account_residuals() -> None:
