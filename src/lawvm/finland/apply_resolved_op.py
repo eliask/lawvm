@@ -9,7 +9,7 @@ import contextvars
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import TYPE_CHECKING, Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional, final
 
 from lawvm.core.canonical_intent import Move, Relabel
 from lawvm.contracts import WireValue
@@ -538,7 +538,8 @@ class ApplyResolvedOpSinks:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyResolvedOpResult:
     """Result of one ResolvedOp apply pass."""
 

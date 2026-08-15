@@ -26,6 +26,7 @@ from lawvm.finland.apply_resolved_op import (
     APPLY_RESOLVED_OP_AUDIT_KIND,
     FI_APPLY_RESOLVED_OP_RULE_ID,
     FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+    ApplyResolvedOpResult,
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     _part_container_scope_rebind_prefix,
@@ -70,6 +71,23 @@ from lawvm.core.semantic_types import StructuralAction
 
 def _state() -> ReplayState:
     return ReplayState(IRNode(kind=IRNodeKind.BODY))
+
+
+def test_apply_resolved_op_result_is_keyword_only_and_slotted() -> None:
+    result = ApplyResolvedOpResult(
+        state=cast(Any, object()),
+        disposition=cast(Any, object()),
+        audit=cast(Any, object()),
+        landed_evidence=None,
+        migration_events=(),
+    )
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, ApplyResolvedOpResult)(
+            cast(Any, object()), cast(Any, object()), cast(Any, object()), None, ()
+        )
 
 
 def _ctx(state: ReplayState) -> StatuteContext:
