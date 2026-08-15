@@ -114,6 +114,24 @@ def test_sv_terminal_account_retains_unjoined_temporal_source_effect() -> None:
     assert coverage.missing_source_effect_ids == ()
 
 
+def test_sv_terminal_account_keeps_non_temporal_effect_family_distinct() -> None:
+    effect = _source_effect(
+        "fi-effect:2020/1:pending-1",
+        span_id="pending-1",
+        target=None,
+        rule_id="fi.pending_amendment_composed_effect_declaration",
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        source_effects=(effect,),
+        observations=(),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.UNSUPPORTED_OPERATION_FAMILY
+    assert rows[0].status is not FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
+
+
 def test_sv_terminal_account_joins_operation_backed_source_effect_once() -> None:
     operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
     effect = _source_effect(

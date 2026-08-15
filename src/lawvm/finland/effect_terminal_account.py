@@ -669,8 +669,8 @@ def _source_effect_terminal_status(effect: EffectRef) -> tuple[
             "typed temporal source effect has no matching operation or lifecycle terminal",
         )
     return (
-        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
-        "typed source effect has no matching operation terminal",
+        FiSvEffectTerminalStatus.UNSUPPORTED_OPERATION_FAMILY,
+        "typed source effect has no matching operation terminal or supported lifecycle family",
     )
 
 
