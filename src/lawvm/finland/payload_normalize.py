@@ -5378,9 +5378,10 @@ def _container_pruning_is_expected_heading_only(group_ops: List[AmendmentOp]) ->
     for op in group_ops:
         if op.op_type != OpType.REPLACE:
             return False
-        if op.target_cols.target_unit_kind in {"chapter", "part"} and not op.target_cols.target_paragraph and not op.target_cols.target_item:
+        target = _payload_target_view(op)
+        if target.target_unit_kind in {"chapter", "part"} and not target.target_paragraph and not target.target_item:
             continue
-        if op.target_cols.target_special not in {"otsikko", "otsikko_edella"}:
+        if target.target_special not in {"otsikko", "otsikko_edella"}:
             return False
     return True
 
@@ -5431,12 +5432,13 @@ def _split_historical_top_level_kohta_payload_ir(
         return muutos_ir
 
     target_labels = {
-        str(op.target_cols.target_paragraph)
+        str(target.target_paragraph)
         for op in group_ops
+        for target in (_payload_target_view(op),)
         if (
-            op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
+            target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
             and has_recognizer(
                 op.provenance, RecognizerId.HISTORICAL_TOP_LEVEL_KOHTA_AS_SUBSECTION
             )
@@ -5515,14 +5517,16 @@ def _align_sparse_omission_subsections_to_live(
     amend_subsecs = [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION]
     if group_ops is not None:
         has_item_targets = any(
-            op.target_cols.target_paragraph is not None and bool(op.target_cols.target_item)
+            target.target_paragraph is not None and bool(target.target_item)
             for op in group_ops
+            for target in (_payload_target_view(op),)
         )
         has_plain_targets = any(
-            op.target_cols.target_paragraph is not None
-            and not op.target_cols.target_item
+            target.target_paragraph is not None
+            and not target.target_item
             and op.op_type in (OpType.REPLACE, OpType.INSERT)
             for op in group_ops
+            for target in (_payload_target_view(op),)
         )
         # Item-only sparse payloads are not moment-slot rewrites. Relabeling
         # their subsection shells to live slot numbers fabricates fake
@@ -5533,22 +5537,33 @@ def _align_sparse_omission_subsections_to_live(
         if has_item_targets and not has_plain_targets:
             return muutos_ir, False
     ordered_targets = [
-        op.target_cols.target_paragraph
+        target.target_paragraph
         for op in (group_ops or [])
-        if (op.target_cols.target_paragraph is not None and not op.target_cols.target_item and op.op_type in (OpType.REPLACE, OpType.INSERT))
+        for target in (_payload_target_view(op),)
+        if (
+            target.target_paragraph is not None
+            and not target.target_item
+            and op.op_type in (OpType.REPLACE, OpType.INSERT)
+        )
     ]
     ordered_logical_targets = list(
         dict.fromkeys(
-            op.target_cols.target_paragraph
+            target.target_paragraph
             for op in (group_ops or [])
-            if (op.target_cols.target_paragraph is not None and op.op_type in (OpType.REPLACE, OpType.INSERT))
+            for target in (_payload_target_view(op),)
+            if target.target_paragraph is not None and op.op_type in (OpType.REPLACE, OpType.INSERT)
         )
     )
     explicit_targets = sorted(
         {
-            op.target_cols.target_paragraph
+            target.target_paragraph
             for op in (group_ops or [])
-            if (op.target_cols.target_paragraph is not None and not op.target_cols.target_item and op.op_type in (OpType.REPLACE, OpType.INSERT))
+            for target in (_payload_target_view(op),)
+            if (
+                target.target_paragraph is not None
+                and not target.target_item
+                and op.op_type in (OpType.REPLACE, OpType.INSERT)
+            )
         }
     )
     if amend_subsecs and len(ordered_logical_targets) == len(amend_subsecs):
