@@ -33257,6 +33257,531 @@
       "proposition": "rollback evidence preserves migration witness type, code, and frozen detail fields in its explicit projection",
       "independence": "the projection shape follows the named evidence contract and does not grant replay authority or consult an oracle",
       "reviewed_on": "2026-08-15"
-    }
+    },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_distinguishes_payload_free_repeal",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account distinguishes payload free repeal",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account distinguishes payload free repeal without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_coverage_proves_each_source_occurrence_once",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal coverage proves each source occurrence once",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal coverage proves each source occurrence once without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_terminal_strata_keep_unresolved_target_and_source_explicit",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises terminal strata keep unresolved target and source explicit",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves terminal strata keep unresolved target and source explicit without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_coverage_rejects_duplicate_identity",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal coverage rejects duplicate identity",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal coverage rejects duplicate identity without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_closes_each_orphan_audit",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account closes each orphan audit",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account closes each orphan audit without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_owns_missing_apply_audit",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account owns missing apply audit",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account owns missing apply audit without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_terminal_account_reconciles_legal_operation_after_resolved_stage",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises terminal account reconciles legal operation after resolved stage",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves terminal account reconciles legal operation after resolved stage without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_payload_ambiguity_typed",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps payload ambiguity typed",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps payload ambiguity typed without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_preserves_temporal_and_source_residuals",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account preserves temporal and source residuals",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account preserves temporal and source residuals without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_scope_missing_witness_does_not_masquerade_as_missing_sv_source",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises scope missing witness does not masquerade as missing sv source",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves scope missing witness does not masquerade as missing sv source without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account does not collapse duplicate occurrences",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account does not collapse duplicate occurrences without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_joins_multi_target_same_op_by_typed_path",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account joins multi target same op by typed path",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account joins multi target same op by typed path without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps canonical declines visible",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps canonical declines visible without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_unpartitioned_strict_decline_visible",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps unpartitioned strict decline visible",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps unpartitioned strict decline visible without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account uses typed lo payload for recovery",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account uses typed lo payload for recovery without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_joins_recovery_binding_by_typed_rule",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account joins recovery binding by typed rule",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account joins recovery binding by typed rule without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account requires proved payload binding when present",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account requires proved payload binding when present without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_prefers_exact_binding_over_ancestor",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account prefers exact binding over ancestor",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account prefers exact binding over ancestor without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_prefers_nearest_ancestor_binding",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account prefers nearest ancestor binding",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account prefers nearest ancestor binding without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_joins_heading_to_its_container_binding",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account joins heading to its container binding",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account joins heading to its container binding without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_joins_intro_facet_to_its_host",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account joins intro facet to its host",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account joins intro facet to its host without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_enriches_late_waist_facet_identity",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account enriches late waist facet identity",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account enriches late waist facet identity without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_unknown_audit_facet_unmatched",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps unknown audit facet unmatched",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps unknown audit facet unmatched without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_reconciles_unique_unscoped_source_container",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account reconciles unique unscoped source container",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account reconciles unique unscoped source container without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_prefers_unscoped_leaf_over_ancestor",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account prefers unscoped leaf over ancestor",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account prefers unscoped leaf over ancestor without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_prefers_scoped_proof_over_bare_conflict",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account prefers scoped proof over bare conflict",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account prefers scoped proof over bare conflict without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_bare_conflict_without_scoped_proof",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps bare conflict without scoped proof",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps bare conflict without scoped proof without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_reconciles_typed_unique_scope_rewrite",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account reconciles typed unique scope rewrite",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account reconciles typed unique scope rewrite without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_reconciles_base_scope_for_descendant",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account reconciles base scope for descendant",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account reconciles base scope for descendant without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_does_not_reconcile_unwitnessed_scope_alias",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account does not reconcile unwitnessed scope alias",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account does not reconcile unwitnessed scope alias without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_keeps_duplicate_unscoped_containers_ambiguous",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account keeps duplicate unscoped containers ambiguous",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account keeps duplicate unscoped containers ambiguous without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_prefers_exact_section_binding",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account prefers exact section binding",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account prefers exact section binding with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_ops",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account prefers nearest section binding for nested ops",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account prefers nearest section binding for nested ops with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_prefers_scoped_proof_over_bare_conflict",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account prefers scoped proof over bare conflict",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account prefers scoped proof over bare conflict with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_proves_uncovered_body_payload",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account proves uncovered body payload",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account proves uncovered body payload with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_reconciles_historical_scoped_sections",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account reconciles historical scoped sections",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account reconciles historical scoped sections with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_reconciles_unique_source_scope_rewrite",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises terminal account reconciles unique source scope rewrite",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves terminal account reconciles unique source scope rewrite with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account rejects source shaped chapter",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account rejects source shaped chapter without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_does_not_join_source_shaped_legacy_audit",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account does not join source shaped legacy audit",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account does not join source shaped legacy audit without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop",
+    "phase": "apply",
+    "categories": [
+      "independent_semantic"
+    ],
+    "basis": "synthetic typed-account witness exercises effect terminal account consumes typed relabel skip as noop",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves effect terminal account consumes typed relabel skip as noop without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_repeated_equivalent_item_insert_is_audited_noop",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises repeated equivalent item insert is audited noop",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves repeated equivalent item insert is audited noop with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_accounts_unsupported_top_level_operation_candidates",
+    "phase": "apply",
+    "categories": [
+      "historical_corpus_witness",
+      "production_path_liveness"
+    ],
+    "basis": "real FI/SV replay witness exercises accounts unsupported top level operation candidates",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the production FI/SV terminal account preserves accounts unsupported top level operation candidates with typed coverage and residual visibility",
+    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-08-15"
+  },
+    {
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_canonical_structural_address_preserves_typed_address_metadata",
+    "phase": "target_resolution",
+    "categories": [
+      "independent_semantic",
+      "public_contract"
+    ],
+    "basis": "synthetic typed-account witness exercises canonical structural address preserves typed address metadata",
+    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
+    "proposition": "the typed terminal-account contract preserves canonical structural address preserves typed address metadata without collapsing evidence or granting replay authority",
+    "independence": "the assertion inspects typed account fields or diagnostics directly and does not use oracle overlap or authorize mutation",
+    "reviewed_on": "2026-08-15"
+  }
   ]
 }
