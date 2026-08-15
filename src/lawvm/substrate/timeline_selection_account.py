@@ -147,6 +147,7 @@ class TimelineSelectionProfile:
     as_of_dates: tuple[str, ...]
     scope_dimensions: tuple[TimelineSelectionScopeDimension, ...] = ()
     source_policy_id: str = ""
+    population_scope: str = "exact"
 
     def __post_init__(self) -> None:
         for name in ("profile_id", "work_id", "branch_id", "language_id", "source_policy_id"):
@@ -155,6 +156,10 @@ class TimelineSelectionProfile:
                 raise TimelineSelectionQualificationError(f"profile {name} is malformed")
         if self.query_type not in {"governing", "in_force"}:
             raise TimelineSelectionQualificationError("profile query_type is not registered")
+        if self.population_scope not in {"exact", "complete"}:
+            raise TimelineSelectionQualificationError(
+                "profile population_scope must be exact or complete"
+            )
         if type(self.addresses) is not tuple or not self.addresses:
             raise TimelineSelectionQualificationError("profile must declare addresses")
         if any(type(address) is not LegalAddress for address in self.addresses):
@@ -196,6 +201,7 @@ class TimelineSelectionProfile:
                 for item in sorted(self.scope_dimensions, key=lambda item: item.dimension)
             ],
             "source_policy_id": self.source_policy_id,
+            "population_scope": self.population_scope,
         }
 
     @property
@@ -779,14 +785,15 @@ def _population_residuals(
                 "profile address absent from population",
             )
         )
-    for address in sorted(actual - expected, key=_address_key):
-        residuals.append(
-            TimelineSelectionResidual(
-                TimelineSelectionResidualCode.SURPLUS_TIMELINE,
-                str(address),
-                "population address outside profile",
+    if profile.population_scope == "exact":
+        for address in sorted(actual - expected, key=_address_key):
+            residuals.append(
+                TimelineSelectionResidual(
+                    TimelineSelectionResidualCode.SURPLUS_TIMELINE,
+                    str(address),
+                    "population address outside profile",
+                )
             )
-        )
     if any(item.timeline_context_root != population.timeline_context_root for item in population.timelines):
         residuals.append(
             TimelineSelectionResidual(

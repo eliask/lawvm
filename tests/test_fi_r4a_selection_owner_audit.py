@@ -106,10 +106,11 @@ def test_fi_r4b_real_account_is_qualified_relative_to_two_target_timelines() -> 
 
     assert account.status is TimelineSelectionAccountStatus.QUALIFIED
     assert account.qualified
-    assert len(account.population.timelines) == 2
-    assert set(item.address for item in account.population.timelines) == set(
-        FI_R4B_SELECTION_ADDRESSES
+    assert len(account.population.timelines) > len(FI_R4B_SELECTION_ADDRESSES)
+    assert set(FI_R4B_SELECTION_ADDRESSES).issubset(
+        {item.address for item in account.population.timelines}
     )
+    assert account.profile.population_scope == "complete"
     assert len(account.cells) == 4
     assert all(cell.status is TimelineSelectionCellStatus.SELECTED for cell in account.cells)
     assert account.authorizes_mutation is False
@@ -148,10 +149,18 @@ def test_fi_r4b_real_account_is_qualified_relative_to_two_target_timelines() -> 
 def test_fi_r4b_replay_timeline_mapping_order_is_not_selection_identity() -> None:
     replay = _r4b_real_replay()
     baseline = build_fi_2026_87_relative_selection_account(replay)
-    reversed_timelines = dict(reversed(tuple(replay.timelines.items())))
+    projection = replay.products.materialized_timeline_population
+    assert projection is not None
+    reversed_projection = replace(
+        projection,
+        timelines=tuple(reversed(projection.timelines)),
+    )
     permuted = replace(
         replay,
-        products=replace(replay.products, timelines=reversed_timelines),
+        products=replace(
+            replay.products,
+            materialized_timeline_population=reversed_projection,
+        ),
     )
 
     account = build_fi_2026_87_relative_selection_account(permuted)
@@ -176,11 +185,22 @@ def test_fi_r4b_foreign_replay_id_is_blocked_and_not_relabeled() -> None:
 
 def test_fi_r4b_missing_target_timeline_is_a_typed_population_residual() -> None:
     replay = _r4b_real_replay()
-    missing = dict(replay.timelines)
-    missing.pop(LegalAddress(path=(("section", "4"),)))
+    projection = replay.products.materialized_timeline_population
+    assert projection is not None
+    missing = tuple(
+        item
+        for item in projection.timelines
+        if item.address != LegalAddress(path=(("section", "4"),))
+    )
     replay_without_section_4 = replace(
         replay,
-        products=replace(replay.products, timelines=missing),
+        products=replace(
+            replay.products,
+            materialized_timeline_population=replace(
+                projection,
+                timelines=missing,
+            ),
+        ),
     )
 
     account = build_fi_2026_87_relative_selection_account(replay_without_section_4)
@@ -234,4 +254,29 @@ def test_fi_r4b_missing_temporal_event_is_not_a_positive_selection_claim() -> No
     assert any(
         residual.code is TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED
         for residual in account.residuals
+    )
+
+
+def test_fi_r4b_reduced_products_emit_typed_unavailable_population() -> None:
+    accounts = []
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=False,
+        fi_r4b_selection_accounts_out=accounts,
+    )
+
+    projection = replay.products.materialized_timeline_population
+    assert projection is not None
+    assert projection.available is False
+    assert projection.timelines == ()
+    assert projection.unavailable_reason
+    assert len(accounts) == 1
+    account = accounts[0]
+    assert account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert not account.qualified
+    assert any(
+        finding.code == "fi_r4b.materializer_population_unavailable"
+        for finding in account.findings
     )

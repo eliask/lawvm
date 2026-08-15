@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from lawvm.core.ir import LegalAddress, ProvisionTimeline
+from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.temporal import (
@@ -38,6 +38,9 @@ from lawvm.finland.source_history_qualification import (
     FI_2026_87_SOURCE_POLICY_ID,
 )
 from lawvm.finland.statute_id import engine_statute_id
+from lawvm.finland.replay_products import (
+    FiMaterializedTimelinePopulationProjection,
+)
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.timeline_selection_account import (
@@ -47,7 +50,6 @@ from lawvm.substrate.timeline_selection_account import (
     TimelineSelectionFinding,
     TimelineSelectionPopulation,
     TimelineSelectionProfile,
-    TimelineSelectionTimelineInput,
     build_timeline_selection_account,
 )
 
@@ -99,6 +101,7 @@ def build_fi_2026_87_relative_selection_account(
         addresses=FI_R4B_SELECTION_ADDRESSES,
         as_of_dates=FI_R4B_SELECTION_DATES,
         source_policy_id=FI_2026_87_SOURCE_POLICY_ID,
+        population_scope="complete",
     )
 
     events = replay.temporal_events
@@ -110,72 +113,43 @@ def build_fi_2026_87_relative_selection_account(
     ):
         raise TypeError("ReplayResult.migration_events must be an exact MigrationEvent tuple")
 
-    timelines = replay.timelines
-    if timelines is None:
-        all_timeline_items: tuple[tuple[LegalAddress, ProvisionTimeline], ...] = ()
-    else:
-        if not isinstance(timelines, Mapping):
-            raise TypeError("ReplayResult.timelines must be a mapping when present")
-        raw_items: list[tuple[LegalAddress, ProvisionTimeline]] = []
-        for address, timeline in timelines.items():
-            if type(address) is not LegalAddress or type(timeline) is not ProvisionTimeline:
-                raise TypeError("ReplayResult.timelines contains an untyped entry")
-            raw_items.append((address, timeline))
-        all_timeline_items = tuple(raw_items)
-
-    timeline_context_root = leaf_hash(
-        "fi_r4b_selection_timeline_context",
-        {
-            "profile_id": FI_R4B_SELECTION_PROFILE_ID,
-            "replay_id": replay.id,
-            "replay_timeline_addresses": [
-                _address_projection(address)
-                for address, _timeline in sorted(
-                    all_timeline_items,
-                    key=lambda item: _address_sort_key(item[0]),
-                )
-            ],
-            "events": [_temporal_event_projection(event) for event in events],
-            "migrations": [_migration_projection(event) for event in migrations],
-        },
-    )
-    migration_context_root = leaf_hash(
-        "fi_r4b_selection_migration_context",
-        {"migrations": [_migration_projection(event) for event in migrations]},
-    )
-    target_addresses = frozenset(FI_R4B_SELECTION_ADDRESSES)
-    timeline_items = tuple(
-        (address, timeline)
-        for address, timeline in all_timeline_items
-        if address in target_addresses
-    )
-
-    timeline_inputs = tuple(
-        TimelineSelectionTimelineInput(
-            address=address,
-            timeline=timeline,
-            branch_id=FI_R4B_SELECTION_BRANCH_ID,
-            language_id=FI_R4B_SELECTION_LANGUAGE_ID,
-            timeline_context_root=timeline_context_root,
-        )
-        for address, timeline in timeline_items
-    )
     actual_work_id = engine_statute_id(replay.id)
-    population = TimelineSelectionPopulation(
-        work_id=actual_work_id,
-        timelines=timeline_inputs,
-        population_root=leaf_hash(
-            "fi_r4b_selection_population_bootstrap",
-            {"work_id": actual_work_id, "profile_id": profile.profile_id},
-        ),
-        timeline_context_root=timeline_context_root,
-        migration_context_root=migration_context_root,
-        source_policy_id=FI_2026_87_SOURCE_POLICY_ID,
-    )
-    population = replace(
-        population,
-        population_root=population.recomputed_population_root,
-    )
+    population_projection = replay.products.materialized_timeline_population
+    if population_projection is not None and type(population_projection) is not FiMaterializedTimelinePopulationProjection:
+        raise TypeError("ReplayProducts carries an untyped materialized timeline population")
+    if population_projection is None:
+        # Legacy/manual products have no owner denominator.  Keep the account
+        # typed and blocked rather than re-enumerating ReplayResult.timelines.
+        unavailable_context_root = leaf_hash(
+            "fi_r4b_selection_population_owner_missing",
+            {"replay_id": replay.id, "profile_id": profile.profile_id},
+        )
+        population = TimelineSelectionPopulation(
+            work_id=actual_work_id,
+            timelines=(),
+            population_root=leaf_hash(
+                "fi_r4b_selection_population_owner_missing_root",
+                {"replay_id": replay.id, "profile_id": profile.profile_id},
+            ),
+            timeline_context_root=unavailable_context_root,
+            migration_context_root=unavailable_context_root,
+            source_policy_id="fi.timeline_selection.materializer_population.missing.v1",
+        )
+        population_owner_reason = (
+            "replay products did not emit the materializer-owned timeline population"
+        )
+        population_context_root = unavailable_context_root
+        observed_population_count = 0
+    else:
+        population = population_projection.to_selection_population(work_id=actual_work_id)
+        population_context_root = population_projection.timeline_context_root
+        population_owner_reason = (
+            "materializer-owned population is unavailable: "
+            f"{population_projection.unavailable_reason}"
+            if not population_projection.available
+            else ""
+        )
+        observed_population_count = len(population_projection.timelines)
 
     boundary_event, boundary_reason = _qualified_boundary_event(replay, events)
     witnesses: tuple[TimelineSelectionBoundaryWitness, ...] = ()
@@ -197,7 +171,7 @@ def build_fi_2026_87_relative_selection_account(
                     )
                     for address in FI_R4B_SELECTION_ADDRESSES
                 ),
-                timeline_context_root=timeline_context_root,
+                timeline_context_root=population_context_root,
                 rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
                 typed_fixed_date=True,
             )
@@ -208,9 +182,16 @@ def build_fi_2026_87_relative_selection_account(
     scope_finding = TimelineSelectionFinding(
         "fi_r4b.population_scope_precommitted",
         "selection population is restricted to the two registered target addresses; "
-        f"{len(all_timeline_items)} replay timelines were observed before projection",
+        f"{observed_population_count} materializer-owned replay timelines were observed",
     )
     extra_findings = [scope_finding]
+    if population_owner_reason:
+        extra_findings.append(
+            TimelineSelectionFinding(
+                "fi_r4b.materializer_population_unavailable",
+                population_owner_reason,
+            )
+        )
     if boundary_reason:
         extra_findings.append(
             TimelineSelectionFinding(_BOUNDARY_GUARD_FINDING, boundary_reason)
