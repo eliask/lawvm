@@ -6160,11 +6160,16 @@ def _expand_post_omission_tail_insert_subsections(
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
         return group_ops
 
-    plain_insert_ops = [
-        op
-        for op in group_ops
-        if (op.op_type == OpType.INSERT and op.target_cols.target_paragraph is not None and not op.target_cols.target_item and not op.target_cols.target_special)
-    ]
+    plain_insert_ops = []
+    for op in group_ops:
+        target = _payload_target_view(op)
+        if (
+            op.op_type == OpType.INSERT
+            and target.target_paragraph is not None
+            and not target.target_item
+            and not target.target_special
+        ):
+            plain_insert_ops.append(op)
     if len(plain_insert_ops) != 1:
         return group_ops
 
@@ -6185,7 +6190,8 @@ def _expand_post_omission_tail_insert_subsections(
     live_subsecs = [child for child in master_sec.children if child.kind == IRNodeKind.SUBSECTION]
 
     base_op = plain_insert_ops[0]
-    if base_op.target_cols.target_paragraph is None or base_op.target_cols.target_paragraph != len(live_subsecs) + 1:
+    base_target = _payload_target_view(base_op)
+    if base_target.target_paragraph is None or base_target.target_paragraph != len(live_subsecs) + 1:
         return group_ops
 
     trailing_labels = [(child.label or "").strip() for child in trailing_subs]
@@ -6193,13 +6199,13 @@ def _expand_post_omission_tail_insert_subsections(
         return group_ops
     if any(trailing_labels):
         dense_local = [str(idx) for idx in range(1, len(trailing_subs) + 1)]
-        dense_target = [str(base_op.target_cols.target_paragraph + idx) for idx in range(len(trailing_subs))]
+        dense_target = [str(base_target.target_paragraph + idx) for idx in range(len(trailing_subs))]
         if trailing_labels not in (dense_local, dense_target):
             return group_ops
 
     expanded_insert_ops: List[AmendmentOp] = []
     for idx in range(len(trailing_subs)):
-        target_paragraph = base_op.target_cols.target_paragraph + idx
+        target_paragraph = base_target.target_paragraph + idx
         expanded_op_id = base_op.op_id if idx == 0 else f"{base_op.op_id}_tail_{idx + 1}"
         lo = (
             _lo_with_path_update(base_op.lo, subsection=str(target_paragraph), item=None)
@@ -6261,19 +6267,23 @@ def _split_sparse_omission_single_subsection_across_consecutive_replaces(
         [
             op
             for op in group_ops
+            for target in (_payload_target_view(op),)
             if (
                 op.op_type == OpType.REPLACE
-                and op.target_cols.target_paragraph is not None
-                and not op.target_cols.target_item
-                and not op.target_cols.target_special
+                and target.target_paragraph is not None
+                and not target.target_item
+                and not target.target_special
             )
         ],
-        key=lambda op: op.target_cols.target_paragraph or 0,
+        key=lambda op: _payload_target_view(op).target_paragraph or 0,
     )
     if len(replace_ops) < 2:
         return muutos_ir, False
 
-    targets = [int(op.target_cols.target_paragraph or 0) for op in replace_ops]
+    targets = [
+        int(_payload_target_view(op).target_paragraph or 0)
+        for op in replace_ops
+    ]
     if any(curr != prev + 1 for prev, curr in pairwise(targets)):
         return muutos_ir, False
 
