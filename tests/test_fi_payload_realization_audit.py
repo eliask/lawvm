@@ -12,6 +12,7 @@ from lawvm.finland.payload_realization_audit import (
     attach_payload_gap_apply_dispositions,
     payload_realization_findings,
 )
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 
 
 def _resolved(payload_text: str, *, op_id: str = "op1", op_type: OpType = OpType.REPLACE) -> ResolvedOp:
@@ -19,8 +20,7 @@ def _resolved(payload_text: str, *, op_id: str = "op1", op_type: OpType = OpType
         op=AmendmentOp(
             op_id=op_id,
             op_type=op_type,
-            target_section="1",
-            target_unit_kind="section",
+            **fi_section_target("1"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.SECTION,
@@ -77,9 +77,7 @@ def test_payload_realization_audit_scopes_heading_facet_to_cross_heading_payload
         op=AmendmentOp(
             op_id="replace_chapter_heading",
             op_type=OpType.REPLACE,
-            target_section="7",
-            target_unit_kind="chapter",
-            target_special="otsikko",
+            **fi_chapter_target("7", special_raw="otsikko"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.CHAPTER,
@@ -147,8 +145,7 @@ def test_payload_realization_audit_suppresses_same_amendment_shadowed_gap() -> N
         op=AmendmentOp(
             op_id="insert_subsection",
             op_type=OpType.INSERT,
-            target_section="4",
-            target_unit_kind="section",
+            **fi_section_target("4"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.SUBSECTION,
@@ -171,8 +168,7 @@ def test_payload_realization_audit_suppresses_same_amendment_shadowed_gap() -> N
         op=AmendmentOp(
             op_id="replace_subsection",
             op_type=OpType.REPLACE,
-            target_section="4",
-            target_unit_kind="section",
+            **fi_section_target("4"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.SUBSECTION,
@@ -214,8 +210,7 @@ def test_payload_realization_audit_keeps_gap_when_shadowing_replace_failed() -> 
         op=AmendmentOp(
             op_id="insert_subsection",
             op_type=OpType.INSERT,
-            target_section="4",
-            target_unit_kind="section",
+            **fi_section_target("4"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.SUBSECTION,
@@ -238,8 +233,7 @@ def test_payload_realization_audit_keeps_gap_when_shadowing_replace_failed() -> 
         op=AmendmentOp(
             op_id="replace_subsection",
             op_type=OpType.REPLACE,
-            target_section="4",
-            target_unit_kind="section",
+            **fi_section_target("4"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.SUBSECTION,
@@ -564,8 +558,7 @@ def test_payload_realization_audit_scopes_child_target_to_matching_payload_subtr
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.INSERT,
-            target_section="6",
-            target_unit_kind="section",
+            **fi_section_target("6"),
         ),
         muutos_ir=carrier,
         cross_ir=None,
@@ -618,8 +611,7 @@ def test_payload_realization_audit_does_not_charge_post_omission_carried_tail_to
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.REPLACE,
-            target_section="7",
-            target_unit_kind="section",
+            **fi_section_target("7"),
         ),
         muutos_ir=None,
         cross_ir=None,
@@ -661,8 +653,7 @@ def test_payload_realization_audit_scopes_split_subitem_target_to_combined_paylo
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.INSERT,
-            target_section="6",
-            target_unit_kind="section",
+            **fi_section_target("6"),
         ),
         muutos_ir=None,
         cross_ir=None,
@@ -715,8 +706,7 @@ def test_payload_realization_audit_scopes_combined_item_target_to_split_payload_
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.REPLACE,
-            target_section="1",
-            target_unit_kind="section",
+            **fi_section_target("1"),
         ),
         muutos_ir=None,
         cross_ir=None,
@@ -743,8 +733,7 @@ def test_payload_realization_audit_does_not_smuggle_carrier_text_to_unmatched_ch
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.INSERT,
-            target_section="6",
-            target_unit_kind="section",
+            **fi_section_target("6"),
         ),
         muutos_ir=None,
         cross_ir=None,
@@ -787,8 +776,7 @@ def test_payload_realization_audit_scopes_heading_target_to_heading_facet() -> N
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.REPLACE,
-            target_chapter="6",
-            target_unit_kind="chapter",
+            **fi_chapter_target("6"),
         ),
         muutos_ir=carrier,
         cross_ir=None,
@@ -816,8 +804,7 @@ def test_payload_realization_audit_does_not_require_body_text_for_missing_headin
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.REPLACE,
-            target_chapter="6",
-            target_unit_kind="chapter",
+            **fi_chapter_target("6"),
         ),
         muutos_ir=IRNode(
             kind=IRNodeKind.CHAPTER,
@@ -924,8 +911,7 @@ def test_payload_realization_audit_reports_unrealized_post_omission_sparse_momen
         op=AmendmentOp(
             op_id="op1",
             op_type=OpType.REPLACE,
-            target_section="5",
-            target_unit_kind="section",
+            **fi_section_target("5"),
         ),
         muutos_ir=_sparse_omission_section_payload(),
         cross_ir=None,
