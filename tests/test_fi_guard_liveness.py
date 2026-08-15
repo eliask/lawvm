@@ -72,7 +72,11 @@ from lawvm.finland.compile_group_scope_recovery import (
 )
 from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
 from lawvm.finland.corpus import get_corpus_store
-from lawvm.finland.expression_lane import FinlandExpressionLane
+from lawvm.finland.expression_lane import (
+    ExpressionLaneSourceMissing,
+    FinlandExpressionLane,
+    require_expression_source_reader,
+)
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
@@ -5399,6 +5403,42 @@ def drill_operation_footprint_required_apply_lane() -> None:
     )
 
 
+def drill_expression_source_missing_replay_lane() -> None:
+    """A missing SV expression reaches the production source-gap guard."""
+
+    corpus = get_corpus_store()
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+        allow_missing_payload_source=True,
+    )
+    try:
+        lane.source_pair(require_expression_source_reader(corpus), "2026/480")
+    except ExpressionLaneSourceMissing as exc:
+        assert exc.language is FinlandExpressionLanguage.SV
+    else:
+        pytest.skip("the local corpus contains the Swedish 2026/480 expression")
+
+    result = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2004/301",
+            mode="legal_pit",
+            as_of="2026-02-01",
+            corpus=corpus,
+            quiet=True,
+            build_full_products=True,
+            expression_lane=lane,
+        )
+    )
+    hits = [
+        finding
+        for finding in result.findings
+        if finding.kind == "SOURCE.EXPRESSION_SOURCE_MISSING"
+        and finding.source_statute == "2026/480"
+        and finding.detail.get("code") == "SV_SOURCE_MISSING"
+    ]
+    assert hits and all(finding.blocking for finding in hits)
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -5454,6 +5494,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED": drill_phase_local_admission_required_apply_lane,
     "APPLY.OPERATION_CLOSURE_REQUIRED": drill_operation_closure_required_apply_lane,
     "APPLY.OPERATION_FOOTPRINT_REQUIRED": drill_operation_footprint_required_apply_lane,
+    "SOURCE.EXPRESSION_SOURCE_MISSING": drill_expression_source_missing_replay_lane,
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
