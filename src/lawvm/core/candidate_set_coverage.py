@@ -65,7 +65,7 @@ CANDIDATE_SET_DETAIL_RULE_ID = "candidate_set_coverage.typed_detail_mapping"
 CANDIDATE_SET_STRING_TUPLE_RULE_ID = "candidate_set_coverage.string_tuple"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CandidateSetCoverage:
     """Evidence envelope for a bounded candidate set.
 

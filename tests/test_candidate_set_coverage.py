@@ -14,6 +14,23 @@ from lawvm.core.candidate_set_coverage import (
 )
 
 
+def test_candidate_set_coverage_is_keyword_only_and_non_positional() -> None:
+    coverage = _coverage()
+
+    assert not hasattr(coverage, "__dict__")
+    assert not hasattr(CandidateSetCoverage, "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, CandidateSetCoverage)(
+            "scope-1",
+            "interpretation",
+            "elaborate",
+            "candidate-set-test",
+            "synthetic ownership witness",
+            "partial",
+            0,
+        )
+
+
 def _coverage(
     *,
     candidate_count: int = 0,
