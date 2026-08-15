@@ -692,6 +692,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "japan_sources": (
         "test_japan_*.py",
+        # IAE-03 two-waist false-locality transfer witness for the Japan XML
+        # amendment observation profile.
+        "test_iae_two_waist_discovery.py",
     ),
     "norway": (
         "test_no_*.py",
@@ -1084,6 +1087,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         
         "test_fi_r4a_selection_owner_audit.py",
         "test_fi_r6b_archive_history_census.py",
+        # SM2 official correction observation: source-history-backed response
+        # metadata and typed evidence-only relation, never replay authority.
+        "test_fi_official_correction_observation.py",
     ),
     "finland_parse_payload": (
         "test_fi_attachment_ir.py",
@@ -1975,6 +1981,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
+        # IAE materialization account qualification consumes the existing
+        # ReplayProducts materialization stage and belongs with its bounded
+        # stage-artifact/proof-transaction owner.
+        "test_iae_fi_materialization_account.py",
+        # IAE-02 compares the same owner-routed stage-account artifact without
+        # admitting replay, currentness, or cache reuse.
+        "test_iae_stage_account_compare.py",
         "test_proof_transaction.py",
         "test_transition_artifact.py",
         "test_transition_artifact_compare.py",
@@ -2034,6 +2047,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # witnesses for the timeline owner, including their optional archive
         # identity check.
         "test_fi_timeline_adjudication_fixture.py",
+        # GB6 read-only row dossiers preserve fixture witnesses and reviewer
+        # handoff fields; they never mutate timeline state.
+        "test_fi_timeline_adjudication_dossiers.py",
     ),
     "core_surface_semantic": (
         "test_core_firewall_no_fi_definition_phrases.py",
@@ -2821,6 +2837,17 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     # keep the tool on the same bounded compile/projection shard.
     ("core_compile_projection",): (
         "src/lawvm/tools/fi_document_invariant_audit.py",
+    ),
+    # GB6 timeline adjudication rows are a read-only projection of the
+    # timeline fixture and belong with the timeline evidence owner.
+    ("core_replay_timeline",): (
+        "src/lawvm/tools/fi_timeline_adjudication_dossiers.py",
+    ),
+    # IAE-02's bounded comparator consumes the certificate-bundle stage-account
+    # artifact and remains on the same evidence-only replay-products support
+    # surface as its guard-liveness tests.
+    ("finland_replay_products_support",): (
+        "src/lawvm/tools/stage_account_compare.py",
     ),
     # P0 FI pilot DRAFT scope manifest tool — a thin read-only printer over the
     # finland/core builder; exercised by the finland_sources shard's

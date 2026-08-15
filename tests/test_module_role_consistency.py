@@ -687,6 +687,45 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete after a canonical independent mutation/fault property replaces the pinned synthetic rails.",
     ),
     FrontierOwnership(
+        module="lawvm.tools.fi_timeline_adjudication_dossiers",
+        classification="dead",
+        owner="complexity-reduction/fi-gb6-timeline-dossiers",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the GB6 row projection until the timeline owner and "
+            "reviewer disposition store are named."
+        ),
+        banked_artifact="tests/test_fi_timeline_adjudication_dossiers.py",
+        parity_or_replacement=(
+            "The carrier preserves the committed fixture rows, roots, and "
+            "review handoff fields without changing replay or timeline state."
+        ),
+        deletion_trigger=(
+            "Delete or wire after a canonical timeline adjudication consumer "
+            "preserves row, witness, and unresolved-disposition parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.stage_account_compare",
+        classification="dead",
+        owner="complexity-reduction/iae-02-stage-account-comparator",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop at the declared certificate-bundle account surface; do not "
+            "extend the comparator into a complete StageResult or serving cache."
+        ),
+        banked_artifact="tests/test_iae_stage_account_compare.py",
+        parity_or_replacement=(
+            "The comparator validates and compares residual, finding, coverage, "
+            "and stage roots while explicitly leaving value, evidence, and "
+            "authority unrepresented."
+        ),
+        deletion_trigger=(
+            "Delete or replace after an owner-routed complete account comparator "
+            "preserves the declared artifact and runtime-component boundaries."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.spec_ledger_discovery",
         classification="dead",
         owner="complexity-reduction/spec-ledger-discovery",
