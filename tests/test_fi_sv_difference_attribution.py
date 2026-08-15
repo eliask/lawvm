@@ -953,6 +953,89 @@ def test_typed_payload_free_repeal_witness_owns_tombstone_presentation() -> None
     assert rows[0].cause is SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
 
 
+def test_pure_item_repeal_path_owns_empty_wording_placeholder() -> None:
+    """Injected item-repeal witnesses explain an empty replay wording unit."""
+
+    instrument = SourceInstrumentRef(instrument_id="2009/1050", effective="2010-01-01")
+    repeal = EffectRef(
+        effect_id="fi-effect:2009/1050:pure_item_repeal_7_2_3_2009/1050",
+        source_instrument=instrument,
+        target_statute="2007/570",
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "7"),
+                ("subsection", "2"),
+                ("paragraph", "3"),
+            ),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="pure_item_repeal_7_2_3_2009/1050",
+            path=("pure_item_repeal_7_2_3_2009/1050",),
+            rule_id="fi.legal_operation.effect_declaration",
+        ),
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2007/570",
+            address="chapter:2/section:7",
+            source_effect_witnesses=(repeal,),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": [
+                    "section:7",
+                    "subsection:2",
+                    "item:3",
+                ],
+                "left_text": "",
+                "right_text": "handikappbidrag med högsta belopp",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
+
+
+def test_pure_item_repeal_does_not_mask_nonempty_wording_change() -> None:
+    """A repeal witness alone does not explain a substantive left wording."""
+
+    instrument = SourceInstrumentRef(instrument_id="2009/1050", effective="2010-01-01")
+    repeal = EffectRef(
+        effect_id="pure-item-repeal",
+        source_instrument=instrument,
+        target_statute="2007/570",
+        target_address=LegalAddress(
+            path=(("section", "7"), ("subsection", "2"), ("paragraph", "3")),
+        ),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="pure-item-repeal",
+            path=("pure_item_repeal_7_2_3_2009/1050",),
+            rule_id="fi.legal_operation.effect_declaration",
+        ),
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2007/570",
+            address="section:7",
+            source_effect_witnesses=(repeal,),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:7", "subsection:2", "item:3"],
+                "left_text": "replay wording",
+                "right_text": "oracle wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+
+
 def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

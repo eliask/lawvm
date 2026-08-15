@@ -789,7 +789,13 @@ def _has_payload_free_repeal_effect(evidence: SvDifferenceEvidence) -> bool:
             effect.source_provision.rule_id
             == "fi.legal_operation.repeal_effect_declaration"
             or any(
-                path_part.startswith("pure_subsec_repeal_")
+                path_part.startswith(
+                    (
+                        "pure_repeal_",
+                        "pure_subsec_repeal_",
+                        "pure_item_repeal_",
+                    )
+                )
                 for path_part in effect.source_provision.path
             )
         )
@@ -1003,12 +1009,20 @@ def _classify_event(
         # A typed base-source/effect join proves an oracle-only duplicate; it
         # does not authorize deleting either side or changing replay state.
         return SvDifferenceCause.SV_ORACLE_SUSPECT
-    if _has_payload_free_repeal_effect(evidence) and event.kind.strip().lower() in {
-        "unit_missing_left",
-        "unit_missing_right",
-        "empty_oracle_shell",
-        "editorial_repeal_notice",
-    }:
+    repeal_event_kind = event.kind.strip().lower()
+    if _has_payload_free_repeal_effect(evidence) and (
+        repeal_event_kind
+        in {
+            "unit_missing_left",
+            "unit_missing_right",
+            "empty_oracle_shell",
+            "editorial_repeal_notice",
+        }
+        or (
+            repeal_event_kind == "wording_text_changed"
+            and not str(event.left_text or "").strip()
+        )
+    ):
         # The FI state has a typed repeal at this exact address, while the SV
         # comparison surface still exposes a shell or body.  This is a
         # presentation/comparison divergence, not an FI timeline gap and not
