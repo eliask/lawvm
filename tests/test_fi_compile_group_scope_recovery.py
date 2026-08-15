@@ -25,6 +25,7 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 
 
 def _target_chapter(op: AmendmentOp) -> str | None:
@@ -66,9 +67,7 @@ def test_scope_recovery_target_projection_uses_typed_selector_without_legacy_cod
     op = AmendmentOp(
         op_id="typed_scope_recovery",
         op_type=OpType.REPLACE,
-        target_unit_kind="section",
-        target_section="159",
-        target_chapter="7",
+        **fi_section_target("159", chapter="7"),
         scope_confidence=ScopeConfidence(
             tag="chapter_scope_from_explicit_chunk",
             source=ScopeResolutionSource.EXPLICIT_CHUNK,
@@ -344,8 +343,7 @@ def test_inserted_body_wrapper_does_not_override_typed_same_amendment_stem_owner
     chapter_insert = AmendmentOp(
         op_id="insert_3b",
         op_type=OpType.INSERT,
-        target_unit_kind="chapter",
-        target_section="3b",
+        **fi_chapter_target("3b"),
         source_statute="2010/1357",
     )
 
@@ -831,9 +829,7 @@ def test_source_body_chapter_with_heading_overrides_live_stem_insert_scope() -> 
     heading_op = AmendmentOp(
         op_id="replace_13a_heading",
         op_type=OpType.REPLACE,
-        target_unit_kind="chapter",
-        target_section="13a",
-        target_special="otsikko",
+        **fi_chapter_target("13a", special_raw="otsikko"),
         source_statute="2016/773",
     )
     op = AmendmentOp(
