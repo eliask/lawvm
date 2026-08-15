@@ -74,7 +74,10 @@ from lawvm.tools.fi_sv_event_tally import (
     FiSvEventTallyRow,
     tally_fi_sv_events,
 )
-from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
+from lawvm.finland.effect_terminal_account import (
+    FiSvEffectTerminalCoverage,
+    aggregate_fi_sv_effect_terminal_strata,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.sv_difference_attribution import (
     SvBaseSourceOracleCandidate,
@@ -4791,6 +4794,39 @@ def _fi_sv_semantic_event_tally(
     return tally.to_dict()
 
 
+def _fi_sv_terminal_stratum_tally(
+    *,
+    language: str,
+    coverage_by_statute: Mapping[str, FiSvEffectTerminalCoverage],
+) -> dict[str, Any] | None:
+    """Project one aggregate terminal-stratum tally for a saved SV run.
+
+    This is a passive roll-up of the per-unit coverage sidecar.  It does not
+    change scoring, resolve a target, or treat the conservative ``payload_mode``
+    field as a subtree-cardinality claim.
+    """
+
+    if language != "sv" or not coverage_by_statute:
+        return None
+    coverages = tuple(
+        coverage_by_statute[statute_id]
+        for statute_id in sorted(coverage_by_statute)
+    )
+    if any(type(coverage) is not FiSvEffectTerminalCoverage for coverage in coverages):
+        raise TypeError("terminal-stratum tally requires typed coverage rows")
+    strata = aggregate_fi_sv_effect_terminal_strata(coverages)
+    return {
+        "rule_id": "fi.sv.effect_terminal_account.stratum.v1",
+        "coverage_row_count": len(coverages),
+        "complete_row_count": sum(1 for coverage in coverages if coverage.complete),
+        "terminal_row_count": sum(
+            coverage.terminal_row_count for coverage in coverages
+        ),
+        "stratum_count": len(strata),
+        "strata": [stratum.to_observation() for stratum in strata],
+    }
+
+
 def _bench_manifest_path(run_path: Path) -> Path:
     return run_path.with_suffix(".manifest.json")
 
@@ -5013,6 +5049,7 @@ def _write_bench_evidence_surface(
     semantic_event_tally: Optional[Mapping[str, Any]] = None,
     terminal_coverage_sidecar_path: Optional[Path] = None,
     terminal_coverage_row_count: int = 0,
+    terminal_stratum_tally: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -5070,6 +5107,8 @@ def _write_bench_evidence_surface(
     }
     if semantic_event_tally is not None:
         report_payload["semantic_event_tally"] = dict(semantic_event_tally)
+    if terminal_stratum_tally is not None:
+        report_payload["terminal_stratum_tally"] = dict(terminal_stratum_tally)
     report = finland_bench_run_evidence_surface(report_payload)
     path = _bench_evidence_report_path(run_path)
     path.write_text(json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -7126,6 +7165,10 @@ def main(args) -> None:
             if semantic_event_tally is not None
             else 0
         )
+        terminal_stratum_tally = _fi_sv_terminal_stratum_tally(
+            language=lang,
+            coverage_by_statute=terminal_coverage_rows or {},
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -7161,6 +7204,7 @@ def main(args) -> None:
             semantic_event_tally=semantic_event_tally,
             terminal_coverage_sidecar_path=terminal_coverage_sidecar_path,
             terminal_coverage_row_count=terminal_coverage_row_count,
+            terminal_stratum_tally=terminal_stratum_tally,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(

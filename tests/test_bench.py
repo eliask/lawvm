@@ -2228,6 +2228,66 @@ def test_save_bench_terminal_coverage_sidecar_preserves_typed_partition(tmp_path
     }
 
 
+def test_fi_sv_terminal_stratum_tally_rolls_up_typed_cells() -> None:
+    from lawvm.finland.effect_terminal_account import (
+        FiSvEffectTerminalCoverage,
+        FiSvEffectTerminalStatus,
+        FiSvEffectTerminalStratum,
+    )
+
+    coverage = FiSvEffectTerminalCoverage(
+        expected_occurrence_count=2,
+        terminal_row_count=2,
+        source_occurrence_count=2,
+        rejected_occurrence_count=0,
+        orphan_audit_count=0,
+        rejected_terminal_count=0,
+        orphan_terminal_count=0,
+        closed_status_count=2,
+        duplicate_source_keys=(),
+        duplicate_terminal_keys=(),
+        missing_source_keys=(),
+        complete=True,
+        status_counts=(
+            (FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE, 1),
+            (FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD, 1),
+        ),
+        stratum_counts=(
+            FiSvEffectTerminalStratum(
+                action_family="repeal",
+                target_granularity="section",
+                source_decade="2020s",
+                payload_mode="payload_free",
+                status=FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+                count=1,
+            ),
+            FiSvEffectTerminalStratum(
+                action_family="replace",
+                target_granularity="section",
+                source_decade="2020s",
+                payload_mode="exact_sv_payload",
+                status=FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+                count=1,
+            ),
+        ),
+    )
+
+    tally = bench._fi_sv_terminal_stratum_tally(
+        language="sv",
+        coverage_by_statute={"2020/1": coverage},
+    )
+
+    assert tally is not None
+    assert tally["coverage_row_count"] == 1
+    assert tally["complete_row_count"] == 1
+    assert tally["terminal_row_count"] == 2
+    assert tally["stratum_count"] == 2
+    assert [row["action_family"] for row in tally["strata"]] == [
+        "repeal",
+        "replace",
+    ]
+
+
 def test_oracle_check_diagnostics_are_oracle_tier() -> None:
     from lawvm.tools import bench_diagnostic_tiers
 

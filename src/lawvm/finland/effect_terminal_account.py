@@ -317,6 +317,49 @@ class FiSvEffectTerminalCoverage:
         )
 
 
+def aggregate_fi_sv_effect_terminal_strata(
+    coverages: Sequence[FiSvEffectTerminalCoverage],
+) -> tuple[FiSvEffectTerminalStratum, ...]:
+    """Merge per-unit terminal strata for a passive bench evidence report."""
+
+    counts: Counter[tuple[str, str, str, str, FiSvEffectTerminalStatus]] = Counter()
+    for coverage in coverages:
+        if type(coverage) is not FiSvEffectTerminalCoverage:
+            raise TypeError("terminal stratum aggregation requires typed coverage rows")
+        for stratum in coverage.stratum_counts:
+            counts[
+                (
+                    stratum.action_family,
+                    stratum.target_granularity,
+                    stratum.source_decade,
+                    stratum.payload_mode,
+                    stratum.status,
+                )
+            ] += stratum.count
+    return tuple(
+        sorted(
+            (
+                FiSvEffectTerminalStratum(
+                    action_family=action_family,
+                    target_granularity=target_granularity,
+                    source_decade=source_decade,
+                    payload_mode=payload_mode,
+                    status=status,
+                    count=count,
+                )
+                for (
+                    action_family,
+                    target_granularity,
+                    source_decade,
+                    payload_mode,
+                    status,
+                ), count in counts.items()
+            ),
+            key=FiSvEffectTerminalStratum.sort_key,
+        )
+    )
+
+
 class PayloadBindingJoinMode(StrEnum):
     """How the typed payload witness was joined to the FI target occurrence."""
 
@@ -2163,6 +2206,7 @@ __all__ = [
     "FiSvEffectTerminalStatus",
     "FiSvEffectTerminalStratum",
     "PayloadBindingJoinMode",
+    "aggregate_fi_sv_effect_terminal_strata",
     "build_fi_sv_effect_terminal_account",
     "summarize_fi_sv_effect_terminal_strata",
 ]
