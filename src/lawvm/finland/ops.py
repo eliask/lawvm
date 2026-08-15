@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from enum import StrEnum
+from functools import lru_cache
 from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Tuple, assert_never, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
@@ -99,6 +100,64 @@ class OpType(StrEnum):
     REPEAL = "REPEAL"
     INSERT = "INSERT"
     RENUMBER = "RENUMBER"
+
+
+@dataclass(frozen=True, slots=True)
+class _AmendmentTargetView:
+    """Typed target facts used by FI lowering and replay-address helpers."""
+
+    target_unit_kind: TargetUnitKind
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_subitem: str | None
+    target_special: str | None
+
+
+@lru_cache(maxsize=4096)
+def _amendment_target_view(selector: TargetSelector) -> _AmendmentTargetView:
+    """Read FI target fields directly from the stored typed selector."""
+    target_chapter: str | None = None
+    target_part: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "chapter":
+            target_chapter = segment.label
+        elif segment.kind == "part":
+            target_part = segment.label
+
+    target_section = ""
+    target_unit_kind: str | None = None
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    target_subitem: str | None = None
+    for segment in selector.relative_path:
+        if segment.kind in {"section", "chapter", "part"}:
+            target_unit_kind = segment.kind
+            target_section = segment.label
+        elif segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+        elif segment.kind == "subitem":
+            target_subitem = segment.label
+
+    if target_unit_kind not in {"section", "chapter", "part"}:
+        raise ValueError(
+            "AmendmentOp target selector has no supported unit focus: "
+            f"{selector.relative_path!r}"
+        )
+    return _AmendmentTargetView(
+        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_section=target_section,
+        target_chapter=target_chapter,
+        target_part=target_part,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_subitem=target_subitem,
+        target_special=selector.special_raw,
+    )
 
 
 _AMENDMENT_OP_TYPE_BY_ACTION: dict[StructuralAction, OpType] = {
@@ -615,7 +674,7 @@ def projection_scope_confidence_for_op(
         return projection_scope_confidence(
             scope_confidence=op.scope_confidence,
             scope_provenance_tags=op.scope_provenance_tags,
-            resolved_chapter=op.target_cols.target_chapter,
+            resolved_chapter=_amendment_target_view(op.target_selector).target_chapter,
         )
     return projection_scope_confidence(
         scope_confidence=op.scope_confidence,
@@ -1783,7 +1842,7 @@ class AmendmentOp:
     @property
     def target_kind(self) -> TargetKind:
         """Return the Finland legacy target enum as a compatibility projection."""
-        return legacy_target_kind_for_unit_kind(self.target_cols.target_unit_kind)
+        return legacy_target_kind_for_unit_kind(_amendment_target_view(self.target_selector).target_unit_kind)
 
     @property
     def target_cols(self) -> AmendmentOpV1Record:
@@ -1796,7 +1855,7 @@ class AmendmentOp:
         (TARGET-03) and the corpus parity probe
         (``scripts/w6_target_column_accessor_parity.py``) confirmed this
         reproduces every former stored column byte-exactly on all compiled ops
-        across the full pinned corpus. Read sites use ``op.target_cols.target_<col>``.
+        across the full pinned corpus. Read sites use ``_amendment_target_view(op.target_selector).target_<col>``.
 
         Returns an :class:`AmendmentOpV1Record` (frozen): ``target_unit_kind``,
         ``target_section``, ``target_chapter``, ``target_part``,
@@ -2485,11 +2544,11 @@ class ResolvedOp:
             target_unit_kind=target_unit_kind,
             target_norm=target_norm,
             target_chapter=target_chapter,
-            target_part=op.target_cols.target_part,
-            target_paragraph=op.target_cols.target_paragraph,
-            target_item=op.target_cols.target_item,
-            target_subitem=op.target_cols.target_subitem,
-            target_special=op.target_cols.target_special,
+            target_part=_amendment_target_view(op.target_selector).target_part,
+            target_paragraph=_amendment_target_view(op.target_selector).target_paragraph,
+            target_item=_amendment_target_view(op.target_selector).target_item,
+            target_subitem=_amendment_target_view(op.target_selector).target_subitem,
+            target_special=_amendment_target_view(op.target_selector).target_special,
         )
         if (
             resolved_target_address is not None
@@ -2548,7 +2607,7 @@ class ResolvedOp:
             move_clause_target_chapter = (
                 move_destination_path_labels.get("chapter")
                 or destination_path_labels.get("chapter")
-                or op.target_cols.target_chapter
+                or _amendment_target_view(op.target_selector).target_chapter
             )
             if move_clause_target_chapter is None:
                 raise ValueError(
@@ -2559,7 +2618,7 @@ class ResolvedOp:
             move_clause_target_part = (
                 move_destination_path_labels.get("part")
                 or destination_path_labels.get("part")
-                or op.target_cols.target_part
+                or _amendment_target_view(op.target_selector).target_part
             )
             if move_clause_target_part is None:
                 raise ValueError(
@@ -2588,7 +2647,7 @@ class ResolvedOp:
                     target_unit_kind=target_unit_kind,
                     resolved_target_address=resolved_target_address,
                 )
-                else _target_special_override_for_address(op.target_cols.target_special, resolved_target_address)
+                else _target_special_override_for_address(_amendment_target_view(op.target_selector).target_special, resolved_target_address)
             ),
             move_clause_target_unit_kind=move_clause_target_unit_kind,
             move_clause_target_chapter=move_clause_target_chapter,
@@ -2969,7 +3028,7 @@ def _op_target_subsection_label(op: "AmendmentOp") -> Optional[str]:
     the subsection as a bare label so governance consumers can match it against
     structural path labels without re-parsing the rendered description.
     """
-    target_paragraph = op.target_cols.target_paragraph
+    target_paragraph = _amendment_target_view(op.target_selector).target_paragraph
     if target_paragraph is None:
         return None
     return str(target_paragraph)
@@ -3234,7 +3293,7 @@ def _augment_replay_address_with_op_descendant_scope(
     """Preserve AmendmentOp child scope when a legacy LO only names a section."""
     if address is None or not address.path:
         return address
-    cols = op.target_cols
+    cols = _amendment_target_view(op.target_selector)
     if cols.target_unit_kind != "section":
         return address
     if any(kind in {"subsection", "item", "subitem"} for kind, _label in address.path):
@@ -3344,7 +3403,7 @@ def _section_payload_requires_root_replace(
         return False
     if resolved_target_address is None or resolved_target_address.special != FacetKind.HEADING:
         return False
-    cols = op.target_cols
+    cols = _amendment_target_view(op.target_selector)
     if cols.target_paragraph is not None or cols.target_item is not None:
         return False
     if op.preserve_explicit_heading_facet:
