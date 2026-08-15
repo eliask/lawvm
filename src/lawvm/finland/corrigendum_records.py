@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -155,6 +157,39 @@ _SOURCE_FIELDS = [
 ]
 
 JsonRow = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class OracleOverrideLoadRejection:
+    """A preserved invalid YAML entry; it is never silently discarded."""
+
+    index: int
+    reason_code: str
+    reason: str
+    rule_id: str | None = None
+    statute_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OracleOverrideLoadReport:
+    """Total accounting for one oracle-override YAML load."""
+
+    source_path: Path
+    raw_count: int
+    accepted_records: tuple[JsonRow, ...]
+    rejections: tuple[OracleOverrideLoadRejection, ...]
+
+    @property
+    def accepted_count(self) -> int:
+        return len(self.accepted_records)
+
+    @property
+    def rejected_count(self) -> int:
+        return len(self.rejections)
+
+    @property
+    def complete(self) -> bool:
+        return self.raw_count == self.accepted_count and not self.rejections
 
 
 def default_official_records_path() -> Path:
@@ -443,43 +478,105 @@ def write_source_records(records: list[JsonRow], path: Path | None = None) -> Pa
     return target
 
 
-def load_oracle_override_records(path: Path | None = None) -> list[JsonRow]:
-    """Read oracle-override records from ``_ORACLE_OVERRIDES_YAML``.
+def load_oracle_override_report(path: Path | None = None) -> OracleOverrideLoadReport:
+    """Load overrides with complete accounting of accepted and rejected rows.
 
-    Returns ``[]`` when the file is missing or contains an empty list — the
-    override layer is optional, and downstream code (oracle comparison /
-    SourceAdjudication projection) must produce honest output with or
-    without overrides in flight. Each record is validated minimally: records
-    without a ``rule_id`` or ``statute_id`` are dropped, with the dropped
-    count surfaced via a single ``[oracle_override_load]`` summary row
-    appended to the returned list status (the caller surfaces a typed
-    diagnostic; we don't silently trim).
+    The report is the canonical loader boundary.  Invalid entries remain
+    visible as typed rejections, and duplicate subjects are rejected rather
+    than resolved by YAML order.  No record here changes replay state.
     """
     target = Path(path) if path is not None else _ORACLE_OVERRIDES_YAML
     if not target.exists():
-        return []
+        return OracleOverrideLoadReport(target, 0, (), ())
     raw = yaml.safe_load(target.read_text(encoding="utf-8"))
     if raw is None:
-        return []
+        return OracleOverrideLoadReport(target, 0, (), ())
     if not isinstance(raw, list):
         raise ValueError(
             f"oracle_overrides_fi.yaml expected a YAML list, got {type(raw)!r}"
         )
+
     records: list[JsonRow] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
+    rejections: list[OracleOverrideLoadRejection] = []
+    subjects: set[tuple[str, str, str]] = set()
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, Mapping):
+            rejections.append(
+                OracleOverrideLoadRejection(index, "entry_not_mapping", "entry must be a YAML mapping")
+            )
             continue
-        rule_id = str(entry.get("rule_id") or "").strip()
-        statute_id = str(entry.get("statute_id") or "").strip()
-        if not rule_id or not statute_id:
-            # Drop silently here — the loader is in the records module; a
-            # typed diagnostic emission belongs to the runtime tool that
-            # consumes overrides (oracle_check), not the data loader. The
-            # count is preserved via the loop so callers can compare
-            # len(raw) vs len(records) to detect drops.
+        record = dict(entry)
+        rule_id = record.get("rule_id")
+        statute_id = record.get("statute_id")
+        if type(rule_id) is not str or not rule_id.strip():
+            rejections.append(
+                OracleOverrideLoadRejection(
+                    index, "required_field", "rule_id must be non-empty text",
+                    statute_id=statute_id if type(statute_id) is str else None,
+                )
+            )
             continue
-        records.append(entry)
-    return records
+        if type(statute_id) is not str or not statute_id.strip():
+            rejections.append(
+                OracleOverrideLoadRejection(
+                    index, "required_field", "statute_id must be non-empty text",
+                    rule_id=rule_id.strip(),
+                )
+            )
+            continue
+        target_address = record.get("target_address")
+        if type(target_address) is not str or not target_address.strip():
+            rejections.append(
+                OracleOverrideLoadRejection(
+                    index, "required_field", "target_address must be non-empty text",
+                    rule_id=rule_id.strip(), statute_id=statute_id.strip(),
+                )
+            )
+            continue
+        subject = (statute_id.strip(), target_address.strip(), rule_id.strip())
+        if subject in subjects:
+            rejections.append(
+                OracleOverrideLoadRejection(
+                    index=index,
+                    reason_code="duplicate_subject",
+                    reason=(
+                        "duplicate (statute_id, target_address, rule_id); "
+                        "precedence cannot be inferred from file order"
+                    ),
+                    rule_id=rule_id.strip(),
+                    statute_id=statute_id.strip(),
+                )
+            )
+            continue
+        subjects.add(subject)
+        records.append(record)
+    return OracleOverrideLoadReport(
+        source_path=target,
+        raw_count=len(raw),
+        accepted_records=tuple(records),
+        rejections=tuple(rejections),
+    )
+
+
+def load_oracle_override_records(path: Path | None = None) -> list[JsonRow]:
+    """Compatibility view over :func:`load_oracle_override_report`.
+
+    The historical list-shaped API remains available to callers that only
+    need serialization.  Unlike the old implementation, it raises when the
+    report contains rejected rows, so malformed configuration cannot vanish.
+    Consumers that need diagnostics should use the typed report directly.
+    """
+    report = load_oracle_override_report(path)
+    if report.rejections:
+        details = "; ".join(
+            f"index {row.index}: {row.reason_code}: {row.reason}"
+            for row in report.rejections
+        )
+        raise ValueError(
+            "oracle override load rejected one or more entries; "
+            f"rule_id=finland.oracle_override.load; {details}"
+        )
+    return list(report.accepted_records)
 
 
 def write_oracle_override_records(records: list[JsonRow], path: Path | None = None) -> Path:
