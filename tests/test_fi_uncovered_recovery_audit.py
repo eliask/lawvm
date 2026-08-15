@@ -16,6 +16,7 @@ from lawvm.finland.effect_terminal_account import (
     FiSvEffectTerminalStatus,
     FiSvEffectTerminal,
 )
+from lawvm.finland.apply_supplemental_recovery import ApplySupplementalRecoveryResult
 from lawvm.finland.replay_evidence_projection import (
     ReplayEvidenceProjectionRequest,
     ReplayEvidenceProjectionResult,
@@ -33,6 +34,18 @@ def test_replay_evidence_projection_result_is_keyword_only_and_slotted() -> None
     assert not hasattr(type(result), "__match_args__")
     with pytest.raises(TypeError):
         cast(Any, ReplayEvidenceProjectionResult)((), ())
+
+
+def test_supplemental_recovery_result_is_keyword_only_and_slotted() -> None:
+    result = ApplySupplementalRecoveryResult(
+        state=cast(Any, object()),
+        executed_restructure_plan_ids=frozenset(),
+    )
+
+    assert not hasattr(result, "__dict__")
+    assert not hasattr(type(result), "__match_args__")
+    with pytest.raises(TypeError):
+        cast(Any, ApplySupplementalRecoveryResult)(cast(Any, object()), frozenset())
 
 
 def test_uncovered_candidate_audit_projects_to_replay_meta() -> None:

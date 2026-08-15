@@ -36833,6 +36833,16 @@
   "proposition": "apply operation audit records reject positional construction and do not expose instance dictionaries or positional pattern matching",
   "independence": "the assertion checks representation and construction shape directly; it does not select targets, authorize mutations, or compare an oracle",
   "reviewed_on": "2026-08-15"
+},
+{
+  "test_id": "tests/test_fi_uncovered_recovery_audit.py::test_supplemental_recovery_result_is_keyword_only_and_slotted",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "the supplemental recovery result is inspected at its public semantic waist for keyword-only and slotted shape",
+  "source_or_reviewer": "Python-audit L2 carrier review by complexity-reduction/test-evidence",
+  "proposition": "supplemental recovery results reject positional construction and do not expose instance dictionaries or positional pattern matching",
+  "independence": "the assertion checks representation and construction shape directly; it does not admit recovery, mutate replay state, select timelines, or compare an oracle",
+  "reviewed_on": "2026-08-15"
 }
   ]
 }

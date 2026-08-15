@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set, final
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -140,7 +140,8 @@ class ApplySupplementalRecoverySinks:
     write_receipts_out: Optional[List[WriteReceipt]] = None
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplySupplementalRecoveryResult:
     state: ReplayState
     executed_restructure_plan_ids: frozenset[str]
