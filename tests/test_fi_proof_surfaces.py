@@ -387,6 +387,8 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
             "status_counts": {"OK": 2},
             "diagnostic_summary_counts": {"diagnostics: source_pathologyx1": 1},
             "diagnostic_summary_row_count": 1,
+            "terminal_coverage_sidecar_path": "data/bench_runs/demo.terminal-coverage.jsonl",
+            "terminal_coverage_row_count": 2,
             "semantic_event_tally": {
                 "schema": "fi_sv.external_diff_tally.v1",
                 "rule_id": "fi.sv.external_diff_tally.v1",
@@ -412,8 +414,16 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
     assert report["summary"]["status_counts"] == {"OK": 2}
     assert report["summary"]["semantic_event_tally"]["weighted_event_count"] == 3
     assert report["summary"]["semantic_event_weighted_count"] == 3
+    assert report["summary"]["terminal_coverage_row_count"] == 2
     assert report["semantic_event_tally"]["language"] == "sv"
-    assert report["written_paths"] == ["data/bench_runs/demo.csv", "data/benchmark_history.csv"]
+    assert report["terminal_coverage_sidecar_path"].endswith(
+        "demo.terminal-coverage.jsonl"
+    )
+    assert report["written_paths"] == [
+        "data/bench_runs/demo.csv",
+        "data/benchmark_history.csv",
+        "data/bench_runs/demo.terminal-coverage.jsonl",
+    ]
     assert "bench_score_as_replay_authorization" in report["forbidden_shortcuts"]
     assert to_wire_jsonable(report) == report
 

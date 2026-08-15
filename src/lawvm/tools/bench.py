@@ -74,6 +74,7 @@ from lawvm.tools.fi_sv_event_tally import (
     FiSvEventTallyRow,
     tally_fi_sv_events,
 )
+from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.sv_difference_attribution import (
     SvBaseSourceOracleCandidate,
@@ -252,6 +253,8 @@ def _sv_oracle_commensurability(
 def _sv_terminal_coverage(
     master: Any,
     diagnostics: Counter[str],
+    *,
+    coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
 ) -> tuple[str | None, Counter[str]]:
     """Require the typed FI→SV effect occurrence proof before scoring.
 
@@ -265,8 +268,6 @@ def _sv_terminal_coverage(
     products = getattr(master, "products", None)
     if products is None or not hasattr(products, "fi_sv_effect_terminal_coverage"):
         return None, diagnostics
-    from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
-
     coverage = getattr(products, "fi_sv_effect_terminal_coverage", None)
     merged = Counter(diagnostics)
     if coverage is None:
@@ -276,6 +277,8 @@ def _sv_terminal_coverage(
         raise TypeError(
             "SV replay products carried a non-typed terminal-coverage value"
         )
+    if coverage_out is not None:
+        coverage_out.append(coverage)
     status_key = f"fi_sv_terminal_coverage:{'complete' if coverage.complete else 'incomplete'}"
     if not merged[status_key]:
         merged[status_key] += 1
@@ -3373,6 +3376,7 @@ def _score_one_with_warning_summary(
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
     semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
+    terminal_coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -3405,6 +3409,7 @@ def _score_one_with_warning_summary(
             coverage_status, warning_counts = _sv_terminal_coverage(
                 master,
                 warning_counts,
+                coverage_out=terminal_coverage_out,
             )
             if coverage_status is not None:
                 non_scored_status = coverage_status
@@ -3794,6 +3799,7 @@ def _section_score_with_warning_summary(
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
     semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
+    terminal_coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -3827,6 +3833,7 @@ def _section_score_with_warning_summary(
             coverage_status, warning_counts = _sv_terminal_coverage(
                 master,
                 warning_counts,
+                coverage_out=terminal_coverage_out,
             )
             if coverage_status is not None:
                 non_scored_status = coverage_status
@@ -4149,6 +4156,7 @@ def _score_one_with_meta(
     Dict[str, int],
     Optional[float],
     tuple[BenchSemanticDiffEventRow, ...],
+    FiSvEffectTerminalCoverage | None,
 ]:
     """Wrapper for parallel execution with optional evidence event rows."""
     count, sid, diagnostic_replay, mode, fast, text_scores, lang, collect_event_rows = args
@@ -4157,6 +4165,7 @@ def _score_one_with_meta(
     semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
         [] if collect_event_rows else None
     )
+    terminal_coverage_out: list[FiSvEffectTerminalCoverage] = []
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
         sid,
         mode=mode,
@@ -4166,6 +4175,7 @@ def _score_one_with_meta(
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
         semantic_event_rows_out=semantic_event_rows_out,
+        terminal_coverage_out=terminal_coverage_out,
     )
     elapsed = time.time() - t0
     return (
@@ -4179,6 +4189,7 @@ def _score_one_with_meta(
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
         tuple(semantic_event_rows_out or ()),
+        terminal_coverage_out[0] if terminal_coverage_out else None,
     )
 
 
@@ -4195,6 +4206,7 @@ def _score_one_with_meta_section(
     Dict[str, int],
     Optional[float],
     tuple[BenchSemanticDiffEventRow, ...],
+    FiSvEffectTerminalCoverage | None,
 ]:
     """Wrapper for parallel execution with --section-score.
 
@@ -4206,6 +4218,7 @@ def _score_one_with_meta_section(
     semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
         [] if collect_event_rows else None
     )
+    terminal_coverage_out: list[FiSvEffectTerminalCoverage] = []
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
         sid,
         diagnostic_replay=diagnostic_replay,
@@ -4213,6 +4226,7 @@ def _score_one_with_meta_section(
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
         semantic_event_rows_out=semantic_event_rows_out,
+        terminal_coverage_out=terminal_coverage_out,
     )
     elapsed = time.time() - t0
     return (
@@ -4226,6 +4240,7 @@ def _score_one_with_meta_section(
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
         tuple(semantic_event_rows_out or ()),
+        terminal_coverage_out[0] if terminal_coverage_out else None,
     )
 
 
@@ -4266,6 +4281,7 @@ def _run_benchmark_section(
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
     semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
+    terminal_coverage_out: Optional[Dict[str, FiSvEffectTerminalCoverage]] = None,
     lang: str = "fi",
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
@@ -4306,6 +4322,7 @@ def _run_benchmark_section(
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
             semantic_event_rows_out=semantic_event_rows_out,
+            terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -4327,6 +4344,7 @@ def _run_benchmark_section(
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
             semantic_event_rows_out=semantic_event_rows_out,
+            terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
@@ -4376,6 +4394,8 @@ def _run_benchmark_section(
                     diagnostic_counts_out[result[1]] = result[7]
                 if semantic_event_rows_out is not None:
                     semantic_event_rows_out[result[1]] = result[9]
+                if terminal_coverage_out is not None and result[10] is not None:
+                    terminal_coverage_out[result[1]] = result[10]
                 if verbose:
                     (
                         count,
@@ -4388,6 +4408,7 @@ def _run_benchmark_section(
                         _counts,
                         replay_elapsed,
                         _event_rows,
+                        _terminal_coverage,
                     ) = result
                     t_err = _format_error_for_display(text_sim, status)
                     s_err = f"{(1 - section_sim) * 100:.2f}%" if section_sim >= 0 else "---"
@@ -4417,6 +4438,10 @@ def _run_benchmark_section(
         if semantic_event_rows_out is not None:
             semantic_event_rows_out_row = []
             score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
+        terminal_coverage_out_row: Optional[List[FiSvEffectTerminalCoverage]] = None
+        if terminal_coverage_out is not None:
+            terminal_coverage_out_row = []
+            score_kwargs["terminal_coverage_out"] = terminal_coverage_out_row
         sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
             sid, **score_kwargs
         )
@@ -4426,6 +4451,8 @@ def _run_benchmark_section(
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
         if semantic_event_rows_out is not None:
             semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
+        if terminal_coverage_out is not None and terminal_coverage_out_row:
+            terminal_coverage_out[sid] = terminal_coverage_out_row[0]
         warning_summary = _format_bench_warning_summary(warning_counts)
         if diagnostic_summaries_out is not None:
             diagnostic_summaries_out[sid] = warning_summary
@@ -4457,6 +4484,7 @@ def _run_benchmark(
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
     semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
+    terminal_coverage_out: Optional[Dict[str, FiSvEffectTerminalCoverage]] = None,
     lang: str = "fi",
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
@@ -4503,6 +4531,7 @@ def _run_benchmark(
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
             semantic_event_rows_out=semantic_event_rows_out,
+            terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -4526,6 +4555,7 @@ def _run_benchmark(
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
             semantic_event_rows_out=semantic_event_rows_out,
+            terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
@@ -4601,6 +4631,7 @@ def _run_benchmark(
                     warning_counts,
                     replay_elapsed,
                     event_rows,
+                    terminal_coverage,
                 ) = result
                 results[idx] = (count, sid, sim, status, elapsed)
                 if replay_elapsed_out is not None and replay_elapsed is not None:
@@ -4613,6 +4644,8 @@ def _run_benchmark(
                     diagnostic_counts_out[sid] = warning_counts
                 if semantic_event_rows_out is not None:
                     semantic_event_rows_out[sid] = event_rows
+                if terminal_coverage_out is not None and result[10] is not None:
+                    terminal_coverage_out[sid] = result[10]
                 done += 1
                 if verbose:
                     err = _format_error_for_display(sim, status)
@@ -4639,6 +4672,10 @@ def _run_benchmark(
         if semantic_event_rows_out is not None:
             semantic_event_rows_out_row = []
             score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
+        terminal_coverage_out_row: Optional[List[FiSvEffectTerminalCoverage]] = None
+        if terminal_coverage_out is not None:
+            terminal_coverage_out_row = []
+            score_kwargs["terminal_coverage_out"] = terminal_coverage_out_row
         sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
             sid, **score_kwargs
         )
@@ -4648,6 +4685,8 @@ def _run_benchmark(
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
         if semantic_event_rows_out is not None:
             semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
+        if terminal_coverage_out is not None and terminal_coverage_out_row:
+            terminal_coverage_out[sid] = terminal_coverage_out_row[0]
         if lev_sims is not None:
             lev_sims[sid] = lev_sim
         warning_summary = _format_bench_warning_summary(warning_counts)
@@ -4673,6 +4712,10 @@ def _bench_semantic_events_sidecar_path(run_path: Path) -> Path:
     return run_path.with_suffix(".semantic-events.jsonl")
 
 
+def _bench_terminal_coverage_sidecar_path(run_path: Path) -> Path:
+    return run_path.with_suffix(".terminal-coverage.jsonl")
+
+
 def _save_bench_semantic_events_sidecar(
     *,
     run_path: Path,
@@ -4686,6 +4729,40 @@ def _save_bench_semantic_events_sidecar(
     out_path = _bench_semantic_events_sidecar_path(run_path)
     row_count = write_bench_semantic_event_rows(out_path, rows)
     return (out_path if row_count else None), row_count
+
+
+def _save_bench_terminal_coverage_sidecar(
+    *,
+    run_path: Path,
+    coverage_by_statute: Mapping[str, FiSvEffectTerminalCoverage],
+) -> tuple[Path | None, int]:
+    """Persist one typed terminal-account coverage proof per replayed unit.
+
+    The sidecar is an evidence projection only.  It records the complete
+    occurrence-partition proof (including duplicate and missing intrinsic
+    keys) without serializing a portable replay capability or changing the
+    score denominator.
+    """
+
+    if not coverage_by_statute:
+        return None, 0
+    out_path = _bench_terminal_coverage_sidecar_path(run_path)
+    row_count = 0
+    with out_path.open("w", encoding="utf-8") as handle:
+        for statute_id in sorted(coverage_by_statute):
+            coverage = coverage_by_statute[statute_id]
+            if type(coverage) is not FiSvEffectTerminalCoverage:
+                raise TypeError("terminal coverage sidecar requires typed coverage rows")
+            handle.write(
+                json.dumps(
+                    coverage.to_observation(source_statute=statute_id),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+            handle.write("\n")
+            row_count += 1
+    return out_path, row_count
 
 
 def _fi_sv_semantic_event_tally(
@@ -4934,6 +5011,8 @@ def _write_bench_evidence_surface(
     semantic_event_row_count: int = 0,
     semantic_event_weighted_count: int = 0,
     semantic_event_tally: Optional[Mapping[str, Any]] = None,
+    terminal_coverage_sidecar_path: Optional[Path] = None,
+    terminal_coverage_row_count: int = 0,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -4981,6 +5060,12 @@ def _write_bench_evidence_surface(
         ),
         "semantic_event_row_count": semantic_event_row_count,
         "semantic_event_weighted_count": semantic_event_weighted_count,
+        "terminal_coverage_sidecar_path": (
+            str(terminal_coverage_sidecar_path)
+            if terminal_coverage_sidecar_path is not None
+            else ""
+        ),
+        "terminal_coverage_row_count": terminal_coverage_row_count,
         "dispositions": [row.to_dict() for row in dispositions],
     }
     if semantic_event_tally is not None:
@@ -6874,6 +6959,9 @@ def main(args) -> None:
     semantic_event_rows: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = (
         {} if not no_save else None
     )
+    terminal_coverage_rows: Optional[Dict[str, FiSvEffectTerminalCoverage]] = (
+        {} if not no_save and lang == "sv" else None
+    )
     if section_score_mode:
         section_results = _run_benchmark_section(
             corpus,
@@ -6886,6 +6974,7 @@ def main(args) -> None:
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
             semantic_event_rows_out=semantic_event_rows,
+            terminal_coverage_out=terminal_coverage_rows,
             lang=lang,
         )
         # Extract standard (text) results from section_results for summary/history
@@ -6907,6 +6996,7 @@ def main(args) -> None:
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
             semantic_event_rows_out=semantic_event_rows,
+            terminal_coverage_out=terminal_coverage_rows,
             lang=lang,
         )
 
@@ -7014,6 +7104,12 @@ def main(args) -> None:
                 event_rows=semantic_event_rows or {},
             )
         )
+        terminal_coverage_sidecar_path, terminal_coverage_row_count = (
+            _save_bench_terminal_coverage_sidecar(
+                run_path=run_path,
+                coverage_by_statute=terminal_coverage_rows or {},
+            )
+        )
         semantic_event_tally = _fi_sv_semantic_event_tally(
             language=lang,
             event_rows=semantic_event_rows or {},
@@ -7056,6 +7152,8 @@ def main(args) -> None:
             semantic_event_row_count=semantic_event_row_count,
             semantic_event_weighted_count=semantic_event_weighted_count,
             semantic_event_tally=semantic_event_tally,
+            terminal_coverage_sidecar_path=terminal_coverage_sidecar_path,
+            terminal_coverage_row_count=terminal_coverage_row_count,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(
@@ -7073,6 +7171,8 @@ def main(args) -> None:
             print(f"Diagnostics: {diagnostics_sidecar_path}")
         if semantic_events_sidecar_path is not None:
             print(f"Semantic events: {semantic_events_sidecar_path}")
+        if terminal_coverage_sidecar_path is not None:
+            print(f"Terminal coverage: {terminal_coverage_sidecar_path}")
 
     # Show errors last — the most visible position for tail output
     _show_errors(results)

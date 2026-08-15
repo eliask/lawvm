@@ -2189,6 +2189,45 @@ def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tm
     assert len({row["event_id"] for row in payloads}) == 2
 
 
+def test_save_bench_terminal_coverage_sidecar_preserves_typed_partition(tmp_path) -> None:
+    from lawvm.finland.effect_terminal_account import (
+        FiSvEffectTerminalCoverage,
+        FiSvEffectTerminalStatus,
+    )
+
+    coverage = FiSvEffectTerminalCoverage(
+        expected_occurrence_count=1,
+        terminal_row_count=1,
+        source_occurrence_count=1,
+        rejected_occurrence_count=0,
+        orphan_audit_count=0,
+        rejected_terminal_count=0,
+        orphan_terminal_count=0,
+        closed_status_count=1,
+        duplicate_source_keys=(),
+        duplicate_terminal_keys=(),
+        missing_source_keys=(),
+        complete=True,
+        status_counts=((FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE, 1),),
+    )
+
+    path, row_count = bench._save_bench_terminal_coverage_sidecar(
+        run_path=tmp_path / "sv-run.csv",
+        coverage_by_statute={"1971/525": coverage},
+    )
+
+    assert path is not None
+    assert path == tmp_path / "sv-run.terminal-coverage.jsonl"
+    assert row_count == 1
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["kind"] == "APPLY.SV_EFFECT_TERMINAL_COVERAGE"
+    assert payload["source_statute"] == "1971/525"
+    assert payload["detail"]["complete"] is True
+    assert payload["detail"]["status_counts"] == {
+        "APPLIED_PAYLOAD_FREE": 1,
+    }
+
+
 def test_oracle_check_diagnostics_are_oracle_tier() -> None:
     from lawvm.tools import bench_diagnostic_tiers
 

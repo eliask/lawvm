@@ -57,6 +57,9 @@ def finland_bench_run_evidence_surface(
         "diagnostic_summary_row_count": int(payload.get("diagnostic_summary_row_count") or 0),
         "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
         "semantic_event_weighted_count": semantic_event_weighted_count,
+        "terminal_coverage_row_count": int(
+            payload.get("terminal_coverage_row_count") or 0
+        ),
         "section_score": bool(payload.get("section_score") or False),
         "levenshtein_score": bool(payload.get("levenshtein_score") or False),
     }
@@ -82,6 +85,7 @@ def finland_bench_run_evidence_surface(
             "diagnostic_summary_counts",
             "typed_run_manifest",
             "semantic_diff_event_jsonl",
+            "fi_sv_terminal_coverage_jsonl",
         ),
         "timestamp": str(payload.get("timestamp") or ""),
         "worker_count": int(payload.get("worker_count") or 0),
@@ -96,6 +100,12 @@ def finland_bench_run_evidence_surface(
         ),
         "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
         "semantic_event_weighted_count": semantic_event_weighted_count,
+        "terminal_coverage_sidecar_path": str(
+            payload.get("terminal_coverage_sidecar_path") or ""
+        ),
+        "terminal_coverage_row_count": int(
+            payload.get("terminal_coverage_row_count") or 0
+        ),
     }
     if semantic_event_tally:
         detail["semantic_event_tally"] = semantic_event_tally
@@ -129,6 +139,7 @@ def finland_bench_run_evidence_surface(
                 payload.get("history_path"),
                 payload.get("manifest_path"),
                 payload.get("semantic_event_sidecar_path"),
+                payload.get("terminal_coverage_sidecar_path"),
             )
             if path
         ),
