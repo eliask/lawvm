@@ -18,7 +18,7 @@ _OWNERSHIP_CLOSURE_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OwnershipClosureCoverage:
     """Accounting certificate for a declared source/candidate/result slice.
 

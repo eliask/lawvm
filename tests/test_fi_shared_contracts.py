@@ -419,6 +419,15 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
     )
 
 
+def test_ownership_closure_coverage_is_keyword_only_and_non_positional() -> None:
+    """The passive closure certificate must not regain tuple-like call shape."""
+
+    assert "__dict__" not in OwnershipClosureCoverage.__slots__
+    assert not hasattr(OwnershipClosureCoverage, "__match_args__")
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, OwnershipClosureCoverage)("positional")
+
+
 def test_ownership_closure_coverage_rejects_false_closed_claims() -> None:
     with pytest.raises(ValueError, match="all unowned_counts to be zero"):
         OwnershipClosureCoverage(

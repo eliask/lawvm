@@ -36883,6 +36883,16 @@
   "proposition": "identity ledgers reject positional construction and do not expose instance dictionaries or positional pattern matching",
   "independence": "the assertion checks representation and construction shape directly; it does not derive identity, mutate replay state, select a timeline, or authorize migration",
   "reviewed_on": "2026-08-16"
+},
+{
+  "test_id": "tests/test_fi_shared_contracts.py::test_ownership_closure_coverage_is_keyword_only_and_non_positional",
+  "phase": "apply",
+  "categories": ["static_implementation_pin"],
+  "basis": "the passive ownership-closure certificate is inspected at its semantic waist for keyword-only and non-positional shape",
+  "source_or_reviewer": "Python-audit L2 carrier review by complexity-reduction/test-evidence",
+  "proposition": "ownership-closure coverage certificates reject positional construction and do not expose instance dictionaries or positional pattern matching",
+  "independence": "the assertion checks representation and construction shape directly; it does not claim full corpus closure, authorize replay, or alter closure status",
+  "reviewed_on": "2026-08-16"
 }
   ]
 }
