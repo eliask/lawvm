@@ -7046,7 +7046,8 @@ def _drop_item_replaces_missing_from_sparse_payload(
     pathologies: List[SourcePathology] = []
     rejected: List[FailedOp] = []
     for op in group_ops:
-        if op.op_type != OpType.REPLACE or not op.target_cols.target_item:
+        target = _payload_target_view(op)
+        if op.op_type != OpType.REPLACE or not target.target_item:
             filtered.append(op)
             continue
         amend_sub = assignment.for_op(op)
@@ -7057,16 +7058,16 @@ def _drop_item_replaces_missing_from_sparse_payload(
         if not has_omission:
             filtered.append(op)
             continue
-        item_norm = leaf_label_identity_key(str(op.target_cols.target_item))
+        item_norm = leaf_label_identity_key(str(target.target_item))
         if _sub_has_item(amend_sub, item_norm):
             filtered.append(op)
             continue
         pathologies.append(
             build_sparse_item_body_missing_pathology(
                 source_statute=op.source_statute,
-                target_section=op.target_cols.target_section,
-                target_paragraph=str(op.target_cols.target_paragraph or ""),
-                target_item=str(op.target_cols.target_item or ""),
+                target_section=target.target_section,
+                target_paragraph=str(target.target_paragraph or ""),
+                target_item=str(target.target_item or ""),
             )
         )
         rejected.append(
@@ -7074,11 +7075,11 @@ def _drop_item_replaces_missing_from_sparse_payload(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
                 reason="ELAB.DROP_ITEM_REPLACES_MISSING",
-                target_section=str(op.target_cols.target_section or ""),
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=op.target_cols.target_chapter,
+                target_section=str(target.target_section or ""),
+                target_unit_kind=target.target_unit_kind,
+                target_chapter=target.target_chapter,
                 target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+                target_item=target.target_item,
             )
         )
         continue
@@ -7154,7 +7155,8 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
     filtered: List[AmendmentOp] = []
     dropped: List[FailedOp] = []
     for op in group_ops:
-        if op.op_type != OpType.INSERT or not op.target_cols.target_item or op.target_cols.target_paragraph is None:
+        target = _payload_target_view(op)
+        if op.op_type != OpType.INSERT or not target.target_item or target.target_paragraph is None:
             filtered.append(op)
             continue
         mapped = assignment.for_op(op)
@@ -7162,7 +7164,7 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
             filtered.append(op)
             continue
 
-        item_norm = leaf_label_identity_key(str(op.target_cols.target_item))
+        item_norm = leaf_label_identity_key(str(target.target_item))
         if not _sub_has_item(mapped, item_norm):
             filtered.append(op)
             continue
@@ -7184,13 +7186,16 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
             other is not op
             and assignment.for_op(other) is mapped
             and (
+                other_target := _payload_target_view(other)
+            )
+            and (
                 (
                     # Plain moment REPLACE (no target_item) owns the whole slot.
                     # A plain moment INSERT does NOT carry the slot.
-                    not other.target_cols.target_item
-                    and other.target_cols.target_special is None
+                    not other_target.target_item
+                    and other_target.target_special is None
                     and other.op_type == OpType.REPLACE
-                    and other.target_cols.target_paragraph == op.target_cols.target_paragraph
+                    and other_target.target_paragraph == target.target_paragraph
                 )
                 or (
                     # Sparse slot with OMISSION: a plain whole-moment REPLACE
@@ -7199,11 +7204,11 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
                     # target subsection has no paragraph items. Intro/johd or
                     # item-specific REPLACE ops do not carry sibling items.
                     slot_has_omission
-                    and op.target_cols.target_paragraph is not None
-                    and not _live_para_has_items(op.target_cols.target_paragraph)
+                    and target.target_paragraph is not None
+                    and not _live_para_has_items(target.target_paragraph)
                     and other.op_type == OpType.REPLACE
-                    and not other.target_cols.target_item
-                    and other.target_cols.target_special is None
+                    and not other_target.target_item
+                    and other_target.target_special is None
                 )
                 or (
                     # Non-omission slot: REPLACE of the lettered-family base
@@ -7216,14 +7221,14 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
                     # time) is never carried by the base REPLACE and must be
                     # applied by its own INSERT op.
                     not slot_has_omission
-                    and op.target_cols.target_paragraph is not None
-                    and _live_para_has_specific_item(op.target_cols.target_paragraph, item_norm)
+                    and target.target_paragraph is not None
+                    and _live_para_has_specific_item(target.target_paragraph, item_norm)
                     and other.op_type == OpType.REPLACE
-                    and other.target_cols.target_item is not None
+                    and other_target.target_item is not None
                     # lawvm-regex: owning_parser compound-item-label shape predicate over a normalized label; lexer-shaped
                     and re.match(r"^\d+[a-z]$", item_norm)
                     and item_norm.rstrip("abcdefghijklmnopqrstuvwxyz")
-                    == leaf_label_identity_key(str(other.target_cols.target_item))
+                    == leaf_label_identity_key(str(other_target.target_item))
                 )
             )
             for other in group_ops
@@ -7237,11 +7242,11 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
                 reason="ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT",
-                target_section=str(op.target_cols.target_section or ""),
-                target_unit_kind=op.target_cols.target_unit_kind,
-                target_chapter=op.target_cols.target_chapter,
+                target_section=str(target.target_section or ""),
+                target_unit_kind=target.target_unit_kind,
+                target_chapter=target.target_chapter,
                 target_subsection=_op_target_subsection_label(op),
-                target_item=op.target_cols.target_item,
+                target_item=target.target_item,
             )
         )
 
