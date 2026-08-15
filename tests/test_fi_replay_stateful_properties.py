@@ -31,7 +31,6 @@ from lawvm.finland.apply_subsection_ops import (
 )
 from lawvm.finland.ops import AmendmentOp, OpType, get_replay_profile
 from lawvm.finland.statute import ReplayState
-from lawvm.finland.target_selector_facades import fi_section_target
 
 
 SHORT_TEXT = st.text(
@@ -72,7 +71,9 @@ def _make_op(
     return AmendmentOp(
         op_id=f"{op_type.lower()}_{target_label}_{source_suffix}",
         op_type=op_type,
-        **fi_section_target("1", subsection=target_label),
+        target_section="1",
+        target_unit_kind="section",
+        target_paragraph=target_label,
         source_statute="2020/1",
     )
 
