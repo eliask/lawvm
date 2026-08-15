@@ -6603,9 +6603,9 @@ def _assign_subsection_slots(
     all_slot_ops = sorted(
         [*slot_inputs.payload_subsec_ops, *slot_inputs.intro_subsec_ops, *slot_inputs.renumber_subsec_ops],
         key=lambda op: (
-            op.target_cols.target_paragraph or 0,
-            op.target_cols.target_item or "",
-            op.target_cols.target_special or "",
+            _payload_target_view(op).target_paragraph or 0,
+            _payload_target_view(op).target_item or "",
+            _payload_target_view(op).target_special or "",
             op.op_type,
         ),
     )
@@ -6613,15 +6613,16 @@ def _assign_subsection_slots(
         SparsePayloadSlotBinding(
             op_description=op.description(),
             op_type=str(op.op_type or ""),
-            target_paragraph=op.target_cols.target_paragraph,
-            target_item=str(op.target_cols.target_item or "") or None,
-            target_special=str(op.target_cols.target_special or "") or None,
+            target_paragraph=target.target_paragraph,
+            target_item=str(target.target_item or "") or None,
+            target_special=str(target.target_special or "") or None,
             payload_slot_index=assigned_idx + 1,
             payload_slot_label=str(slot_inputs.amend_subs[assigned_idx].label or ""),
             binding_rule_id=state.binding_rule_by_op_id.get(id(op), ""),
             op_id=str(op.op_id or ""),
         )
         for op in all_slot_ops
+        for target in (_payload_target_view(op),)
         if (assigned_idx := assigned_indices_by_op_id.get(id(op), -1)) >= 0
     ]
 
@@ -6656,10 +6657,11 @@ def _assign_subsection_slots(
         assigned_idx = assigned_indices_by_op_id.get(id(op), -1)
         if assigned_idx < 0:
             continue
+        target = _payload_target_view(op)
         key = (
-            op.target_cols.target_paragraph,
-            str(op.target_cols.target_item or "") or None,
-            str(op.target_cols.target_special or "") or None,
+            target.target_paragraph,
+            str(target.target_item or "") or None,
+            str(target.target_special or "") or None,
             assigned_idx + 1,
         )
         binding_rule = state.binding_rule_by_op_id.get(id(op))
@@ -6704,7 +6706,8 @@ def _assign_subsection_slots(
             admissibility = "fallback"
         source_statute = ""
         for op in all_slot_ops:
-            if op.target_cols.target_paragraph == binding.target_paragraph and str(op.target_cols.target_item or "") == str(
+            target = _payload_target_view(op)
+            if target.target_paragraph == binding.target_paragraph and str(target.target_item or "") == str(
                 binding.target_item or ""
             ):
                 source_statute = str(op.source_statute or "")
@@ -6728,11 +6731,12 @@ def _assign_subsection_slots(
                 )
             )
         for op in all_slot_ops:
+            target = _payload_target_view(op)
             if (
                 (op.op_id or "").strip()
-                and op.target_cols.target_paragraph == binding.target_paragraph
-                and str(op.target_cols.target_item or "") == str(binding.target_item or "")
-                and str(op.target_cols.target_special or "") == str(binding.target_special or "")
+                and target.target_paragraph == binding.target_paragraph
+                and str(target.target_item or "") == str(binding.target_item or "")
+                and str(target.target_special or "") == str(binding.target_special or "")
                 and assigned_indices_by_op_id.get(id(op), -1) + 1 == binding.payload_slot_index
             ):
                 binding_admissibility_by_op_id[str(op.op_id)] = admissibility
