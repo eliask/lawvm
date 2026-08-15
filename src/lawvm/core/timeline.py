@@ -20,7 +20,7 @@ Executable temporal authority is carried by explicit temporal events.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import AbstractSet, Any, Callable, Dict, List, Literal, Mapping, Optional, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, Literal, Mapping, Optional, Set, Tuple, cast
 
 from lawvm.core.ir import (
     IRNode,
@@ -40,7 +40,7 @@ from lawvm.core.branch_authority import (
     operation_matches_overlay_context,
     source_matches_overlay_context,
 )
-from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
+from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text, structural_subtree_hash
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
@@ -94,12 +94,15 @@ from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
     MaterializationStatus,
     TimelineCompilationResult,
+    TimelineCompilationInputAccount,
+    TimelineCompilationInputResidual,
     TimelineIssue,
     TimelineIssueKind,
     Timelines,
     TombstoneRecord,
     materialization_result_to_stage_account,
 )
+from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.core.timeline_selection import (
     VersionSelectionResult,
     content_is_repeal_placeholder as _content_is_repeal_placeholder,
@@ -370,6 +373,301 @@ def select_active_version_ex(
 # (broke 2017/320 evidence-review with "Expected the module AST" error).
 # The invariant (all timeline keys have non-empty address paths) is enforced by
 # LegalAddress.__post_init__ which validates path elements at construction.
+
+
+def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValue:
+    """Use the closed neutral address projection for the input account."""
+
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    return cast(JsonValue, closed_address_projection(address))
+
+
+def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
+    """Project an operation source without reinterpreting its legal meaning."""
+
+    expiry_chain: list[JsonValue] = [
+        {
+            "source_statute_id": override.source_statute_id,
+            "source_title": override.source_title,
+            "enacted": override.enacted,
+            "effective": override.effective,
+            "new_expires": override.new_expires,
+            "section_labels": sorted(override.section_labels),
+        }
+        for override in source.expiry_chain
+    ]
+    return {
+        "statute_id": source.statute_id,
+        "title": source.title,
+        "enacted": source.enacted,
+        "effective": source.effective,
+        "expires": source.expires,
+        "expires_original": source.expires_original,
+        "expiry_chain": expiry_chain,
+        "raw_text": source.raw_text,
+        "source_anchor": (
+            cast(JsonValue, source.source_anchor.as_jsonable())
+            if source.source_anchor is not None
+            else None
+        ),
+        "corrected_by": source.corrected_by,
+        "commencement_source": source.commencement_source,
+        "commencement_title": source.commencement_title,
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+        "expected_apply_count": source.expected_apply_count,
+    }
+
+
+def _timeline_input_temporal_event_projection(event: TemporalEvent) -> JsonValue:
+    """Project one temporal event's complete typed input shape."""
+
+    scope = event.scope
+    if event.binding_mode is None:
+        raise TypeError("TemporalEvent.binding_mode must be resolved before projection")
+    if any(type(predicate) is not ScopePredicate for predicate in scope.predicates):
+        raise TypeError(
+            "timeline temporal-event predicates must be exact ScopePredicate values"
+        )
+    activation_rule: JsonValue = None
+    if event.activation_rule is not None:
+        activation_rule = {
+            "kind": event.activation_rule.kind,
+            "effective_date": event.activation_rule.effective_date,
+            "condition_ref": event.activation_rule.condition_ref,
+            "raw_text": event.activation_rule.raw_text,
+        }
+    target_operation: JsonValue = None
+    if event.target_operation is not None:
+        target_operation = {
+            "source_statute": event.target_operation.source_statute,
+            "operation_id": event.target_operation.operation_id,
+            "supersedes_group_id": event.target_operation.supersedes_group_id,
+        }
+    return {
+        "event_id": event.event_id,
+        "kind": event.kind,
+        "effective": event.effective,
+        "expires": event.expires,
+        "group_id": event.group_id,
+        "derived_from_effect_intent": event.derived_from_effect_intent,
+        "binding_mode": event.binding_mode.value,
+        "activation_rule": activation_rule,
+        "target_operation": target_operation,
+        "scope": {
+            "target_statute": scope.target_statute,
+            "exact_addresses": [
+                _timeline_input_address_projection(address)
+                for address in scope.exact_addresses
+            ],
+            "address_prefixes": [
+                _timeline_input_address_projection(address)
+                for address in scope.address_prefixes
+            ],
+            "predicates": [
+                {
+                    "dimension": predicate.dimension,
+                    "includes": sorted(predicate.includes),
+                }
+                for predicate in scope.predicates
+            ],
+            "include_future_descendants": scope.include_future_descendants,
+        },
+        "source": (
+            _timeline_input_source_projection(event.source)
+            if event.source is not None
+            else None
+        ),
+    }
+
+
+def _timeline_input_migration_projection(event: MigrationEvent) -> JsonValue:
+    """Project one migration event and retain opaque witnesses as residuals."""
+
+    return {
+        "event_id": event.event_id,
+        "kind": event.kind,
+        "from_address": _timeline_input_address_projection(event.from_address),
+        "to_address": _timeline_input_address_projection(event.to_address),
+        "effective": event.effective,
+        "source_statute": event.source_statute,
+        "witness_type": type(event.witness).__name__ if event.witness is not None else None,
+    }
+
+
+def _timeline_input_rows_root(schema: str, rows: list[JsonValue]) -> str:
+    """Commit an order-independent, complete row population root."""
+
+    return semantic_hash(
+        cast(
+            JsonValue,
+            {
+                "schema": schema,
+                "rows": sorted(rows, key=semantic_hash),
+            },
+        )
+    )
+
+
+def _build_timeline_compilation_input_account(
+    base: IRStatute,
+    ops: tuple[LegalOperation, ...],
+    *,
+    base_date: str,
+    label_norm: Callable[[str], str] | None,
+    temporal_events: tuple[TemporalEvent, ...],
+    authority_context: BranchContext,
+    migration_events: tuple[MigrationEvent, ...],
+) -> TimelineCompilationInputAccount:
+    """Build TM-1A's input account before timeline filtering/planning."""
+
+    residuals: list[TimelineCompilationInputResidual] = []
+    try:
+        base_projection = cast(JsonValue, base.to_jsonable_dict())
+    except (TypeError, ValueError) as exc:
+        residuals.append(
+            TimelineCompilationInputResidual(
+                code="TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
+                subject=base.statute_id,
+                detail=(
+                    "IRStatute input could not cross the closed account boundary: "
+                    f"{type(exc).__name__}: {str(exc)[:360]}"
+                ),
+            )
+        )
+        base_projection = {
+            "statute_id": base.statute_id,
+            "title": base.title,
+            "body_structural_root": structural_subtree_hash(base.body),
+            "supplement_count": len(base.supplements),
+        }
+
+    operation_rows: list[JsonValue] = []
+    for index, operation in enumerate(ops):
+        try:
+            from lawvm.core.promotion_chain_carriers.execution_subject import (
+                closed_legal_operation_projection,
+            )
+
+            projection = cast(JsonValue, closed_legal_operation_projection(operation))
+        except (TypeError, ValueError) as exc:
+            residuals.append(
+                TimelineCompilationInputResidual(
+                    code="TIMELINE_INPUT_OPERATION_PROJECTION_UNAVAILABLE",
+                    subject=(
+                        operation.op_id
+                        if type(operation) is LegalOperation
+                        else f"index:{index}"
+                    ),
+                    detail=(
+                        "LegalOperation input could not cross the closed account boundary: "
+                        f"{type(exc).__name__}: {str(exc)[:360]}"
+                    ),
+                )
+            )
+            if type(operation) is LegalOperation:
+                projection = {
+                    "op_id": operation.op_id,
+                    "sequence": operation.sequence,
+                    "action": operation.action.value,
+                    "target": _timeline_input_address_projection(operation.target),
+                    "payload_root": structural_subtree_hash(operation.payload),
+                    "projection_status": "unavailable",
+                }
+            else:
+                projection = {
+                    "input_index": index,
+                    "projection_status": "unavailable",
+                }
+        operation_rows.append(projection)
+
+    temporal_rows: list[JsonValue] = []
+    for event in temporal_events:
+        try:
+            temporal_rows.append(_timeline_input_temporal_event_projection(event))
+        except (TypeError, ValueError) as exc:
+            residuals.append(
+                TimelineCompilationInputResidual(
+                    code="TIMELINE_INPUT_TEMPORAL_EVENT_PROJECTION_UNAVAILABLE",
+                    subject=(event.event_id if type(event) is TemporalEvent else "unknown"),
+                    detail=(
+                        "TemporalEvent input could not cross the closed account boundary: "
+                        f"{type(exc).__name__}: {str(exc)[:360]}"
+                    ),
+                )
+            )
+            if type(event) is TemporalEvent:
+                temporal_rows.append(
+                    {
+                        "event_id": event.event_id,
+                        "kind": event.kind,
+                        "effective": event.effective,
+                        "projection_status": "unavailable",
+                    }
+                )
+
+    migration_rows = [
+        _timeline_input_migration_projection(event) for event in migration_events
+    ]
+    for event in migration_events:
+        if event.witness is not None:
+            residuals.append(
+                TimelineCompilationInputResidual(
+                    code="TIMELINE_INPUT_MIGRATION_WITNESS_UNPROJECTED",
+                    subject=event.event_id,
+                    detail=(
+                        "MigrationEvent.witness remains an opaque frontend/evidence "
+                        f"carrier of type {type(event.witness).__name__}; it is retained "
+                        "as a residual and is not reinterpreted by core."
+                    ),
+                )
+            )
+
+    if label_norm is None:
+        label_projection: JsonValue = {"present": False}
+    else:
+        label_projection = {"present": True, "identity": "callable-unrooted"}
+        residuals.append(
+            TimelineCompilationInputResidual(
+                code="TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED",
+                detail=(
+                    "label_norm is supplied as a callable without a typed rule/profile "
+                    "identity; its presence is accounted but not treated as a closed semantic root"
+                ),
+            )
+        )
+
+    authority_projection: JsonValue = {
+        "authority_layer": authority_context.authority_layer,
+        "legal_status": authority_context.legal_status,
+        "branch_id": authority_context.branch_id,
+        "scenario_id": authority_context.scenario_id,
+    }
+    return TimelineCompilationInputAccount(
+        base_statute_id=base.statute_id,
+        base_date=base_date,
+        base_root=semantic_hash(base_projection),
+        operation_root=_timeline_input_rows_root(
+            "lawvm.timeline_input.operations.v1", operation_rows
+        ),
+        temporal_event_root=_timeline_input_rows_root(
+            "lawvm.timeline_input.temporal_events.v1", temporal_rows
+        ),
+        migration_event_root=_timeline_input_rows_root(
+            "lawvm.timeline_input.migration_events.v1", migration_rows
+        ),
+        authority_context_root=semantic_hash(authority_projection),
+        label_normalization_root=semantic_hash(label_projection),
+        operation_count=len(ops),
+        temporal_event_count=len(temporal_events),
+        migration_event_count=len(migration_events),
+        residuals=tuple(residuals),
+    )
 
 
 def compile_timelines(
@@ -2855,6 +3153,15 @@ def compile_timelines_ex(
     migration_events: Tuple[MigrationEvent, ...] = (),
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues."""
+    input_account = _build_timeline_compilation_input_account(
+        base,
+        tuple(ops),
+        base_date=base_date,
+        label_norm=label_norm,
+        temporal_events=tuple(temporal_events),
+        authority_context=authority_context,
+        migration_events=tuple(migration_events),
+    )
     issues: List[TimelineIssue] = []
     timelines = compile_timelines(
         base,
@@ -2867,7 +3174,11 @@ def compile_timelines_ex(
         authorizations=authorizations,
         migration_events=migration_events,
     )
-    return TimelineCompilationResult(timelines=timelines, issues=tuple(issues))
+    return TimelineCompilationResult(
+        timelines=timelines,
+        issues=tuple(issues),
+        input_account=input_account,
+    )
 
 
 def materialize_pit(

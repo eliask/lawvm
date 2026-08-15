@@ -39,6 +39,18 @@ _IR_NODE_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
+TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v1"
+TIMELINE_INPUT_ACCOUNT_RULE_ID = "timeline.compilation_input_account.v1"
+_TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
+    {
+        "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
+        "TIMELINE_INPUT_OPERATION_PROJECTION_UNAVAILABLE",
+        "TIMELINE_INPUT_TEMPORAL_EVENT_PROJECTION_UNAVAILABLE",
+        "TIMELINE_INPUT_MIGRATION_WITNESS_UNPROJECTED",
+        "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED",
+    }
+)
+
 
 def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
@@ -55,6 +67,188 @@ def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
     return typed_value
+
+
+def _require_sha256_root(value: object, name: str) -> str:
+    if type(value) is not str or not value.startswith("sha256:"):
+        raise TypeError(f"{name} must be an exact sha256: root")
+    digest = value.removeprefix("sha256:")
+    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        raise ValueError(f"{name} must be a lowercase sha256 root")
+    return value
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompilationInputResidual:
+    """Typed loss account for one non-projectable timeline input.
+
+    The input account is deliberately observation-only.  A residual therefore
+    records the exact phase-local reason a root cannot claim a complete closed
+    projection instead of dropping an unsupported witness or inventing a
+    fallback identity.
+    """
+
+    code: str
+    detail: str
+    subject: str = ""
+    blocking: bool = True
+
+    def __post_init__(self) -> None:
+        if self.code not in _TIMELINE_INPUT_RESIDUAL_CODES:
+            raise ValueError(
+                "TimelineCompilationInputResidual.code is not a registered input residual"
+            )
+        _require_text(self.detail, "TimelineCompilationInputResidual.detail")
+        _require_text(self.subject, "TimelineCompilationInputResidual.subject", allow_empty=True)
+        if type(self.blocking) is not bool:
+            raise TypeError("TimelineCompilationInputResidual.blocking must be bool")
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
+            "code": self.code,
+            "detail": self.detail,
+            "subject": self.subject,
+            "blocking": self.blocking,
+        }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCompilationInputAccount:
+    """Complete input-population account at the timeline call boundary.
+
+    This is TM-1A only: it commits the inputs presented to the incumbent
+    timeline owner, not the operations it later admits, orders, or executes.
+    ``replay_authorized`` is fixed false so the carrier cannot become a permit
+    or a hidden second execution path.
+    """
+
+    base_statute_id: str
+    base_date: str
+    base_root: str
+    operation_root: str
+    temporal_event_root: str
+    migration_event_root: str
+    authority_context_root: str
+    label_normalization_root: str
+    operation_count: int
+    temporal_event_count: int
+    migration_event_count: int
+    residuals: tuple[TimelineCompilationInputResidual, ...] = ()
+    schema: str = TIMELINE_INPUT_ACCOUNT_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.schema != TIMELINE_INPUT_ACCOUNT_SCHEMA:
+            raise ValueError(
+                "TimelineCompilationInputAccount.schema is not supported"
+            )
+        _require_text(
+            self.base_statute_id,
+            "TimelineCompilationInputAccount.base_statute_id",
+        )
+        _require_text(
+            self.base_date,
+            "TimelineCompilationInputAccount.base_date",
+            allow_empty=True,
+        )
+        for field_name, value in (
+            ("base_root", self.base_root),
+            ("operation_root", self.operation_root),
+            ("temporal_event_root", self.temporal_event_root),
+            ("migration_event_root", self.migration_event_root),
+            ("authority_context_root", self.authority_context_root),
+            ("label_normalization_root", self.label_normalization_root),
+        ):
+            _require_sha256_root(
+                value,
+                f"TimelineCompilationInputAccount.{field_name}",
+            )
+        for field_name, value in (
+            ("operation_count", self.operation_count),
+            ("temporal_event_count", self.temporal_event_count),
+            ("migration_event_count", self.migration_event_count),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"TimelineCompilationInputAccount.{field_name} must be a non-negative int"
+                )
+        if type(self.residuals) is not tuple or any(
+            type(residual) is not TimelineCompilationInputResidual
+            for residual in self.residuals
+        ):
+            raise TypeError(
+                "TimelineCompilationInputAccount.residuals must contain exact "
+                "TimelineCompilationInputResidual values"
+            )
+        ordered_residuals = tuple(
+            sorted(
+                self.residuals,
+                key=lambda residual: (
+                    residual.code,
+                    residual.subject,
+                    residual.detail,
+                    residual.blocking,
+                ),
+            )
+        )
+        object.__setattr__(self, "residuals", ordered_residuals)
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineCompilationInputAccount.replay_authorized is fixed false"
+            )
+
+    @property
+    def complete(self) -> bool:
+        """Whether every supplied input has a closed account projection."""
+
+        return not self.residuals
+
+    @property
+    def account_root(self) -> str:
+        """Return the deterministic root over all input-plane subroots."""
+
+        from lawvm.substrate.canonical_json import semantic_hash
+
+        body: dict[str, WireValue] = {
+            "schema": self.schema,
+            "base_statute_id": self.base_statute_id,
+            "base_date": self.base_date,
+            "base_root": self.base_root,
+            "operation_root": self.operation_root,
+            "temporal_event_root": self.temporal_event_root,
+            "migration_event_root": self.migration_event_root,
+            "authority_context_root": self.authority_context_root,
+            "label_normalization_root": self.label_normalization_root,
+            "operation_count": self.operation_count,
+            "temporal_event_count": self.temporal_event_count,
+            "migration_event_count": self.migration_event_count,
+            "residuals": [residual.to_wire() for residual in self.residuals],
+            "replay_authorized": self.replay_authorized,
+        }
+        return semantic_hash(body)
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "rule_id": TIMELINE_INPUT_ACCOUNT_RULE_ID,
+            "base_statute_id": self.base_statute_id,
+            "base_date": self.base_date,
+            "base_root": self.base_root,
+            "operation_root": self.operation_root,
+            "temporal_event_root": self.temporal_event_root,
+            "migration_event_root": self.migration_event_root,
+            "authority_context_root": self.authority_context_root,
+            "label_normalization_root": self.label_normalization_root,
+            "operation_count": self.operation_count,
+            "temporal_event_count": self.temporal_event_count,
+            "migration_event_count": self.migration_event_count,
+            "account_root": self.account_root,
+            "residuals": [residual.to_wire() for residual in self.residuals],
+            "replay_authorized": self.replay_authorized,
+        }
 
 
 def _normalize_string_tuple(field_name: str, value: object, *, dedupe: bool = False) -> tuple[str, ...]:
@@ -967,12 +1161,18 @@ class TimelineCompilationResult:
 
     timelines: Timelines
     issues: tuple[TimelineIssue, ...] = ()
+    input_account: TimelineCompilationInputAccount | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
         if any(not isinstance(issue, TimelineIssue) for issue in self.issues):
             raise TypeError("TimelineCompilationResult.issues must contain TimelineIssue")
+        if self.input_account is not None and type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError(
+                "TimelineCompilationResult.input_account must contain an exact "
+                "TimelineCompilationInputAccount or None"
+            )
 
     def to_wire_artifact(
         self,
@@ -990,6 +1190,11 @@ class TimelineCompilationResult:
             payload={
                 "timelines_count": len(self.timelines),
                 "issues": tuple(issue.to_jsonable_dict() for issue in self.issues),
+                "input_account": (
+                    self.input_account.to_wire()
+                    if self.input_account is not None
+                    else None
+                ),
             },
             processing_status=status,
         )

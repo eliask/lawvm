@@ -395,6 +395,27 @@ class TestFromPhaseResult:
 
         assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
         assert target not in result.timelines or len(result.timelines[target].versions) == 0
+        assert result.input_account is not None
+        assert result.input_account.base_statute_id == "test/facade-issues"
+        assert result.input_account.base_date == "2000-01-01"
+        assert result.input_account.operation_count == 1
+        assert result.input_account.temporal_event_count == 1
+        assert result.input_account.migration_event_count == 0
+        assert result.input_account.complete
+        assert result.input_account.to_wire()["replay_authorized"] is False
+        assert result.input_account.account_root.startswith("sha256:")
+
+        unrooted_label_result = facade.compile_timelines_ex(
+            base,
+            base_date="2000-01-01",
+            label_norm=lambda label: label,
+        )
+        assert unrooted_label_result.input_account is not None
+        assert not unrooted_label_result.input_account.complete
+        assert any(
+            residual.code == "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED"
+            for residual in unrooted_label_result.input_account.residuals
+        )
 
     def test_facade_compile_timelines_ex_preserves_missing_replace_target_issue(self):
         base = IRStatute(

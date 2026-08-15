@@ -16,6 +16,7 @@ from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationResult,
     TombstoneRecord,
+    TimelineCompilationInputAccount,
     TimelineCompilationResult,
     TimelineIssue,
     TimelineIssueFindingDetail,
@@ -74,6 +75,7 @@ def test_timeline_issue_finding_detail_projects_the_owned_issue_wire() -> None:
         MaterializationCoverage,
         TombstoneRecord,
         MaterializationResult,
+        TimelineCompilationInputAccount,
         TimelineCompilationResult,
     ),
 )
