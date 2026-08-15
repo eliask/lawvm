@@ -38,6 +38,13 @@ def _locator(
     )
 
 
+def test_source_locator_is_keyword_only_and_non_positional() -> None:
+    assert "__dict__" not in SourceLocator.__slots__
+    assert not hasattr(SourceLocator, "__match_args__")
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, SourceLocator)("positional")
+
+
 def test_source_locator_rejects_untyped_required_identity_fields() -> None:
     with pytest.raises(TypeError, match="jurisdiction.*string"):
         _locator(jurisdiction=cast(Any, 1))

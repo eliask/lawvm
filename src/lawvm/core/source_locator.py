@@ -9,7 +9,7 @@ quote-hash fields.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, final
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import SourceRef
@@ -24,7 +24,8 @@ SOURCE_LOCATOR_DETAIL_RULE_ID = "source_locator.typed_detail_mapping"
 SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID = "source_locator.legacy_mapping"
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceLocator:
     """Locator for evidence within a source artifact."""
 
