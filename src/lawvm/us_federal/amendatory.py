@@ -20764,12 +20764,25 @@ def _lower_plaw_amendatory_body(
             continue
         # The scope/reference projections below only have owners when this
         # section contains an amendatory action.  Keep the action-presence
-        # predicate as the routing gate: short-title and editorial sections
-        # must not pay for parent/sibling maps or text-reference walks they
-        # cannot contribute to an emitted instruction.
-        if not any(_localname(a.tag) == "amendingAction" for a in section.iter()):
+        # predicate as the routing gate, with the one typed exception for a
+        # flat plural-paragraph amend-to-read section whose direct chapeau and
+        # quoted payload own the operation even without an ``amendingAction``
+        # marker.  Short-title/editorial sections still avoid the expensive
+        # parent/sibling maps and text-reference walks.
+        has_amending_action = any(
+            _localname(a.tag) == "amendingAction" for a in section.iter()
+        )
+        flat_section_scope = (
+            _flat_section_paragraph_amend_to_read(section)
+            if not has_amending_action
+            else None
+        )
+        if not has_amending_action and flat_section_scope is None:
             continue
-        applicability_scope = _section_applicability_at_enactment_scope(section)
+        applicability_scope = _section_applicability_at_enactment_scope(
+            section,
+            xml_parent_of,
+        )
         if applicability_scope is not None:
             applicability_scopes[section] = applicability_scope
         sibling_title_scopes.update(_sibling_title_scopes(section))
