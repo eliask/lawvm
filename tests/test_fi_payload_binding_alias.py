@@ -104,6 +104,40 @@ def test_payload_johtolause_is_extracted_once_per_source_model(
     assert calls == 1
 
 
+def test_operation_section_lookup_reuses_one_structural_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Repeated row-alias probes do not rescan the operation XML root."""
+
+    model = _model(sv_formula="ändras 16 § som följer:")
+    original = AmendmentSourceModel._source_scope_for_element
+    calls = 0
+
+    def counted(cls: type[AmendmentSourceModel], element: etree._Element) -> tuple[
+        str | None, str | None
+    ]:
+        nonlocal calls
+        calls += 1
+        return original(element)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "_source_scope_for_element",
+        classmethod(counted),
+    )
+
+    first = model._unique_source_section_element(
+        "16", target_chapter="3", target_part=None
+    )
+    second = model._unique_source_section_element(
+        "16", target_chapter="3", target_part=None
+    )
+
+    assert first is not None
+    assert first is second
+    assert calls == 1
+
+
 def test_real_1995_1171_uses_sv_chapter_four_for_fi_chapter_three_section() -> None:
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():

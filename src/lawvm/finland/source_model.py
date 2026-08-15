@@ -1989,6 +1989,15 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    # Row-anchor reconciliation repeatedly resolves operation-language
+    # sections by label and structural scope.  Index the immutable source
+    # elements once per source model so the lookup remains exact without an
+    # O(number-of-sections) XML walk for every alias probe.  The elements are
+    # already owned by this model; the cache adds no process-wide root
+    # retention and carries no replay authority.
+    _operation_section_index_cache: dict[
+        SourceUnitLookup, tuple[etree._Element, ...]
+    ] | None = field(default=None, init=False, repr=False)
     _coverage_units: tuple[CoverageUnit, ...] | None = field(
         default=None,
         init=False,
@@ -8314,14 +8323,35 @@ class AmendmentSourceModel:
         target_part: str | None,
     ) -> etree._Element | None:
         """Resolve one operation-language section without broadening scope."""
+        key = SourceUnitLookup(
+            unit_kind="section",
+            label=_normalize_source_section_num(target_norm),
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter is not None
+                else None
+            ),
+            part=_norm_num_token(target_part) if target_part is not None else None,
+        )
+        index = self._operation_section_index()
+        candidates = index.get(key, ())
+        return candidates[0] if len(candidates) == 1 else None
+
+    def _operation_section_index(
+        self,
+    ) -> dict[SourceUnitLookup, tuple[etree._Element, ...]]:
+        """Index operation-language sections by exact structural source scope."""
+        if self._operation_section_index_cache is not None:
+            return self._operation_section_index_cache
         body = (
             self.muutos_tree
             if self._local_name(self.muutos_tree) == "body"
             else self.muutos_tree.find(".//{*}body")
         )
         if body is None:
-            return None
-        candidates: list[etree._Element] = []
+            self._operation_section_index_cache = {}
+            return self._operation_section_index_cache
+        by_key: dict[SourceUnitLookup, list[etree._Element]] = {}
         for element in body.iter():
             if self._local_name(element) != "section":
                 continue
@@ -8337,15 +8367,18 @@ class AmendmentSourceModel:
                 )
             )
             label = _normalize_source_section_num(raw_label)
-            if label != target_norm:
-                continue
             chapter, part = self._source_scope_for_element(element)
-            if target_chapter is not None and chapter != target_chapter:
-                continue
-            if target_part is not None and part != target_part:
-                continue
-            candidates.append(element)
-        return candidates[0] if len(candidates) == 1 else None
+            key = SourceUnitLookup(
+                unit_kind="section",
+                label=label,
+                chapter=chapter,
+                part=part,
+            )
+            by_key.setdefault(key, []).append(element)
+        self._operation_section_index_cache = {
+            key: tuple(elements) for key, elements in by_key.items()
+        }
+        return self._operation_section_index_cache
 
     @staticmethod
     def _local_name(element: etree._Element) -> str:
