@@ -67,7 +67,7 @@ from typing import ClassVar, Literal, cast
 
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
 from lawvm.core.phase_result import Finding
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -75,6 +75,8 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     StructuralAction,
+    TextPatchSpec,
+    TextSelector,
 )
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths
@@ -417,6 +419,25 @@ class _E3RealWitness:
     replay_authorized: ClassVar[bool] = False
 
 
+@dataclass(frozen=True, slots=True)
+class _E3TextPatchCase:
+    """One typed selector subject for the optional E3-4 tier.
+
+    This remains a test-only evidence carrier.  The selector/cardinality
+    policy is deliberately carried separately from rendered text so the test
+    can distinguish a common exact-one proposition from a frontend-local
+    implementation that silently broadens it.
+    """
+
+    case_id: str
+    target_text: str
+    selector_text: str
+    replacement: str
+    occurrence_mode: Literal["Auto", "First", "Last"] = "Auto"
+
+    replay_authorized: ClassVar[bool] = False
+
+
 def _e3_path(address: LegalAddress) -> TreePath:
     return tuple((str(kind), str(label)) for kind, label in address.path)
 
@@ -426,6 +447,14 @@ def _e3_node_kind(node: IRNode | None) -> str | None:
         return None
     value = getattr(node.kind, "value", node.kind)
     return str(value)
+
+
+def _e3_text_match_count(node: IRNode, match_text: str) -> int:
+    """Count literal selector matches over the complete exact target subtree."""
+
+    return node.text.count(match_text) + sum(
+        _e3_text_match_count(child, match_text) for child in node.children
+    )
 
 
 def _e3_unique_resolve(root: IRNode, path: TreePath) -> tuple[IRNode | None, bool]:
@@ -448,6 +477,7 @@ def _e3_unique_resolve(root: IRNode, path: TreePath) -> tuple[IRNode | None, boo
 
 def _e3_candidate_root(fixture_id: str, operation: LegalOperation) -> str:
     payload = operation.payload
+    text_patch = operation.text_patch
     return semantic_hash(
         {
             "schema": "lawvm.e3.exact_candidate_population.v1",
@@ -459,6 +489,21 @@ def _e3_candidate_root(fixture_id: str, operation: LegalOperation) -> str:
             "payload_kind": _e3_node_kind(payload),
             "payload_label": payload.label if payload is not None else None,
             "payload_root": structural_subtree_hash(payload) if payload is not None else None,
+            "text_patch": (
+                {
+                    "kind": text_patch.kind.value,
+                    "selector": {
+                        "match_text": text_patch.selector.match_text,
+                        "occurrence": text_patch.selector.occurrence,
+                        "end_occurrence": text_patch.selector.end_occurrence,
+                        "end_match_text": text_patch.selector.end_match_text,
+                        "occurrence_mode": text_patch.selector.occurrence_mode,
+                    },
+                    "replacement": text_patch.replacement,
+                }
+                if text_patch is not None
+                else None
+            ),
         }
     )
 
@@ -524,6 +569,52 @@ def _e3_operation(
 
 def _e3_section_payload(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+
+def _e3_text_patch_operation(
+    frontend: Literal["ee", "se"], case: _E3TextPatchCase
+) -> LegalOperation:
+    """Build one already-typed text patch without source-text interpretation."""
+
+    base = _e3_operation(
+        frontend,
+        case.case_id,
+        StructuralAction.TEXT_PATCH,
+        LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=case.replacement,
+            attrs={"old_text": case.selector_text},
+        ),
+    )
+    return replace(
+        base,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text=case.selector_text,
+                occurrence_mode=case.occurrence_mode,
+            ),
+            replacement=case.replacement,
+        ),
+    )
+
+
+def _e3_text_statute(
+    frontend: Literal["ee", "se"], target_text: str, *, outside_text: str = "Outside."
+) -> IRStatute:
+    return IRStatute(
+        statute_id=f"e3/{frontend}/work",
+        title=f"E3 {frontend} text patch",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text=target_text),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text=outside_text),
+            ),
+        ),
+        supplements=(),
+    )
 
 
 def _e3_case_operation(
@@ -646,6 +737,28 @@ def _e3_precondition_reason(
     elif operation.action is StructuralAction.REPEAL:
         if not before.target_occupied:
             return "target_absent"
+    elif operation.action is StructuralAction.TEXT_PATCH:
+        if not before.target_occupied:
+            return "target_absent"
+        patch = operation.text_patch
+        if (
+            patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or not patch.selector.match_text
+            or patch.replacement is None
+        ):
+            return "payload_incompatible"
+        if enforce_exact_state:
+            target, _ambiguous = _e3_unique_resolve(
+                statute.body, _e3_path(operation.target)
+            )
+            if target is None:
+                return "target_absent"
+            match_count = _e3_text_match_count(target, patch.selector.match_text)
+            if match_count == 0:
+                return "selector_no_match"
+            if match_count != 1:
+                return "selector_cardinality"
     else:
         return "unsupported_action"
     return None
@@ -1235,3 +1348,104 @@ def test_e3_insert_with_absent_parent_is_unresolved_without_broadening() -> None
         assert outcome.decision == "rejected"
         assert outcome.terminal_disposition == "parent_absent"
         assert outcome.before_value_root == outcome.after_value_root
+
+
+def test_e3_text_patch_exact_one_and_no_match_are_accounted() -> None:
+    """E3-4: typed exact-one and no-match selector propositions stay bounded."""
+
+    cases = (
+        _E3TextPatchCase(
+            case_id="text_exact_one",
+            target_text="needle here.",
+            selector_text="needle",
+            replacement="replacement",
+            occurrence_mode="First",
+        ),
+        _E3TextPatchCase(
+            case_id="text_no_match",
+            target_text="different text.",
+            selector_text="needle",
+            replacement="replacement",
+            occurrence_mode="First",
+        ),
+        _E3TextPatchCase(
+            case_id="text_selector_outside_target",
+            target_text="target only.",
+            selector_text="needle",
+            replacement="replacement",
+            occurrence_mode="First",
+        ),
+    )
+    for case in cases:
+        outcomes: dict[str, _E3NormalizedOutcome] = {}
+        for frontend in ("ee", "se"):
+            typed_frontend: Literal["ee", "se"] = frontend
+            statute = _e3_text_statute(
+                typed_frontend,
+                case.target_text,
+                outside_text="outside needle.",
+            )
+            operation = _e3_text_patch_operation(typed_frontend, case)
+            candidate = replace(
+                _e3_candidate(typed_frontend, case.case_id, operation),
+                exact_work_id=statute.statute_id,
+            )
+            observed = _e3_run(candidate, statute, enforce_exact_state=False)
+            strict = _e3_run(candidate, statute, enforce_exact_state=True)
+            outcomes[frontend] = observed
+            assert strict.production_attempted is (case.case_id == "text_exact_one")
+            if case.case_id == "text_exact_one":
+                assert strict.decision == "admitted"
+                assert observed.decision == "admitted"
+                assert observed.landed_write
+            else:
+                assert strict.production_attempted is False
+                assert strict.terminal_disposition in {
+                    "selector_no_match",
+                    "selector_cardinality",
+                }
+                assert observed.decision == "rejected"
+                assert observed.before_value_root == observed.after_value_root
+                assert not observed.landed_write
+        if case.case_id == "text_exact_one":
+            assert outcomes["ee"].after_value_root == outcomes["se"].after_value_root
+            assert outcomes["ee"].receipt_footprint_root != _e3_receipt_root(())
+            assert outcomes["se"].receipt_footprint_root != _e3_receipt_root(())
+        else:
+            assert outcomes["ee"].before_value_root == outcomes["ee"].after_value_root
+            assert outcomes["se"].before_value_root == outcomes["se"].after_value_root
+
+
+def test_e3_text_patch_multiple_match_is_not_common_exact_one_semantics() -> None:
+    """E3-4: current folds broaden a fixed-one selector; retain the counterexample."""
+
+    case = _E3TextPatchCase(
+        case_id="text_multiple_fixed_one",
+        target_text="needle and needle.",
+        selector_text="needle",
+        replacement="replacement",
+        occurrence_mode="First",
+    )
+    observed: dict[str, _E3NormalizedOutcome] = {}
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        statute = _e3_text_statute(typed_frontend, case.target_text)
+        operation = _e3_text_patch_operation(typed_frontend, case)
+        candidate = replace(
+            _e3_candidate(typed_frontend, case.case_id, operation),
+            exact_work_id=statute.statute_id,
+        )
+        producer = _e3_run(candidate, statute, enforce_exact_state=False)
+        strict = _e3_run(candidate, statute, enforce_exact_state=True)
+        observed[frontend] = producer
+        # The current production folds both replace every occurrence.  The
+        # proposed common E3-4 predicate correctly refuses to admit the
+        # cardinality-mismatched candidate before either fold runs.
+        assert producer.decision == "admitted"
+        assert producer.landed_write
+        assert strict.production_attempted is False
+        assert strict.decision == "rejected"
+        assert strict.terminal_disposition == "selector_cardinality"
+    assert observed["ee"].after_value_root == observed["se"].after_value_root
+    assert observed["ee"].terminal_disposition == "admitted"
+    assert observed["se"].terminal_disposition == "admitted"
