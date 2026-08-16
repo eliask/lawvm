@@ -819,6 +819,14 @@ def sv_base_source_oracle_duplicate_projection_rule(
 
 _DIGIT_RE = re.compile(r"\d")
 
+_ORACLE_EFFECT_PATH_ALIASES = {
+    "paragraph": "item",
+    "subparagraph": "subitem",
+}
+_ORACLE_EFFECT_PATH_KINDS = frozenset(
+    {"part", "chapter", "section", "subsection", "item", "subitem"}
+)
+
 
 def _canonical_address(value: str) -> str:
     """Canonicalize only structural path presentation in an evidence key."""
@@ -1153,6 +1161,119 @@ def _is_minimal_source_typo(account: SemanticEventAccount) -> bool:
     return account.raw_edit_mass <= 2
 
 
+def _typed_path_from_address(address: LegalAddress) -> tuple[tuple[str, str], ...]:
+    """Project a typed address to the comparison structural path.
+
+    This is an evidence join only.  It deliberately rejects a compartmented
+    address and ignores non-structural facet metadata; neither can prove that
+    an oracle wording event belongs to the source effect.
+    """
+
+    if address.root is not None:
+        return ()
+    path: list[tuple[str, str]] = []
+    for raw_kind, raw_label in address.path:
+        kind = _ORACLE_EFFECT_PATH_ALIASES.get(raw_kind, raw_kind)
+        if kind not in _ORACLE_EFFECT_PATH_KINDS:
+            continue
+        label = str(raw_label).strip()
+        if not label:
+            return ()
+        canonical = _canonical_address(f"{kind}:{label}")
+        canonical_kind, separator, canonical_label = canonical.partition(":")
+        if not separator or canonical_kind not in _ORACLE_EFFECT_PATH_KINDS:
+            return ()
+        path.append((canonical_kind, canonical_label))
+    return tuple(path)
+
+
+def _typed_path_from_event(account: SemanticEventAccount) -> tuple[tuple[str, str], ...]:
+    """Project one semantic event's typed path for an exact evidence join."""
+
+    path: list[tuple[str, str]] = []
+    for part in account.semantic_path.parts:
+        kind = _ORACLE_EFFECT_PATH_ALIASES.get(part.kind, part.kind)
+        if kind not in _ORACLE_EFFECT_PATH_KINDS:
+            continue
+        label = str(part.label).strip()
+        if not label:
+            return ()
+        canonical = _canonical_address(f"{kind}:{label}")
+        canonical_kind, separator, canonical_label = canonical.partition(":")
+        if not separator or canonical_kind not in _ORACLE_EFFECT_PATH_KINDS:
+            return ()
+        path.append((canonical_kind, canonical_label))
+    return tuple(path)
+
+
+def _effect_matches_event_scope(
+    effect: EffectRef,
+    *,
+    account: SemanticEventAccount,
+    evidence_address: str,
+) -> bool:
+    """Require an exact typed source-effect/event scope before candidacy.
+
+    Source effects may retain a part/chapter wrapper that the semantic event
+    omits, so the comparison permits an exact section-relative suffix.  It
+    never falls back to a bare section label: when both sides carry a part or
+    chapter owner, those owners must agree.
+    """
+
+    target_path = _typed_path_from_address(effect.target_address) if effect.target_address else ()
+    event_path = _typed_path_from_event(account)
+    if not target_path or not event_path:
+        return False
+    if len(target_path) <= len(event_path) and event_path[: len(target_path)] == target_path:
+        path_match = True
+    else:
+        section_index = next(
+            (index for index, (kind, _label) in enumerate(target_path) if kind == "section"),
+            None,
+        )
+        if section_index is None:
+            return False
+        target_suffix = target_path[section_index:]
+        path_match = (
+            len(target_suffix) <= len(event_path)
+            and event_path[: len(target_suffix)] == target_suffix
+        )
+    if not path_match:
+        return False
+
+    canonical_scope = _canonical_address(evidence_address)
+    scope_parts: list[tuple[str, str]] = []
+    for token in canonical_scope.split("/"):
+        kind, separator, label = token.partition(":")
+        if separator and kind in {"part", "chapter", "section"} and label:
+            scope_parts.append((kind, label))
+    if not scope_parts:
+        return False
+    target_scope = tuple(
+        (kind, label)
+        for kind, label in target_path
+        if kind in {"part", "chapter", "section"}
+    )
+    target_section = next(
+        (label for kind, label in target_scope if kind == "section"), None
+    )
+    scope_section = next(
+        (label for kind, label in scope_parts if kind == "section"), None
+    )
+    if target_section is None or target_section != scope_section:
+        return False
+    for owner_kind in ("part", "chapter"):
+        target_owner = next(
+            (label for kind, label in target_scope if kind == owner_kind), None
+        )
+        scope_owner = next(
+            (label for kind, label in scope_parts if kind == owner_kind), None
+        )
+        if target_owner is not None and scope_owner is not None and target_owner != scope_owner:
+            return False
+    return True
+
+
 def _classify_event(
     event: SemanticDiffEvent,
     *,
@@ -1363,6 +1484,12 @@ def _oracle_suspect_candidates(
         source_provision = effect.source_provision
         target_address = effect.target_address
         if target_address is None or source_provision is None:
+            continue
+        if not _effect_matches_event_scope(
+            effect,
+            account=account,
+            evidence_address=evidence.address,
+        ):
             continue
         source_manifestation_id = effect.source_instrument.instrument_id.strip()
         source_effective = effect.source_instrument.effective.strip()

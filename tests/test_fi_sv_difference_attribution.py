@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import cast
 
 import pytest
@@ -660,6 +661,38 @@ def test_exact_sv_payload_yields_evidence_only_oracle_candidate() -> None:
     assert isinstance(candidate_rows[0], dict)
     candidate_row = cast(dict[str, object], candidate_rows[0])
     assert candidate_row["replay_authorized"] is False
+
+
+def test_oracle_candidate_rejects_misjoined_effect_scope() -> None:
+    """A witness for another section cannot explain this event."""
+
+    effect = replace(
+        _oracle_candidate_effect(effective="2011-04-01"),
+        target_address=LegalAddress(path=(("section", "2"),)),
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            sv_source_manifestation_id="2011/250",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_effect_witnesses=(effect,),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].oracle_suspect_candidates == ()
+    assert rows[0].candidate_rule_ids == ()
 
 
 def test_oracle_candidate_rejects_effect_after_proved_cutoff() -> None:
