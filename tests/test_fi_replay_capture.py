@@ -54,6 +54,14 @@ def test_replay_result_retains_exact_source_read_accounts() -> None:
         and result.claim.source_role == "amendment_source_xml"
         for result in replay.source_read_results
     )
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+    assert account.status.value == "partial"
+    components = {item.component.value: item for item in account.component_accounts}
+    assert components["source_program"].status.value == "available"
+    assert components["source_program"].coverage.violation == 1
+    assert components["pit_input"].status.value == "unavailable"
+    assert components["pit_input"].unavailable_reason
 
 
 def test_replay_result_exposes_non_authorizing_run_account() -> None:
