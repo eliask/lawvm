@@ -16,6 +16,7 @@ from lawvm.core.ir import (
     ScopePredicate,
     TargetVersionDependency,
 )
+from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -457,6 +458,29 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
     assert rooted.input_account.base_enacted_date == "2023-06-01"
     assert rooted.input_account.label_normalization_policy_id == "test.labels.v1"
     assert rooted.input_account.complete
+    promotion_subject = "test/input-account-v2|overlay|section|1"
+    promotion = ExecutionAuthorization(
+        executable=True,
+        effect_execution_authorization=True,
+        authorization_status="promoted",
+        authorization_rule_id=promotion_subject,
+        owner_phase="timeline_input_account_test",
+        strict_disposition="block",
+        safe_default="skip_replay_until_promotion_explicit",
+        detail={"subject_id": promotion_subject},
+    )
+    authorized = compile_timelines_ex(
+        base,
+        [],
+        authorizations=(promotion,),
+    )
+    assert authorized.input_account is not None
+    assert authorized.input_account.authorization_count == 1
+    assert authorized.input_account.complete
+    assert (
+        authorized.input_account.authorization_root
+        != rooted.input_account.authorization_root
+    )
     plain = compile_timelines(
         base,
         [],

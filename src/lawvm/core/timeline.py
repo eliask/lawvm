@@ -604,6 +604,7 @@ def _build_timeline_compilation_input_account(
     label_normalization_policy_id: str | None,
     temporal_events: tuple[TemporalEvent, ...],
     authority_context: BranchContext,
+    authorizations: tuple[ExecutionAuthorization, ...],
     migration_events: tuple[MigrationEvent, ...],
 ) -> TimelineCompilationInputAccount:
     """Build TM-1A's input account before timeline filtering/planning."""
@@ -710,6 +711,47 @@ def _build_timeline_compilation_input_account(
                 )
             )
 
+    authorization_rows: list[JsonValue] = []
+    for index, authorization in enumerate(authorizations):
+        if type(authorization) is not ExecutionAuthorization:
+            residuals.append(
+                TimelineCompilationInputResidual(
+                    code="TIMELINE_INPUT_AUTHORIZATION_PROJECTION_UNAVAILABLE",
+                    subject=f"index:{index}",
+                    detail=(
+                        "ExecutionAuthorization input crossed the closed account "
+                        f"boundary as {type(authorization).__name__}, not the exact "
+                        "typed carrier"
+                    ),
+                )
+            )
+            authorization_rows.append(
+                {
+                    "input_index": index,
+                    "projection_status": "unavailable",
+                }
+            )
+            continue
+        try:
+            authorization_rows.append(cast(JsonValue, authorization.to_dict()))
+        except (TypeError, ValueError) as exc:
+            residuals.append(
+                TimelineCompilationInputResidual(
+                    code="TIMELINE_INPUT_AUTHORIZATION_PROJECTION_UNAVAILABLE",
+                    subject=f"index:{index}",
+                    detail=(
+                        "ExecutionAuthorization input could not cross the closed "
+                        f"account boundary: {type(exc).__name__}: {str(exc)[:360]}"
+                    ),
+                )
+            )
+            authorization_rows.append(
+                {
+                    "input_index": index,
+                    "projection_status": "unavailable",
+                }
+            )
+
     if label_normalization_policy_id is not None and (
         not isinstance(label_normalization_policy_id, str)
         or not label_normalization_policy_id.strip()
@@ -772,11 +814,15 @@ def _build_timeline_compilation_input_account(
         migration_event_root=_timeline_input_rows_root(
             "lawvm.timeline_input.migration_events.v1", migration_rows
         ),
+        authorization_root=_timeline_input_rows_root(
+            "lawvm.timeline_input.authorizations.v1", authorization_rows
+        ),
         authority_context_root=semantic_hash(authority_projection),
         label_normalization_root=semantic_hash(label_projection),
         operation_count=len(ops),
         temporal_event_count=len(temporal_events),
         migration_event_count=len(migration_events),
+        authorization_count=len(authorizations),
         label_normalization_policy_id=label_normalization_policy_id,
         residuals=tuple(residuals),
     )
@@ -3793,6 +3839,7 @@ def compile_timelines_ex(
         label_normalization_policy_id=label_normalization_policy_id,
         temporal_events=tuple(temporal_events),
         authority_context=authority_context,
+        authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
     issues: List[TimelineIssue] = []

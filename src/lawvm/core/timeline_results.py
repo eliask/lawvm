@@ -42,7 +42,7 @@ _IR_NODE_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
-TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v2"
+TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v3"
 TIMELINE_INPUT_ACCOUNT_RULE_ID = "timeline.compilation_input_account.v1"
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
@@ -52,6 +52,7 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
         "TIMELINE_INPUT_MIGRATION_WITNESS_UNPROJECTED",
         "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED",
         "TIMELINE_INPUT_LABEL_NORMALIZATION_POLICY_WITHOUT_CALLABLE",
+        "TIMELINE_INPUT_AUTHORIZATION_PROJECTION_UNAVAILABLE",
     }
 )
 
@@ -136,11 +137,13 @@ class TimelineCompilationInputAccount:
     operation_root: str
     temporal_event_root: str
     migration_event_root: str
+    authorization_root: str
     authority_context_root: str
     label_normalization_root: str
     operation_count: int
     temporal_event_count: int
     migration_event_count: int
+    authorization_count: int
     label_normalization_policy_id: str | None = None
     residuals: tuple[TimelineCompilationInputResidual, ...] = ()
     schema: str = TIMELINE_INPUT_ACCOUNT_SCHEMA
@@ -170,6 +173,7 @@ class TimelineCompilationInputAccount:
             ("operation_root", self.operation_root),
             ("temporal_event_root", self.temporal_event_root),
             ("migration_event_root", self.migration_event_root),
+            ("authorization_root", self.authorization_root),
             ("authority_context_root", self.authority_context_root),
             ("label_normalization_root", self.label_normalization_root),
         ):
@@ -181,6 +185,7 @@ class TimelineCompilationInputAccount:
             ("operation_count", self.operation_count),
             ("temporal_event_count", self.temporal_event_count),
             ("migration_event_count", self.migration_event_count),
+            ("authorization_count", self.authorization_count),
         ):
             if type(value) is not int or value < 0:
                 raise ValueError(
@@ -237,12 +242,14 @@ class TimelineCompilationInputAccount:
             "operation_root": self.operation_root,
             "temporal_event_root": self.temporal_event_root,
             "migration_event_root": self.migration_event_root,
+            "authorization_root": self.authorization_root,
             "authority_context_root": self.authority_context_root,
             "label_normalization_root": self.label_normalization_root,
             "label_normalization_policy_id": self.label_normalization_policy_id,
             "operation_count": self.operation_count,
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,
+            "authorization_count": self.authorization_count,
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
         }
@@ -259,12 +266,14 @@ class TimelineCompilationInputAccount:
             "operation_root": self.operation_root,
             "temporal_event_root": self.temporal_event_root,
             "migration_event_root": self.migration_event_root,
+            "authorization_root": self.authorization_root,
             "authority_context_root": self.authority_context_root,
             "label_normalization_root": self.label_normalization_root,
             "label_normalization_policy_id": self.label_normalization_policy_id,
             "operation_count": self.operation_count,
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,
+            "authorization_count": self.authorization_count,
             "account_root": self.account_root,
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
