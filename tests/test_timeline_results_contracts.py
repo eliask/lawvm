@@ -465,6 +465,19 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
         label_norm=lambda value: value.casefold(),
     )
     assert rooted.timelines == plain
+    positional_legacy = compile_timelines_ex(
+        base,
+        [],
+        "2024-01-01",
+        lambda value: value.casefold(),
+    )
+    plain_legacy = compile_timelines(
+        base,
+        [],
+        base_date="2024-01-01",
+        label_norm=lambda value: value.casefold(),
+    )
+    assert dict(positional_legacy.timelines) == plain_legacy
 
     changed_date = compile_timelines_ex(
         base,
