@@ -208,6 +208,57 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
     assert replay.serialize_text()
 
 
+@pytest.mark.parametrize(
+    ("producer_path", "sink_field"),
+    (
+        (
+            "lawvm.finland.process_pipeline.build_fi_s2_member_slot_scope_account",
+            "fi_s2_member_accounts_out",
+        ),
+        (
+            "lawvm.finland.selection_dossier.build_fi_2026_87_relative_selection_account",
+            "fi_r4b_selection_accounts_out",
+        ),
+        (
+            "lawvm.finland.replay_entrypoint.build_fi_creation_population_account",
+            "fi_creation_population_accounts_out",
+        ),
+    ),
+)
+def test_typed_sink_presence_does_not_activate_other_optional_captures(
+    monkeypatch: pytest.MonkeyPatch,
+    producer_path: str,
+    sink_field: str,
+) -> None:
+    """Optional evidence producers require their explicit capture policy bit."""
+
+    def forbidden_builder(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError(
+            f"{producer_path} reached without its capture policy"
+        )
+
+    monkeypatch.setattr(producer_path, forbidden_builder)
+    destination: list[Any] = ["destination-sentinel"]
+    if sink_field == "fi_s2_member_accounts_out":
+        sinks = ReplayXmlSinks(fi_s2_member_accounts_out=destination)
+    elif sink_field == "fi_r4b_selection_accounts_out":
+        sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
+    else:
+        sinks = ReplayXmlSinks(fi_creation_population_accounts_out=destination)
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=sinks,
+    )
+
+    assert destination == ["destination-sentinel"]
+    assert replay.serialize_text()
+
+
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:
     payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="one")
     op = LegalOperation(
