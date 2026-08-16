@@ -12,6 +12,9 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.provision_identity import (
     AddressAssignmentId,
     CreationAnchorKind,
+    IdentityCrosswalk,
+    IdentityCrosswalkRow,
+    IdentityEquivalenceStatus,
     ProvisionEntityId,
     ProvisionIncarnationId,
 )
@@ -102,6 +105,107 @@ def test_address_assignment_can_change_without_rekeying_entity() -> None:
     assert moved.incarnation.entity.entity_id == row.entity.entity_id
 
 
+def test_revival_creates_a_new_incarnation_under_the_same_entity() -> None:
+    row = _manual_row()
+    closed = replace(row.incarnation, terminal_event_id="event:repeal:fixture")
+    revived = ProvisionIncarnationId(
+        entity=closed.entity,
+        creation_event_id="event:revival:fixture",
+        lineage_basis="explicit_revival_after_repeal",
+    )
+
+    assert closed.incarnation_id == row.incarnation.incarnation_id
+    assert revived.incarnation_id != closed.incarnation_id
+    assert revived.entity.entity_id == row.entity.entity_id
+
+
+def test_publisher_spelling_change_requires_explicit_continuity() -> None:
+    row = _manual_row()
+    old_locator = replace(row.source_locator, publisher_token="eId:old")
+    new_locator = replace(row.source_locator, publisher_token="eId:new")
+    assert old_locator.locator_id != new_locator.locator_id
+
+    crosswalk = IdentityCrosswalk(
+        old_schema="ee_source_locator.v1",
+        new_schema="ee_intrinsic_identity.v1",
+        old_population_ids=(old_locator.locator_id,),
+        new_population_ids=(row.entity.entity_id,),
+        rows=(
+            IdentityCrosswalkRow(
+                old_id=old_locator.locator_id,
+                new_ids=(row.entity.entity_id,),
+                equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
+                proof_ids=("proof:explicit-continuity:fixture",),
+            ),
+        ),
+    )
+    assert crosswalk.rows[0].new_ids == (row.entity.entity_id,)
+    assert crosswalk.crosswalk_root == crosswalk.recompute_root()
+
+
+def test_same_publisher_id_across_revisions_and_works_does_not_alias() -> None:
+    row = _manual_row()
+    same_publisher_other_revision = replace(
+        row.source_locator,
+        manifestation_id=leaf_hash("test.ee.manifestation", {"id": "other"}),
+        revision_id=leaf_hash("test.ee.revision", {"id": "other"}),
+        source_unit_id=leaf_hash("test.ee.coordinate", {"id": "other"}),
+        publisher_token="eId:1",
+    )
+    assert same_publisher_other_revision.locator_id != row.source_locator.locator_id
+
+    first_entity = row.entity
+    other_entity = ProvisionEntityId(
+        work_id="ee:rt-group:other",
+        source_manifestation_id=same_publisher_other_revision.manifestation_id,
+        source_unit_id=same_publisher_other_revision.source_unit_id,
+        creation_anchor_id=leaf_hash("test.ee.anchor", {"id": "other"}),
+        creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS,
+        construction_family="ee_snapshot_node_v1",
+        semantic_discriminator=first_entity.semantic_discriminator,
+    )
+    assert other_entity.entity_id != first_entity.entity_id
+
+
+def test_number_reuse_creates_a_new_entity_and_incarnation() -> None:
+    first = _manual_row()
+    reused = replace(
+        first.entity,
+        source_unit_id=leaf_hash("test.ee.coordinate", {"path": "section:1:reused"}),
+        creation_anchor_id=leaf_hash("test.ee.initial", {"base": "reused"}),
+    )
+    reused_incarnation = ProvisionIncarnationId(
+        entity=reused,
+        creation_event_id="event:number-reuse:fixture",
+        lineage_basis="no_explicit_continuity",
+    )
+
+    assert reused.entity_id != first.entity.entity_id
+    assert reused_incarnation.incarnation_id != first.incarnation.incarnation_id
+
+
+def test_unresolved_crosswalk_row_preserves_an_unbound_identity() -> None:
+    old_id = leaf_hash("test.ee.unresolved", {"old": True})
+    crosswalk = IdentityCrosswalk(
+        old_schema="ee_source_locator.v1",
+        new_schema="ee_intrinsic_identity.v1",
+        old_population_ids=(old_id,),
+        new_population_ids=(),
+        rows=(
+            IdentityCrosswalkRow(
+                old_id=old_id,
+                new_ids=(),
+                equivalence_status=IdentityEquivalenceStatus.UNRESOLVED,
+                proof_ids=("proof:contradictory-identity:fixture",),
+            ),
+        ),
+    )
+
+    assert crosswalk.rows[0].equivalence_status is IdentityEquivalenceStatus.UNRESOLVED
+    assert crosswalk.rows[0].new_ids == ()
+    assert crosswalk.new_population_ids == ()
+
+
 def test_operation_fanout_and_unresolved_target_are_typed() -> None:
     locator = EESourceInstructionLocator(
         manifestation_id=leaf_hash("test.ee.manifestation", {"id": "amendment"}),
@@ -180,6 +284,12 @@ def test_real_pair_builds_total_snapshot_account_and_checker_passes() -> None:
     assert account.authorizes_mutation is False
     assert check_ee_snapshot_identity_account(account, base, result.compiled_ops) == ()
 
+    release_tamper = replace(
+        account.source_release,
+        identity_residual_count=account.source_release.identity_residual_count + 1,
+    )
+    assert replace(account, source_release=release_tamper).account_id != account.account_id
+
 
 @pytest.mark.slow
 @pytest.mark.skipif(_archive_path() is None, reason="EE archive unavailable")
@@ -211,3 +321,54 @@ def test_real_checker_catches_tampered_identity_and_fanout() -> None:
     fanout_residuals = check_ee_snapshot_identity_account(account, base, result.compiled_ops)
     assert any(item.code == "instruction_fanout_incomplete" for item in fanout_residuals)
     object.__setattr__(account, "instruction_fanout", original_fanout)
+
+    bad_locator = replace(
+        original_fanout.source_locator,
+        quote_hash=leaf_hash("test.ee.tamper", {"instruction": "quote"}),
+    )
+    bad_locator_account = replace(
+        account,
+        instruction_fanout=replace(original_fanout, source_locator=bad_locator),
+    )
+    locator_residuals = check_ee_snapshot_identity_account(
+        bad_locator_account,
+        base,
+        result.compiled_ops,
+    )
+    assert any(item.code == "instruction_locator_mismatch" for item in locator_residuals)
+
+    unresolved_snapshot_row = replace(
+        account.source_nodes[0],
+        identity_status=EESnapshotIdentityStatus.PRESTATE_UNRESOLVED,
+    )
+    status_account = replace(
+        account,
+        source_nodes=(unresolved_snapshot_row, *account.source_nodes[1:]),
+    )
+    status_residuals = check_ee_snapshot_identity_account(
+        status_account,
+        base,
+        result.compiled_ops,
+    )
+    assert any(item.code == "snapshot_identity_status_mismatch" for item in status_residuals)
+
+    missing_binding_account = replace(account, source_bindings=account.source_bindings[:-1])
+    binding_residuals = check_ee_snapshot_identity_account(
+        missing_binding_account,
+        base,
+        result.compiled_ops,
+    )
+    assert any(item.code == "source_binding_population_mismatch" for item in binding_residuals)
+
+    missing_use_account = replace(
+        account,
+        source_use_declarations=account.source_use_declarations[:-1],
+        source_use_assessments=account.source_use_assessments[:-1],
+        source_use_occurrences=account.source_use_occurrences[:-1],
+    )
+    use_residuals = check_ee_snapshot_identity_account(
+        missing_use_account,
+        base,
+        result.compiled_ops,
+    )
+    assert any(item.code == "source_use_population_mismatch" for item in use_residuals)

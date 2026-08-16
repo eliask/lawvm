@@ -457,6 +457,23 @@ class EESourceReleaseConclusion:
                 raise EESnapshotIdentityError(f"{name} must be non-negative")
         object.__setattr__(self, "finding_codes", _refs(self.finding_codes, "finding_codes") if self.finding_codes else ())
 
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        """Return every release fact committed by the bounded account root."""
+
+        return {
+            "schema": "lawvm.ee_source_release_conclusion.internal.v1",
+            "disposition": self.disposition.value,
+            "pair_id": self.pair_id,
+            "source_account_root": self.source_account_root,
+            "binding_residual_count": self.binding_residual_count,
+            "use_residual_count": self.use_residual_count,
+            "identity_residual_count": self.identity_residual_count,
+            "finding_codes": list(self.finding_codes),
+            "rule_id": self.rule_id,
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class EESnapshotIdentityAccount:
@@ -525,11 +542,23 @@ class EESnapshotIdentityAccount:
 
     @property
     def source_node_root(self) -> str:
-        return set_root("ee_snapshot_source_node", (row.source_node_id for row in self.source_nodes))
+        return set_root(
+            "ee_snapshot_source_node",
+            (
+                leaf_hash("ee_snapshot_source_node_row", row.to_canonical_dict())
+                for row in self.source_nodes
+            ),
+        )
 
     @property
     def operation_root(self) -> str:
-        return seq_root("ee_snapshot_operation", tuple(row.operation_id for row in sorted(self.operation_rows, key=lambda item: item.sequence)))
+        return seq_root(
+            "ee_snapshot_operation",
+            tuple(
+                leaf_hash("ee_snapshot_operation_row", row.to_canonical_dict())
+                for row in sorted(self.operation_rows, key=lambda item: item.sequence)
+            ),
+        )
 
     @property
     def account_id(self) -> str:
@@ -551,13 +580,24 @@ class EESnapshotIdentityAccount:
             "oracle_manifestation_id": self.oracle_manifestation_id,
             "source_node_root": self.source_node_root,
             "operation_root": self.operation_root,
+            "source_bindings": [
+                item.to_canonical_dict(include_id=True) for item in self.source_bindings
+            ],
+            "source_use_declarations": [
+                item.to_canonical_dict(include_id=True)
+                for item in self.source_use_declarations
+            ],
+            "source_use_assessments": [
+                item.to_canonical_dict(include_id=True)
+                for item in self.source_use_assessments
+            ],
+            "source_use_occurrences": [
+                item.to_canonical_dict(include_id=True)
+                for item in self.source_use_occurrences
+            ],
             "instruction_fanout": self.instruction_fanout.to_canonical_dict(),
             "identity_crosswalk": self.identity_crosswalk.to_projection(),
-            "source_release": {
-                "disposition": self.source_release.disposition.value,
-                "rule_id": self.source_release.rule_id,
-                "finding_codes": list(self.source_release.finding_codes),
-            },
+            "source_release": self.source_release.to_canonical_dict(),
             "replay_authorized": False,
             "authorizes_mutation": False,
         }
@@ -997,6 +1037,32 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         residuals.append(EESnapshotIdentityResidual("base_statute_mismatch", account.base_id, "base IR statute is not the account's exact source work"))
     if base_record.logical_key != account.base_id:
         residuals.append(EESnapshotIdentityResidual("base_record_mismatch", account.base_id, "base manifestation is attached to a different source record"))
+    for manifestation_id, expected_key, subject in (
+        (account.amendment_manifestation_id, account.amendment_id, "amendment"),
+        (account.oracle_manifestation_id, account.oracle_id, "oracle"),
+    ):
+        manifestation = account.source_account.manifestation_map.get(manifestation_id)
+        record = (
+            account.source_account.record_map.get(manifestation.source_record_id)
+            if manifestation is not None
+            else None
+        )
+        if manifestation is None or record is None:
+            residuals.append(
+                EESnapshotIdentityResidual(
+                    f"{subject}_manifestation_missing",
+                    manifestation_id,
+                    f"{subject} manifestation is not retained in the source account",
+                )
+            )
+        elif record.logical_key != expected_key:
+            residuals.append(
+                EESnapshotIdentityResidual(
+                    f"{subject}_record_mismatch",
+                    expected_key,
+                    f"{subject} manifestation is attached to a different source record",
+                )
+            )
     if (
         account.initial_state.work_id != account.work_id
         or account.initial_state.genesis_kind is not GenesisKind.OBSERVED_CODIFICATION_SNAPSHOT
@@ -1066,6 +1132,14 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             or row.source_locator.occurrence_commitment != commitment
         ):
             residuals.append(EESnapshotIdentityResidual("snapshot_locator_mismatch", str(path), "node locator does not close over independently reconstructed source evidence"))
+        if row.identity_status is not EESnapshotIdentityStatus.BOUND:
+            residuals.append(
+                EESnapshotIdentityResidual(
+                    "snapshot_identity_status_mismatch",
+                    str(path),
+                    "snapshot-genesis nodes must be explicitly identity-bound; unresolved status belongs on operation targets",
+                )
+            )
         presence = EESnapshotGenesisPresence(
             expected_locator.locator_id,
             account.initial_state.initial_state_event_id,
@@ -1133,6 +1207,35 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
                 "revision_id": amendment_revisions[0].revision_id,
             },
         )
+    amendment_manifestation = account.source_account.manifestation_map.get(
+        account.amendment_manifestation_id
+    )
+    if len(amendment_revisions) == 1 and amendment_manifestation is not None:
+        byte_count = amendment_manifestation.locator.byte_count
+        if type(byte_count) is not int or byte_count <= 0:
+            residuals.append(
+                EESnapshotIdentityResidual(
+                    "instruction_locator_length_unavailable",
+                    account.amendment_manifestation_id,
+                    "amendment manifestation does not retain a positive observed byte count",
+                )
+            )
+        else:
+            expected_instruction_locator = EESourceInstructionLocator(
+                manifestation_id=amendment_manifestation.manifestation_id,
+                revision_id=amendment_revisions[0].revision_id,
+                source_instruction_id=expected_instruction_id,
+                byte_span=(0, byte_count),
+                quote_hash=amendment_manifestation.raw_witness_hash,
+            )
+            if account.instruction_fanout.source_locator != expected_instruction_locator:
+                residuals.append(
+                    EESnapshotIdentityResidual(
+                        "instruction_locator_mismatch",
+                        account.instruction_fanout.source_instruction_id,
+                        "instruction locator does not close over the exact amendment manifestation and revision",
+                    )
+                )
     expected_operation_rows: list[EESnapshotOperationRow] = []
     for index, expected in enumerate(expected_operations):
         bound = expected_node_by_path.get(expected.target)
@@ -1144,12 +1247,132 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         residuals.append(EESnapshotIdentityResidual("operation_row_mismatch", "operations", "operation rows differ from independently reconstructed target bindings"))
     if set(account.instruction_fanout.operation_ids) != {item.operation_id for item in actual_operations} or account.instruction_fanout.source_instruction_id != expected_instruction_id:
         residuals.append(EESnapshotIdentityResidual("instruction_fanout_incomplete", account.instruction_fanout.source_instruction_id, "source instruction fan-out does not account for every operation"))
+    expected_binding_revision_ids = {
+        revision.revision_id
+        for revision in account.source_account.revisions
+        if (coordinate := coordinate_map.get(revision.coordinate_id)) is not None
+        and coordinate.unit_kind
+        in {
+            "ee_snapshot_base_checkpoint",
+            "ee_amendment_instruction",
+            "ee_oracle_comparison_checkpoint",
+        }
+    }
+    actual_binding_revision_ids = tuple(
+        assessment.revision_id for assessment in account.source_bindings
+    )
     binding_residuals: list[EESnapshotIdentityResidual] = []
+    if (
+        len(actual_binding_revision_ids) != len(set(actual_binding_revision_ids))
+        or set(actual_binding_revision_ids) != expected_binding_revision_ids
+    ):
+        binding_residuals.append(
+            EESnapshotIdentityResidual(
+                "source_binding_population_mismatch",
+                account.work_id,
+                "source-work binding assessments are not total over the three exact pair checkpoints",
+            )
+        )
     for assessment in account.source_bindings:
+        if assessment.candidate_work_id != account.work_id:
+            binding_residuals.append(
+                EESnapshotIdentityResidual(
+                    "source_binding_work_mismatch",
+                    assessment.assessment_id,
+                    "source-work binding assessment names a work other than the checked pair group",
+                )
+            )
+        if assessment.verdict is not SourceWorkBindingVerdict.BOUND:
+            binding_residuals.append(
+                EESnapshotIdentityResidual(
+                    "source_binding_verdict_mismatch",
+                    assessment.assessment_id,
+                    "the serving pair requires a bound verdict for every checkpoint",
+                )
+            )
         binding_residuals.extend(EESnapshotIdentityResidual(item.code.value, item.subject, item.detail) for item in check_source_work_binding_assessment(account.source_account, assessment))
     residuals.extend(binding_residuals)
     use_residuals: list[EESnapshotIdentityResidual] = []
+    checkpoint_revisions: dict[str, tuple[SourceUnitRevision, ...]] = {
+        role: tuple(
+            revision
+            for revision in account.source_account.revisions
+            if (coordinate := coordinate_map.get(revision.coordinate_id)) is not None
+            and coordinate.unit_kind == role
+        )
+        for role in (
+            "ee_snapshot_base_checkpoint",
+            "ee_amendment_instruction",
+            "ee_oracle_comparison_checkpoint",
+        )
+    }
+    expected_use_specs = (
+        (
+            "ee_snapshot_base_checkpoint",
+            account.base_manifestation_id,
+            SourceUseKind.LEGAL_STATE_INPUT,
+            f"ee:base:{account.base_id}",
+        ),
+        (
+            "ee_amendment_instruction",
+            account.amendment_manifestation_id,
+            SourceUseKind.LEGAL_STATE_INPUT,
+            f"ee:amendment:{account.amendment_id}",
+        ),
+        (
+            "ee_oracle_comparison_checkpoint",
+            account.oracle_manifestation_id,
+            SourceUseKind.COMPARISON_DISPLAY,
+            f"ee:oracle:{account.oracle_id}",
+        ),
+    )
+    expected_use_keys: set[tuple[str, str, SourceUseKind, str]] = set()
+    for role, manifestation_id, use_kind, subject_id in expected_use_specs:
+        revisions = checkpoint_revisions[role]
+        manifestation = account.source_account.manifestation_map.get(manifestation_id)
+        if len(revisions) != 1 or manifestation is None:
+            use_residuals.append(
+                EESnapshotIdentityResidual(
+                    "source_use_population_mismatch",
+                    subject_id,
+                    "exact pair source use lacks one uniquely retained checkpoint revision and manifestation",
+                )
+            )
+            continue
+        expected_use_keys.add(
+            (revisions[0].revision_id, manifestation.manifestation_id, use_kind, subject_id)
+        )
+    actual_use_keys = {
+        (
+            declaration.revision_id,
+            declaration.manifestation_id,
+            declaration.use_kind,
+            declaration.subject_id,
+        )
+        for declaration in account.source_use_declarations
+    }
+    if (
+        len(actual_use_keys) != len(account.source_use_declarations)
+        or actual_use_keys != expected_use_keys
+        or len(account.source_use_assessments) != len(expected_use_keys)
+        or len(account.source_use_occurrences) != len(expected_use_keys)
+    ):
+        use_residuals.append(
+            EESnapshotIdentityResidual(
+                "source_use_population_mismatch",
+                account.work_id,
+                "source-use declarations, assessments, and occurrences are not total over the exact pair plan",
+            )
+        )
     for declaration, assessment, occurrence in zip(account.source_use_declarations, account.source_use_assessments, account.source_use_occurrences, strict=True):
+        if occurrence.status is not SourceUseOccurrenceStatus.SELECTED:
+            use_residuals.append(
+                EESnapshotIdentityResidual(
+                    "source_use_occurrence_not_selected",
+                    occurrence.occurrence_id,
+                    "the serving exact pair plan requires every declared source use to be selected or explicitly re-planned",
+                )
+            )
         use_residuals.extend(EESnapshotIdentityResidual(item.code.value, item.subject, item.detail) for item in (*check_source_use_assessment(account.source_account, declaration, assessment), *check_source_use_occurrence(declaration, assessment, occurrence)))
     residuals.extend(use_residuals)
     if account.source_release.source_account_root != account.source_account.account_head.source_account_root:
