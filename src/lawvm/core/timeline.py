@@ -93,6 +93,7 @@ from lawvm.core.timeline_results import (
     MaterializationResult,
     MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
     MaterializationStatus,
+    TimelineBaseSeedAccount,
     TimelineCompilationResult,
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
@@ -825,6 +826,68 @@ def _build_timeline_compilation_input_account(
         authorization_count=len(authorizations),
         label_normalization_policy_id=label_normalization_policy_id,
         residuals=tuple(residuals),
+    )
+
+
+def _build_timeline_base_seed_account(
+    base: IRStatute,
+    *,
+    input_account: TimelineCompilationInputAccount,
+    effective_seed_date: str,
+    enacted_seed_date: str,
+    label_norm: Callable[[str], str] | None,
+) -> TimelineBaseSeedAccount:
+    """Account for the exact base population seeded by the incumbent owner."""
+
+    seeded_rows: list[JsonValue] = []
+    for address, node in _iter_statute_nodes_with_address(base):
+        if label_norm is not None:
+            normalized_path = tuple(
+                (kind, label_norm(label)) for kind, label in address.path
+            )
+            address = LegalAddress(
+                path=normalized_path,
+                special=address.special,
+                ordinals=address.ordinals,
+                root=address.root,
+            )
+        seeded_rows.append(
+            {
+                "address": _timeline_input_address_projection(address),
+                "content_root": irnode_content_hash(node),
+            }
+        )
+    title_root = semantic_hash({"title": base.title})
+    supplements_root = semantic_hash(
+        {
+            "supplements": [supplement.to_jsonable_dict() for supplement in base.supplements]
+        }
+    )
+    seed_residuals = tuple(
+        residual
+        for residual in input_account.residuals
+        if residual.code
+        in {
+            "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
+            "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED",
+            "TIMELINE_INPUT_LABEL_NORMALIZATION_POLICY_WITHOUT_CALLABLE",
+        }
+    )
+    return TimelineBaseSeedAccount(
+        input_account_root=input_account.account_root,
+        base_statute_id=base.statute_id,
+        effective_seed_date=effective_seed_date,
+        enacted_seed_date=enacted_seed_date,
+        base_root=input_account.base_root,
+        seeded_address_root=_timeline_input_rows_root(
+            "lawvm.timeline_base_seed.addresses.v1", seeded_rows
+        ),
+        seeded_address_count=len(seeded_rows),
+        title_root=title_root,
+        supplements_root=supplements_root,
+        label_normalization_root=input_account.label_normalization_root,
+        seed_status="degraded" if seed_residuals else "complete",
+        residuals=seed_residuals,
     )
 
 
@@ -3860,6 +3923,24 @@ def compile_timelines_ex(
         planner_input_out=planner_input_out,
     )
     timeline_plan = plan_out[0] if plan_out else None
+    base_seed_account = (
+        _build_timeline_base_seed_account(
+            base,
+            input_account=input_account,
+            effective_seed_date=(
+                base_date or base.metadata.get("enacted_date", "") or "0000-00-00"
+            ),
+            enacted_seed_date=(
+                base_enacted_date
+                or base_date
+                or base.metadata.get("enacted_date", "")
+                or "0000-00-00"
+            ),
+            label_norm=label_norm,
+        )
+        if include_plan
+        else None
+    )
     if timeline_plan is not None:
         input_residuals = tuple(
             TimelinePlanInputResidual(
@@ -3898,6 +3979,7 @@ def compile_timelines_ex(
         timelines=timelines,
         issues=tuple(issues),
         input_account=input_account,
+        base_seed_account=base_seed_account,
         timeline_plan=timeline_plan,
     )
 

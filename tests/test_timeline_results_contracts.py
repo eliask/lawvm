@@ -32,6 +32,7 @@ from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     MaterializationCoverage,
     MaterializationResult,
+    TimelineBaseSeedAccount,
     TombstoneRecord,
     TimelineCompilationInputAccount,
     TimelineCompilationResult,
@@ -108,6 +109,14 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
 
     assert with_plan.timelines == without_plan.timelines
     assert with_plan.issues == without_plan.issues
+    assert with_plan.base_seed_account is not None
+    assert isinstance(with_plan.base_seed_account, TimelineBaseSeedAccount)
+    assert with_plan.base_seed_account.seeded_address_count == 1
+    assert with_plan.base_seed_account.effective_seed_date == "0000-00-00"
+    assert with_plan.base_seed_account.enacted_seed_date == "0000-00-00"
+    assert with_plan.base_seed_account.replay_authorized is False
+    assert "base_seed_account" not in with_plan.to_wire_artifact().payload
+    assert without_plan.base_seed_account is None
     assert without_plan.timeline_plan is None
     plan = with_plan.timeline_plan
     assert plan is not None
@@ -148,6 +157,47 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert "timeline_plan" not in durable_artifact.payload
     assert "observation_root" not in durable_artifact.payload
     assert "operations" not in durable_artifact.payload
+
+
+def test_timeline_base_seed_account_binds_dates_and_base_forest() -> None:
+    base = _statute()
+    first = compile_timelines_ex(
+        base,
+        [],
+        base_date="2000-01-01",
+        base_enacted_date="2000-01-02",
+        include_plan=True,
+    )
+    changed_date = compile_timelines_ex(
+        base,
+        [],
+        base_date="2000-01-01",
+        base_enacted_date="2000-01-03",
+        include_plan=True,
+    )
+    changed_base = compile_timelines_ex(
+        IRStatute(
+            statute_id=base.statute_id,
+            title="Changed title",
+            body=base.body,
+        ),
+        [],
+        base_date="2000-01-01",
+        base_enacted_date="2000-01-02",
+        include_plan=True,
+    )
+
+    assert first.base_seed_account is not None
+    assert changed_date.base_seed_account is not None
+    assert changed_base.base_seed_account is not None
+    assert (
+        changed_date.base_seed_account.account_root
+        != first.base_seed_account.account_root
+    )
+    assert (
+        changed_base.base_seed_account.account_root
+        != first.base_seed_account.account_root
+    )
 
 
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
@@ -438,6 +488,11 @@ def test_timeline_plan_retains_input_account_residuals() -> None:
     assert plan.input_residuals[0].detail
     assert result.input_account is not None
     assert not result.input_account.complete
+    assert result.base_seed_account is not None
+    assert result.base_seed_account.seed_status == "degraded"
+    assert [residual.code for residual in result.base_seed_account.residuals] == [
+        "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED"
+    ]
 
 
 def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> None:

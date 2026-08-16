@@ -44,6 +44,8 @@ _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
 TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v3"
 TIMELINE_INPUT_ACCOUNT_RULE_ID = "timeline.compilation_input_account.v1"
+TIMELINE_BASE_SEED_ACCOUNT_SCHEMA = "timeline_base_seed_account.v1"
+TIMELINE_BASE_SEED_ACCOUNT_RULE_ID = "timeline.base_seed_account.v1"
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
         "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
@@ -274,6 +276,139 @@ class TimelineCompilationInputAccount:
             "temporal_event_count": self.temporal_event_count,
             "migration_event_count": self.migration_event_count,
             "authorization_count": self.authorization_count,
+            "account_root": self.account_root,
+            "residuals": [residual.to_wire() for residual in self.residuals],
+            "replay_authorized": self.replay_authorized,
+        }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineBaseSeedAccount:
+    """Private account of the exact timeline state seeded before transitions.
+
+    This is an observation-only Q2 prerequisite.  It commits the base forest
+    and the effective/enacted seed coordinates used by the incumbent owner,
+    but it does not carry mutable timelines, select operations, or authorize
+    replay.  ``TimelineCompilationResult.to_wire_artifact`` deliberately omits
+    this carrier until an exact production owner composes it with Q1.
+    """
+
+    input_account_root: str
+    base_statute_id: str
+    effective_seed_date: str
+    enacted_seed_date: str
+    base_root: str
+    seeded_address_root: str
+    seeded_address_count: int
+    title_root: str
+    supplements_root: str
+    label_normalization_root: str
+    seed_status: Literal["complete", "degraded", "unavailable"] = "complete"
+    residuals: tuple[TimelineCompilationInputResidual, ...] = ()
+    schema: str = TIMELINE_BASE_SEED_ACCOUNT_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        _require_sha256_root(
+            self.input_account_root,
+            "TimelineBaseSeedAccount.input_account_root",
+        )
+        _require_text(
+            self.base_statute_id,
+            "TimelineBaseSeedAccount.base_statute_id",
+        )
+        _require_text(
+            self.effective_seed_date,
+            "TimelineBaseSeedAccount.effective_seed_date",
+        )
+        _require_text(
+            self.enacted_seed_date,
+            "TimelineBaseSeedAccount.enacted_seed_date",
+        )
+        for field_name, value in (
+            ("base_root", self.base_root),
+            ("seeded_address_root", self.seeded_address_root),
+            ("title_root", self.title_root),
+            ("supplements_root", self.supplements_root),
+            ("label_normalization_root", self.label_normalization_root),
+        ):
+            _require_sha256_root(value, f"TimelineBaseSeedAccount.{field_name}")
+        if type(self.seeded_address_count) is not int or self.seeded_address_count < 0:
+            raise ValueError(
+                "TimelineBaseSeedAccount.seeded_address_count must be a non-negative int"
+            )
+        if self.seed_status not in {"complete", "degraded", "unavailable"}:
+            raise ValueError("TimelineBaseSeedAccount.seed_status is not supported")
+        if type(self.residuals) is not tuple or any(
+            type(residual) is not TimelineCompilationInputResidual
+            for residual in self.residuals
+        ):
+            raise TypeError(
+                "TimelineBaseSeedAccount.residuals must contain exact "
+                "TimelineCompilationInputResidual values"
+            )
+        ordered_residuals = tuple(
+            sorted(
+                self.residuals,
+                key=lambda residual: (
+                    residual.code,
+                    residual.subject,
+                    residual.detail,
+                    residual.blocking,
+                ),
+            )
+        )
+        object.__setattr__(self, "residuals", ordered_residuals)
+        if self.schema != TIMELINE_BASE_SEED_ACCOUNT_SCHEMA:
+            raise ValueError("TimelineBaseSeedAccount.schema is not supported")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineBaseSeedAccount.replay_authorized is fixed false")
+
+    @property
+    def complete(self) -> bool:
+        """Whether the base seed has no projection residuals."""
+
+        return self.seed_status == "complete" and not self.residuals
+
+    @property
+    def account_root(self) -> str:
+        from lawvm.substrate.canonical_json import semantic_hash
+
+        return semantic_hash(
+            {
+                "schema": self.schema,
+                "input_account_root": self.input_account_root,
+                "base_statute_id": self.base_statute_id,
+                "effective_seed_date": self.effective_seed_date,
+                "enacted_seed_date": self.enacted_seed_date,
+                "base_root": self.base_root,
+                "seeded_address_root": self.seeded_address_root,
+                "seeded_address_count": self.seeded_address_count,
+                "title_root": self.title_root,
+                "supplements_root": self.supplements_root,
+                "label_normalization_root": self.label_normalization_root,
+                "seed_status": self.seed_status,
+                "residuals": [residual.to_wire() for residual in self.residuals],
+                "replay_authorized": self.replay_authorized,
+            }
+        )
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "rule_id": TIMELINE_BASE_SEED_ACCOUNT_RULE_ID,
+            "input_account_root": self.input_account_root,
+            "base_statute_id": self.base_statute_id,
+            "effective_seed_date": self.effective_seed_date,
+            "enacted_seed_date": self.enacted_seed_date,
+            "base_root": self.base_root,
+            "seeded_address_root": self.seeded_address_root,
+            "seeded_address_count": self.seeded_address_count,
+            "title_root": self.title_root,
+            "supplements_root": self.supplements_root,
+            "label_normalization_root": self.label_normalization_root,
+            "seed_status": self.seed_status,
             "account_root": self.account_root,
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
@@ -1191,6 +1326,9 @@ class TimelineCompilationResult:
     timelines: Timelines
     issues: tuple[TimelineIssue, ...] = ()
     input_account: TimelineCompilationInputAccount | None = None
+    # Private Q2 prerequisite.  This is retained only for opt-in plan
+    # observation and is intentionally omitted from the durable artifact.
+    base_seed_account: TimelineBaseSeedAccount | None = None
     # Observation-only TM-1B projection.  The incumbent timeline loop remains
     # the sole planner/executor; this carrier is populated only by an explicit
     # diagnostic observer and is intentionally absent from the durable result
@@ -1206,6 +1344,11 @@ class TimelineCompilationResult:
             raise TypeError(
                 "TimelineCompilationResult.input_account must contain an exact "
                 "TimelineCompilationInputAccount or None"
+            )
+        if self.base_seed_account is not None and type(self.base_seed_account) is not TimelineBaseSeedAccount:
+            raise TypeError(
+                "TimelineCompilationResult.base_seed_account must contain an exact "
+                "TimelineBaseSeedAccount or None"
             )
         if self.timeline_plan is not None:
             from lawvm.core.timeline_plan import TimelineCompilationPlan
