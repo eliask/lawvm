@@ -155,25 +155,23 @@ def replay_xml(
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
     expression_lane = replay_call.expression_lane
-    source_group_binding_results_out = (
-        replay_call.source_group_binding_results_out
+    capture_policy = replay_call.capture_policy
+    capture_source_group_bindings = capture_policy.source_group_bindings
+    capture_ordinary_candidate_dossiers = (
+        capture_policy.ordinary_candidate_dossiers
     )
+    capture_fi_s2_member_accounts = capture_policy.fi_s2_member_accounts
+    capture_fi_r4b_selection_accounts = (
+        capture_policy.fi_r4b_selection_accounts
+    )
+    capture_fi_creation_population = capture_policy.fi_creation_population
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
     )
     fi_s2_member_accounts_out = replay_call.fi_s2_member_accounts_out
     fi_s2_group_apply_accounts_out = replay_call.fi_s2_group_apply_accounts_out
-    promotion_apply_occurrences_out = (
-        replay_call.promotion_apply_occurrences_out
-    )
     ordinary_operation_account_results_out = (
         replay_call.ordinary_operation_account_results_out
-    )
-    ordinary_apply_subject_crosswalk_rejections_out = (
-        replay_call.ordinary_apply_subject_crosswalk_rejections_out
-    )
-    promotion_apply_terminal_residuals_out = (
-        replay_call.promotion_apply_terminal_residuals_out
     )
     fi_creation_observations_out = replay_call.fi_creation_observations_out
     fi_creation_population_accounts_out = (
@@ -195,23 +193,41 @@ def replay_xml(
         [] if transition_artifact_residuals_out is not None else None
     )
     fi_r4b_selection_accounts_capture = (
-        [] if replay_call.fi_r4b_selection_accounts_out is not None else None
+        []
+        if (
+            capture_fi_r4b_selection_accounts
+            and replay_call.fi_r4b_selection_accounts_out is not None
+        )
+        else None
     )
     fi_s2_group_apply_accounts_capture = (
-        [] if replay_call.fi_s2_group_apply_accounts_out is not None else None
+        []
+        if (
+            capture_fi_s2_member_accounts
+            and replay_call.fi_s2_group_apply_accounts_out is not None
+        )
+        else None
     )
     ordinary_operation_accounts_capture = (
         []
-        if replay_call.ordinary_operation_account_results_out is not None
+        if (
+            capture_ordinary_candidate_dossiers
+            and replay_call.ordinary_operation_account_results_out is not None
+        )
         else None
     )
     fi_creation_population_accounts_capture = (
         []
-        if replay_call.fi_creation_population_accounts_out is not None
+        if (
+            capture_fi_creation_population
+            and replay_call.fi_creation_population_accounts_out is not None
+        )
         else None
     )
     fi_creation_c1_projections_capture = (
-        [] if fi_creation_c1_projections_out is not None else None
+        []
+        if capture_fi_creation_population and fi_creation_c1_projections_out is not None
+        else None
     )
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -340,8 +356,7 @@ def replay_xml(
 
             effective_checkpoint_callback = capture_checkpoint
         fi_creation_population_requested = (
-            fi_creation_population_accounts_out is not None
-            or fi_creation_c1_projections_out is not None
+            capture_fi_creation_population
         )
         fi_creation_observation_capture = (
             [] if fi_creation_population_requested else None
@@ -415,18 +430,13 @@ def replay_xml(
             signal_buffers=signals,
             pilot_evidence_inputs=pilot_execution_inputs,
             capture_source_group_bindings=(
-                source_group_binding_results_out is not None
+                capture_source_group_bindings
             ),
             capture_ordinary_candidate_dossiers=(
-                ordinary_candidate_dossiers_out is not None
-                or ordinary_operation_account_results_out is not None
-                or promotion_apply_occurrences_out is not None
-                or ordinary_apply_subject_crosswalk_rejections_out is not None
-                or promotion_apply_terminal_residuals_out is not None
+                capture_ordinary_candidate_dossiers
             ),
             capture_fi_s2_member_accounts=(
-                fi_s2_member_accounts_out is not None
-                or fi_s2_group_apply_accounts_out is not None
+                capture_fi_s2_member_accounts
             ),
             ordinary_apply_subject_crosswalk_rejections_out=(
                 signals.ordinary_apply_subject_crosswalk_rejections
@@ -789,16 +799,25 @@ def replay_xml(
             replay_call.write_receipts_out.extend(signals.write_receipts)
         if replay_call.canonical_op_stages_out is not None:
             replay_call.canonical_op_stages_out.extend(signals.canonical_op_stages)
-        if replay_call.source_group_binding_results_out is not None:
+        if (
+            capture_source_group_bindings
+            and replay_call.source_group_binding_results_out is not None
+        ):
             replay_call.source_group_binding_results_out.extend(
                 signals.source_group_binding_results
             )
-        if replay_call.ordinary_candidate_dossiers_out is not None:
+        if (
+            capture_ordinary_candidate_dossiers
+            and replay_call.ordinary_candidate_dossiers_out is not None
+        ):
             replay_call.ordinary_candidate_dossiers_out.extend(
                 signals.ordinary_candidate_dossiers
             )
             ordinary_candidate_dossiers_exported = True
-        if replay_call.fi_s2_member_accounts_out is not None:
+        if (
+            capture_fi_s2_member_accounts
+            and replay_call.fi_s2_member_accounts_out is not None
+        ):
             replay_call.fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
             fi_s2_member_accounts_exported = True
         if fi_s2_group_apply_accounts_capture is not None:
@@ -811,19 +830,32 @@ def replay_xml(
             replay_call.source_witness_projections_out.extend(
                 signals.source_witness_projections
             )
-        if replay_call.promotion_apply_occurrences_out is not None:
+        if (
+            capture_ordinary_candidate_dossiers
+            and replay_call.promotion_apply_occurrences_out is not None
+        ):
             replay_call.promotion_apply_occurrences_out.extend(
                 signals.promotion_apply_occurrences
             )
-        if replay_call.ordinary_apply_subject_crosswalk_rejections_out is not None:
+        if (
+            capture_ordinary_candidate_dossiers
+            and replay_call.ordinary_apply_subject_crosswalk_rejections_out
+            is not None
+        ):
             replay_call.ordinary_apply_subject_crosswalk_rejections_out.extend(
                 signals.ordinary_apply_subject_crosswalk_rejections
             )
-        if replay_call.promotion_apply_terminal_residuals_out is not None:
+        if (
+            capture_ordinary_candidate_dossiers
+            and replay_call.promotion_apply_terminal_residuals_out is not None
+        ):
             replay_call.promotion_apply_terminal_residuals_out.extend(
                 signals.promotion_apply_terminal_residuals
             )
-        if replay_call.fi_r4b_selection_accounts_out is not None:
+        if (
+            capture_fi_r4b_selection_accounts
+            and replay_call.fi_r4b_selection_accounts_out is not None
+        ):
             assert fi_r4b_selection_accounts_capture is not None
             replay_call.fi_r4b_selection_accounts_out.extend(
                 fi_r4b_selection_accounts_capture
@@ -889,7 +921,10 @@ def replay_xml(
                 replay_call.canonical_op_stages_out.extend(
                     signals.canonical_op_stages
                 )
-            if replay_call.source_group_binding_results_out is not None:
+            if (
+                capture_source_group_bindings
+                and replay_call.source_group_binding_results_out is not None
+            ):
                 replay_call.source_group_binding_results_out.extend(
                     signals.source_group_binding_results
                 )
@@ -897,19 +932,30 @@ def replay_xml(
                 replay_call.source_witness_projections_out.extend(
                     signals.source_witness_projections
                 )
-            if replay_call.promotion_apply_occurrences_out is not None:
+            if (
+                capture_ordinary_candidate_dossiers
+                and replay_call.promotion_apply_occurrences_out is not None
+            ):
                 replay_call.promotion_apply_occurrences_out.extend(
                     signals.promotion_apply_occurrences
                 )
-            if replay_call.ordinary_apply_subject_crosswalk_rejections_out is not None:
+            if (
+                capture_ordinary_candidate_dossiers
+                and replay_call.ordinary_apply_subject_crosswalk_rejections_out
+                is not None
+            ):
                 replay_call.ordinary_apply_subject_crosswalk_rejections_out.extend(
                     signals.ordinary_apply_subject_crosswalk_rejections
                 )
-            if replay_call.promotion_apply_terminal_residuals_out is not None:
+            if (
+                capture_ordinary_candidate_dossiers
+                and replay_call.promotion_apply_terminal_residuals_out
+                is not None
+            ):
                 replay_call.promotion_apply_terminal_residuals_out.extend(
                     signals.promotion_apply_terminal_residuals
                 )
-            if fi_creation_observations_out is not None:
+            if capture_fi_creation_population and fi_creation_observations_out is not None:
                 if fi_creation_observation_capture is not None:
                     fi_creation_observations_out.extend(
                         fi_creation_observation_capture
@@ -930,7 +976,8 @@ def replay_xml(
         # staged-source identity failure).  This export is evidence-only and
         # does not turn a partial replay into a successful result.
         if (
-            ordinary_candidate_dossiers_out is not None
+            capture_ordinary_candidate_dossiers
+            and ordinary_candidate_dossiers_out is not None
             and not ordinary_candidate_dossiers_exported
             and signals.ordinary_candidate_dossiers
         ):
@@ -938,13 +985,15 @@ def replay_xml(
                 signals.ordinary_candidate_dossiers
             )
         if (
-            fi_s2_member_accounts_out is not None
+            capture_fi_s2_member_accounts
+            and fi_s2_member_accounts_out is not None
             and not fi_s2_member_accounts_exported
             and signals.fi_s2_member_accounts
         ):
             fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
         if (
-            fi_s2_group_apply_accounts_out is not None
+            capture_fi_s2_member_accounts
+            and fi_s2_group_apply_accounts_out is not None
             and not fi_s2_group_apply_accounts_exported
             and signals.fi_s2_member_accounts
         ):
@@ -961,7 +1010,8 @@ def replay_xml(
             )
             fi_s2_group_apply_accounts_exported = True
         if (
-            ordinary_operation_account_results_out is not None
+            capture_ordinary_candidate_dossiers
+            and ordinary_operation_account_results_out is not None
             and not ordinary_operation_accounts_exported
             and signals.ordinary_candidate_dossiers
         ):

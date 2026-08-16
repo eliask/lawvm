@@ -97,6 +97,23 @@ class FiPilotReplayEvidenceInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplayCapturePolicy:
+    """Semantic evidence-capture intent for one replay request.
+
+    Output destinations are projections only.  This policy is the request's
+    explicit statement that a proposition-specific evidence owner should be
+    computed; the presence, contents, or identity of a destination never
+    supplies that intent and never grants mutation authority.
+    """
+
+    source_group_bindings: bool = False
+    ordinary_candidate_dossiers: bool = False
+    fi_s2_member_accounts: bool = False
+    fi_r4b_selection_accounts: bool = False
+    fi_creation_population: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ReplayXmlRequest:
     """Semantic/control inputs for replaying one Finnish statute."""
 
@@ -114,6 +131,7 @@ class ReplayXmlRequest:
     oracle_selector: ConsolidatedArtifactSelector | None = None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None = None
     expression_lane: FinlandExpressionLane | None = None
+    capture_policy: ReplayCapturePolicy = ReplayCapturePolicy()
     # Optional evidence-only producer for complete FI transition accounts.
     # The provider is admitted only together with both typed output sinks; it
     # never supplies replay authority or a cache hit.
@@ -234,6 +252,7 @@ class ResolvedReplayXmlCall:
     oracle_selector: ConsolidatedArtifactSelector | None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None
     expression_lane: FinlandExpressionLane | None
+    capture_policy: ReplayCapturePolicy
     fi_transition_account_root_provider: (
         Callable[["ReplayCheckpoint"], "FiFiTransitionAccountRootResolution"]
         | None
@@ -374,6 +393,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.fi_transition_artifacts_out is not None
         or sinks.fi_transition_artifact_residuals_out is not None
         or request.fi_transition_account_root_provider is not None
+        or request.capture_policy != ReplayCapturePolicy()
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -497,6 +517,7 @@ def resolve_replay_xml_request(
         oracle_selector=request.oracle_selector,
         pilot_evidence_inputs=request.pilot_evidence_inputs,
         expression_lane=request.expression_lane,
+        capture_policy=request.capture_policy,
         fi_transition_account_root_provider=(
             request.fi_transition_account_root_provider
         ),

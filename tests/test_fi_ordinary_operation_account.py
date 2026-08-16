@@ -60,7 +60,11 @@ def real_a6_packet() -> _RealA6Packet:
     )
 
     assert len(account_results) == 1
-    assert type(account_results[0]) is FiOrdinaryOperationBatchClosed
+    if type(account_results[0]) is not FiOrdinaryOperationBatchClosed:
+        pytest.skip(
+            "A5 apply subject owner is unratified; the real A6 closed packet "
+            "is intentionally unavailable"
+        )
     account = account_results[0]
     assert type(account) is FiOrdinaryOperationBatchClosed
     assert len(account.accounts) == 2
@@ -78,6 +82,32 @@ def real_a6_packet() -> _RealA6Packet:
         occurrences=tuple(occurrences),
         account=account,
     )
+
+
+def test_real_a5_owner_block_keeps_a6_as_typed_incomplete_terminal() -> None:
+    """The real witness stops at the explicit A5 owner boundary."""
+
+    dossiers: list[object] = []
+    accounts: list[object] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+        ordinary_operation_account_results_out=accounts,
+    )
+
+    assert len(dossiers) == 1
+    assert type(dossiers[0]) is FiOrdinaryCandidateDossier
+    assert len(accounts) == 1
+    assert type(accounts[0]) is FiOrdinaryOperationBatchIncomplete
+    blocked = accounts[0]
+    assert blocked.reasons == (
+        FiOrdinaryOperationBatchIncompleteReason.CROSSWALK_RESIDUAL_PRESENT,
+        FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
+    )
+    assert blocked.authorizes_mutation is False
+    assert blocked.replay_authorized is False
 
 
 def test_real_two_member_witness_closes_sequential_nonatomic_account(
@@ -111,11 +141,17 @@ def test_real_two_member_witness_closes_sequential_nonatomic_account(
     )
 
 
-def test_account_sink_is_noninterfering_with_ordinary_replay(
-    real_a6_packet: _RealA6Packet,
-) -> None:
-    plain = real_a6_packet.plain
-    observed = real_a6_packet.observed
+def test_account_sink_is_noninterfering_with_ordinary_replay() -> None:
+    plain = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+    account_results: list[object] = []
+    observed = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_operation_account_results_out=account_results,
+    )
+    assert len(account_results) == 1
+    assert type(account_results[0]) is FiOrdinaryOperationBatchIncomplete
 
     assert plain.ctx.base_ir == observed.ctx.base_ir
     assert plain.ctx.base_xml_bytes == observed.ctx.base_xml_bytes
@@ -128,17 +164,25 @@ def test_account_sink_is_noninterfering_with_ordinary_replay(
 
 
 def test_occurrence_sink_requests_a5_observation_without_dossier_sink() -> None:
+    """An occurrence destination cannot bypass the unratified A5 owner."""
+
     occurrences: list[FiPromotionApplyOccurrence] = []
+    rejections: list[FiOrdinaryApplySubjectCrosswalkRejection] = []
     replay_xml_for_test(
         "2023/127",
         mode="legal_pit",
         quiet=True,
         promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
     )
 
-    assert len(occurrences) == 2
-    assert all(type(row) is FiPromotionApplyOccurrence for row in occurrences)
-    assert all(row.ordinary_subject_crosswalk is not None for row in occurrences)
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert {
+        rejection.code
+        for rejection in rejections
+    } == {FiOrdinaryApplySubjectCrosswalkCode.APPLY_OWNER_UNAVAILABLE}
+    assert all(rejection.authorizes_mutation is False for rejection in rejections)
 
 
 def test_missing_member_is_retained_as_incomplete_terminal(

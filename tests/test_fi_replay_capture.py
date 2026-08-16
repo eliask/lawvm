@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -21,6 +22,8 @@ from lawvm.finland.replay_capture import (
     ReplayLegalOperationCaptureList,
     resolve_replay_capture_sinks,
 )
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 
@@ -172,6 +175,37 @@ def test_replay_entrypoint_isolates_raising_checkpoint_observer() -> None:
         finding.detail["exception_message"] == "observer sentinel"
         for finding in failures
     )
+
+
+def test_typed_sink_presence_does_not_activate_optional_a3_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A destination alone is not semantic capture intent."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    def forbidden_builder(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("A3 builder reached without capture policy")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_fi_2026_87_ordinary_candidate_dossier_production",
+        forbidden_builder,
+    )
+    dossiers: list[Any] = ["destination-sentinel"]
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            ordinary_candidate_dossiers_out=dossiers,
+        ),
+    )
+
+    assert dossiers == ["destination-sentinel"]
+    assert replay.serialize_text()
 
 
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:

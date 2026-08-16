@@ -538,6 +538,24 @@ def _rejected(
     )
 
 
+def _incomplete(
+    dossier_id: str,
+    outer_population_root: str,
+    accounts: tuple["FiOrdinarySingletonOperationAccount", ...],
+    reasons: tuple[FiOrdinaryOperationBatchIncompleteReason, ...],
+    detail: str,
+) -> FiOrdinaryOperationBatchIncomplete:
+    """Construct a bounded incomplete terminal without dropping its reason."""
+
+    return FiOrdinaryOperationBatchIncomplete(
+        dossier_id=dossier_id,
+        outer_population_root=outer_population_root,
+        accounts=accounts,
+        reasons=reasons,
+        detail=nfc(detail.strip())[:400] or "ordinary A6 account is incomplete",
+    )
+
+
 def build_fi_ordinary_operation_batch_account(
     *,
     dossier: FiOrdinaryCandidateDossier,
@@ -615,15 +633,15 @@ def build_fi_ordinary_operation_batch_account(
         rejection_members = tuple(
             sorted({rejection.member_id for rejection in relevant_rejections})
         )
-        return FiOrdinaryOperationBatchIncomplete(
-            dossier_id=dossier.dossier_id,
-            outer_population_root=dossier.outer_population_root,
-            accounts=(),
-            reasons=(
+        return _incomplete(
+            dossier.dossier_id,
+            dossier.outer_population_root,
+            (),
+            (
                 FiOrdinaryOperationBatchIncompleteReason.CROSSWALK_RESIDUAL_PRESENT,
                 FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
             ),
-            detail=(
+            (
                 "A5 crosswalk construction retained typed residuals for member(s) "
                 + ", ".join(rejection_members)
                 + ": "
@@ -657,15 +675,15 @@ def build_fi_ordinary_operation_batch_account(
                 }
             )
         )
-        return FiOrdinaryOperationBatchIncomplete(
-            dossier_id=dossier.dossier_id,
-            outer_population_root=dossier.outer_population_root,
-            accounts=(),
-            reasons=(
+        return _incomplete(
+            dossier.dossier_id,
+            dossier.outer_population_root,
+            (),
+            (
                 FiOrdinaryOperationBatchIncompleteReason.OUTCOME_RESIDUAL_PRESENT,
                 FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
             ),
-            detail=(
+            (
                 "A5 apply terminal residuals remain for member(s) "
                 + ", ".join(residual_members)
             ),
@@ -694,12 +712,12 @@ def build_fi_ordinary_operation_batch_account(
 
     missing = tuple(sorted(set(expected_members) - set(matched)))
     if missing:
-        return FiOrdinaryOperationBatchIncomplete(
-            dossier_id=dossier.dossier_id,
-            outer_population_root=dossier.outer_population_root,
-            accounts=(),
-            reasons=(FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,),
-            detail="A5 did not emit one terminal occurrence for every dossier member: "
+        return _incomplete(
+            dossier.dossier_id,
+            dossier.outer_population_root,
+            (),
+            (FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,),
+            "A5 did not emit one terminal occurrence for every dossier member: "
             + ", ".join(missing),
         )
 
@@ -797,23 +815,23 @@ def build_fi_ordinary_operation_batch_account(
     if any(not account.qualified for account in accounts):
         reasons.add(FiOrdinaryOperationBatchIncompleteReason.OPERATION_ACCOUNT_BLOCKED)
     if reasons:
-        return FiOrdinaryOperationBatchIncomplete(
-            dossier_id=dossier.dossier_id,
-            outer_population_root=dossier.outer_population_root,
-            accounts=tuple(accounts),
-            reasons=tuple(sorted(reasons, key=lambda reason: reason.value)),
-            detail="ordinary A6 account retains typed member evidence but is not closed",
+        return _incomplete(
+            dossier.dossier_id,
+            dossier.outer_population_root,
+            tuple(accounts),
+            tuple(sorted(reasons, key=lambda reason: reason.value)),
+            "ordinary A6 account retains typed member evidence but is not closed",
         )
 
     first_before = accounts[0].occurrence.before_state.snapshot_root
     last_after_state = accounts[-1].occurrence.after_state
     if last_after_state is None:
-        return FiOrdinaryOperationBatchIncomplete(
-            dossier_id=dossier.dossier_id,
-            outer_population_root=dossier.outer_population_root,
-            accounts=tuple(accounts),
-            reasons=(FiOrdinaryOperationBatchIncompleteReason.AFTER_STATE_MISSING,),
-            detail="last ordinary singleton account has no after-state snapshot",
+        return _incomplete(
+            dossier.dossier_id,
+            dossier.outer_population_root,
+            tuple(accounts),
+            (FiOrdinaryOperationBatchIncompleteReason.AFTER_STATE_MISSING,),
+            "last ordinary singleton account has no after-state snapshot",
         )
     return FiOrdinaryOperationBatchClosed(
         dossier_id=dossier.dossier_id,

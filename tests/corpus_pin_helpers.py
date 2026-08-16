@@ -390,7 +390,42 @@ def pinned_replay(
 def replay_xml_for_test(parent_id: str, **kwargs):
     """Typed replay_xml bridge for tests that still use legacy-shaped inputs."""
     from lawvm.finland.replay_entrypoint import replay_xml
-    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+    from lawvm.finland.replay_request import (
+        ReplayCapturePolicy,
+        ReplayXmlRequest,
+        ReplayXmlSinks,
+    )
+
+    capture_policy = kwargs.pop("capture_policy", None)
+    if capture_policy is None:
+        # This test-only bridge turns an explicitly requested evidence fixture
+        # into an explicit semantic request.  The production typed boundary
+        # never derives capture intent from destination presence.
+        capture_policy = ReplayCapturePolicy(
+            source_group_bindings=(
+                kwargs.get("source_group_binding_results_out") is not None
+            ),
+            ordinary_candidate_dossiers=any(
+                kwargs.get(name) is not None
+                for name in (
+                    "ordinary_candidate_dossiers_out",
+                    "ordinary_operation_account_results_out",
+                    "promotion_apply_occurrences_out",
+                    "ordinary_apply_subject_crosswalk_rejections_out",
+                    "promotion_apply_terminal_residuals_out",
+                )
+            ),
+            fi_s2_member_accounts=any(
+                kwargs.get(name) is not None
+                for name in (
+                    "fi_s2_member_accounts_out",
+                    "fi_s2_group_apply_accounts_out",
+                )
+            ),
+            fi_r4b_selection_accounts=(
+                kwargs.get("fi_r4b_selection_accounts_out") is not None
+            ),
+        )
 
     request = ReplayXmlRequest(
         parent_id=parent_id,
@@ -404,6 +439,7 @@ def replay_xml_for_test(parent_id: str, **kwargs):
         as_of=kwargs.pop("as_of", ""),
         strict_johto_temporal=kwargs.pop("strict_johto_temporal", False),
         oracle_selector=kwargs.pop("oracle_selector", None),
+        capture_policy=capture_policy,
     )
     sinks = ReplayXmlSinks(
         compiled_ops_out=kwargs.pop("compiled_ops_out", None),
