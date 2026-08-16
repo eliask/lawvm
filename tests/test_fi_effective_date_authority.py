@@ -382,6 +382,26 @@ def test_real_2009_1293_split_commencement_tail_is_qualified() -> None:
     )
 
 
+def test_real_2014_877_split_applicability_tail_is_qualified() -> None:
+    source_bytes = get_corpus_store().read_source("2014/877")
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2014/877",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2014, 11, 21)
+    assert qualification.authority.clause_text == (
+        "Tämä laki tulee voimaan 21 päivänä marraskuuta 2014."
+    )
+
+
 def test_real_1984_404_target_formula_does_not_override_wrapper_authority() -> None:
     source_bytes = get_corpus_store().read_source("1984/404")
     assert source_bytes is not None

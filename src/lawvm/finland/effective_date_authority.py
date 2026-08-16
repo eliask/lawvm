@@ -1044,6 +1044,7 @@ def _typed_commencement_across_paragraphs(
         if witness.rule_id in {
             "meta_parse:precommencement_implementation_transition",
             "meta_parse:precommencement_implementation_transition_for_clause",
+            "meta_parse:precommencement_applicability_transition",
         }:
             continue
         # The broad transition classifier also recognizes a bare heading such

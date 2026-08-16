@@ -83,6 +83,20 @@ _META_PATTERNS: List[
     (
         MetaClauseKind.TRANSITION,
         compile_classifier_regex(
+            r"ennen\s{1,8}(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
+            r"|lain|asetuksen|päätöksen)\s{1,8}voimaantuloa"
+            r"[\s\S]{0,400}\bsovelletaan\b",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_applicability_transition"
+            ),
+        ),
+        "meta_parse:precommencement_applicability_transition",
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
             r"^ennen\s{1,8}"
             r"(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
             r"|lain|asetuksen|päätöksen)"
