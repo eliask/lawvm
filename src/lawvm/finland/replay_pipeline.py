@@ -484,11 +484,11 @@ class ReplaySignalBuffers:
                 if ordinary_candidate_dossiers_out is not None
                 else None
             ),
-            fi_s2_member_accounts_out=(
-                fi_s2_member_accounts_out
-                if fi_s2_member_accounts_out is not None
-                else self.fi_s2_member_accounts
-            ),
+            # S2 is an explicitly requested evidence population.  Do not
+            # substitute the private buffer when the caller did not opt in:
+            # that would make a missing capture-policy bit silently activate
+            # the producer and manufacture an unowned account population.
+            fi_s2_member_accounts_out=fi_s2_member_accounts_out,
             source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
