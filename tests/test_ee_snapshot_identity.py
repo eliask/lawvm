@@ -272,6 +272,11 @@ def _archive_path() -> Path | None:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
         candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
+    candidates.append(
+        Path(__file__).resolve().parents[1]
+        / "data"
+        / "ee_riigiteataja.farchive"
+    )
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
