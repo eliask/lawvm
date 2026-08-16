@@ -2632,6 +2632,20 @@ def _source_effect_touches_event_path(
     """Conservatively prove that a typed effect covers an event unit."""
 
     structural_path = tuple(token for token in event_path if ":" in token)
+    # Lifecycle projection effects carry the commencement/expiry witness for
+    # an instrument, not a structural mutation subject.  Their target is
+    # intentionally ``None`` when the temporal event has no one exact
+    # address.  Treating that metadata carrier as a wildcard made every
+    # untouched SV wording event look covered, suppressing the existing
+    # base-source/oracle candidate even when all executable effects were
+    # disjoint.  The rule id is the typed owner of this distinction; no raw
+    # clause or rendered text is consulted here.
+    source_provision = effect.source_provision
+    if (
+        source_provision is not None
+        and source_provision.rule_id == "fi.temporal_event.lifecycle_projection"
+    ):
+        return False
     target_address = effect.target_address
     if target_address is None:
         return True

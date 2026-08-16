@@ -328,6 +328,27 @@ def test_sv_base_source_candidate_scope_alignment_is_conservative() -> None:
     )
 
 
+def test_sv_base_source_candidate_ignores_temporal_projection_wildcard() -> None:
+    """A commencement projection is metadata, not a wording target."""
+
+    instrument = SourceInstrumentRef(instrument_id="1997/199", effective="2001-05-01")
+    temporal_effect = EffectRef(
+        effect_id="effect-temporal-projection",
+        source_instrument=instrument,
+        target_address=None,
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="commence-1997-199",
+            rule_id="fi.temporal_event.lifecycle_projection",
+        ),
+    )
+
+    assert not bench._source_effect_touches_event_path(
+        temporal_effect,
+        ("section:3", "subsection:1"),
+    )
+
+
 def test_sv_source_effect_join_keeps_payload_free_repeal_witness_without_terminal_row() -> None:
     """A typed repeal effect still owns comparison evidence without SV payload."""
 
@@ -2858,6 +2879,56 @@ def test_real_sv_base_source_wording_is_a_candidate_not_replay_authority() -> No
         ("section:12", "subsection:1"),
     }
     assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in candidates)
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_base_source_candidate_ignores_temporal_effect_wildcards() -> None:
+    """1997/199 keeps untouched wording despite act-level commencement rows.
+
+    Lifecycle projection effects have no structural mutation subject.  They
+    must not suppress the typed base-source/oracle candidate for unrelated
+    wording units; the candidate remains comparison evidence only.
+    """
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1997/199",
+        mode="legal_pit",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1997/199",
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    candidates = {
+        row.semantic_path
+        for row in score.event_rows
+        if row.comparison_disposition == "penalized"
+        and "fi.sv.base_source_oracle_candidate.v1" in row.candidate_rule_ids
+    }
+    assert candidates >= {
+        ("section:3", "subsection:1"),
+        ("section:3", "subsection:2"),
+        ("section:12", "subsection:1", "item:4"),
+        ("section:12", "subsection:1", "item:5"),
+    }
+    assert all(
+        row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+        for row in score.event_rows
+        if row.semantic_path in candidates
+    )
 
 
 @pytest.mark.skipif(
