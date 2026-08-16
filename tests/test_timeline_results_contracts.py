@@ -115,8 +115,16 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert with_plan.base_seed_account.effective_seed_date == "0000-00-00"
     assert with_plan.base_seed_account.enacted_seed_date == "0000-00-00"
     assert with_plan.base_seed_account.replay_authorized is False
+    assert with_plan.preexecution_observation is not None
+    assert with_plan.preexecution_observation.plan is with_plan.timeline_plan
+    assert with_plan.preexecution_observation.base_seed_account is with_plan.base_seed_account
+    assert with_plan.preexecution_observation.footprint_status == "not_computed"
+    assert with_plan.preexecution_observation.replay_authorized is False
+    assert with_plan.preexecution_observation.observation_root.startswith("sha256:")
     assert "base_seed_account" not in with_plan.to_wire_artifact().payload
+    assert "preexecution_observation" not in with_plan.to_wire_artifact().payload
     assert without_plan.base_seed_account is None
+    assert without_plan.preexecution_observation is None
     assert without_plan.timeline_plan is None
     plan = with_plan.timeline_plan
     assert plan is not None

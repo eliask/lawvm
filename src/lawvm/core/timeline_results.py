@@ -46,6 +46,8 @@ TIMELINE_INPUT_ACCOUNT_SCHEMA = "lawvm.timeline_compilation_input_account.v3"
 TIMELINE_INPUT_ACCOUNT_RULE_ID = "timeline.compilation_input_account.v1"
 TIMELINE_BASE_SEED_ACCOUNT_SCHEMA = "timeline_base_seed_account.v1"
 TIMELINE_BASE_SEED_ACCOUNT_RULE_ID = "timeline.base_seed_account.v1"
+TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA = "timeline_preexecution_observation.v1"
+TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID = "timeline.preexecution_observation.v1"
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
         "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
@@ -411,6 +413,131 @@ class TimelineBaseSeedAccount:
             "seed_status": self.seed_status,
             "account_root": self.account_root,
             "residuals": [residual.to_wire() for residual in self.residuals],
+            "replay_authorized": self.replay_authorized,
+        }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePreExecutionObservation:
+    """One joined, private account of the incumbent pre-transition subject.
+
+    The carrier joins already-owned typed accounts; it does not plan, execute,
+    materialize, or authorize anything.  ``footprint_status`` is deliberately
+    explicit because this core slice has not yet proven a conservative
+    read/write footprint for reuse claims.
+    """
+
+    input_account: TimelineCompilationInputAccount
+    base_seed_account: TimelineBaseSeedAccount
+    plan: "TimelineCompilationPlan"
+    capture_status: Literal["available", "degraded", "unavailable"]
+    population_disposition_status: Literal["complete", "degraded", "unavailable"]
+    identity_status: Literal["complete", "partial", "unavailable"]
+    dependency_account_status: Literal["complete", "degraded", "unavailable"]
+    footprint_status: Literal["complete", "incomplete", "not_computed", "not_applicable"]
+    planning_issue_status: Literal["none", "present"]
+    execution_observation_status: Literal["not_observed"] = "not_observed"
+    schema: str = TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError(
+                "TimelinePreExecutionObservation.input_account must be an exact "
+                "TimelineCompilationInputAccount"
+            )
+        if type(self.base_seed_account) is not TimelineBaseSeedAccount:
+            raise TypeError(
+                "TimelinePreExecutionObservation.base_seed_account must be an exact "
+                "TimelineBaseSeedAccount"
+            )
+        if type(self.plan) is not TimelineCompilationPlan:
+            raise TypeError(
+                "TimelinePreExecutionObservation.plan must be an exact "
+                "TimelineCompilationPlan"
+            )
+        if self.schema != TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA:
+            raise ValueError("TimelinePreExecutionObservation.schema is not supported")
+        if self.capture_status not in {"available", "degraded", "unavailable"}:
+            raise ValueError("TimelinePreExecutionObservation.capture_status is not supported")
+        if self.population_disposition_status not in {
+            "complete",
+            "degraded",
+            "unavailable",
+        }:
+            raise ValueError(
+                "TimelinePreExecutionObservation.population_disposition_status "
+                "is not supported"
+            )
+        if self.identity_status not in {"complete", "partial", "unavailable"}:
+            raise ValueError("TimelinePreExecutionObservation.identity_status is not supported")
+        if self.dependency_account_status not in {"complete", "degraded", "unavailable"}:
+            raise ValueError(
+                "TimelinePreExecutionObservation.dependency_account_status "
+                "is not supported"
+            )
+        if self.footprint_status not in {
+            "complete",
+            "incomplete",
+            "not_computed",
+            "not_applicable",
+        }:
+            raise ValueError(
+                "TimelinePreExecutionObservation.footprint_status is not supported"
+            )
+        if self.planning_issue_status not in {"none", "present"}:
+            raise ValueError(
+                "TimelinePreExecutionObservation.planning_issue_status is not supported"
+            )
+        if self.execution_observation_status != "not_observed":
+            raise ValueError(
+                "TimelinePreExecutionObservation.execution_observation_status "
+                "is fixed to not_observed"
+            )
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelinePreExecutionObservation.replay_authorized is fixed false"
+            )
+
+    @property
+    def observation_root(self) -> str:
+        from lawvm.substrate.canonical_json import semantic_hash
+
+        return semantic_hash(
+            {
+                "schema": self.schema,
+                "input_account_root": self.input_account.account_root,
+                "base_seed_account_root": self.base_seed_account.account_root,
+                "plan_root": self.plan.observation_root,
+                "capture_status": self.capture_status,
+                "population_disposition_status": self.population_disposition_status,
+                "identity_status": self.identity_status,
+                "dependency_account_status": self.dependency_account_status,
+                "footprint_status": self.footprint_status,
+                "planning_issue_status": self.planning_issue_status,
+                "execution_observation_status": self.execution_observation_status,
+                "replay_authorized": self.replay_authorized,
+            }
+        )
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "schema": self.schema,
+            "rule_id": TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID,
+            "input_account": self.input_account.to_wire(),
+            "base_seed_account": self.base_seed_account.to_wire(),
+            "plan": self.plan.to_wire(),
+            "capture_status": self.capture_status,
+            "population_disposition_status": self.population_disposition_status,
+            "identity_status": self.identity_status,
+            "dependency_account_status": self.dependency_account_status,
+            "footprint_status": self.footprint_status,
+            "planning_issue_status": self.planning_issue_status,
+            "execution_observation_status": self.execution_observation_status,
+            "observation_root": self.observation_root,
             "replay_authorized": self.replay_authorized,
         }
 
@@ -1329,6 +1456,8 @@ class TimelineCompilationResult:
     # Private Q2 prerequisite.  This is retained only for opt-in plan
     # observation and is intentionally omitted from the durable artifact.
     base_seed_account: TimelineBaseSeedAccount | None = None
+    # Joined private Q2 observation; omitted from the durable artifact.
+    preexecution_observation: TimelinePreExecutionObservation | None = None
     # Observation-only TM-1B projection.  The incumbent timeline loop remains
     # the sole planner/executor; this carrier is populated only by an explicit
     # diagnostic observer and is intentionally absent from the durable result
@@ -1350,6 +1479,29 @@ class TimelineCompilationResult:
                 "TimelineCompilationResult.base_seed_account must contain an exact "
                 "TimelineBaseSeedAccount or None"
             )
+        if (
+            self.preexecution_observation is not None
+            and type(self.preexecution_observation) is not TimelinePreExecutionObservation
+        ):
+            raise TypeError(
+                "TimelineCompilationResult.preexecution_observation must contain an "
+                "exact TimelinePreExecutionObservation or None"
+            )
+        if self.preexecution_observation is not None:
+            if self.input_account is None or self.base_seed_account is None or self.timeline_plan is None:
+                raise ValueError(
+                    "TimelineCompilationResult.preexecution_observation requires "
+                    "the exact input, base-seed, and plan carriers"
+                )
+            if (
+                self.preexecution_observation.input_account is not self.input_account
+                or self.preexecution_observation.base_seed_account is not self.base_seed_account
+                or self.preexecution_observation.plan is not self.timeline_plan
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult.preexecution_observation must join "
+                    "the exact result-owned carriers"
+                )
         if self.timeline_plan is not None:
             from lawvm.core.timeline_plan import TimelineCompilationPlan
 

@@ -99,6 +99,7 @@ from lawvm.core.timeline_results import (
     TimelineCompilationInputResidual,
     TimelineIssue,
     TimelineIssueKind,
+    TimelinePreExecutionObservation,
     Timelines,
     TombstoneRecord,
     materialization_result_to_stage_account,
@@ -3975,11 +3976,50 @@ def compile_timelines_ex(
                 else timeline_plan.observation_status
             ),
         )
+    preexecution_observation = None
+    if timeline_plan is not None and base_seed_account is not None:
+        population_status = (
+            "complete"
+            if timeline_plan.declared_population_status == "complete"
+            and base_seed_account.complete
+            else "degraded"
+        )
+        dependency_status = (
+            "complete"
+            if timeline_plan.observation_status != "unavailable"
+            else "unavailable"
+        )
+        capture_status = (
+            "available"
+            if timeline_plan.observation_status == "complete"
+            and base_seed_account.complete
+            else "degraded"
+        )
+        preexecution_observation = TimelinePreExecutionObservation(
+            input_account=input_account,
+            base_seed_account=base_seed_account,
+            plan=timeline_plan,
+            capture_status=capture_status,
+            population_disposition_status=population_status,
+            identity_status=(
+                "complete"
+                if timeline_plan.identity_capture_status == "complete"
+                else timeline_plan.identity_capture_status
+            ),
+            dependency_account_status=dependency_status,
+            footprint_status="not_computed",
+            planning_issue_status=(
+                "present"
+                if timeline_plan.issue_count or timeline_plan.input_residuals
+                else "none"
+            ),
+        )
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),
         input_account=input_account,
         base_seed_account=base_seed_account,
+        preexecution_observation=preexecution_observation,
         timeline_plan=timeline_plan,
     )
 
