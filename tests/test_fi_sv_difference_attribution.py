@@ -920,6 +920,29 @@ def test_positional_label_keeps_minimal_typo_as_source_candidate() -> None:
     assert rows[0].candidate_rule_ids == (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
 
 
+def test_proved_expression_seam_does_not_block_typo_candidate() -> None:
+    left = (
+        "Bestämmelser om transport gäller enligt den internationella regel som "
+        "fastställts för ändamålet och ska tillämpas på varje berörd transport."
+    )
+    right = left.replace("transport", "transpor")
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="chapter:4/section:30",
+            source_pathology_codes=(
+                "SCAN.XML_INGEST_POSITIONAL_LABEL",
+                "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+                "fi.payload_binding.unscoped_scope_reconciled.v1",
+            ),
+        ),
+        events=({"kind": "wording_text_changed", "left_text": left, "right_text": right},),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+    assert rows[0].candidate_rule_ids == (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+
+
 def test_proved_expression_projection_reclassifies_structural_pair_shape() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

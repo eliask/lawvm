@@ -2353,7 +2353,13 @@ def _source_pathology_finding_projection(
     if kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION":
         status = ""
         for mapping in mappings:
-            candidate_status = str(mapping.get("status") or "").strip().lower()
+            # Production findings name this carrier ``projection_status``;
+            # ``status`` is retained as the small synthetic/legacy adapter
+            # shape.  Preserve the typed qualifier instead of projecting a
+            # proved observation as an unqualified pathology code.
+            candidate_status = str(
+                mapping.get("projection_status") or mapping.get("status") or ""
+            ).strip().lower()
             if candidate_status:
                 status = candidate_status
                 break

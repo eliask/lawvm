@@ -38,6 +38,12 @@ from lawvm.semantic.model import SemanticDiffEvent
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
+_SV_SOURCE_TYPO_BENIGN_TYPED_CODES = frozenset(
+    {
+        "fi.payload_binding.unscoped_scope_reconciled.v1",
+        "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+    }
+)
 SV_ORACLE_PRESENTATION_RULE_ID = FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID
 SV_SPARSE_EVENT_MAPPING_RULE_ID = "fi.sv.sparse_event_mapping_projection.v1"
 SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID = "fi.sv.oracle_suspect_candidate.v1"
@@ -1427,7 +1433,13 @@ def _candidate_rule_ids(
     # they need their owning correction/source census before a typo candidate
     # can even be proposed.
     source_pathology = frozenset(evidence.source_pathology_codes)
-    candidate_safe_pathology = source_pathology <= {
+    # These are typed, successful source-seam proofs, not pathologies.  The
+    # live bench carries them alongside the positional ingest witness; they
+    # must not suppress a conservative text-only typo candidate.  Unresolved
+    # projections and every actual recovery/contradiction code remain gated.
+    candidate_safe_pathology = (
+        source_pathology - _SV_SOURCE_TYPO_BENIGN_TYPED_CODES
+    ) <= {
         "SCAN.XML_INGEST_POSITIONAL_LABEL"
     }
     if (

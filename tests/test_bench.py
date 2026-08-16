@@ -509,6 +509,35 @@ def test_sv_expression_projection_join_uses_typed_operation_source_address() -> 
     )
 
 
+def test_sv_expression_projection_join_preserves_live_projection_status() -> None:
+    """The production finding carrier uses ``projection_status``."""
+
+    finding = SimpleNamespace(
+        kind="ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
+        source_statute="1993/1569",
+        detail={
+            "projection_status": "proved",
+            "operation_source_address": "section:94",
+            "proof_refs": (
+                "fi.expression_payload.nested_numeric_subsection_projection.v1",
+            ),
+        },
+    )
+    event = {
+        "semantic_path": ["section:94", "subsection:1"],
+    }
+    row = SimpleNamespace(source_statute="1993/1569", op_id="op-94")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:6/section:94",
+    ) == (
+        "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+    )
+
+
 def test_sv_expression_pair_contradiction_join_uses_missing_section_labels() -> None:
     """A multi-section FI/SV source contradiction joins only named sections."""
 
