@@ -1170,13 +1170,6 @@ class FiReplayRunAccount:
             raise TypeError(
                 "FiReplayRunAccount.source_compilation must be exact FiSourceCompilationProduct"
             )
-        program_amendment_ids = tuple(
-            stage.amendment_id for stage in self.source_compilation.stages
-        )
-        if len(set(program_amendment_ids)) != len(program_amendment_ids):
-            raise ValueError(
-                "FiReplayRunAccount.source_compilation must contain one stage per amendment id"
-            )
         if type(self.component_accounts) is not tuple or not all(
             type(item) is FiReplayRunComponentAccount
             for item in self.component_accounts
@@ -1303,12 +1296,14 @@ def _source_program_component(
     source_request_ids = {item.claim.request_id for item in source_read_results}
     stage_amendment_ids = {stage.amendment_id for stage in stages}
     missing_source_ids = source_request_ids - stage_amendment_ids
-    total = len(stage_amendment_ids) + len(missing_source_ids)
+    total = len(stages) + len(missing_source_ids)
     owned = 0
     residual = 0
     violation = 0
     for stage in stages:
-        if stage.stage.coverage.violation or any(
+        if stage.amendment_id not in source_request_ids:
+            violation += 1
+        elif stage.stage.coverage.violation or any(
             residual_item.blocking for residual_item in stage.stage.residuals
         ):
             violation += 1
@@ -1317,7 +1312,9 @@ def _source_program_component(
         else:
             owned += 1
     missing_stage_count = len(missing_source_ids)
-    unexpected_stage_count = len(stage_amendment_ids - source_request_ids)
+    unexpected_stage_count = sum(
+        1 for stage in stages if stage.amendment_id not in source_request_ids
+    )
     residual += missing_stage_count
     status = (
         FiReplayComponentStatus.AVAILABLE
