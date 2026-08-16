@@ -16,8 +16,8 @@ from lawvm.core.timeline_results import timeline_issues_to_findings
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.metadata import _chapter_expiry_from_base
 from lawvm.finland.effect_lifecycle_projection import (
-    authorize_cross_act_commencement_candidate,
     build_finland_effect_lifecycle,
+    check_cross_act_commencement_candidate,
 )
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
@@ -352,7 +352,7 @@ def _project_final_cross_act_commencement_changes(
         candidate = candidate_row.cross_act_candidate
         if candidate is None:
             raise ValueError("typed cross-act candidate disappeared")
-        disposition = authorize_cross_act_commencement_candidate(
+        disposition = check_cross_act_commencement_candidate(
             candidate,
             target_statute=request.parent_id,
             canonical_ops=canonical_ops,

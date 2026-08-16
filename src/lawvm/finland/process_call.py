@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -120,9 +121,9 @@ class ResolvedProcessAmendmentCall:
     expression_source_pair: Optional["FinlandExpressionSourcePair"]
     expression_source_gap: Optional[FinlandExpressionSourceGap]
     amendment_edge_kind: str
-    # WAIST #6 carrier: the per-amendment canonical-op StageResult sink (see
-    # ``ProcessAmendmentSinks.canonical_op_stages_out``).
-    canonical_op_stages_out: Optional[
+    # Private WAIST #6 carrier: the per-amendment canonical-op StageResult
+    # population used by replay assembly; it is not a caller sink.
+    canonical_op_stages: Optional[
         list["StageResult[list[ResolvedOp]]"]
     ]
     source_group_binding_results_out: Optional[
@@ -135,6 +136,8 @@ class ResolvedProcessAmendmentCall:
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
+    # Private returned-owner carrier for the exact staged source-read account.
+    source_read_results_out: Optional[list["SourceReadResult"]]
     pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
     pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
     pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]
@@ -232,13 +235,14 @@ def resolve_process_amendment_call(
         expression_source_pair=request.expression_source_pair,
         expression_source_gap=request.expression_source_gap,
         amendment_edge_kind=request.amendment_edge_kind,
-        canonical_op_stages_out=sinks.canonical_op_stages_out,
+        canonical_op_stages=sinks.canonical_op_stages,
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
+        source_read_results_out=sinks.source_read_results_out,
         pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
         pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,
         pilot_candidate_accounts_out=sinks.pilot_candidate_accounts_out,

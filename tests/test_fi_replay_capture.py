@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from lawvm.core import tree_ops as _tops
+from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.source_read_result import SourceReadResult
+from lawvm.core.compile_result import CompileVerdict, StrictProfile
 from lawvm.finland import apply_runtime_support as ars
 from lawvm.finland.apply_runtime_support import (
     SectionSnapshotIdentity,
@@ -23,8 +26,163 @@ from lawvm.finland.replay_capture import (
     resolve_replay_capture_sinks,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland._compile import compile_fi_facade_from_replay
+from lawvm.finland.replay_request import (
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+    resolve_replay_xml_request,
+)
+from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+from lawvm.finland.statute import FiReplayRunAccount
 from tests.corpus_pin_helpers import replay_xml_for_test
+
+
+def test_replay_result_retains_exact_source_read_accounts() -> None:
+    """The returned replay owner keeps each validated acquisition account."""
+
+    replay = replay_xml_for_test(
+        "2009/617",
+        mode="legal_pit",
+        quiet=True,
+    )
+
+    assert replay.source_read_results
+    assert all(type(result) is SourceReadResult for result in replay.source_read_results)
+    assert len({result.claim.request_id for result in replay.source_read_results}) == len(
+        replay.source_read_results
+    )
+    assert all(
+        result.account.request_population_id == result.claim.request_population_id
+        and result.claim.source_role == "amendment_source_xml"
+        for result in replay.source_read_results
+    )
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+    assert account.status.value == "partial"
+    components = {item.component.value: item for item in account.component_accounts}
+    assert components["source_program"].status.value == "available"
+    assert components["source_program"].coverage.violation == 1
+    assert components["pit_input"].status.value == "unavailable"
+    assert components["pit_input"].unavailable_reason
+
+
+def test_replay_result_exposes_non_authorizing_run_account() -> None:
+    """The run account binds finite components without implying strict execution."""
+
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+    )
+
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+    assert account.subject.parent_id == "2023/127"
+    assert account.status.value == "complete"
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+    assert account.strict_assessment.status.value == "not_requested"
+    assert account.strict_assessment.profile_fingerprint is None
+    assert account.strict_execution.status.value == "unavailable"
+    assert account.account_root == account.recompute_account_root()
+    source_rows = account.to_canonical_dict()["source_read_results"]
+    assert isinstance(source_rows, list)
+    assert source_rows
+    assert "source_admission" in source_rows[0]
+    assert {item.component.value for item in account.component_accounts} == {
+        "source_read",
+        "source_program",
+        "replay_fold",
+        "pit_input",
+        "materialization",
+        "findings",
+    }
+
+
+def test_run_account_rejects_duplicate_requests_and_separates_assessment() -> None:
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+    )
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+
+    with pytest.raises(ValueError, match="one row per request id"):
+        replace(
+            account,
+            source_read_results=(
+                *account.source_read_results,
+                account.source_read_results[0],
+            ),
+        )
+
+    profile = StrictProfile(name="fi.test.run-account")
+    assessed = account.with_strict_verdict(
+        profile=profile,
+        verdict=CompileVerdict(
+            mode="strict",
+            profile=profile.name,
+            verdict_status="strict_clean",
+        ),
+    )
+    assert assessed.strict_assessment.status.value == "available"
+    assert assessed.strict_assessment.verdict is not None
+    assert assessed.strict_assessment.profile_fingerprint == compute_strict_profile_fingerprint(profile)
+    assert assessed.strict_execution.status.value == "unavailable"
+
+    same_name_different_policy = StrictProfile(
+        name=profile.name,
+        allows_estimated_dates=not profile.allows_estimated_dates,
+    )
+    differently_assessed = account.with_strict_verdict(
+        profile=same_name_different_policy,
+        verdict=CompileVerdict(
+            mode="strict",
+            profile=same_name_different_policy.name,
+            verdict_status="strict_clean",
+        ),
+    )
+    assert (
+        differently_assessed.strict_assessment.profile_fingerprint
+        != assessed.strict_assessment.profile_fingerprint
+    )
+    assert differently_assessed.account_root != assessed.account_root
+
+
+def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> None:
+    compiled_ops: list[dict[str, object]] = []
+    replay_meta: dict[str, object] = {}
+    canonical_ops: list[Any] = []
+    failed_ops: list[Any] = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=compiled_ops,
+            replay_meta_out=replay_meta,
+            lo_ops_out=canonical_ops,
+            failed_ops_out=failed_ops,
+        ),
+    )
+    facade = compile_fi_facade_from_replay(
+        parent_id="2023/127",
+        replay_result=replay,
+        replay_mode="legal_pit",
+        compiled_ops=compiled_ops,
+        replay_meta=replay_meta,
+        canonical_ops=canonical_ops,
+        failed_ops=failed_ops,
+    )
+
+    assert replay.run_account is not None
+    assert replay.run_account.strict_assessment.status.value == "available"
+    assert replay.run_account.strict_assessment.verdict == facade.verdict
+    assert replay.run_account.strict_assessment.profile_fingerprint
+    assert replay.run_account.strict_execution.status.value == "unavailable"
 
 
 def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:
@@ -73,6 +231,56 @@ def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destination
     assert compiled_ops == [{"op": "private"}]
     assert legal_operations == ["private"]
     assert failed_ops == ["private"]
+
+
+def test_legacy_signal_adapter_owns_working_populations_until_terminal_export() -> None:
+    findings: list[object] = ["caller-prefix"]
+    mutations: list[object] = ["mutation-prefix"]
+
+    signals = ReplaySignalBuffers.from_legacy_sinks(
+        findings_out=cast(Any, findings),
+        mutation_events_out=mutations,
+    )
+
+    assert signals.findings is not findings
+    assert signals.mutation_events is not mutations
+    cast(Any, signals.findings).append("private-finding")
+    cast(Any, signals.mutation_events).append("private-mutation")
+    assert findings == ["caller-prefix"]
+    assert mutations == ["mutation-prefix"]
+
+    failures = signals.export_legacy_destinations()
+    assert failures == ()
+    assert findings == ["caller-prefix", "private-finding"]
+    assert mutations == ["mutation-prefix", "private-mutation"]
+
+
+def test_hostile_primary_destinations_cannot_mask_replay_result() -> None:
+    class RaisingExtendList(list[object]):
+        def extend(self, _values: object) -> None:
+            raise RuntimeError("hostile projection")
+
+    compiled_ops = RaisingExtendList(["compiled-prefix"])
+    legal_operations = RaisingExtendList(["legal-prefix"])
+    failed_ops = RaisingExtendList(["failed-prefix"])
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/617",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=cast(Any, compiled_ops),
+            lo_ops_out=cast(Any, legal_operations),
+            failed_ops_out=cast(Any, failed_ops),
+        ),
+    )
+
+    assert replay.serialize_text()
+    assert compiled_ops == ["compiled-prefix"]
+    assert legal_operations == ["legal-prefix"]
+    assert failed_ops == ["failed-prefix"]
 
 
 def test_lightweight_replay_captures_only_internal_legal_operation_history() -> None:
@@ -206,6 +414,95 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
 
     assert dossiers == ["destination-sentinel"]
     assert replay.serialize_text()
+
+
+@pytest.mark.parametrize(
+    ("producer_path", "sink_field"),
+    (
+        (
+            "lawvm.finland.process_pipeline.bind_fi_source_groups_to_canonical_stage",
+            "source_group_binding_results_out",
+        ),
+        (
+            "lawvm.finland.process_pipeline.build_fi_s2_member_slot_scope_account",
+            "fi_s2_member_accounts_out",
+        ),
+        (
+            "lawvm.finland.selection_dossier.build_fi_2026_87_relative_selection_account",
+            "fi_r4b_selection_accounts_out",
+        ),
+        (
+            "lawvm.finland.replay_entrypoint.build_fi_creation_population_account",
+            "fi_creation_population_accounts_out",
+        ),
+    ),
+)
+def test_typed_sink_presence_does_not_activate_other_optional_captures(
+    monkeypatch: pytest.MonkeyPatch,
+    producer_path: str,
+    sink_field: str,
+) -> None:
+    """Optional evidence producers require their explicit capture policy bit."""
+
+    def forbidden_builder(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError(
+            f"{producer_path} reached without its capture policy"
+        )
+
+    monkeypatch.setattr(producer_path, forbidden_builder)
+    destination: list[Any] = ["destination-sentinel"]
+    if sink_field == "source_group_binding_results_out":
+        sinks = ReplayXmlSinks(source_group_binding_results_out=destination)
+    elif sink_field == "fi_s2_member_accounts_out":
+        sinks = ReplayXmlSinks(fi_s2_member_accounts_out=destination)
+    elif sink_field == "fi_r4b_selection_accounts_out":
+        sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
+    else:
+        sinks = ReplayXmlSinks(fi_creation_population_accounts_out=destination)
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=sinks,
+    )
+
+    assert destination == ["destination-sentinel"]
+    assert replay.serialize_text()
+
+
+@pytest.mark.parametrize(
+    "sink_field",
+    (
+        "source_group_binding_results_out",
+        "fi_r4b_selection_accounts_out",
+        "ordinary_candidate_dossiers_out",
+        "fi_s2_member_accounts_out",
+        "fi_s2_group_apply_accounts_out",
+        "source_witness_projections_out",
+        "promotion_apply_occurrences_out",
+        "ordinary_operation_account_results_out",
+        "ordinary_apply_subject_crosswalk_rejections_out",
+        "promotion_apply_terminal_residuals_out",
+        "fi_creation_observations_out",
+        "fi_creation_population_accounts_out",
+        "fi_creation_c1_projections_out",
+        "pilot_timeline_pit_inclusions_out",
+    ),
+)
+def test_optional_evidence_sinks_require_exact_list_destinations(
+    sink_field: str,
+) -> None:
+    """Typed evidence destinations cannot be tuple/dynamic-shape carriers."""
+
+    with pytest.raises(TypeError, match=rf"{sink_field} must be an exact list"):
+        wrong_shape = cast(Any, ("wrong-shape",))
+        resolve_replay_xml_request(
+            request=ReplayXmlRequest(parent_id="2023/127"),
+            sinks=ReplayXmlSinks(**{sink_field: wrong_shape}),
+        )
 
 
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 
 if TYPE_CHECKING:
+    from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
@@ -180,9 +181,9 @@ class ProcessAmendmentSinks:
     # (the same account that backs the typed-residual decline single-channel) so
     # the replay can aggregate the per-amendment accounts onto
     # ``ReplayProducts.canonical_op_stage`` faithfully — NOT re-derived from the
-    # stage-tagless union findings. The sink only OBSERVES; the decline channel is
+    # stage-tagless union findings. The carrier only OBSERVES; the decline channel is
     # unchanged.
-    canonical_op_stages_out: Optional[
+    canonical_op_stages: Optional[
         List["StageResult[list[ResolvedOp]]"]
     ] = None
     # Evidence-only FI source-group qualification account. Replay never reads
@@ -204,6 +205,9 @@ class ProcessAmendmentSinks:
     source_witness_projections_out: Optional[
         List["FiSourceWitnessProjection"]
     ] = None
+    # Private source-acquisition account carrier.  Replay owns the immutable
+    # returned projection; this is not a public capture sink or replay input.
+    source_read_results_out: Optional[List["SourceReadResult"]] = None
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account
     # immediately after its staged source read; replay never consumes this sink.

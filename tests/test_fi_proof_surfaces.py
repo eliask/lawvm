@@ -1418,14 +1418,13 @@ def test_real_multi_clause_jolloin_keeps_each_relabel_identity_distinct() -> Non
 
     replay_meta: dict[str, object] = {}
     failed_ops: list[FailedOp] = []
-    canonical_stages: list[Any] = []
-    replay_xml_for_test(
+    replay = replay_xml_for_test(
         "2008/878",
         replay_meta_out=replay_meta,
         failed_ops_out=failed_ops,
-        canonical_op_stages_out=canonical_stages,
         quiet=True,
     )
+    canonical_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
 
     source_ops = tuple(
         op

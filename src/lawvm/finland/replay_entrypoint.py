@@ -9,9 +9,10 @@ The lower-level stages live in ``replay_pipeline``, ``replay_capture``,
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 
-from typing import Optional, cast
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
@@ -46,7 +47,12 @@ from lawvm.finland.replay_base_evidence import (
     ReplayBaseEvidenceSeedRequest,
     seed_replay_base_evidence_signals,
 )
-from lawvm.finland.replay_capture import ReplayCaptureRequest, resolve_replay_capture_sinks
+from lawvm.finland.replay_capture import (
+    ReplayCaptureRequest,
+    ReplayProjectionFailure,
+    project_replay_list,
+    resolve_replay_capture_sinks,
+)
 from lawvm.finland.replay_metadata import FiReplayMetadataSink
 from lawvm.finland.replay_evidence_projection import (
     ReplayEvidenceProjectionRequest,
@@ -94,6 +100,7 @@ from lawvm.finland.pilot_text_occurrence import (
 from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
     aggregate_structural_stage,
+    FiSourceCompilationProduct,
 )
 from lawvm.finland.fi_creation_population import (
     FiCreationApplyObservation,
@@ -101,9 +108,32 @@ from lawvm.finland.fi_creation_population import (
     project_fi_creation_c1_observations,
 )
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, resolve_replay_xml_request
-from lawvm.finland.statute import OracleSelectorInfo, ReplayResult
+from lawvm.finland.statute import (
+    FiReplayRunSubject,
+    OracleSelectorInfo,
+    ReplayResult,
+    build_fi_replay_run_account,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _record_replay_projection(
+    failures: list[ReplayProjectionFailure],
+    destination: list[Any],
+    values: Sequence[object],
+    *,
+    destination_name: str,
+) -> None:
+    """Copy a terminal projection without masking the replay result."""
+
+    failure = project_replay_list(
+        destination,
+        values,
+        destination_name=destination_name,
+    )
+    if failure is not None:
+        failures.append(failure)
 
 FiPilotTimelinePitInclusionVerified = _FiPilotTimelinePitInclusionVerified
 verify_fi_pilot_timeline_pit_inclusion = (
@@ -242,6 +272,7 @@ def replay_xml(
     fi_s2_group_apply_accounts_exported = False
     ordinary_operation_accounts_exported = False
     replay_result_exported = False
+    projection_failures: list[ReplayProjectionFailure] = []
     signals = ReplaySignalBuffers.empty()
     checkpoint_capture: list[ReplayCheckpoint] | None = (
         [] if checkpoint_callback is not None else None
@@ -574,9 +605,29 @@ def replay_xml(
             tuple(signals.canonical_op_stages),
         )
 
+        source_compilation = FiSourceCompilationProduct(
+            stages=tuple(signals.source_compilation_stages),
+        )
+        source_read_results = tuple(signals.source_read_results)
         result = ReplayResult(
             ctx=plan.ctx,
             products=products,
+            source_compilation=source_compilation,
+            source_read_results=source_read_results,
+            run_account=build_fi_replay_run_account(
+                subject=FiReplayRunSubject(
+                    parent_id=requested_parent_id,
+                    replay_mode=mode,
+                    as_of=as_of,
+                    stop_before=stop_before,
+                    build_full_products=build_full_products,
+                ),
+                source_read_results=source_read_results,
+                source_compilation=source_compilation,
+                products=products,
+                findings=findings,
+                strict_profile=strict_profile,
+            ),
             base_expression_source_pair=plan.base_expression_source_pair,
             base_expression_payload_source_ir=(
                 plan.base_expression_payload_source_ir
@@ -772,123 +823,237 @@ def replay_xml(
         # assembled and all replay/evidence consumers have run.  These copies
         # are deliberately boring projections; none is read by the fold,
         # planner, materializer, or identity/account roots.
-        capture_sinks.export_legacy_destinations()
+        projection_failures.extend(capture_sinks.export_legacy_destinations())
         if replay_meta_out is not None and replay_meta_capture is not None:
-            replay_meta_out.clear()
-            for key in replay_meta_capture.legacy_mapping:
-                replay_meta_out[key] = replay_meta_capture.legacy_mapping[key]
+            try:
+                replay_meta_out.clear()
+                for key in replay_meta_capture.legacy_mapping:
+                    replay_meta_out[key] = replay_meta_capture.legacy_mapping[key]
+            except Exception as exc:
+                projection_failures.append(
+                    ReplayProjectionFailure(
+                        destination="replay_meta_out",
+                        exception_type=type(exc).__name__,
+                        exception_message=str(exc)[:400],
+                        attempted_count=len(replay_meta_capture.legacy_mapping),
+                    )
+                )
         if replay_call.temporal_events_out is not None:
-            replay_call.temporal_events_out.extend(signals.temporal_events)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.temporal_events_out,
+                signals.temporal_events,
+                destination_name="temporal_events_out",
+            )
         if replay_call.source_pathologies_out is not None:
-            replay_call.source_pathologies_out.extend(signals.source_pathologies)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.source_pathologies_out,
+                signals.source_pathologies,
+                destination_name="source_pathologies_out",
+            )
         if replay_call.mutation_events_out is not None:
-            replay_call.mutation_events_out.extend(signals.mutation_events)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.mutation_events_out,
+                signals.mutation_events,
+                destination_name="mutation_events_out",
+            )
         if replay_call.migration_ledger is not None:
-            replay_call.migration_ledger.extend(signals.migration_events)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.migration_ledger,
+                signals.migration_events,
+                destination_name="migration_ledger",
+            )
         if replay_call.restructure_plans_out is not None:
-            replay_call.restructure_plans_out.extend(signals.restructure_plans)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.restructure_plans_out,
+                signals.restructure_plans,
+                destination_name="restructure_plans_out",
+            )
         if replay_call.observations_out is not None:
-            replay_call.observations_out.extend(signals.elaboration_observations)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.observations_out,
+                signals.elaboration_observations,
+                destination_name="observations_out",
+            )
         if replay_call.findings_out is not None:
-            replay_call.findings_out.extend(result.findings)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.findings_out,
+                result.findings,
+                destination_name="findings_out",
+            )
         if replay_call.checkpoint_findings_out is not None:
-            replay_call.checkpoint_findings_out.extend(signals.findings)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.checkpoint_findings_out,
+                signals.findings,
+                destination_name="checkpoint_findings_out",
+            )
         if replay_call.write_audits_out is not None:
-            replay_call.write_audits_out.extend(signals.write_audits)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.write_audits_out,
+                signals.write_audits,
+                destination_name="write_audits_out",
+            )
         if replay_call.write_receipts_out is not None:
-            replay_call.write_receipts_out.extend(signals.write_receipts)
-        if replay_call.canonical_op_stages_out is not None:
-            replay_call.canonical_op_stages_out.extend(signals.canonical_op_stages)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.write_receipts_out,
+                signals.write_receipts,
+                destination_name="write_receipts_out",
+            )
         if (
             capture_source_group_bindings
             and replay_call.source_group_binding_results_out is not None
         ):
-            replay_call.source_group_binding_results_out.extend(
-                signals.source_group_binding_results
+            _record_replay_projection(
+                projection_failures,
+                replay_call.source_group_binding_results_out,
+                signals.source_group_binding_results,
+                destination_name="source_group_binding_results_out",
             )
         if (
             capture_ordinary_candidate_dossiers
             and replay_call.ordinary_candidate_dossiers_out is not None
         ):
-            replay_call.ordinary_candidate_dossiers_out.extend(
-                signals.ordinary_candidate_dossiers
+            _record_replay_projection(
+                projection_failures,
+                replay_call.ordinary_candidate_dossiers_out,
+                signals.ordinary_candidate_dossiers,
+                destination_name="ordinary_candidate_dossiers_out",
             )
             ordinary_candidate_dossiers_exported = True
         if (
             capture_fi_s2_member_accounts
             and replay_call.fi_s2_member_accounts_out is not None
         ):
-            replay_call.fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
+            _record_replay_projection(
+                projection_failures,
+                replay_call.fi_s2_member_accounts_out,
+                signals.fi_s2_member_accounts,
+                destination_name="fi_s2_member_accounts_out",
+            )
             fi_s2_member_accounts_exported = True
         if fi_s2_group_apply_accounts_capture is not None:
             assert replay_call.fi_s2_group_apply_accounts_out is not None
-            replay_call.fi_s2_group_apply_accounts_out.extend(
-                fi_s2_group_apply_accounts_capture
+            _record_replay_projection(
+                projection_failures,
+                replay_call.fi_s2_group_apply_accounts_out,
+                fi_s2_group_apply_accounts_capture,
+                destination_name="fi_s2_group_apply_accounts_out",
             )
             fi_s2_group_apply_accounts_exported = True
         if replay_call.source_witness_projections_out is not None:
-            replay_call.source_witness_projections_out.extend(
-                signals.source_witness_projections
+            _record_replay_projection(
+                projection_failures,
+                replay_call.source_witness_projections_out,
+                signals.source_witness_projections,
+                destination_name="source_witness_projections_out",
             )
         if (
             capture_ordinary_candidate_dossiers
             and replay_call.promotion_apply_occurrences_out is not None
         ):
-            replay_call.promotion_apply_occurrences_out.extend(
-                signals.promotion_apply_occurrences
+            _record_replay_projection(
+                projection_failures,
+                replay_call.promotion_apply_occurrences_out,
+                signals.promotion_apply_occurrences,
+                destination_name="promotion_apply_occurrences_out",
             )
         if (
             capture_ordinary_candidate_dossiers
             and replay_call.ordinary_apply_subject_crosswalk_rejections_out
             is not None
         ):
-            replay_call.ordinary_apply_subject_crosswalk_rejections_out.extend(
-                signals.ordinary_apply_subject_crosswalk_rejections
+            _record_replay_projection(
+                projection_failures,
+                replay_call.ordinary_apply_subject_crosswalk_rejections_out,
+                signals.ordinary_apply_subject_crosswalk_rejections,
+                destination_name="ordinary_apply_subject_crosswalk_rejections_out",
             )
         if (
             capture_ordinary_candidate_dossiers
             and replay_call.promotion_apply_terminal_residuals_out is not None
         ):
-            replay_call.promotion_apply_terminal_residuals_out.extend(
-                signals.promotion_apply_terminal_residuals
+            _record_replay_projection(
+                projection_failures,
+                replay_call.promotion_apply_terminal_residuals_out,
+                signals.promotion_apply_terminal_residuals,
+                destination_name="promotion_apply_terminal_residuals_out",
             )
         if (
             capture_fi_r4b_selection_accounts
             and replay_call.fi_r4b_selection_accounts_out is not None
         ):
             assert fi_r4b_selection_accounts_capture is not None
-            replay_call.fi_r4b_selection_accounts_out.extend(
-                fi_r4b_selection_accounts_capture
+            _record_replay_projection(
+                projection_failures,
+                replay_call.fi_r4b_selection_accounts_out,
+                fi_r4b_selection_accounts_capture,
+                destination_name="fi_r4b_selection_accounts_out",
             )
         if ordinary_operation_accounts_capture is not None:
             assert replay_call.ordinary_operation_account_results_out is not None
-            replay_call.ordinary_operation_account_results_out.extend(
-                ordinary_operation_accounts_capture
+            _record_replay_projection(
+                projection_failures,
+                replay_call.ordinary_operation_account_results_out,
+                ordinary_operation_accounts_capture,
+                destination_name="ordinary_operation_account_results_out",
             )
             ordinary_operation_accounts_exported = True
         if fi_creation_observation_capture is not None:
             if fi_creation_observations_out is not None:
-                fi_creation_observations_out.extend(fi_creation_observation_capture)
+                _record_replay_projection(
+                    projection_failures,
+                    fi_creation_observations_out,
+                    fi_creation_observation_capture,
+                    destination_name="fi_creation_observations_out",
+                )
         if fi_creation_population_accounts_capture is not None:
             assert fi_creation_population_accounts_out is not None
-            fi_creation_population_accounts_out.extend(
-                fi_creation_population_accounts_capture
+            _record_replay_projection(
+                projection_failures,
+                fi_creation_population_accounts_out,
+                fi_creation_population_accounts_capture,
+                destination_name="fi_creation_population_accounts_out",
             )
         if fi_creation_c1_projections_capture is not None:
             assert fi_creation_c1_projections_out is not None
-            fi_creation_c1_projections_out.extend(
-                fi_creation_c1_projections_capture
+            _record_replay_projection(
+                projection_failures,
+                fi_creation_c1_projections_out,
+                fi_creation_c1_projections_capture,
+                destination_name="fi_creation_c1_projections_out",
             )
         if pilot_inclusions_capture is not None:
             assert pilot_inclusions_out is not None
-            pilot_inclusions_out.extend(pilot_inclusions_capture)
+            _record_replay_projection(
+                projection_failures,
+                pilot_inclusions_out,
+                pilot_inclusions_capture,
+                destination_name="pilot_timeline_pit_inclusions_out",
+            )
         if transition_artifacts_capture is not None:
             assert transition_artifacts_out is not None
-            transition_artifacts_out.extend(transition_artifacts_capture)
+            _record_replay_projection(
+                projection_failures,
+                transition_artifacts_out,
+                transition_artifacts_capture,
+                destination_name="fi_transition_artifacts_out",
+            )
         if transition_artifact_residuals_capture is not None:
             assert transition_artifact_residuals_out is not None
-            transition_artifact_residuals_out.extend(
-                transition_artifact_residuals_capture
+            _record_replay_projection(
+                projection_failures,
+                transition_artifact_residuals_out,
+                transition_artifact_residuals_capture,
+                destination_name="fi_transition_artifact_residuals_out",
             )
         replay_result_exported = True
         return result
@@ -898,78 +1063,150 @@ def replay_xml(
             # terminal projection.  Preserve the historical typed residual and
             # partial-evidence contract, but still export only the private
             # buffers (never let the destination become a working alias).
-            capture_sinks.export_legacy_destinations()
+            projection_failures.extend(capture_sinks.export_legacy_destinations())
             if replay_call.temporal_events_out is not None:
-                replay_call.temporal_events_out.extend(signals.temporal_events)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.temporal_events_out,
+                    signals.temporal_events,
+                    destination_name="temporal_events_out",
+                )
             if replay_call.source_pathologies_out is not None:
-                replay_call.source_pathologies_out.extend(signals.source_pathologies)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.source_pathologies_out,
+                    signals.source_pathologies,
+                    destination_name="source_pathologies_out",
+                )
             if replay_call.mutation_events_out is not None:
-                replay_call.mutation_events_out.extend(signals.mutation_events)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.mutation_events_out,
+                    signals.mutation_events,
+                    destination_name="mutation_events_out",
+                )
             if replay_call.migration_ledger is not None:
-                replay_call.migration_ledger.extend(signals.migration_events)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.migration_ledger,
+                    signals.migration_events,
+                    destination_name="migration_ledger",
+                )
             if replay_call.restructure_plans_out is not None:
-                replay_call.restructure_plans_out.extend(signals.restructure_plans)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.restructure_plans_out,
+                    signals.restructure_plans,
+                    destination_name="restructure_plans_out",
+                )
             if replay_call.observations_out is not None:
-                replay_call.observations_out.extend(signals.elaboration_observations)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.observations_out,
+                    signals.elaboration_observations,
+                    destination_name="observations_out",
+                )
             if replay_call.checkpoint_findings_out is not None:
-                replay_call.checkpoint_findings_out.extend(signals.findings)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.checkpoint_findings_out,
+                    signals.findings,
+                    destination_name="checkpoint_findings_out",
+                )
             if replay_call.write_audits_out is not None:
-                replay_call.write_audits_out.extend(signals.write_audits)
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.write_audits_out,
+                    signals.write_audits,
+                    destination_name="write_audits_out",
+                )
             if replay_call.write_receipts_out is not None:
-                replay_call.write_receipts_out.extend(signals.write_receipts)
-            if replay_call.canonical_op_stages_out is not None:
-                replay_call.canonical_op_stages_out.extend(
-                    signals.canonical_op_stages
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.write_receipts_out,
+                    signals.write_receipts,
+                    destination_name="write_receipts_out",
                 )
             if (
                 capture_source_group_bindings
                 and replay_call.source_group_binding_results_out is not None
             ):
-                replay_call.source_group_binding_results_out.extend(
-                    signals.source_group_binding_results
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.source_group_binding_results_out,
+                    signals.source_group_binding_results,
+                    destination_name="source_group_binding_results_out",
                 )
             if replay_call.source_witness_projections_out is not None:
-                replay_call.source_witness_projections_out.extend(
-                    signals.source_witness_projections
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.source_witness_projections_out,
+                    signals.source_witness_projections,
+                    destination_name="source_witness_projections_out",
                 )
             if (
                 capture_ordinary_candidate_dossiers
                 and replay_call.promotion_apply_occurrences_out is not None
             ):
-                replay_call.promotion_apply_occurrences_out.extend(
-                    signals.promotion_apply_occurrences
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.promotion_apply_occurrences_out,
+                    signals.promotion_apply_occurrences,
+                    destination_name="promotion_apply_occurrences_out",
                 )
             if (
                 capture_ordinary_candidate_dossiers
                 and replay_call.ordinary_apply_subject_crosswalk_rejections_out
                 is not None
             ):
-                replay_call.ordinary_apply_subject_crosswalk_rejections_out.extend(
-                    signals.ordinary_apply_subject_crosswalk_rejections
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.ordinary_apply_subject_crosswalk_rejections_out,
+                    signals.ordinary_apply_subject_crosswalk_rejections,
+                    destination_name="ordinary_apply_subject_crosswalk_rejections_out",
                 )
             if (
                 capture_ordinary_candidate_dossiers
                 and replay_call.promotion_apply_terminal_residuals_out
                 is not None
             ):
-                replay_call.promotion_apply_terminal_residuals_out.extend(
-                    signals.promotion_apply_terminal_residuals
+                _record_replay_projection(
+                    projection_failures,
+                    replay_call.promotion_apply_terminal_residuals_out,
+                    signals.promotion_apply_terminal_residuals,
+                    destination_name="promotion_apply_terminal_residuals_out",
                 )
             if capture_fi_creation_population and fi_creation_observations_out is not None:
                 if fi_creation_observation_capture is not None:
-                    fi_creation_observations_out.extend(
-                        fi_creation_observation_capture
+                    _record_replay_projection(
+                        projection_failures,
+                        fi_creation_observations_out,
+                        fi_creation_observation_capture,
+                        destination_name="fi_creation_observations_out",
                     )
             if pilot_inclusions_out is not None and pilot_inclusions_capture is not None:
-                pilot_inclusions_out.extend(pilot_inclusions_capture)
+                _record_replay_projection(
+                    projection_failures,
+                    pilot_inclusions_out,
+                    pilot_inclusions_capture,
+                    destination_name="pilot_timeline_pit_inclusions_out",
+                )
             if transition_artifacts_out is not None and transition_artifacts_capture is not None:
-                transition_artifacts_out.extend(transition_artifacts_capture)
+                _record_replay_projection(
+                    projection_failures,
+                    transition_artifacts_out,
+                    transition_artifacts_capture,
+                    destination_name="fi_transition_artifacts_out",
+                )
             if (
                 transition_artifact_residuals_out is not None
                 and transition_artifact_residuals_capture is not None
             ):
-                transition_artifact_residuals_out.extend(
-                    transition_artifact_residuals_capture
+                _record_replay_projection(
+                    projection_failures,
+                    transition_artifact_residuals_out,
+                    transition_artifact_residuals_capture,
+                    destination_name="fi_transition_artifact_residuals_out",
                 )
         # A requested evidence sink must also observe a typed pre-builder
         # rejection if the process raises after appending it (for example a
@@ -981,8 +1218,11 @@ def replay_xml(
             and not ordinary_candidate_dossiers_exported
             and signals.ordinary_candidate_dossiers
         ):
-            ordinary_candidate_dossiers_out.extend(
-                signals.ordinary_candidate_dossiers
+            _record_replay_projection(
+                projection_failures,
+                ordinary_candidate_dossiers_out,
+                signals.ordinary_candidate_dossiers,
+                destination_name="ordinary_candidate_dossiers_out",
             )
         if (
             capture_fi_s2_member_accounts
@@ -990,7 +1230,12 @@ def replay_xml(
             and not fi_s2_member_accounts_exported
             and signals.fi_s2_member_accounts
         ):
-            fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
+            _record_replay_projection(
+                projection_failures,
+                fi_s2_member_accounts_out,
+                signals.fi_s2_member_accounts,
+                destination_name="fi_s2_member_accounts_out",
+            )
         if (
             capture_fi_s2_member_accounts
             and fi_s2_group_apply_accounts_out is not None
@@ -1001,12 +1246,17 @@ def replay_xml(
                 build_fi_s2_group_apply_account,
             )
 
-            fi_s2_group_apply_accounts_out.extend(
-                build_fi_s2_group_apply_account(
-                    account,
-                    tuple(signals.promotion_apply_occurrences),
-                )
-                for account in signals.fi_s2_member_accounts
+            _record_replay_projection(
+                projection_failures,
+                fi_s2_group_apply_accounts_out,
+                [
+                    build_fi_s2_group_apply_account(
+                        account,
+                        tuple(signals.promotion_apply_occurrences),
+                    )
+                    for account in signals.fi_s2_member_accounts
+                ],
+                destination_name="fi_s2_group_apply_accounts_out",
             )
             fi_s2_group_apply_accounts_exported = True
         if (
@@ -1024,17 +1274,22 @@ def replay_xml(
 
             for dossier in signals.ordinary_candidate_dossiers:
                 if type(dossier) is FiOrdinaryCandidateDossier:
-                    ordinary_operation_account_results_out.append(
-                        build_fi_ordinary_operation_batch_account(
-                            dossier=dossier,
-                            occurrences=tuple(signals.promotion_apply_occurrences),
-                            crosswalk_rejections=tuple(
-                                signals.ordinary_apply_subject_crosswalk_rejections
-                            ),
-                            terminal_residuals=tuple(
-                                signals.promotion_apply_terminal_residuals
-                            ),
-                        )
+                    _record_replay_projection(
+                        projection_failures,
+                        ordinary_operation_account_results_out,
+                        [
+                            build_fi_ordinary_operation_batch_account(
+                                dossier=dossier,
+                                occurrences=tuple(signals.promotion_apply_occurrences),
+                                crosswalk_rejections=tuple(
+                                    signals.ordinary_apply_subject_crosswalk_rejections
+                                ),
+                                terminal_residuals=tuple(
+                                    signals.promotion_apply_terminal_residuals
+                                ),
+                            )
+                        ],
+                        destination_name="ordinary_operation_account_results_out",
                     )
         # Scope indexes and metadata helpers are replay-local optimizations.
         # Their values can retain an entire immutable IR/source root, so the

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Iterable, Literal
-
-from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.effective_date_authority import (
@@ -620,12 +618,24 @@ class CrossActCommencementProofFacts:
 
 @dataclass(frozen=True, slots=True)
 class CrossActCommencementDisposition:
-    """Final acceptance/rejection receipt for one banked candidate."""
+    """Checked acceptance/rejection receipt for one banked candidate.
+
+    This is an evidence-plane disposition.  Its ``accepted`` property is the
+    checker-owned result of ``reason_code``; the carrier is not an execution
+    permit and carries no authorization rider.
+    """
 
     candidate: CrossActCommencementCandidate
     reason_code: CrossActCommencementDispositionReason
     proof_facts: CrossActCommencementProofFacts
-    authorization: ExecutionAuthorization
+
+    @property
+    def replay_authorized(self) -> bool:
+        return False
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
 
     def __post_init__(self) -> None:
         if type(self.candidate) is not CrossActCommencementCandidate:
@@ -655,42 +665,7 @@ class CrossActCommencementDisposition:
             raise TypeError(
                 "cross-act commencement disposition requires exact proof facts"
             )
-        if type(self.authorization) is not ExecutionAuthorization:
-            raise TypeError(
-                "cross-act commencement disposition requires ExecutionAuthorization"
-            )
-        if (
-            self.authorization.authorization_rule_id
-            != FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID
-        ):
-            raise ValueError(
-                "cross-act commencement disposition authorization rule disagrees"
-            )
-        accepted = self.reason_code == "accepted"
-        expected_authorization_status = (
-            "authorized" if accepted else "rejected"
-        )
-        expected_strict_disposition = "record" if accepted else "block"
-        expected_quirks_disposition = "apply" if accepted else "block"
-        if (
-            self.authorization.executable is not accepted
-            or self.authorization.effect_execution_authorization
-            is not accepted
-            or self.authorization.authorization_status
-            != expected_authorization_status
-            or self.authorization.owner_phase
-            != "finland.replay_product_assembly.cross_act_commencement"
-            or self.authorization.strict_disposition
-            != expected_strict_disposition
-            or self.authorization.quirks_disposition
-            != expected_quirks_disposition
-            or self.authorization.validator_status != self.reason_code
-            or self.authorization.safe_default
-            != "preserve_original_effect_commencement"
-        ):
-            raise ValueError(
-                "cross-act disposition status disagrees with execution authorization"
-            )
+        accepted = self.accepted
         facts = self.proof_facts
         if accepted and (
             facts.target_stage_count != 1
@@ -749,7 +724,8 @@ class CrossActCommencementDisposition:
             "disposition_reason": self.reason_code,
             "candidate": self.candidate.to_meta_row(),
             "proof_facts": self.proof_facts.to_meta_row(),
-            "execution_authorization": self.authorization.to_dict(),
+            "replay_authorized": False,
+            "authorizes_mutation": False,
         }
 
 

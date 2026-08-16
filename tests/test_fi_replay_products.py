@@ -5783,17 +5783,16 @@ def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> No
     witness record is available.
     """
 
-    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
     migration_ledger: list[MigrationEvent] = []
     source_witness_projections: list[FiSourceWitnessProjection] = []
     replay = replay_xml_for_test(
         "1951/83",
         mode="legal_pit",
         quiet=True,
-        canonical_op_stages_out=canonical_stages,
         migration_ledger=migration_ledger,
         source_witness_projections_out=source_witness_projections,
     )
+    canonical_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
 
     source_witnesses = [
         projection
@@ -5983,10 +5982,6 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     migrations: list[MigrationEvent] = []
     import lawvm.finland.replay_entrypoint as replay_entrypoint
 
-    preseeded_stage: StageResult[list[ResolvedOp]] = StageResult(value=[])
-    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = [
-        preseeded_stage
-    ]
     producer_stages: list[StageResult[list[ResolvedOp]]] = []
     source_group_binding_results: list[
         StageResult[tuple[FiSourceGroupBinding, ...]]
@@ -6012,11 +6007,11 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         quiet=True,
         lo_ops_out=lo_ops,
         migration_ledger=migrations,
-        canonical_op_stages_out=canonical_op_stages,
         source_group_binding_results_out=source_group_binding_results,
         ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
         promotion_apply_occurrences_out=promotion_apply_occurrences,
     )
+    canonical_op_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
     source_ops = tuple(
         op
         for op in lo_ops
@@ -6100,12 +6095,11 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert all(
         exported is produced
         for exported, produced in zip(
-            canonical_op_stages[1:],
+            canonical_op_stages,
             producer_stages,
             strict=True,
         )
     )
-    assert all(stage is not preseeded_stage for stage in producer_stages)
     assert source_stage.coverage.total == 2
     assert source_stage.coverage.owned == 2
     assert source_stage.coverage.violation == 0
@@ -6951,15 +6945,14 @@ def test_replay_xml_2023_127_swapped_resolver_attempt_is_terminal_and_neutral(
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
     """Ordinary 2022/526 scope qualifiers are not move destinations."""
 
-    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
     ordinary_candidate_dossiers: list[Any] = []
-    replay_xml_for_test(
+    replay = replay_xml_for_test(
         "2021/978",
         mode="legal_pit",
         quiet=True,
-        canonical_op_stages_out=canonical_op_stages,
         ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
     )
+    canonical_op_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
     assert ordinary_candidate_dossiers == []
     source_ops = tuple(
         op
@@ -7163,15 +7156,13 @@ def test_replay_xml_a3b_sink_does_not_duplicate_after_post_dossier_key_error(
 
 
 def test_real_canonical_stage_capture_does_not_depend_on_legal_op_sink() -> None:
-    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
-
-    replay_xml_for_test(
+    replay = replay_xml_for_test(
         "2023/127",
         mode="legal_pit",
         quiet=True,
         build_full_products=False,
-        canonical_op_stages_out=canonical_op_stages,
     )
+    canonical_op_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
 
     source_stages = tuple(
         stage

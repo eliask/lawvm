@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Any, SupportsIndex
 
 from lawvm.core.ir import LegalOperation
@@ -16,6 +17,42 @@ def _section_snapshot_index_key(item: Any) -> tuple[str, tuple[tuple[str, str], 
     if item.payload is None or item.payload.kind is not IRNodeKind.SECTION:
         return None
     return item.op_id, item.target.path
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayProjectionFailure:
+    """Typed failure of a terminal caller-owned replay projection."""
+
+    destination: str
+    exception_type: str
+    exception_message: str
+    attempted_count: int
+
+
+def project_replay_list(
+    destination: list[Any],
+    values: Sequence[Any],
+    *,
+    destination_name: str,
+) -> ReplayProjectionFailure | None:
+    """Copy one private population without allowing a hostile sink to mask it.
+
+    This is deliberately a narrow exception boundary: caller-owned output
+    containers are not semantic code, but a custom ``extend`` implementation
+    must not erase the already-computed replay result.  The failure is returned
+    as typed projection evidence for the caller to attach to its result.
+    """
+
+    try:
+        destination.extend(values)
+    except Exception as exc:
+        return ReplayProjectionFailure(
+            destination=destination_name,
+            exception_type=type(exc).__name__,
+            exception_message=str(exc)[:400],
+            attempted_count=len(values),
+        )
+    return None
 
 
 class ReplayLegalOperationCaptureList(list[Any]):
@@ -142,15 +179,26 @@ class ReplayCaptureSinks:
     # must not be mistaken for one.
     text_patch_observations: list[Any] | None = None
 
-    def export_legacy_destinations(self) -> None:
-        """Project private capture into caller lists after result assembly."""
+    def export_legacy_destinations(self) -> tuple[ReplayProjectionFailure, ...]:
+        """Project private capture without masking the sealed replay result."""
 
-        if self.compiled_ops_out is not None and self.compiled_ops is not None:
-            self.compiled_ops_out.extend(self.compiled_ops)
-        if self.legal_operations_out is not None and self.legal_operations is not None:
-            self.legal_operations_out.extend(self.legal_operations)
-        if self.failed_ops_out is not None and self.failed_ops is not None:
-            self.failed_ops_out.extend(self.failed_ops)
+        failures: list[ReplayProjectionFailure] = []
+        projections = (
+            (self.compiled_ops_out, self.compiled_ops, "compiled_ops_out"),
+            (self.legal_operations_out, self.legal_operations, "lo_ops_out"),
+            (self.failed_ops_out, self.failed_ops, "failed_ops_out"),
+        )
+        for destination, values, destination_name in projections:
+            if destination is None or values is None:
+                continue
+            failure = project_replay_list(
+                destination,
+                values,
+                destination_name=destination_name,
+            )
+            if failure is not None:
+                failures.append(failure)
+        return tuple(failures)
 
 
 @dataclass(frozen=True, slots=True)

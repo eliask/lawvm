@@ -949,6 +949,11 @@ def compile_fi_facade_from_replay(
         strict_profile_name=profile.name,
         verdict=artifacts.verdict,
     )
+    if replay_result.run_account is not None and artifacts.verdict is not None:
+        replay_result.run_account = replay_result.run_account.with_strict_verdict(
+            profile=profile,
+            verdict=artifacts.verdict,
+        )
     replay_result.compile_facade = facade
     return facade
 

@@ -34264,38 +34264,38 @@
       "reviewed_on": "2026-08-15"
     },
     {
-      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycle",
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_checker_banks_temporal_inventory_but_cannot_prove_lifecycle",
       "phase": "commencement",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic typed lifecycle witness exercises cross act authorizer banks temporal inventory but cannot prove lifecycle",
+      "basis": "synthetic typed lifecycle witness exercises cross act checker banks temporal inventory but cannot prove lifecycle",
       "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
-      "proposition": "the typed lifecycle projection contract preserves cross act authorizer banks temporal inventory but cannot prove lifecycle without collapsing evidence or granting replay authority",
+      "proposition": "the typed lifecycle projection contract preserves cross act checker banks temporal inventory but cannot prove lifecycle without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
     },
     {
-      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_blocking_target_stage_finding",
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_checker_rejects_blocking_target_stage_finding",
       "phase": "commencement",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects blocking target stage finding",
+      "basis": "synthetic typed lifecycle witness exercises cross act checker rejects blocking target stage finding",
       "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
-      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects blocking target stage finding without collapsing evidence or granting replay authority",
+      "proposition": "the typed lifecycle projection contract preserves cross act checker rejects blocking target stage finding without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
     },
     {
-      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_out_of_target_mutation_path",
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_checker_rejects_out_of_target_mutation_path",
       "phase": "commencement",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects out of target mutation path",
+      "basis": "synthetic typed lifecycle witness exercises cross act checker rejects out of target mutation path",
       "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
-      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects out of target mutation path without collapsing evidence or granting replay authority",
+      "proposition": "the typed lifecycle projection contract preserves cross act checker rejects out of target mutation path without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
     },
@@ -34336,26 +34336,26 @@
       "reviewed_on": "2026-08-15"
     },
     {
-      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_rejects_residual_only_target_stage",
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_checker_rejects_residual_only_target_stage",
       "phase": "commencement",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic typed lifecycle witness exercises cross act authorizer rejects residual only target stage",
+      "basis": "synthetic typed lifecycle witness exercises cross act checker rejects residual only target stage",
       "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
-      "proposition": "the typed lifecycle projection contract preserves cross act authorizer rejects residual only target stage without collapsing evidence or granting replay authority",
+      "proposition": "the typed lifecycle projection contract preserves cross act checker rejects residual only target stage without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
     },
     {
-      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_authorizer_accounts_for_emitted_repeal_candidate",
+      "test_id": "tests/test_fi_effect_lifecycle_projection.py::test_cross_act_checker_accounts_for_emitted_repeal_candidate",
       "phase": "commencement",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic typed lifecycle witness exercises cross act authorizer accounts for emitted repeal candidate",
+      "basis": "synthetic typed lifecycle witness exercises cross act checker accounts for emitted repeal candidate",
       "source_or_reviewer": "E1 FI effect-lifecycle projection review by complexity-reduction/test-evidence",
-      "proposition": "the typed lifecycle projection contract preserves cross act authorizer accounts for emitted repeal candidate without collapsing evidence or granting replay authority",
+      "proposition": "the typed lifecycle projection contract preserves cross act checker accounts for emitted repeal candidate without collapsing evidence or granting replay authority",
       "independence": "the assertion inspects typed lifecycle, temporal, or diagnostic fields directly and does not use oracle overlap or authorize mutation",
       "reviewed_on": "2026-08-15"
     },

@@ -1499,7 +1499,7 @@ def _apply_ops_to_tree_typed(
             ApplySupplementalRecoverySinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=lo_ops_out,
-                canonical_op_stages_out=sinks.canonical_op_stages_out,
+                canonical_op_stages=sinks.canonical_op_stages,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
