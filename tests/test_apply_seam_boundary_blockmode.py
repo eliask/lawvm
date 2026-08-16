@@ -63,7 +63,7 @@ demonstrated.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, cast
 
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
 from lawvm.core.phase_result import Finding
@@ -397,6 +397,22 @@ class _E3CaseObservation:
     case_id: str
     ee: _E3NormalizedOutcome
     se: _E3NormalizedOutcome
+
+    replay_authorized: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class _E3RealWitness:
+    """One production-owned E3-3 witness, retained only in test evidence."""
+
+    frontend: Literal["ee", "se"]
+    source_artifact_id: str
+    work_id: str
+    operation_id: str
+    action: Literal["replace", "insert", "repeal", "renumber"]
+    target: TreePath
+    source_witness_present: bool
+    outcome: _E3NormalizedOutcome
 
     replay_authorized: ClassVar[bool] = False
 
@@ -814,6 +830,211 @@ def _e3_parity_signature(outcome: _E3NormalizedOutcome) -> tuple[object, ...]:
         outcome.observed_write_region,
         outcome.receipt_footprint_root,
     )
+
+
+def _e3_collect_real_ee_witnesses() -> dict[str, _E3RealWitness]:
+    """Capture one accepted real EE operation per structural action family.
+
+    The parser and the conserved apply wrapper remain the only semantic owners.
+    This helper merely walks the exact sequential production prestate and
+    projects the first accepted ``REPLACE``/``INSERT``/``REPEAL`` operation into
+    the private E3 evidence carrier.
+    """
+
+    from lawvm.estonia.fetch import fetch_rt_xml, open_rt_archive
+    from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
+    from lawvm.estonia.grafter_parse import parse_ee_statute
+
+    amendment_id = "ee/120112024001"
+    base_id = "ee/122122022020"
+    target_title = "Meditsiiniseadme seadus"
+    archive = open_rt_archive(readonly=True)
+    try:
+        base = parse_ee_statute(
+            fetch_rt_xml(base_id.removeprefix("ee/"), archive),
+            base_id,
+        )
+        operations = parse_ee_amendment_ops(
+            fetch_rt_xml(amendment_id.removeprefix("ee/"), archive),
+            amendment_id,
+            target_title=target_title,
+        )
+        current = base
+        witnesses: dict[str, _E3RealWitness] = {}
+        for operation in operations:
+            production = apply_ee_ops_conserved(current, [operation])
+            action = operation.action.value
+            if (
+                action in {"replace", "insert", "repeal"}
+                and production.applied_ops
+                and action not in witnesses
+            ):
+                assert operation.source is not None
+                assert operation.source.statute_id == amendment_id
+                assert operation.source.raw_text
+                assert operation.source.source_anchor is not None
+                assert operation.source.source_anchor.source_artifact_id == amendment_id
+                candidate = replace(
+                    _e3_candidate(
+                        "ee",
+                        f"real/{amendment_id}/{operation.op_id}",
+                        operation,
+                    ),
+                    exact_work_id=current.statute_id,
+                )
+                outcome = _e3_run(candidate, current, enforce_exact_state=False)
+                assert outcome.production_attempted
+                assert outcome.decision == "admitted"
+                assert outcome.landed_write
+                assert outcome.receipt_footprint_root != _e3_receipt_root(())
+                witnesses[action] = _E3RealWitness(
+                    frontend="ee",
+                    source_artifact_id=amendment_id,
+                    work_id=current.statute_id,
+                    operation_id=operation.op_id,
+                    action=cast(Literal["replace", "insert", "repeal"], action),
+                    target=_e3_path(operation.target),
+                    source_witness_present=True,
+                    outcome=outcome,
+                )
+            current = production.statute
+        return witnesses
+    finally:
+        archive.close()
+
+
+def _e3_collect_real_se_witnesses() -> tuple[dict[str, _E3RealWitness], _E3RealWitness]:
+    """Capture accepted SE action families and one real rejected residual."""
+
+    from lawvm.sweden.fetch import (
+        load_se_official_act_from_archive,
+        load_se_official_ops_from_archive,
+        open_se_archive,
+    )
+    from lawvm.sweden.grafter import (
+        apply_se_ops_conserved,
+        build_se_official_base_statute,
+        se_legal_operation_from_dict,
+    )
+
+    amendment_id = "2026:63"
+    archive = open_se_archive(readonly=True)
+    try:
+        amendment = load_se_official_act_from_archive(archive, amendment_id)
+        assert amendment is not None
+        base_id = amendment["amended_act_sfs_id"]
+        base_record = load_se_official_act_from_archive(archive, base_id)
+        assert base_record is not None
+        rows = load_se_official_ops_from_archive(archive, amendment_id)
+        assert rows is not None
+        operations = tuple(se_legal_operation_from_dict(row) for row in rows)
+        current = build_se_official_base_statute(base_record)
+        witnesses: dict[str, _E3RealWitness] = {}
+        rejected_witness: _E3RealWitness | None = None
+        for operation in operations:
+            production = apply_se_ops_conserved(current, [operation], emit_receipts=True)
+            action = operation.action.value
+            if (
+                action in {"replace", "insert", "repeal"}
+                and production.applied_ops
+                and action not in witnesses
+            ):
+                assert operation.source is not None
+                assert operation.source.statute_id == amendment_id
+                assert operation.source.raw_text
+                candidate = replace(
+                    _e3_candidate(
+                        "se",
+                        f"real/{amendment_id}/{operation.op_id}",
+                        operation,
+                    ),
+                    exact_work_id=current.statute_id,
+                )
+                outcome = _e3_run(candidate, current, enforce_exact_state=False)
+                assert outcome.production_attempted
+                assert outcome.decision == "admitted"
+                assert outcome.landed_write
+                assert outcome.receipt_footprint_root != _e3_receipt_root(())
+                witnesses[action] = _E3RealWitness(
+                    frontend="se",
+                    source_artifact_id=amendment_id,
+                    work_id=current.statute_id,
+                    operation_id=operation.op_id,
+                    action=cast(Literal["replace", "insert", "repeal"], action),
+                    target=_e3_path(operation.target),
+                    source_witness_present=True,
+                    outcome=outcome,
+                )
+            elif (
+                rejected_witness is None
+                and not production.applied_ops
+                and production.skipped_items
+            ):
+                candidate = replace(
+                    _e3_candidate(
+                        "se",
+                        f"real/{amendment_id}/{operation.op_id}",
+                        operation,
+                    ),
+                    exact_work_id=current.statute_id,
+                )
+                outcome = _e3_run(candidate, current, enforce_exact_state=False)
+                assert outcome.production_attempted
+                assert outcome.decision == "rejected"
+                assert outcome.before_value_root == outcome.after_value_root
+                assert not outcome.landed_write
+                rejected_witness = _E3RealWitness(
+                    frontend="se",
+                    source_artifact_id=amendment_id,
+                    work_id=current.statute_id,
+                    operation_id=operation.op_id,
+                    action=cast(Literal["replace", "insert", "repeal", "renumber"], action),
+                    target=_e3_path(operation.target),
+                    source_witness_present=operation.source is not None
+                    and bool(operation.source.raw_text),
+                    outcome=outcome,
+                )
+            current = production.statute
+        assert rejected_witness is not None
+        return witnesses, rejected_witness
+    finally:
+        archive.close()
+
+
+def test_e3_real_production_witnesses_capture_exact_prestates_and_receipts() -> None:
+    """E3-3: selected archive-backed operations remain owner-produced.
+
+    This is deliberately an evidence test.  The real parser/official-op loader
+    and each jurisdiction's conserved fold produce the operations and state;
+    E3 only captures the exact evolving prestate and normalizes the returned
+    terminal/receipt proposition.  No shared resolver or replay authority is
+    introduced.
+    """
+
+    ee = _e3_collect_real_ee_witnesses()
+    se, se_rejected = _e3_collect_real_se_witnesses()
+    expected_actions = {"replace", "insert", "repeal"}
+    assert set(ee) == expected_actions
+    assert set(se) == expected_actions
+    for witnesses in (ee, se):
+        for action, witness in witnesses.items():
+            assert witness.frontend in {"ee", "se"}
+            assert witness.source_witness_present
+            assert witness.source_artifact_id
+            assert witness.work_id
+            assert witness.operation_id
+            assert witness.action == action
+            assert witness.target
+            assert witness.outcome.candidate_population_root.startswith("sha256:")
+            assert witness.outcome.before_value_root != witness.outcome.after_value_root
+            assert witness.outcome.boundary_status == "clean"
+            assert witness.outcome.decision == "admitted"
+            assert witness.outcome.production_attempted
+    assert se_rejected.frontend == "se"
+    assert se_rejected.source_witness_present
+    assert se_rejected.outcome.decision == "rejected"
+    assert se_rejected.outcome.before_value_root == se_rejected.outcome.after_value_root
+    assert se_rejected.outcome.landed_write is False
 
 
 def test_e3_exact_prestate_matrix_records_bounded_frontend_parity() -> None:
