@@ -2728,6 +2728,57 @@ def test_sv_base_payload_omission_candidate_rejects_ambiguous_text() -> None:
     assert candidate is None
 
 
+def test_sv_base_payload_omission_candidate_accepts_exact_relocation_witness() -> None:
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="19",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="old base wording"),),
+            ),
+        ),
+    )
+    instrument = SourceInstrumentRef(instrument_id="1995/344", effective="1995-02-10")
+    relocation = EffectRef(
+        effect_id="effect-renumber-19-2-to-19-3",
+        source_instrument=instrument,
+        target_statute="1988/460",
+        target_address=LegalAddress(path=(("section", "19"), ("subsection", "2"))),
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            span_id="renumber-19-2",
+            rule_id="fi.legal_operation.effect_declaration",
+        ),
+    )
+    candidate = bench._sv_base_source_oracle_omission_candidate(
+        sid="1988/460",
+        master=SimpleNamespace(
+            base_expression_source_pair=SimpleNamespace(payload_bytes=b"payload")
+        ),
+        event={
+            "kind": "unit_missing_right",
+            "semantic_path": ["section:19", "subsection:3"],
+            "left_text": "old base wording",
+        },
+        source_effects=(relocation,),
+        commensurability=SimpleNamespace(
+            status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            observed_manifestation_id="oracle",
+            keeper_date_consolidated="2015-12-17",
+            checkpoint_proof=SimpleNamespace(proof_id="checkpoint"),
+        ),
+        source_sections={"section:19": section},
+        operation_action_type="renumber",
+    )
+
+    assert candidate is not None
+    assert candidate.source_unit_path == "section:19/subsection:2"
+    assert candidate.replay_unit_path == "section:19/subsection:3"
+    assert candidate.replay_authorized is False
+
+
 def test_sv_base_oracle_duplicate_candidate_matches_composite_subtree_only_once() -> None:
     """Composite oracle units are matched by typed subtree, never by position."""
 
@@ -3068,12 +3119,13 @@ def test_real_sv_base_payload_duplicate_is_evidence_only() -> None:
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
-def test_real_sv_base_payload_omission_is_evidence_only() -> None:
-    """1988/460 keeps a Swedish base unit after a typed FI renumber.
+def test_real_sv_base_payload_omission_respects_noncommensurate_checkpoint() -> None:
+    """1988/460 keeps a Swedish base unit at a newer replay checkpoint.
 
-    The official Swedish consolidation omits that exact old base wording at
-    the selected checkpoint.  The candidate records the source/oracle seam;
-    it must not remove the replay unit or authorize a mutation.
+    The selected consolidation predates a 2015/1583 effect, so this row is
+    deliberately outside the exact comparison denominator.  The omission
+    witness must remain visible as ``SV_ORACLE_NEWER`` rather than being
+    promoted to an oracle-suspect candidate without an exact checkpoint.
     """
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
@@ -3100,18 +3152,12 @@ def test_real_sv_base_payload_omission_is_evidence_only() -> None:
         for row in score.event_rows
         if row.section_key == "section:19"
         and row.semantic_path == ("section:19", "subsection:3")
-        and row.candidate_rule_ids
     ]
     assert len(rows) == 1
     row = rows[0]
-    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
-    assert row.candidate_rule_ids == (
-        "fi.sv.base_source_oracle_omission_candidate.v1",
-    )
-    assert row.candidate_witness_refs == (
-        "base_source_omission:base-expression:1988/460:sv:"
-        "section:19/subsection:2->section:19/subsection:3",
-    )
+    assert row.attribution_causes == ("SV_ORACLE_NEWER",)
+    assert row.candidate_rule_ids == ()
+    assert row.candidate_witness_refs == ()
 
 
 @pytest.mark.skipif(
