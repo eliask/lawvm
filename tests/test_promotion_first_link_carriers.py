@@ -14,6 +14,8 @@ dossier-required yet (that is a later consolidation step).
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
@@ -662,6 +664,17 @@ def test_noncanonical_detail_commitment_is_order_independent() -> None:
         {"noncanonical_detail": {"s": ["str:a", "str:b", "str:c"]}},
     )
     assert committed == expected
+
+
+def test_noncanonical_detail_mapping_key_types_remain_distinct() -> None:
+    """Fallback evidence must not stringify typed mapping keys into collisions."""
+
+    from lawvm.core.promotion_chain_carriers.hashing import detail_commitment
+
+    domain = "promotion_candidate_set_coverage_detail"
+    integer_key = cast("dict[str, object]", {1: "x"})
+    string_key = {"1": "x"}
+    assert detail_commitment(domain, integer_key) != detail_commitment(domain, string_key)
 
 
 def test_duplicate_wrapper_transport_matches_identity() -> None:

@@ -172,7 +172,29 @@ def _canonicalize_detail(value: object) -> JsonValue:
     if isinstance(value, bytes):
         return "bytes:" + value.hex()
     if isinstance(value, Mapping):
-        return {str(key): _canonicalize_detail(inner) for key, inner in value.items()}
+        # Canonical JSON only permits string mapping keys.  Preserve the
+        # distinction between non-canonical key types instead of coercing them
+        # with ``str``: ``{1: value}`` and ``{"1": value}`` are different
+        # diagnostics and must not collapse to one evidence commitment.  Keep
+        # the ordinary all-string mapping shape stable for existing fixtures;
+        # only the recovery representation needs the explicit typed-key lane.
+        if all(isinstance(key, str) for key in value):
+            normalized_mapping: dict[str, JsonValue] = {}
+            for key, inner in value.items():
+                if not isinstance(key, str):
+                    raise CanonicalJsonError(
+                        "mapping key type changed during detail normalization"
+                    )
+                normalized_mapping[key] = _canonicalize_detail(inner)
+            return normalized_mapping
+        pairs = [
+            [_canonicalize_detail(key), _canonicalize_detail(inner)]
+            for key, inner in value.items()
+        ]
+        return [
+            "mapping",
+            sorted(pairs, key=canonical_json_bytes),
+        ]
     if isinstance(value, (list, tuple)):
         return [_canonicalize_detail(inner) for inner in value]
     if isinstance(value, (set, frozenset)):
