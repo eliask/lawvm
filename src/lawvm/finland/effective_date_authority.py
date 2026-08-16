@@ -946,6 +946,46 @@ def _qualification(
     )
 
 
+def _typed_commencement_with_accounted_tail(
+    clauses: tuple[SurfaceMetaClause, ...],
+    paragraph_text: str,
+) -> SurfaceMetaClause | None:
+    """Select one fixed commencement when every compound tail is typed.
+
+    Some Finlex entry-into-force paragraphs put a law-wide fixed date next to
+    a separate pre-commencement transition sentence.  The date authority may
+    bind the commencement sentence only when the parser owns every sentence
+    in the paragraph and the remaining clauses are explicit transitions.
+    Unknown or competing prose remains on the legacy/unresolved path.
+    """
+
+    fixed_commencements = tuple(
+        clause
+        for clause in clauses
+        if (
+            clause.kind is MetaClauseKind.COMMENCEMENT
+            and clause.scope is MetaClauseScope.LAW_WIDE
+            and clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            and clause.witness is not None
+        )
+    )
+    if len(fixed_commencements) != 1 or len(clauses) < 2:
+        return None
+    selected = fixed_commencements[0]
+    if any(
+        clause is not selected and clause.kind is not MetaClauseKind.TRANSITION
+        for clause in clauses
+    ):
+        return None
+    normalized_source = " ".join(paragraph_text.split())
+    normalized_clauses = " ".join(
+        " ".join(clause.text.split()) for clause in clauses
+    )
+    if normalized_source != normalized_clauses:
+        return None
+    return selected
+
+
 def _attach_cross_act_commencement_residual(
     qualification: FixedEntryIntoForceQualification,
     residual: CrossActCommencementResidual,
@@ -4297,8 +4337,13 @@ def qualify_fixed_entry_into_force_authority(
     if any(type(part) is not str for part in text_parts):
         raise TypeError("entry-into-force paragraph text must contain exact strings")
     clause_text = "".join(cast(tuple[str, ...], text_parts)).strip()
-    clauses = extract_meta_surface_clauses(clause_text)
-    if len(clauses) != 1:
+    clauses = tuple(extract_meta_surface_clauses(clause_text))
+    clause = (
+        clauses[0]
+        if len(clauses) == 1
+        else _typed_commencement_with_accounted_tail(clauses, clause_text)
+    )
+    if clause is None:
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
             return with_cross_act_residual(
                 _qualification(
@@ -4316,12 +4361,11 @@ def qualify_fixed_entry_into_force_authority(
             ),
             reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
-    clause = clauses[0]
     if (
         clause.kind is not MetaClauseKind.COMMENCEMENT
         or clause.scope is not MetaClauseScope.LAW_WIDE
         or clause.witness is None
-        or clause.text != clause_text
+        or (len(clauses) == 1 and clause.text != clause_text)
         or clause.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
     ):
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
@@ -4345,7 +4389,7 @@ def qualify_fixed_entry_into_force_authority(
     return with_cross_act_residual(
         _qualify_validated_fixed_clause(
             clause=clause,
-            clause_text=clause_text,
+            clause_text=clause.text,
             source_ref=source_ref,
             source_bytes=source_bytes,
             source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,

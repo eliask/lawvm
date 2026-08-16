@@ -520,25 +520,56 @@ def test_named_new_instrument_commencement_is_target_state() -> None:
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "effective_date"),
     (
-        "Tämä eduskunnan päätös tulee voimaan 1 päivänä tammikuuta 2001.",
-        "Tämä valtioneuvoston asetus tulee voimaan 1 päivänä tammikuuta 2001.",
+        (
+            "Tämä eduskunnan päätös tulee voimaan 1 päivänä tammikuuta 2001.",
+            "2001-01-01",
+        ),
+        (
+            "Tämä valtioneuvoston asetus tulee voimaan 1 päivänä tammikuuta 2001.",
+            "2001-01-01",
+        ),
+        (
+            "Nämä ohjesäännön muutokset tulevat voimaan 1 päivänä maaliskuuta 1992.",
+            "1992-03-01",
+        ),
+        (
+            "Tämä eduskunnan kanslian ohjesäännön muutos tulee voimaan 1 päivänä helmikuuta 2006.",
+            "2006-02-01",
+        ),
     ),
 )
 def test_qualified_law_wide_instrument_subject_is_fixed_commencement(
     text: str,
+    effective_date: str,
 ) -> None:
     cue = recognize_commencement_cue(text)
     clauses = extract_meta_surface_clauses(text)
 
     assert isinstance(cue, CommencementCue)
     assert cue.scope is MetaClauseScope.LAW_WIDE
-    assert text[cue.char_start : cue.char_end].endswith("tulee voimaan")
+    assert text[cue.char_start : cue.char_end].endswith("voimaan")
     assert len(clauses) == 1
     assert clauses[0].scope is MetaClauseScope.LAW_WIDE
     assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
-    assert clauses[0].effective_date == "2001-01-01"
+    assert clauses[0].effective_date == effective_date
+
+
+def test_fixed_commencement_with_typed_precommencement_tail_is_fully_parsed() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Tämä päätös tulee voimaan 1 päivänä huhtikuuta 1991. "
+        "Ennen päätöksen voimaantuloa voidaan ryhtyä sen täytäntöönpanoa "
+        "varten tarvittaviin toimenpiteisiin."
+    )
+
+    assert [clause.kind for clause in clauses] == [
+        MetaClauseKind.COMMENCEMENT,
+        MetaClauseKind.TRANSITION,
+    ]
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[1].witness is not None
 
 
 def test_qualified_instrument_subject_inside_subordinate_clause_stays_unresolved() -> None:

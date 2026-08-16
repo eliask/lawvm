@@ -151,6 +151,22 @@ def test_qualified_law_wide_subject_is_parser_owned_and_byte_anchored() -> None:
     assert authority.source_anchor.byte_len == len(clause.encode())
 
 
+def test_fixed_commencement_with_typed_transition_tail_is_qualified() -> None:
+    clause = (
+        "Tämä päätös tulee voimaan 1 päivänä huhtikuuta 1991. "
+        "Ennen päätöksen voimaantuloa voidaan ryhtyä sen täytäntöönpanoa "
+        "varten tarvittaviin toimenpiteisiin."
+    )
+    qualification = _qualify(_xml(f"<p>{clause}</p>"))
+    authority = qualification.authority
+
+    assert qualification.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    assert authority is not None
+    assert authority.effective_date == dt.date(1991, 4, 1)
+    assert authority.clause_text == "Tämä päätös tulee voimaan 1 päivänä huhtikuuta 1991."
+    assert authority.source_anchor.byte_len == len(authority.clause_text.encode())
+
+
 def test_fixed_date_embedded_in_exact_enacting_action_block_is_qualified() -> None:
     clause = "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
     source_bytes = (

@@ -86,6 +86,24 @@ _META_PATTERNS: List[
             r"^ennen\s{1,8}"
             r"(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
             r"|lain|asetuksen|päätöksen)"
+            r"\s{1,8}voimaantuloa\s{1,8}voidaan\s{1,8}ryhtyä\s{1,8}"
+            r"(?:sen\s{1,8}täytäntöönpanoa|täytäntöönpanoa)"
+            r"\s{1,8}varten\s{1,8}"
+            r"tarvittaviin\s{1,8}(?:toimenpiteisiin|toimiin)\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_implementation_transition_for_clause"
+            ),
+        ),
+        "meta_parse:precommencement_implementation_transition_for_clause",
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^ennen\s{1,8}"
+            r"(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
+            r"|lain|asetuksen|päätöksen)"
             r"\s{1,8}voimaantuloa"
             r"\s{1,8}voidaan\s{1,8}ryhtyä\s{1,8}"
             r"(?:sen|lain|asetuksen|päätöksen)\s{1,8}"
@@ -118,10 +136,10 @@ _META_PATTERNS: List[
             r"|voimassaoloaika", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[1] expiry)"),
         "meta_parse:expiry",
     ),
-    # Commencement — "tulee/tuli voimaan"
+    # Commencement — "tulee/tulevat/tuli voimaan"
     (
         MetaClauseKind.COMMENCEMENT,
-        compile_classifier_regex(r"(?:tulee|tuli)\s+voimaan", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[2] commencement)"),
+        compile_classifier_regex(r"(?:tulee|tulevat|tuli)\s+voimaan", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[2] commencement)"),
         "meta_parse:commencement",
     ),
     # Delegation — "antaa tarkempia säännöksiä / määräyksiä"
@@ -136,6 +154,7 @@ _META_PATTERNS: List[
 ]
 
 _LAW_WIDE_INSTRUMENT_NOUNS = frozenset({"laki", "asetus", "päätös"})
+_LAW_WIDE_CHANGE_NOUNS = frozenset({"muutos", "muutokset"})
 _TARGET_INSTRUMENT_TITLE_SUFFIXES = frozenset(
     {"laki", "asetus", "päätös", "kaari"}
 )
@@ -172,14 +191,22 @@ def _law_wide_subject_is_closed(
     subordinate references remain on their existing recognizers.
     """
 
-    if cue_index < 3 or not tokens or tokens[0].text != "tämä":
+    if cue_index < 3 or not tokens or tokens[0].text not in {"tämä", "nämä"}:
         return False
     if tokens[0].char_start != 0:
         return False
     subject_tokens = tokens[1:cue_index]
     if not subject_tokens or len(subject_tokens) > 8:
         return False
-    if subject_tokens[-1].text not in _LAW_WIDE_INSTRUMENT_NOUNS:
+    subject_noun = subject_tokens[-1].text
+    if subject_noun in _LAW_WIDE_INSTRUMENT_NOUNS:
+        if tokens[0].text != "tämä":
+            return False
+    elif subject_noun in _LAW_WIDE_CHANGE_NOUNS:
+        expected_noun = "muutos" if tokens[0].text == "tämä" else "muutokset"
+        if subject_noun != expected_noun:
+            return False
+    else:
         return False
     if any(not token.text.isalpha() for token in subject_tokens):
         return False
@@ -874,7 +901,7 @@ def recognize_commencement_cue(
 ) -> CommencementCue | None:
     """Parse one of the closed Finnish commencement-subject productions.
 
-    The scanner owns subject scope and the end of ``tulee|tuli voimaan`` in
+    The scanner owns subject scope and the end of ``tulee|tulevat|tuli voimaan`` in
     one pass.  It replaces the former three regex recognizers so scope and
     temporal-shape lowering cannot select different surface matches.
     """
@@ -883,7 +910,7 @@ def recognize_commencement_cue(
     for cue_index, token in enumerate(tokens[:-1]):
         voimaan = tokens[cue_index + 1]
         if (
-            token.text not in {"tulee", "tuli"}
+            token.text not in {"tulee", "tulevat", "tuli"}
             or voimaan.text != "voimaan"
             or not _bounded_space(sentence, token, voimaan)
         ):
@@ -1382,6 +1409,20 @@ def extract_meta_surface_clauses(
                     if meta_kind is MetaClauseKind.COMMENCEMENT
                     else None
                 )
+                if (
+                    meta_kind is MetaClauseKind.COMMENCEMENT
+                    and cue is None
+                    and any(
+                        token.text == "tulevat"
+                        for token in _surface_tokens(sentence)
+                    )
+                ):
+                    # Plural ``tulevat voimaan`` sentences are only admitted
+                    # through a closed subject production.  Generic plural
+                    # schedules (for example enumerated later laws) remain
+                    # outside this parser's authority and retain their legacy
+                    # owner instead of becoming a blocking unresolved clause.
+                    continue
                 scope = _meta_clause_scope(meta_kind, cue)
                 witness_rule_id = (
                     cue.rule_id
