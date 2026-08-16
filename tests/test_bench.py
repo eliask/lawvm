@@ -188,6 +188,18 @@ def test_sv_editorial_event_attribution_owns_tombstone_observation() -> None:
         0,
     )
 
+    empty_shell = {
+        "kind": "unit_missing_right",
+        "semantic_path": ["chapter:6", "section:45", "subsection:4"],
+        "left_text": "",
+        "right_text": "",
+    }
+    assert bench._editorial_event_attribution(empty_shell, language="sv") == (
+        ("SV_TOMBSTONE_PRESENTATION",),
+        0,
+        0,
+    )
+
 
 def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
     instrument = SourceInstrumentRef(instrument_id="2011/250", effective="2011-04-01")
@@ -3179,6 +3191,45 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     }
     assert "2011-01-13" in item_versions
     assert "kravnivå 8.1." in item_versions["2011-01-13"]
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_empty_replay_shells_are_typed_tombstone_residuals() -> None:
+    """1992/1256 retains empty replay shells omitted by the SV oracle."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1992/1256",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1992/1256",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    for section_key in ("chapter:6/section:45", "chapter:13/section:221"):
+        rows = [
+            row
+            for row in score.event_rows
+            if row.section_key == section_key
+            and row.kind == "unit_missing_right"
+            and row.semantic_path[-1] in {"subsection:4", "subsection:5", "subsection:6"}
+        ]
+        assert len(rows) == 3
+        assert all(row.comparison_disposition == "editorial" for row in rows)
+        assert all(row.attribution_causes == ("SV_TOMBSTONE_PRESENTATION",) for row in rows)
 
 
 @pytest.mark.skipif(

@@ -2042,6 +2042,16 @@ def _editorial_event_attribution(
         "editorial_only",
     }:
         return (("SV_TOMBSTONE_PRESENTATION",), 0, 0)
+    if language == "sv" and str(event.get("kind") or "").strip().lower() in {
+        "unit_missing_left",
+        "unit_missing_right",
+    } and not str(event.get("left_text") or "").strip() and not str(
+        event.get("right_text") or ""
+    ).strip():
+        # An empty unit on one side is a preserved tombstone shell, not an
+        # unexplained Swedish payload omission.  Keep the observation on the
+        # comparison plane; this never deletes or synthesizes legal state.
+        return (("SV_TOMBSTONE_PRESENTATION",), 0, 0)
     return ((), 0, 0)
 
 
