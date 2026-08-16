@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -23,7 +23,11 @@ from lawvm.finland.replay_capture import (
     resolve_replay_capture_sinks,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.replay_request import (
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+    resolve_replay_xml_request,
+)
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 
@@ -257,6 +261,38 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
 
     assert destination == ["destination-sentinel"]
     assert replay.serialize_text()
+
+
+@pytest.mark.parametrize(
+    "sink_field",
+    (
+        "source_group_binding_results_out",
+        "fi_r4b_selection_accounts_out",
+        "ordinary_candidate_dossiers_out",
+        "fi_s2_member_accounts_out",
+        "fi_s2_group_apply_accounts_out",
+        "source_witness_projections_out",
+        "promotion_apply_occurrences_out",
+        "ordinary_operation_account_results_out",
+        "ordinary_apply_subject_crosswalk_rejections_out",
+        "promotion_apply_terminal_residuals_out",
+        "fi_creation_observations_out",
+        "fi_creation_population_accounts_out",
+        "fi_creation_c1_projections_out",
+        "pilot_timeline_pit_inclusions_out",
+    ),
+)
+def test_optional_evidence_sinks_require_exact_list_destinations(
+    sink_field: str,
+) -> None:
+    """Typed evidence destinations cannot be tuple/dynamic-shape carriers."""
+
+    with pytest.raises(TypeError, match=rf"{sink_field} must be an exact list"):
+        wrong_shape = cast(Any, ("wrong-shape",))
+        resolve_replay_xml_request(
+            request=ReplayXmlRequest(parent_id="2023/127"),
+            sinks=ReplayXmlSinks(**{sink_field: wrong_shape}),
+        )
 
 
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:

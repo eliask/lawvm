@@ -524,6 +524,28 @@ def resolve_replay_xml_request(
     for name, sink in (
         ("fi_transition_artifacts_out", artifact_sink),
         ("fi_transition_artifact_residuals_out", residual_sink),
+        (
+            "source_group_binding_results_out",
+            sinks.source_group_binding_results_out,
+        ),
+        ("fi_r4b_selection_accounts_out", sinks.fi_r4b_selection_accounts_out),
+        ("ordinary_candidate_dossiers_out", sinks.ordinary_candidate_dossiers_out),
+        ("fi_s2_member_accounts_out", sinks.fi_s2_member_accounts_out),
+        ("fi_s2_group_apply_accounts_out", sinks.fi_s2_group_apply_accounts_out),
+        ("source_witness_projections_out", sinks.source_witness_projections_out),
+        ("promotion_apply_occurrences_out", sinks.promotion_apply_occurrences_out),
+        (
+            "ordinary_operation_account_results_out",
+            sinks.ordinary_operation_account_results_out,
+        ),
+        (
+            "ordinary_apply_subject_crosswalk_rejections_out",
+            sinks.ordinary_apply_subject_crosswalk_rejections_out,
+        ),
+        (
+            "promotion_apply_terminal_residuals_out",
+            sinks.promotion_apply_terminal_residuals_out,
+        ),
         ("fi_creation_observations_out", sinks.fi_creation_observations_out),
         (
             "fi_creation_population_accounts_out",
@@ -532,6 +554,10 @@ def resolve_replay_xml_request(
         (
             "fi_creation_c1_projections_out",
             sinks.fi_creation_c1_projections_out,
+        ),
+        (
+            "pilot_timeline_pit_inclusions_out",
+            sinks.pilot_timeline_pit_inclusions_out,
         ),
     ):
         if sink is not None and type(sink) is not list:
