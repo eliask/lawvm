@@ -156,6 +156,39 @@ _SUBORDINATE_COMMENCEMENT_LEADS = frozenset(
 )
 
 
+def _law_wide_subject_is_closed(
+    sentence: str,
+    tokens: tuple[_SurfaceToken, ...],
+    cue_index: int,
+) -> bool:
+    """Recognize a qualified law-wide subject before ``tulee voimaan``.
+
+    Historical Finlex clauses use more than the modern ``Tämä laki`` shape:
+    for example, ``Tämä eduskunnan päätös tulee voimaan ...``.  The subject
+    is still law-wide when it starts the sentence, ends in one of the closed
+    instrument nouns, and every intervening word is an explicitly accounted
+    alphabetic modifier separated by bounded whitespace.  This is a parser
+    production, not a substring fallback; target-instrument citations and
+    subordinate references remain on their existing recognizers.
+    """
+
+    if cue_index < 3 or not tokens or tokens[0].text != "tämä":
+        return False
+    if tokens[0].char_start != 0:
+        return False
+    subject_tokens = tokens[1:cue_index]
+    if not subject_tokens or len(subject_tokens) > 8:
+        return False
+    if subject_tokens[-1].text not in _LAW_WIDE_INSTRUMENT_NOUNS:
+        return False
+    if any(not token.text.isalpha() for token in subject_tokens):
+        return False
+    return all(
+        _bounded_space(sentence, left, right)
+        for left, right in zip(tokens[:cue_index], tokens[1 : cue_index + 1], strict=True)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CommencementCue:
     """One parser-owned commencement subject and its operative cue span."""
@@ -908,6 +941,14 @@ def recognize_commencement_cue(
                         scope=MetaClauseScope.LAW_WIDE,
                         rule_id="meta_parse:commencement",
                     )
+
+        if _law_wide_subject_is_closed(sentence, tokens, cue_index):
+            return CommencementCue(
+                char_start=tokens[0].char_start,
+                char_end=voimaan.char_end,
+                scope=MetaClauseScope.LAW_WIDE,
+                rule_id="meta_parse:commencement",
+            )
 
         if _is_named_new_instrument_subject(sentence, tokens, cue_index):
             return CommencementCue(

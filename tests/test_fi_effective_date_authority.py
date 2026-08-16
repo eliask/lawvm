@@ -137,6 +137,20 @@ def test_fixed_law_wide_clause_is_parser_owned_and_byte_anchored() -> None:
     assert authority.source_anchor.byte_len == len(clause.encode())
 
 
+def test_qualified_law_wide_subject_is_parser_owned_and_byte_anchored() -> None:
+    clause = "Tämä eduskunnan päätös tulee voimaan 1 päivänä tammikuuta 2001."
+    qualification = _qualify(_xml(f"<p>{clause}</p>"))
+    authority = qualification.authority
+
+    assert qualification.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    assert authority is not None
+    assert authority.scope is MetaClauseScope.LAW_WIDE
+    assert authority.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert authority.effective_date == dt.date(2001, 1, 1)
+    assert authority.clause_text == clause
+    assert authority.source_anchor.byte_len == len(clause.encode())
+
+
 def test_fixed_date_embedded_in_exact_enacting_action_block_is_qualified() -> None:
     clause = "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
     source_bytes = (

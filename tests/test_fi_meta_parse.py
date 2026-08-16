@@ -519,6 +519,40 @@ def test_named_new_instrument_commencement_is_target_state() -> None:
     assert clauses[0].witness.rule_id == "meta_parse:commencement_target_instrument"
 
 
+@pytest.mark.parametrize(
+    "text",
+    (
+        "Tämä eduskunnan päätös tulee voimaan 1 päivänä tammikuuta 2001.",
+        "Tämä valtioneuvoston asetus tulee voimaan 1 päivänä tammikuuta 2001.",
+    ),
+)
+def test_qualified_law_wide_instrument_subject_is_fixed_commencement(
+    text: str,
+) -> None:
+    cue = recognize_commencement_cue(text)
+    clauses = extract_meta_surface_clauses(text)
+
+    assert isinstance(cue, CommencementCue)
+    assert cue.scope is MetaClauseScope.LAW_WIDE
+    assert text[cue.char_start : cue.char_end].endswith("tulee voimaan")
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "2001-01-01"
+
+
+def test_qualified_instrument_subject_inside_subordinate_clause_stays_unresolved() -> None:
+    text = (
+        "Jos tämä eduskunnan päätös tulee voimaan 1 päivänä tammikuuta 2001, "
+        "asia käsitellään uudelleen."
+    )
+    clauses = extract_meta_surface_clauses(text)
+
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
 @pytest.mark.parametrize("subject", ["Uusi menettely", "Uusi vaatimus"])
 def test_named_new_ordinary_subject_is_not_target_instrument(
     subject: str,
