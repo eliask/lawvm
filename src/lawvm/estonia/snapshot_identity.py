@@ -475,6 +475,143 @@ class EESourceReleaseConclusion:
         }
 
 
+class EEIdentityReleaseDisposition(StrEnum):
+    """Closed outcomes for the bounded snapshot-identity review."""
+
+    SERVING = "serving"
+    BLOCKED = "blocked"
+
+
+@dataclass(frozen=True, slots=True)
+class EEIdentityReleaseConclusion:
+    """A reviewed, bounded identity conclusion with no execution authority.
+
+    The conclusion commits the exact account and independently checked roots.
+    It is deliberately separate from :class:`EESnapshotIdentityAccount`: the
+    account remains the evidence subject, while this carrier records whether
+    the independent checker found a serving bounded identity population.  The
+    fixed nonclaims make snapshot genesis, public stability, and replay
+    authority impossible to smuggle through a positive review result.
+    """
+
+    disposition: EEIdentityReleaseDisposition
+    pair_id: str
+    account_id: str
+    source_account_root: str
+    source_node_root: str
+    operation_root: str
+    crosswalk_root: str
+    fanout_id: str
+    residual_count: int
+    unresolved_operation_count: int
+    finding_codes: tuple[str, ...]
+    reviewer_id: str
+    protocol_id: str
+    recorded_at: str
+    rule_id: str = "ee_snapshot_identity_release.v1"
+    prior_history_status: PriorHistoryStatus = PriorHistoryStatus.UNMODELED
+    original_enactment_claim: bool = False
+    cross_snapshot_continuity: bool = False
+    public_identity_schema: bool = False
+    legacy_fallbacks_disabled: bool = True
+
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.disposition, EEIdentityReleaseDisposition):
+            raise TypeError("disposition must be EEIdentityReleaseDisposition")
+        for value, name in (
+            (self.account_id, "account_id"),
+            (self.source_account_root, "source_account_root"),
+            (self.source_node_root, "source_node_root"),
+            (self.operation_root, "operation_root"),
+            (self.crosswalk_root, "crosswalk_root"),
+            (self.fanout_id, "fanout_id"),
+        ):
+            if type(value) is not str or not value.startswith("sha256:"):
+                raise EESnapshotIdentityError(f"{name} must be a sha256 identifier")
+        _token(self.pair_id, "pair_id")
+        _token(self.reviewer_id, "reviewer_id")
+        _token(self.protocol_id, "protocol_id")
+        _token(self.recorded_at, "recorded_at")
+        _token(self.rule_id, "rule_id")
+        if not isinstance(self.prior_history_status, PriorHistoryStatus):
+            raise TypeError("prior_history_status must be PriorHistoryStatus")
+        if self.prior_history_status is not PriorHistoryStatus.UNMODELED:
+            raise EESnapshotIdentityError(
+                "bounded snapshot identity release requires unmodeled prior history"
+            )
+        if type(self.residual_count) is not int or self.residual_count < 0:
+            raise EESnapshotIdentityError("residual_count must be non-negative")
+        if (
+            type(self.unresolved_operation_count) is not int
+            or self.unresolved_operation_count < 0
+        ):
+            raise EESnapshotIdentityError(
+                "unresolved_operation_count must be non-negative"
+            )
+        finding_codes = tuple(self.finding_codes)
+        if any(type(value) is not str or not value.strip() for value in finding_codes):
+            raise EESnapshotIdentityError("finding_codes must contain non-empty text")
+        if finding_codes != tuple(sorted(set(finding_codes))):
+            raise EESnapshotIdentityError("finding_codes must be sorted and unique")
+        object.__setattr__(self, "finding_codes", finding_codes)
+        if (self.disposition is EEIdentityReleaseDisposition.SERVING) != (
+            self.residual_count == 0
+        ):
+            raise EESnapshotIdentityError(
+                "identity release disposition must agree with residual_count"
+            )
+        def _require_fixed_bool(value: bool, name: str, expected: bool) -> None:
+            if type(value) is not bool or value is not expected:
+                raise EESnapshotIdentityError(
+                    f"{name} must be the fixed bounded-pilot value {expected!r}"
+                )
+
+        _require_fixed_bool(self.original_enactment_claim, "original_enactment_claim", False)
+        _require_fixed_bool(self.cross_snapshot_continuity, "cross_snapshot_continuity", False)
+        _require_fixed_bool(self.public_identity_schema, "public_identity_schema", False)
+        _require_fixed_bool(self.legacy_fallbacks_disabled, "legacy_fallbacks_disabled", True)
+
+    @property
+    def release_id(self) -> str:
+        return leaf_hash(
+            "ee_snapshot_identity_release",
+            self.to_canonical_dict(include_id=False),
+        )
+
+    def to_canonical_dict(self, include_id: bool = True) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": "lawvm.ee_snapshot_identity_release.internal.v1",
+            "disposition": self.disposition.value,
+            "pair_id": self.pair_id,
+            "account_id": self.account_id,
+            "source_account_root": self.source_account_root,
+            "source_node_root": self.source_node_root,
+            "operation_root": self.operation_root,
+            "crosswalk_root": self.crosswalk_root,
+            "fanout_id": self.fanout_id,
+            "residual_count": self.residual_count,
+            "unresolved_operation_count": self.unresolved_operation_count,
+            "finding_codes": list(self.finding_codes),
+            "reviewer_id": self.reviewer_id,
+            "protocol_id": self.protocol_id,
+            "recorded_at": self.recorded_at,
+            "rule_id": self.rule_id,
+            "prior_history_status": self.prior_history_status.value,
+            "original_enactment_claim": self.original_enactment_claim,
+            "cross_snapshot_continuity": self.cross_snapshot_continuity,
+            "public_identity_schema": self.public_identity_schema,
+            "legacy_fallbacks_disabled": self.legacy_fallbacks_disabled,
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+        if include_id:
+            body["release_id"] = self.release_id
+        return body
+
+
 @dataclass(frozen=True, slots=True)
 class EESnapshotIdentityAccount:
     base_id: str
@@ -1393,6 +1530,196 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
     return tuple(sorted(residuals, key=lambda item: (item.code, item.subject, item.detail)))
 
 
+def review_ee_snapshot_identity_account(
+    account: EESnapshotIdentityAccount,
+    base_statute: IRStatute,
+    compiled_ops: tuple[LegalOperation, ...],
+    *,
+    reviewer_id: str = "lawvm.ee_snapshot_identity_checker",
+    protocol_id: str = "ee_snapshot_identity_adversarial_review.v1",
+    recorded_at: str = "2026-08-16T00:00:00Z",
+) -> EEIdentityReleaseConclusion:
+    """Emit the bounded identity release only after independent checking.
+
+    This is a review/evidence step, not a promotion step.  A blocked result is
+    still useful because it preserves the exact residual population and roots;
+    neither disposition can authorize replay, publication, or cross-snapshot
+    continuity.
+    """
+
+    residuals = check_ee_snapshot_identity_account(account, base_statute, compiled_ops)
+    return EEIdentityReleaseConclusion(
+        disposition=(
+            EEIdentityReleaseDisposition.SERVING
+            if not residuals
+            else EEIdentityReleaseDisposition.BLOCKED
+        ),
+        pair_id=f"ee_pair:{account.base_id}:{account.oracle_id}",
+        account_id=account.account_id,
+        source_account_root=account.source_account.account_head.source_account_root,
+        source_node_root=account.source_node_root,
+        operation_root=account.operation_root,
+        crosswalk_root=account.identity_crosswalk.crosswalk_root,
+        fanout_id=account.instruction_fanout.fanout_id,
+        residual_count=len(residuals),
+        unresolved_operation_count=sum(
+            row.identity_status is EESnapshotIdentityStatus.PRESTATE_UNRESOLVED
+            for row in account.operation_rows
+        ),
+        finding_codes=tuple(sorted({item.code for item in residuals})),
+        reviewer_id=reviewer_id,
+        protocol_id=protocol_id,
+        recorded_at=recorded_at,
+    )
+
+
+def check_ee_snapshot_identity_release(
+    account: EESnapshotIdentityAccount,
+    base_statute: IRStatute,
+    compiled_ops: tuple[LegalOperation, ...],
+    release: EEIdentityReleaseConclusion,
+) -> tuple[EESnapshotIdentityResidual, ...]:
+    """Recompute the account and close a bounded identity release over it."""
+
+    if type(release) is not EEIdentityReleaseConclusion:
+        raise TypeError("release must be exactly EEIdentityReleaseConclusion")
+    account_residuals = check_ee_snapshot_identity_account(
+        account,
+        base_statute,
+        compiled_ops,
+    )
+    residuals = list(account_residuals)
+    expected_finding_codes = tuple(sorted({item.code for item in account_residuals}))
+    expected_disposition = (
+        EEIdentityReleaseDisposition.SERVING
+        if not account_residuals
+        else EEIdentityReleaseDisposition.BLOCKED
+    )
+    def _compare_release_field(
+        actual: str | int | tuple[str, ...] | EEIdentityReleaseDisposition,
+        expected: str | int | tuple[str, ...] | EEIdentityReleaseDisposition,
+        *,
+        code: str,
+        detail: str,
+    ) -> None:
+        if actual != expected:
+            residuals.append(EESnapshotIdentityResidual(code, release.release_id, detail))
+
+    _compare_release_field(
+        release.pair_id,
+        f"ee_pair:{account.base_id}:{account.oracle_id}",
+        code="identity_release_pair_mismatch",
+        detail="release names a different bounded pair",
+    )
+    _compare_release_field(
+        release.account_id,
+        account.account_id,
+        code="identity_release_account_mismatch",
+        detail="release does not close over the complete identity account",
+    )
+    _compare_release_field(
+        release.source_account_root,
+        account.source_account.account_head.source_account_root,
+        code="identity_release_source_root_mismatch",
+        detail="release does not close over the source account root",
+    )
+    _compare_release_field(
+        release.source_node_root,
+        account.source_node_root,
+        code="identity_release_node_root_mismatch",
+        detail="release does not close over the source-node root",
+    )
+    _compare_release_field(
+        release.operation_root,
+        account.operation_root,
+        code="identity_release_operation_root_mismatch",
+        detail="release does not close over the operation root",
+    )
+    _compare_release_field(
+        release.crosswalk_root,
+        account.identity_crosswalk.crosswalk_root,
+        code="identity_release_crosswalk_root_mismatch",
+        detail="release does not close over the identity crosswalk root",
+    )
+    _compare_release_field(
+        release.fanout_id,
+        account.instruction_fanout.fanout_id,
+        code="identity_release_fanout_mismatch",
+        detail="release does not close over the instruction fan-out",
+    )
+    _compare_release_field(
+        release.disposition,
+        expected_disposition,
+        code="identity_release_disposition_mismatch",
+        detail="release disposition differs from independent checker residuals",
+    )
+    _compare_release_field(
+        release.residual_count,
+        len(account_residuals),
+        code="identity_release_residual_count_mismatch",
+        detail="release residual count differs from independent checker residuals",
+    )
+    _compare_release_field(
+        release.unresolved_operation_count,
+        sum(
+            row.identity_status is EESnapshotIdentityStatus.PRESTATE_UNRESOLVED
+            for row in account.operation_rows
+        ),
+        code="identity_release_unresolved_operation_count_mismatch",
+        detail="release does not account for typed unresolved operation targets",
+    )
+    _compare_release_field(
+        release.finding_codes,
+        expected_finding_codes,
+        code="identity_release_finding_codes_mismatch",
+        detail="release finding codes differ from independent checker residuals",
+    )
+    if release.rule_id != "ee_snapshot_identity_release.v1":
+        residuals.append(
+            EESnapshotIdentityResidual(
+                "identity_release_rule_mismatch",
+                release.release_id,
+                "release uses an unexpected bounded identity review rule",
+            )
+        )
+    if (
+        release.prior_history_status is not PriorHistoryStatus.UNMODELED
+        or release.original_enactment_claim
+        or release.cross_snapshot_continuity
+        or release.public_identity_schema
+        or not release.legacy_fallbacks_disabled
+        or release.replay_authorized
+        or release.authorizes_mutation
+    ):
+        residuals.append(
+            EESnapshotIdentityResidual(
+                "identity_release_nonclaim_mismatch",
+                release.release_id,
+                "bounded identity release carries a forbidden history, continuity, public-schema, fallback, or authority claim",
+            )
+        )
+    return tuple(sorted(residuals, key=lambda item: (item.code, item.subject, item.detail)))
+
+
+def verify_ee_snapshot_identity_release(
+    account: EESnapshotIdentityAccount,
+    base_statute: IRStatute,
+    compiled_ops: tuple[LegalOperation, ...],
+    release: EEIdentityReleaseConclusion,
+) -> None:
+    """Require an exact serving release and an empty independent check."""
+
+    residuals = check_ee_snapshot_identity_release(
+        account,
+        base_statute,
+        compiled_ops,
+        release,
+    )
+    if residuals:
+        first = residuals[0]
+        raise EESnapshotIdentityError(f"{first.code}: {first.subject}: {first.detail}")
+
+
 def verify_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_statute: IRStatute, compiled_ops: tuple[LegalOperation, ...]) -> None:
     residuals = check_ee_snapshot_identity_account(account, base_statute, compiled_ops)
     if residuals:
@@ -1401,6 +1728,8 @@ def verify_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base
 
 
 __all__ = [
+    "EEIdentityReleaseConclusion",
+    "EEIdentityReleaseDisposition",
     "EESnapshotGenesisPresence",
     "EESnapshotIdentityAccount",
     "EESnapshotIdentityError",
@@ -1415,5 +1744,8 @@ __all__ = [
     "EESourceReleaseDisposition",
     "build_ee_snapshot_identity_account",
     "check_ee_snapshot_identity_account",
+    "check_ee_snapshot_identity_release",
+    "review_ee_snapshot_identity_account",
     "verify_ee_snapshot_identity_account",
+    "verify_ee_snapshot_identity_release",
 ]

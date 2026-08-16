@@ -25,6 +25,7 @@ from lawvm.estonia.replay import (
     replay_ee_to_pit,
 )
 from lawvm.estonia.snapshot_identity import (
+    EEIdentityReleaseDisposition,
     EESnapshotGenesisPresence,
     EESnapshotIdentityError,
     EESnapshotIdentityStatus,
@@ -34,7 +35,10 @@ from lawvm.estonia.snapshot_identity import (
     EESnapshotInstructionFanout,
     EESourceNodeLocator,
     check_ee_snapshot_identity_account,
+    check_ee_snapshot_identity_release,
+    review_ee_snapshot_identity_account,
     verify_ee_snapshot_identity_account,
+    verify_ee_snapshot_identity_release,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -284,6 +288,35 @@ def test_real_pair_builds_total_snapshot_account_and_checker_passes() -> None:
     assert account.authorizes_mutation is False
     assert check_ee_snapshot_identity_account(account, base, result.compiled_ops) == ()
 
+    release = review_ee_snapshot_identity_account(account, base, result.compiled_ops)
+    assert release.disposition is EEIdentityReleaseDisposition.SERVING
+    assert release.account_id == account.account_id
+    assert release.unresolved_operation_count == sum(
+        row.identity_status is EESnapshotIdentityStatus.PRESTATE_UNRESOLVED
+        for row in account.operation_rows
+    )
+    assert release.prior_history_status.value == "unmodeled"
+    assert release.original_enactment_claim is False
+    assert release.cross_snapshot_continuity is False
+    assert release.public_identity_schema is False
+    assert release.legacy_fallbacks_disabled is True
+    assert release.replay_authorized is False
+    assert release.authorizes_mutation is False
+    assert check_ee_snapshot_identity_release(account, base, result.compiled_ops, release) == ()
+    verify_ee_snapshot_identity_release(account, base, result.compiled_ops, release)
+
+    forged_release = replace(
+        release,
+        account_id=leaf_hash("test.ee.forged-release", {"account": account.account_id}),
+    )
+    forged_release_residuals = check_ee_snapshot_identity_release(
+        account,
+        base,
+        result.compiled_ops,
+        forged_release,
+    )
+    assert any(item.code == "identity_release_account_mismatch" for item in forged_release_residuals)
+
     release_tamper = replace(
         account.source_release,
         identity_residual_count=account.source_release.identity_residual_count + 1,
@@ -351,6 +384,28 @@ def test_real_checker_catches_tampered_identity_and_fanout() -> None:
         result.compiled_ops,
     )
     assert any(item.code == "snapshot_identity_status_mismatch" for item in status_residuals)
+
+    status_release_residuals = check_ee_snapshot_identity_release(
+        status_account,
+        base,
+        result.compiled_ops,
+        review_ee_snapshot_identity_account(status_account, base, result.compiled_ops),
+    )
+    assert any(item.code == "snapshot_identity_status_mismatch" for item in status_release_residuals)
+    blocked_release = review_ee_snapshot_identity_account(
+        status_account,
+        base,
+        result.compiled_ops,
+    )
+    assert blocked_release.disposition is EEIdentityReleaseDisposition.BLOCKED
+    assert blocked_release.residual_count > 0
+    with pytest.raises(EESnapshotIdentityError, match="snapshot_identity_status_mismatch"):
+        verify_ee_snapshot_identity_release(
+            status_account,
+            base,
+            result.compiled_ops,
+            blocked_release,
+        )
 
     missing_binding_account = replace(account, source_bindings=account.source_bindings[:-1])
     binding_residuals = check_ee_snapshot_identity_account(
