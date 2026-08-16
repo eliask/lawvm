@@ -6,6 +6,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core import tree_ops as _tops
+from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -80,6 +81,7 @@ def test_replay_result_exposes_non_authorizing_run_account() -> None:
     assert account.replay_authorized is False
     assert account.authorizes_mutation is False
     assert account.strict_assessment.status.value == "not_requested"
+    assert account.strict_assessment.profile_fingerprint is None
     assert account.strict_execution.status.value == "unavailable"
     assert account.account_root == account.recompute_account_root()
     source_rows = account.to_canonical_dict()["source_read_results"]
@@ -125,7 +127,26 @@ def test_run_account_rejects_duplicate_requests_and_separates_assessment() -> No
     )
     assert assessed.strict_assessment.status.value == "available"
     assert assessed.strict_assessment.verdict is not None
+    assert assessed.strict_assessment.profile_fingerprint == compute_strict_profile_fingerprint(profile)
     assert assessed.strict_execution.status.value == "unavailable"
+
+    same_name_different_policy = StrictProfile(
+        name=profile.name,
+        allows_estimated_dates=not profile.allows_estimated_dates,
+    )
+    differently_assessed = account.with_strict_verdict(
+        profile=same_name_different_policy,
+        verdict=CompileVerdict(
+            mode="strict",
+            profile=same_name_different_policy.name,
+            verdict_status="strict_clean",
+        ),
+    )
+    assert (
+        differently_assessed.strict_assessment.profile_fingerprint
+        != assessed.strict_assessment.profile_fingerprint
+    )
+    assert differently_assessed.account_root != assessed.account_root
 
 
 def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> None:
@@ -159,6 +180,7 @@ def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> Non
     assert replay.run_account is not None
     assert replay.run_account.strict_assessment.status.value == "available"
     assert replay.run_account.strict_assessment.verdict == facade.verdict
+    assert replay.run_account.strict_assessment.profile_fingerprint
     assert replay.run_account.strict_execution.status.value == "unavailable"
 
 

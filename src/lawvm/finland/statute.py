@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Set, cast
 import lxml.etree as etree
 
 from lawvm.contracts import to_wire_jsonable
+from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.compile_result import CompileVerdict, StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.phase_result import Finding
@@ -1001,6 +1002,7 @@ class FiStrictAssessment:
     status: FiStrictAssessmentStatus
     profile_name: str | None
     verdict: CompileVerdict | None
+    profile_fingerprint: str | None = None
     unavailable_reason: str = ""
 
     def __post_init__(self) -> None:
@@ -1012,10 +1014,21 @@ class FiStrictAssessment:
             raise TypeError("FiStrictAssessment.profile_name must be non-empty text or None")
         if self.verdict is not None and type(self.verdict) is not CompileVerdict:
             raise TypeError("FiStrictAssessment.verdict must be CompileVerdict or None")
+        if self.profile_fingerprint is not None and (
+            type(self.profile_fingerprint) is not str
+            or not self.profile_fingerprint.strip()
+        ):
+            raise TypeError(
+                "FiStrictAssessment.profile_fingerprint must be non-empty text or None"
+            )
         if self.status is FiStrictAssessmentStatus.AVAILABLE:
-            if self.profile_name is None or self.verdict is None:
+            if (
+                self.profile_name is None
+                or self.profile_fingerprint is None
+                or self.verdict is None
+            ):
                 raise ValueError(
-                    "available strict assessment requires profile and verdict"
+                    "available strict assessment requires profile, fingerprint, and verdict"
                 )
             if self.verdict.profile != self.profile_name:
                 raise ValueError(
@@ -1024,9 +1037,13 @@ class FiStrictAssessment:
             if self.unavailable_reason:
                 raise ValueError("available strict assessment cannot carry a reason")
         elif self.status is FiStrictAssessmentStatus.NOT_REQUESTED:
-            if self.profile_name is not None or self.verdict is not None:
+            if (
+                self.profile_name is not None
+                or self.profile_fingerprint is not None
+                or self.verdict is not None
+            ):
                 raise ValueError(
-                    "not-requested strict assessment cannot carry profile or verdict"
+                    "not-requested strict assessment cannot carry profile, fingerprint, or verdict"
                 )
             if self.unavailable_reason:
                 raise ValueError("not-requested strict assessment cannot carry a reason")
@@ -1045,9 +1062,16 @@ class FiStrictAssessment:
         return {
             "status": self.status.value,
             "profile_name": self.profile_name,
+            "profile_fingerprint": self.profile_fingerprint,
             "verdict": verdict_payload,
             "unavailable_reason": self.unavailable_reason,
         }
+
+
+def _strict_profile_fingerprint(profile: StrictProfile) -> str:
+    if type(profile) is not StrictProfile:
+        raise TypeError("strict profile must be exact StrictProfile")
+    return compute_strict_profile_fingerprint(profile)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1276,6 +1300,7 @@ class FiReplayRunAccount:
                 status=FiStrictAssessmentStatus.AVAILABLE,
                 profile_name=profile.name,
                 verdict=verdict,
+                profile_fingerprint=_strict_profile_fingerprint(profile),
             ),
         )
 
@@ -1457,6 +1482,7 @@ def build_fi_replay_run_account(
             status=FiStrictAssessmentStatus.UNAVAILABLE,
             profile_name=strict_profile.name,
             verdict=None,
+            profile_fingerprint=_strict_profile_fingerprint(strict_profile),
             unavailable_reason=(
                 "strict verdict is produced by the compile owner after replay; "
                 "the replay fold does not infer strict execution"
