@@ -359,11 +359,14 @@ class SourceUnitCoordinate:
     """Stable source-local coordinate; it is independent of a revision.
 
     ``work_id`` and ``source_role`` are retained as legacy source
-    classifications while the cross-frontend migration is in flight.  They
-    are deliberately *not* part of :attr:`coordinate_id`: one source unit can
-    be assessed against more than one work and a role reclassification must
-    not duplicate or re-key the source occurrence.  The exact work binding is
-    owned by :class:`SourceWorkBindingAssessment` below.
+    classifications while the cross-frontend migration is in flight.  For a
+    source-local row (one with topology/anchor witnesses) they are
+    deliberately *not* part of :attr:`coordinate_id`: one source unit can be
+    assessed against more than one work and a role reclassification must not
+    duplicate or re-key the source occurrence.  Rows without those witnesses
+    keep the old id explicitly under ``identity_mode == "legacy"`` and must
+    publish a :class:`SourceCoordinateCrosswalk` before migration.  The exact
+    work binding is owned by :class:`SourceWorkBindingAssessment` below.
 
     ``topology_path`` and ``source_anchor_hash`` are source-local witnesses.
     They are optional for old rows, but when present they are intrinsic to the
@@ -464,6 +467,12 @@ class SourceUnitCoordinate:
         return self.canonical_coordinate_id
 
     @property
+    def legacy_coordinate_id(self) -> str:
+        """The pre-X2 id retained only for an explicit migration crosswalk."""
+
+        return leaf_hash("source_unit_coordinate", self.legacy_identity_body())
+
+    @property
     def canonical_coordinate_id(self) -> str:
         """The X2 source-local identity, independent of work/role fields."""
 
@@ -555,6 +564,84 @@ class SourceWorkBindingVerdict(str, Enum):
     REJECTED = "rejected"
     UNRESOLVED = "unresolved"
     WITHDRAWN = "withdrawn"
+
+
+class SourceCoordinateCrosswalkDisposition(str, Enum):
+    """Closed outcomes for mapping a legacy coordinate into X2 identity."""
+
+    MAPPED = "mapped"
+    SPLIT = "split"
+    MERGED = "merged"
+    AMBIGUOUS = "ambiguous"
+    UNMAPPABLE = "unmappable"
+    COLLISION = "collision"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceCoordinateCrosswalk:
+    """Explicit old-id to source-local identity migration evidence.
+
+    This record is evidence, not a rekeying command.  It lets a consumer
+    migrate retained rows without treating the old coordinate id as a
+    bijective identity or silently discarding collisions.
+    """
+
+    legacy_coordinate_id: str
+    source_local_coordinate_id: str
+    revision_ids: tuple[str, ...]
+    assessment_ids: tuple[str, ...]
+    disposition: SourceCoordinateCrosswalkDisposition
+    source_evidence_refs: tuple[str, ...] = ()
+    schema: str = "lawvm.source_coordinate_crosswalk.internal.v1"
+
+    def __post_init__(self) -> None:
+        _hash(self.legacy_coordinate_id, "legacy_coordinate_id")
+        _hash(self.source_local_coordinate_id, "source_local_coordinate_id")
+        if type(self.revision_ids) is not tuple or any(
+            type(value) is not str for value in self.revision_ids
+        ):
+            raise TypeError("revision_ids must be a tuple of text ids")
+        for value in self.revision_ids:
+            _hash(value, "revision_id")
+        if type(self.assessment_ids) is not tuple or any(
+            type(value) is not str for value in self.assessment_ids
+        ):
+            raise TypeError("assessment_ids must be a tuple of text ids")
+        for value in self.assessment_ids:
+            _hash(value, "assessment_id")
+        if not isinstance(self.disposition, SourceCoordinateCrosswalkDisposition):
+            raise TypeError("disposition must be SourceCoordinateCrosswalkDisposition")
+        object.__setattr__(self, "revision_ids", _sorted_unique(self.revision_ids, "revision_ids"))
+        object.__setattr__(self, "assessment_ids", _sorted_unique(self.assessment_ids, "assessment_ids"))
+        object.__setattr__(
+            self,
+            "source_evidence_refs",
+            _sorted_unique(self.source_evidence_refs, "source_evidence_refs"),
+        )
+        if self.disposition is SourceCoordinateCrosswalkDisposition.MAPPED and (
+            self.legacy_coordinate_id == self.source_local_coordinate_id
+            or not self.revision_ids
+            or not self.assessment_ids
+        ):
+            raise ValueError("mapped crosswalks require distinct ids and exact revision/assessment links")
+
+    def to_canonical_dict(self, *, include_id: bool = True) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": self.schema,
+            "legacy_coordinate_id": self.legacy_coordinate_id,
+            "source_local_coordinate_id": self.source_local_coordinate_id,
+            "revision_ids": list(self.revision_ids),
+            "assessment_ids": list(self.assessment_ids),
+            "disposition": self.disposition.value,
+            "source_evidence_refs": list(self.source_evidence_refs),
+        }
+        if include_id:
+            body["crosswalk_id"] = self.crosswalk_id
+        return body
+
+    @property
+    def crosswalk_id(self) -> str:
+        return leaf_hash("source_coordinate_crosswalk", self.to_canonical_dict(include_id=False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -4037,6 +4124,8 @@ __all__ = [
     "SourceBundleCheckResult",
     "SourceBundleCheckStatus",
     "SourceChange",
+    "SourceCoordinateCrosswalk",
+    "SourceCoordinateCrosswalkDisposition",
     "SourceCorrectionAssessment",
     "SourceCorrectionClosure",
     "SourceCorrectionEvent",
@@ -4068,6 +4157,8 @@ __all__ = [
     "SourceUnitCoordinate",
     "SourceUnitDeltaAccount",
     "SourceUnitRevision",
+    "SourceWorkBindingAssessment",
+    "SourceWorkBindingVerdict",
     "SourceDeltaError",
     "SourceHistoryAccount",
     "UnitCorrespondence",

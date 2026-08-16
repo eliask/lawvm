@@ -66,6 +66,8 @@ from lawvm.substrate.source_history import (
     ManifestationObservationEvent,
     SourceAccount,
     SourceChange,
+    SourceCoordinateCrosswalk,
+    SourceCoordinateCrosswalkDisposition,
     SourceCorrectionClosure,
     SourceCorrectionEvent,
     SourceCorrectionRecord,
@@ -76,18 +78,22 @@ from lawvm.substrate.source_history import (
     SourceHistoryBundle,
     SourceHistoryPolicy,
     SourceHistoryProductionAdapter,
+    SourceHistoryResidual,
     SourcePolicyMode,
     SourceSelectionResult,
     SourceSelectionStatus,
     SourceUnitDeltaAccount,
     SourceUnitCoordinate,
     SourceUnitRevision,
+    SourceWorkBindingAssessment,
+    SourceWorkBindingVerdict,
     UnitCorrespondence,
     UnitDeltaRelation,
     UnitRevisionDesignationEvent,
     assess_source_correction,
     build_source_history_production_adapter_from_acquisition,
     check_source_correction_closure,
+    check_source_work_binding_assessment,
     freeze_bundle,
     select_sources,
     source_change_from_correction,
@@ -122,6 +128,8 @@ class NZSourceHistoryStrictError(NZSourceHistoryAdapterError):
             reasons.append(
                 f"currentness={report.production_adapter.currentness.status.value}"
             )
+        if report.work_binding_residuals:
+            reasons.append(f"work_binding_residuals={len(report.work_binding_residuals)}")
         super().__init__("NZ source-history qualification blocked: " + ", ".join(reasons))
 
 
@@ -699,6 +707,9 @@ class NZSourceHistoryQualification:
     correction_evidence: tuple[NZSourceVersionTransitionEvidence, ...]
     correction_closure: SourceCorrectionClosure
     production_adapter: SourceHistoryProductionAdapter
+    work_binding_assessment: SourceWorkBindingAssessment
+    coordinate_crosswalk: SourceCoordinateCrosswalk
+    work_binding_residuals: tuple[SourceHistoryResidual, ...] = ()
     rule_id: str = NZ_SOURCE_HISTORY_ADAPTER_RULE_ID
     qualification_id: str = field(init=False)
 
@@ -728,6 +739,20 @@ class NZSourceHistoryQualification:
             raise NZSourceHistoryAdapterError("qualification.correction_evidence must be typed")
         if type(self.production_adapter) is not SourceHistoryProductionAdapter:
             raise NZSourceHistoryAdapterError("qualification.production_adapter must be SourceHistoryProductionAdapter")
+        if type(self.work_binding_assessment) is not SourceWorkBindingAssessment:
+            raise NZSourceHistoryAdapterError(
+                "qualification.work_binding_assessment must be SourceWorkBindingAssessment"
+            )
+        if type(self.coordinate_crosswalk) is not SourceCoordinateCrosswalk:
+            raise NZSourceHistoryAdapterError(
+                "qualification.coordinate_crosswalk must be SourceCoordinateCrosswalk"
+            )
+        if type(self.work_binding_residuals) is not tuple or any(
+            type(item) is not SourceHistoryResidual for item in self.work_binding_residuals
+        ):
+            raise NZSourceHistoryAdapterError(
+                "qualification.work_binding_residuals must be typed"
+            )
         object.__setattr__(self, "qualification_id", leaf_hash("nz_source_history_qualification", self._body()))
 
     @property
@@ -739,6 +764,7 @@ class NZSourceHistoryQualification:
             and self.current_selection.status is SourceSelectionStatus.SELECTED
             and self.currentness.status is not SourceCurrentnessStatus.BLOCKED
             and all(not plan.residuals for plan in self.production_adapter.invalidation_plans)
+            and not self.work_binding_residuals
         )
 
     def _body(self) -> dict[str, JsonValue]:
@@ -754,6 +780,11 @@ class NZSourceHistoryQualification:
             "correction_evidence": [item.to_canonical_dict() for item in self.correction_evidence],
             "correction_closure": self.correction_closure.to_canonical_dict(),
             "production_adapter": self.production_adapter.to_canonical_dict(),
+            "work_binding_assessment": self.work_binding_assessment.to_canonical_dict(),
+            "coordinate_crosswalk": self.coordinate_crosswalk.to_canonical_dict(),
+            "work_binding_residuals": [
+                item.to_canonical_dict() for item in self.work_binding_residuals
+            ],
             "rule_id": self.rule_id,
             "authorizes_mutation": False,
             "replay_authorized": False,
@@ -816,6 +847,15 @@ def _build_account(
         unit_kind="act",
         unit_key=work_id,
         source_role="official_consolidation_checkpoint",
+        topology_path=("act", "document"),
+        source_anchor_hash=leaf_hash(
+            "nz_source_coordinate_anchor",
+            {
+                "source_record_id": record.source_record_id,
+                "unit_kind": "act",
+                "unit_key": work_id,
+            },
+        ),
     )
     manifestations: list[SourceManifestation] = []
     revisions: list[SourceUnitRevision] = []
@@ -1075,6 +1115,32 @@ def build_nz_source_history_from_archive(
         # The expected universe is intentionally not reconstructed here.
         SourceAccountCheckInput(account=account, expected=expected)
     )
+    if len(account.coordinates) != 1:
+        raise NZSourceHistoryAdapterError(
+            "NZ source-history account must contain exactly one source-local coordinate"
+        )
+    coordinate = account.coordinates[0]
+    binding_assessment = SourceWorkBindingAssessment(
+        revision_id=account.revisions[-1].revision_id,
+        candidate_work_id=work_id,
+        proposition="nz.source_history.work_binding",
+        source_account_head=account.account_head.source_ledger_head,
+        source_account_root=account.account_head.source_account_root,
+        policy_id=policy.policy_id,
+        protocol_id=NZ_SOURCE_HISTORY_ADAPTER_RULE_ID,
+        verdict=SourceWorkBindingVerdict.BOUND,
+        recorded_at=acquisition_manifestation.fetched_at.isoformat(),
+        source_evidence_refs=(account.records[0].source_record_id, latest_version.xml_locator),
+    )
+    binding_residuals = check_source_work_binding_assessment(account, binding_assessment)
+    coordinate_crosswalk = SourceCoordinateCrosswalk(
+        legacy_coordinate_id=coordinate.legacy_coordinate_id,
+        source_local_coordinate_id=coordinate.coordinate_id,
+        revision_ids=tuple(item.revision_id for item in account.revisions),
+        assessment_ids=(binding_assessment.assessment_id,),
+        disposition=SourceCoordinateCrosswalkDisposition.MAPPED,
+        source_evidence_refs=(account.records[0].source_record_id, latest_version.xml_locator),
+    )
     production_adapter = build_source_history_production_adapter_from_acquisition(
         account,
         policy,
@@ -1104,6 +1170,9 @@ def build_nz_source_history_from_archive(
         correction_evidence=evidence_rows,
         correction_closure=closure,
         production_adapter=production_adapter,
+        work_binding_assessment=binding_assessment,
+        coordinate_crosswalk=coordinate_crosswalk,
+        work_binding_residuals=binding_residuals,
     )
     if strict and not report.qualified:
         raise NZSourceHistoryStrictError(report)
