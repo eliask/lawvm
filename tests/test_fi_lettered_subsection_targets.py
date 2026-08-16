@@ -15,6 +15,7 @@ from lawvm.finland.ops import (
     OpType,
     _lettered_subsection_replace_transport_payload,
 )
+from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
 
 
 def test_replace_and_insert_keep_lettered_momentti_in_clause_ast() -> None:
@@ -90,6 +91,108 @@ def test_lettered_replace_transport_extracts_only_exact_target_child() -> None:
             ),
         ),
     ) is None
+
+
+def test_paired_sparse_slots_bind_numeric_and_lettered_targets_by_typed_witness() -> None:
+    """A paired section payload uses source markers, never Swedish body text."""
+
+    replace_op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("chapter", "4"),
+                    ("section", "25"),
+                    ("subsection", "3"),
+                )
+            ),
+        ),
+    )
+    insert_op = AmendmentOp(
+        op_id="insert-3a",
+        op_type=OpType.INSERT,
+        lo=LegalOperation(
+            op_id="insert-3a",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(
+                    ("chapter", "4"),
+                    ("section", "25"),
+                    ("subsection", "3a"),
+                )
+            ),
+        ),
+    )
+    witness = {"lawvm_expression_payload_source_positional_witness": True}
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="25",
+        children=(
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="5",
+                attrs={**witness, "original_sparse_subsection_label": "3"},
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="6",
+                attrs={**witness, "original_sparse_subsection_label": "2"},
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+
+    assignment = _build_subsection_slot_assignment(
+        payload, [replace_op, insert_op]
+    )
+
+    assert assignment.for_op(replace_op).label == "5"
+    assert assignment.for_op(insert_op).label == "6"
+    assert assignment.unassigned_payload_slots == ()
+    assert {
+        binding.op_id: binding.binding_rule_id
+        for binding in assignment.sparse_slot_bindings
+    } == {
+        "replace-3": "fi.payload.original_sparse_subsection_label_binding.v1",
+        "insert-3a": "fi.payload.lettered_sparse_insert_binding.v1",
+    }
+
+
+def test_lettered_sparse_binding_stays_unresolved_when_witness_is_ambiguous() -> None:
+    """A lettered op must retain residue when two witnessed slots remain."""
+
+    insert_op = AmendmentOp(
+        op_id="insert-3a-ambiguous",
+        op_type=OpType.INSERT,
+        lo=LegalOperation(
+            op_id="insert-3a-ambiguous",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(("chapter", "4"), ("section", "25"), ("subsection", "3a"))
+            ),
+        ),
+    )
+    witness = {"lawvm_expression_payload_source_positional_witness": True}
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="25",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="5", attrs=witness),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="6", attrs=witness),
+        ),
+    )
+
+    assignment = _build_subsection_slot_assignment(payload, [insert_op])
+
+    assert assignment.for_op(insert_op) is None
+    assert assignment.unassigned_payload_slots == ("1:5", "2:6")
 
 
 def test_real_1996_965_replace_targets_preserve_lettered_momentti() -> None:

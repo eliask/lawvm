@@ -94,6 +94,10 @@ _SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE_RULE = (
 _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE = (
     "ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE"
 )
+_ORIGINAL_SPARSE_LABEL_BINDING_RULE = (
+    "fi.payload.original_sparse_subsection_label_binding.v1"
+)
+_LETTERED_SPARSE_INSERT_BINDING_RULE = "fi.payload.lettered_sparse_insert_binding.v1"
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
 # A content-only amendment subsection can carry an item row directly in its
@@ -143,6 +147,7 @@ class _PayloadTargetView:
     target_chapter: str | None
     target_part: str | None
     target_paragraph: int | None
+    target_subsection_label: str | None
     target_item: str | None
     target_special: str | None
 
@@ -160,6 +165,16 @@ def _payload_target_view(op: AmendmentOp) -> _PayloadTargetView:
         ),
         None,
     )
+    # Some legacy enrichment paths retain a section-only selector while the
+    # attached typed ``LegalOperation`` already carries the exact descendant
+    # target.  Preserve that typed descendant here rather than dropping it at
+    # the payload-elaboration waist; disagreement is never inferred from
+    # rendered text or a positional guess.
+    if subsection_label is None and op.lo is not None:
+        subsection_label = next(
+            (label for kind, label in op.lo.target.path if kind == "subsection"),
+            None,
+        )
     return _PayloadTargetView(
         target_unit_kind=cast(TargetUnitKind, selector.major_kind),
         target_section=focus.label,
@@ -180,8 +195,11 @@ def _payload_target_view(op: AmendmentOp) -> _PayloadTargetView:
             None,
         ),
         target_paragraph=(
-            int(subsection_label) if subsection_label is not None else None
+            int(subsection_label)
+            if subsection_label is not None and subsection_label.isdigit()
+            else None
         ),
+        target_subsection_label=subsection_label,
         target_item=next(
             (
                 segment.label
@@ -547,11 +565,14 @@ def _slot_binding_report_from_assignment(
 
 
 def _slot_binding_target_id(binding: "SparsePayloadSlotBinding") -> str:
+    subsection_label = binding.target_subsection_label or (
+        str(binding.target_paragraph) if binding.target_paragraph is not None else ""
+    )
     if binding.target_item:
-        return f"subsection:{binding.target_paragraph or ''}/item:{binding.target_item}"
+        return f"subsection:{subsection_label}/item:{binding.target_item}"
     if binding.target_special:
-        return f"subsection:{binding.target_paragraph or ''}/{binding.target_special}"
-    return f"subsection:{binding.target_paragraph or ''}"
+        return f"subsection:{subsection_label}/{binding.target_special}"
+    return f"subsection:{subsection_label}"
 
 
 @dataclass(frozen=True)
@@ -564,6 +585,7 @@ class SubsectionSlotInputs:
     intro_subsec_ops: tuple[AmendmentOp, ...]
     renumber_subsec_ops: tuple[AmendmentOp, ...]
     duplicate_targets: tuple[int, ...]
+    lettered_subsec_ops: tuple[AmendmentOp, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -602,6 +624,7 @@ class SparsePayloadSlotBinding:
     payload_slot_label: str
     binding_rule_id: str = ""
     op_id: str = ""
+    target_subsection_label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2301,6 +2324,105 @@ def _assign_dense_local_slot_ops(
             op_descriptions=[op.description() for op in sorted_ops],
         )
     )
+
+
+def _assign_original_sparse_label_slot_ops(
+    slot_inputs: SubsectionSlotInputs,
+    state: SubsectionSlotAssignmentState,
+) -> None:
+    """Bind numeric targets to their explicit sparse-source slot label.
+
+    Omission-preserving expression payloads may relabel their transported
+    subsection shells to live-relative labels (for example ``5``/``6``) while
+    retaining ``original_sparse_subsection_label`` as the source-position
+    witness (``3`` for a declared ``3 momentti``).  That typed attribute is the
+    only authority used here; no body text or slot ordinal is inspected.
+    """
+
+    for op in slot_inputs.payload_subsec_ops:
+        if op in state.subsec_map:
+            continue
+        target = _payload_target_view(op)
+        if target.target_paragraph is None:
+            continue
+        candidates = [
+            (idx, subsection)
+            for idx, subsection in enumerate(slot_inputs.amend_subs)
+            if (
+                idx not in state.used_subs
+                and subsection.attrs.get(_ORIGINAL_SPARSE_SUBSECTION_LABEL_ATTR)
+                == str(target.target_paragraph)
+                and subsection.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+                is True
+            )
+        ]
+        if len(candidates) != 1:
+            continue
+        idx, subsection = candidates[0]
+        state.subsec_map.assign(op, subsection)
+        state.used_subs.add(idx)
+        state.binding_rule_by_op_id[id(op)] = _ORIGINAL_SPARSE_LABEL_BINDING_RULE
+        state.binding_observations.append(
+            _obs(
+                "ELAB.SPARSE_SLOT_BINDING",
+                "sparse_subsection_elaboration",
+                binding_rule_id=_ORIGINAL_SPARSE_LABEL_BINDING_RULE,
+                target_paragraph=int(target.target_paragraph),
+                payload_slot_label=str(subsection.label or ""),
+                original_sparse_subsection_label=str(
+                    subsection.attrs.get(_ORIGINAL_SPARSE_SUBSECTION_LABEL_ATTR) or ""
+                ),
+                op_description=op.description(),
+            )
+        )
+
+
+def _assign_lettered_sparse_slot_ops(
+    slot_inputs: SubsectionSlotInputs,
+    state: SubsectionSlotAssignmentState,
+) -> None:
+    """Bind an exact lettered target to one remaining witnessed payload slot.
+
+    A paired FI/SV expression can carry a lettered insertion in a section
+    payload whose subsection shells are numeric and omission-delimited.  Once
+    numeric targets have consumed any exact ``original_sparse_subsection_label``
+    slots, a lettered operation may use the remaining slot only when the
+    candidate is unique and carries the expression lane's positional witness.
+    Otherwise the operation remains unassigned and the residual is preserved.
+    """
+
+    for op in slot_inputs.lettered_subsec_ops:
+        if op in state.subsec_map or op.op_type is not OpType.INSERT:
+            continue
+        target = _payload_target_view(op)
+        if not target.target_subsection_label:
+            continue
+        candidates = [
+            (idx, subsection)
+            for idx, subsection in enumerate(slot_inputs.amend_subs)
+            if (
+                idx not in state.used_subs
+                and subsection.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+                is True
+            )
+        ]
+        if len(candidates) != 1:
+            continue
+        idx, subsection = candidates[0]
+        state.subsec_map.assign(op, subsection)
+        state.used_subs.add(idx)
+        state.binding_rule_by_op_id[id(op)] = _LETTERED_SPARSE_INSERT_BINDING_RULE
+        state.binding_observations.append(
+            _obs(
+                "ELAB.SPARSE_SLOT_BINDING",
+                "sparse_subsection_elaboration",
+                binding_rule_id=_LETTERED_SPARSE_INSERT_BINDING_RULE,
+                target_subsection_label=target.target_subsection_label,
+                payload_slot_label=str(subsection.label or ""),
+                payload_slot_index=idx + 1,
+                op_description=op.description(),
+            )
+        )
 
 
 def _assign_exact_plain_slot_ops(
@@ -6777,6 +6899,8 @@ def _assign_subsection_slots(
     _assign_dense_local_slot_ops(slot_inputs, state)
     _assign_intro_slot_ops(slot_inputs, state)
     _assign_exact_plain_slot_ops(slot_inputs, state)
+    _assign_original_sparse_label_slot_ops(slot_inputs, state)
+    _assign_lettered_sparse_slot_ops(slot_inputs, state)
     _assign_numbered_table_offset_slot_ops(slot_inputs, state)
     _assign_numbered_table_companion_slot_ops(slot_inputs, state)
     _assign_fallback_plain_slot_ops(slot_inputs, state)
@@ -6794,7 +6918,12 @@ def _assign_subsection_slots(
     _normalize_assigned_intro_subparagraphs(state.subsec_map)
 
     all_slot_ops = sorted(
-        [*slot_inputs.payload_subsec_ops, *slot_inputs.intro_subsec_ops, *slot_inputs.renumber_subsec_ops],
+        [
+            *slot_inputs.payload_subsec_ops,
+            *slot_inputs.intro_subsec_ops,
+            *slot_inputs.lettered_subsec_ops,
+            *slot_inputs.renumber_subsec_ops,
+        ],
         key=lambda op: (
             _payload_target_view(op).target_paragraph or 0,
             _payload_target_view(op).target_item or "",
@@ -6813,6 +6942,7 @@ def _assign_subsection_slots(
             payload_slot_label=str(slot_inputs.amend_subs[assigned_idx].label or ""),
             binding_rule_id=state.binding_rule_by_op_id.get(id(op), ""),
             op_id=str(op.op_id or ""),
+            target_subsection_label=target.target_subsection_label,
         )
         for op in all_slot_ops
         for target in (_payload_target_view(op),)
@@ -6863,7 +6993,7 @@ def _assign_subsection_slots(
 
     for binding in sparse_slot_bindings:
         slot_label_norm = _norm_num_token(binding.payload_slot_label)
-        target_str = str(binding.target_paragraph or "")
+        target_str = binding.target_subsection_label or str(binding.target_paragraph or "")
         # Determine if this was an exact-label match or a positional fallback
         binding_rule = binding_rule_by_key.get(
             (
@@ -6879,6 +7009,8 @@ def _assign_subsection_slots(
             "numbered_table_companion_subsection_binding",
             "trailing_sparse_insert_binding",
             "renumber_destination_payload_slot",
+            _ORIGINAL_SPARSE_LABEL_BINDING_RULE,
+            _LETTERED_SPARSE_INSERT_BINDING_RULE,
         }:
             count = 1
             admissibility: Literal["single", "ambiguous", "fallback"] = "single"
@@ -6900,8 +7032,13 @@ def _assign_subsection_slots(
         source_statute = ""
         for op in all_slot_ops:
             target = _payload_target_view(op)
-            if target.target_paragraph == binding.target_paragraph and str(target.target_item or "") == str(
-                binding.target_item or ""
+            if (
+                str(op.op_id or "") == binding.op_id
+                or (
+                    target.target_paragraph == binding.target_paragraph
+                    and target.target_subsection_label == binding.target_subsection_label
+                    and str(target.target_item or "") == str(binding.target_item or "")
+                )
             ):
                 source_statute = str(op.source_statute or "")
                 break
@@ -6927,9 +7064,15 @@ def _assign_subsection_slots(
             target = _payload_target_view(op)
             if (
                 (op.op_id or "").strip()
-                and target.target_paragraph == binding.target_paragraph
-                and str(target.target_item or "") == str(binding.target_item or "")
-                and str(target.target_special or "") == str(binding.target_special or "")
+                and (
+                    str(op.op_id or "") == binding.op_id
+                    or (
+                        target.target_paragraph == binding.target_paragraph
+                        and target.target_subsection_label == binding.target_subsection_label
+                        and str(target.target_item or "") == str(binding.target_item or "")
+                        and str(target.target_special or "") == str(binding.target_special or "")
+                    )
+                )
                 and assigned_indices_by_op_id.get(id(op), -1) + 1 == binding.payload_slot_index
             ):
                 binding_admissibility_by_op_id[str(op.op_id)] = admissibility
@@ -7021,7 +7164,7 @@ def _collect_subsection_slot_inputs(
         for op in group_ops
         for target in (_payload_target_view(op),)
         if (
-            target.target_paragraph
+            target.target_subsection_label is not None
             and op.op_type in (OpType.REPLACE, OpType.INSERT)
             and (not target.target_special or target.target_special == "johd")
         )
@@ -7051,10 +7194,29 @@ def _collect_subsection_slot_inputs(
         )
     )
     payload_subsec_ops = [
-        op for op in subsec_ops if _payload_target_view(op).target_special != "johd"
+        op
+        for op in subsec_ops
+        if (
+            _payload_target_view(op).target_special != "johd"
+            and _payload_target_view(op).target_paragraph is not None
+        )
     ]
     intro_subsec_ops = [
-        op for op in subsec_ops if _payload_target_view(op).target_special == "johd"
+        op
+        for op in subsec_ops
+        if (
+            _payload_target_view(op).target_special == "johd"
+            and _payload_target_view(op).target_paragraph is not None
+        )
+    ]
+    lettered_subsec_ops = [
+        op
+        for op in subsec_ops
+        if (
+            _payload_target_view(op).target_special != "johd"
+            and _payload_target_view(op).target_paragraph is None
+            and _payload_target_view(op).target_subsection_label is not None
+        )
     ]
     if muutos_ir is None or not (subsec_ops or renumber_subsec_ops):
         return None
@@ -7098,6 +7260,7 @@ def _collect_subsection_slot_inputs(
         ),
         payload_subsec_ops=tuple(payload_subsec_ops),
         intro_subsec_ops=tuple(intro_subsec_ops),
+        lettered_subsec_ops=tuple(lettered_subsec_ops),
         renumber_subsec_ops=tuple(renumber_subsec_ops),
         duplicate_targets=tuple(duplicate_targets),
     )

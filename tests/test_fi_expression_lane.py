@@ -5953,6 +5953,12 @@ def test_real_fi_sv_replay_preserves_lettered_subsection_insert_target() -> None
             for failure in failed_ops
         )
         assert not any(
+            failure.source_statute == "1994/773"
+            and failure.target_section == "25"
+            and failure.target_subsection == "3a"
+            for failure in failed_ops
+        )
+        assert not any(
             finding.kind == "ELAB.SOURCE_PATHOLOGY"
             and finding.source_statute == "1994/773"
             and finding.detail.get("reason_code") == "exact_semantic_projection_attrs_unproved"
