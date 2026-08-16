@@ -61,6 +61,18 @@ class IdentityComputationStatus(StrEnum):
     IDENTITY_NOT_COMPUTED = "identity_not_computed"
 
 
+class CreationAnchorKind(StrEnum):
+    """What kind of source event anchors an intrinsic entity observation.
+
+    A snapshot anchor records only the first modeled checkpoint.  It is not a
+    claim that the provision was originally enacted there (or that continuity
+    is known before the checkpoint).
+    """
+
+    SNAPSHOT_GENESIS = "snapshot_genesis"
+    ORIGINAL_ENACTMENT = "original_enactment"
+
+
 class OccupancyBindingStatus(StrEnum):
     """Independent status of the selected slot's occupancy owner."""
 
@@ -142,7 +154,8 @@ class ProvisionEntityId:
     work_id: str
     source_manifestation_id: str
     source_unit_id: str
-    creation_claim_id: str
+    creation_anchor_id: str
+    creation_anchor_kind: CreationAnchorKind
     construction_family: str
     semantic_discriminator: str
     entity_id: str = field(init=False)
@@ -155,7 +168,7 @@ class ProvisionEntityId:
             ("work_id", self.work_id),
             ("source_manifestation_id", self.source_manifestation_id),
             ("source_unit_id", self.source_unit_id),
-            ("creation_claim_id", self.creation_claim_id),
+            ("creation_anchor_id", self.creation_anchor_id),
             ("construction_family", self.construction_family),
             ("semantic_discriminator", self.semantic_discriminator),
         )
@@ -163,7 +176,9 @@ class ProvisionEntityId:
         object.__setattr__(self, "work_id", values["work_id"])
         object.__setattr__(self, "source_manifestation_id", values["source_manifestation_id"])
         object.__setattr__(self, "source_unit_id", values["source_unit_id"])
-        object.__setattr__(self, "creation_claim_id", values["creation_claim_id"])
+        object.__setattr__(self, "creation_anchor_id", values["creation_anchor_id"])
+        if not isinstance(self.creation_anchor_kind, CreationAnchorKind):
+            raise TypeError("creation_anchor_kind must be CreationAnchorKind")
         object.__setattr__(self, "construction_family", values["construction_family"])
         object.__setattr__(self, "semantic_discriminator", values["semantic_discriminator"])
         object.__setattr__(
@@ -175,7 +190,8 @@ class ProvisionEntityId:
                     "work_id": self.work_id,
                     "source_manifestation_id": self.source_manifestation_id,
                     "source_unit_id": self.source_unit_id,
-                    "creation_claim_id": self.creation_claim_id,
+                    "creation_anchor_id": self.creation_anchor_id,
+                    "creation_anchor_kind": self.creation_anchor_kind.value,
                     "construction_family": self.construction_family,
                     "semantic_discriminator": self.semantic_discriminator,
                 },
@@ -189,7 +205,8 @@ class ProvisionEntityId:
             "work_id": self.work_id,
             "source_manifestation_id": self.source_manifestation_id,
             "source_unit_id": self.source_unit_id,
-            "creation_claim_id": self.creation_claim_id,
+            "creation_anchor_id": self.creation_anchor_id,
+            "creation_anchor_kind": self.creation_anchor_kind.value,
             "construction_family": self.construction_family,
             "semantic_discriminator": self.semantic_discriminator,
         }
@@ -725,6 +742,7 @@ __all__ = [
     "IdentityCrosswalkError",
     "IdentityCrosswalkRow",
     "IdentityComputationStatus",
+    "CreationAnchorKind",
     "IdentityEquivalenceStatus",
     "IdentityNotComputedResidual",
     "IntrinsicIdentityResidual",

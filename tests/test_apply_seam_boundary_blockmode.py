@@ -63,7 +63,7 @@ demonstrated.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
 from lawvm.core.phase_result import Finding
@@ -413,6 +413,8 @@ class _E3RealWitness:
     operation_id: str
     action: Literal["replace", "insert", "repeal", "renumber"]
     target: TreePath
+    operation: LegalOperation
+    payload_kind: str | None
     source_witness_present: bool
     outcome: _E3NormalizedOutcome
 
@@ -1007,6 +1009,8 @@ def _e3_collect_real_ee_witnesses() -> dict[str, _E3RealWitness]:
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal"], action),
                     target=_e3_path(operation.target),
+                    operation=operation,
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=True,
                     outcome=outcome,
                 )
@@ -1075,6 +1079,8 @@ def _e3_collect_real_se_witnesses() -> tuple[dict[str, _E3RealWitness], _E3RealW
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal"], action),
                     target=_e3_path(operation.target),
+                    operation=operation,
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=True,
                     outcome=outcome,
                 )
@@ -1103,6 +1109,8 @@ def _e3_collect_real_se_witnesses() -> tuple[dict[str, _E3RealWitness], _E3RealW
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal", "renumber"], action),
                     target=_e3_path(operation.target),
+                    operation=operation,
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=operation.source is not None
                     and bool(operation.source.raw_text),
                     outcome=outcome,
@@ -1138,6 +1146,8 @@ def test_e3_real_production_witnesses_capture_exact_prestates_and_receipts() -> 
             assert witness.operation_id
             assert witness.action == action
             assert witness.target
+            if action in {"replace", "insert"}:
+                assert witness.payload_kind is not None
             assert witness.outcome.candidate_population_root.startswith("sha256:")
             assert witness.outcome.before_value_root != witness.outcome.after_value_root
             assert witness.outcome.boundary_status == "clean"
@@ -1148,6 +1158,75 @@ def test_e3_real_production_witnesses_capture_exact_prestates_and_receipts() -> 
     assert se_rejected.outcome.decision == "rejected"
     assert se_rejected.outcome.before_value_root == se_rejected.outcome.after_value_root
     assert se_rejected.outcome.landed_write is False
+
+
+def test_e3_real_replace_payload_kind_divergence_is_typed_counterexample() -> None:
+    """The real EE/SE REPLACE witnesses are not one common payload family.
+
+    EE's selected production replacement still carries a ``CONTENT`` payload,
+    while Sweden's selected whole-section replacement carries a ``SECTION``
+    payload.  The exact-node projection rejects the former as unelaborated, so
+    X11 must retain this as a typed counterexample rather than erase the
+    distinction or introduce a raw-content fallback.
+    """
+
+    ee = _e3_collect_real_ee_witnesses()
+    se, _ = _e3_collect_real_se_witnesses()
+    assert ee["replace"].payload_kind == "content"
+    assert se["replace"].payload_kind == "section"
+    assert ee["replace"].payload_kind != se["replace"].payload_kind
+
+
+def test_e3_real_replace_payload_boundary_is_typed_and_neutral() -> None:
+    """The exact-node boundary records the real payload distinction.
+
+    The proposal below is deliberately observation-only.  It gives the EE
+    ``CONTENT`` operation a target-shaped proposal so the validator can report
+    the originating unelaborated payload, while Sweden's already target-shaped
+    ``SECTION`` operation is accepted by the neutral projection.  This is a
+    typed counterexample to a common X11 execution family, not permission to
+    coerce EE content or to reread its raw clause later.
+    """
+
+    from lawvm.core.canonical_intent import (
+        ExecutionContract,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+        Replace,
+        validate_exact_node_replace_projection,
+    )
+
+    ee = _e3_collect_real_ee_witnesses()["replace"].operation
+    se = _e3_collect_real_se_witnesses()[0]["replace"].operation
+
+    def proposal(operation: LegalOperation) -> Replace:
+        assert operation.payload is not None
+        payload = operation.payload
+        if payload.kind is IRNodeKind.CONTENT:
+            payload = IRNode(
+                kind=IRNodeKind(operation.target.leaf_kind()),
+                label=operation.target.leaf_label(),
+                text=payload.text,
+            )
+        return Replace(
+            kind=IntentKind.REPLACE,
+            target=NodeTarget(operation.target),
+            payload=cast(Any, payload),
+            contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+        )
+
+    ee_result = validate_exact_node_replace_projection(ee, proposal(ee))
+    se_result = validate_exact_node_replace_projection(se, proposal(se))
+
+    assert ee_result.value is None
+    assert {
+        residual.reason.split(":", 1)[0] for residual in ee_result.residuals
+    } == {"operation_payload_raw_content"}
+    assert se_result.value is not None
+    assert se_result.residuals == ()
+    assert se_result.authority.is_neutral
+    assert not se_result.authority.effect_execution_authorization
 
 
 def test_e3_exact_prestate_matrix_records_bounded_frontend_parity() -> None:

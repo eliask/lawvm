@@ -22,6 +22,7 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.ir import IRNode
 from lawvm.core.operation_calculus import OperationIdentityCrosswalk
 from lawvm.core.provision_identity import (
+    CreationAnchorKind,
     ProvisionEntityId,
     ProvisionIncarnationId,
 )
@@ -50,7 +51,8 @@ def _entity(name: str) -> ProvisionEntityId:
         work_id="zz:work:crosswalk",
         source_manifestation_id=f"manifest:{name}",
         source_unit_id=f"unit:{name}",
-        creation_claim_id=f"claim:{name}",
+        creation_anchor_id=f"claim:{name}",
+        creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
         construction_family="synthetic-section",
         semantic_discriminator=name,
     )

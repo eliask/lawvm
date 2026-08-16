@@ -624,8 +624,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_archive_guard.py",
         "test_ee_bench.py",
         "test_ee_authority_grounding.py",
-        "test_ee_auth_p1_census.py",
-        "test_ee_identity_crosswalk.py",
+        "test_ee_source_consumer_census.py",
+        "test_ee_source_binding_observation.py",
+        "test_ee_snapshot_identity.py",
         "test_ee_compare_normalization.py",
         "test_ee_consolidation_candidates_cli.py",
         "test_ee_consolidation_error_candidates.py",
@@ -682,6 +683,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # via estonia/ee_write_receipts.emit_ee_op_receipt threaded into
         # apply_ee_ops through the additive write_receipts_out opt-in sink.
         "test_ee_write_receipt.py",
+        # Bounded structural-repeal state/root pilot: typed target binding,
+        # occupancy transitions, sealed legal-state values, and independent
+        # checker/release witnesses stay with replay semantics.
+        "test_ee_repeal_state_pilot.py",
         # #108-EE: LS-01 per-op mutation-boundary BLOCK mode. The chapter-nesting
         # declaration fix (_ee_resolved_boundary_prefixes) drives the real-corpus
         # boundary-escape count to 0, then flips boundary_mode "off" -> "block".
