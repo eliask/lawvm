@@ -62,6 +62,9 @@ demonstrated.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
+from typing import ClassVar, Literal
+
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
@@ -73,6 +76,10 @@ from lawvm.core.ir import (
     OperationSource,
     StructuralAction,
 )
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.mutation_boundary import TreePath, TreePaths
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.substrate.canonical_json import semantic_hash
 
 
 # ── shared helpers ────────────────────────────────────────────────────────────
@@ -325,3 +332,685 @@ def test_seam_observations_drain_is_byte_identical_to_no_drain() -> None:
         with_drain.body
     )
     assert without.title == with_drain.title
+
+
+# ── E3: exact-prestate cross-frontend falsification (observation only) ────────
+#
+# E3 deliberately lives on this existing core apply shard.  These carriers are
+# private test evidence: they do not enter ``LegalAddress``, replay products, or
+# any production admission/materialization owner.  The folds below remain the
+# only producers of state and receipt facts; this layer merely normalizes their
+# already-typed outputs so a proposed exact-address proposition can be compared
+# without inventing a shared resolver.
+
+
+@dataclass(frozen=True, slots=True)
+class _E3ExactCandidate:
+    frontend: Literal["ee", "se"]
+    fixture_id: str
+    exact_work_id: str
+    compartment: Literal["body"]
+    operation: LegalOperation
+    candidate_population_root: str
+    declared_read_region: TreePaths
+    declared_write_region: TreePaths
+
+    replay_authorized: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class _E3BeforeSubject:
+    value_root: str
+    target_occupied: bool
+    parent_occupied: bool
+    target_kind: str | None
+    target_key: str | None
+    candidate_population_root: str
+
+    replay_authorized: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class _E3NormalizedOutcome:
+    candidate_population_root: str
+    decision: Literal["admitted", "rejected", "unresolved", "violation"]
+    before_value_root: str
+    candidate_value_root: str | None
+    after_value_root: str
+    declared_read_region: TreePaths
+    declared_write_region: TreePaths
+    observed_write_region: TreePaths
+    boundary_status: Literal["not_run", "clean"]
+    landed_write: bool
+    terminal_disposition: str
+    producer_reason_code: str
+    residual_population_root: str
+    finding_population_root: str
+    receipt_footprint_root: str
+    production_attempted: bool
+
+    replay_authorized: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class _E3CaseObservation:
+    case_id: str
+    ee: _E3NormalizedOutcome
+    se: _E3NormalizedOutcome
+
+    replay_authorized: ClassVar[bool] = False
+
+
+def _e3_path(address: LegalAddress) -> TreePath:
+    return tuple((str(kind), str(label)) for kind, label in address.path)
+
+
+def _e3_node_kind(node: IRNode | None) -> str | None:
+    if node is None:
+        return None
+    value = getattr(node.kind, "value", node.kind)
+    return str(value)
+
+
+def _e3_unique_resolve(root: IRNode, path: TreePath) -> tuple[IRNode | None, bool]:
+    """Resolve one exact path without choosing a duplicate by Python order."""
+
+    current = root
+    for kind, label in path:
+        matches = [
+            child
+            for child in current.children
+            if _e3_node_kind(child) == kind and child.label == label
+        ]
+        if len(matches) > 1:
+            return None, True
+        if not matches:
+            return None, False
+        current = matches[0]
+    return current, False
+
+
+def _e3_candidate_root(fixture_id: str, operation: LegalOperation) -> str:
+    payload = operation.payload
+    return semantic_hash(
+        {
+            "schema": "lawvm.e3.exact_candidate_population.v1",
+            "fixture_id": fixture_id,
+            "operation_id": operation.op_id,
+            "sequence": operation.sequence,
+            "action": operation.action.value,
+            "target": [[kind, label] for kind, label in operation.target.path],
+            "payload_kind": _e3_node_kind(payload),
+            "payload_label": payload.label if payload is not None else None,
+            "payload_root": structural_subtree_hash(payload) if payload is not None else None,
+        }
+    )
+
+
+def _e3_candidate(
+    frontend: Literal["ee", "se"],
+    case_id: str,
+    operation: LegalOperation,
+) -> _E3ExactCandidate:
+    target_path = _e3_path(operation.target)
+    parent_path = target_path[:-1]
+    if operation.action is StructuralAction.INSERT:
+        read_region = (parent_path, target_path)
+        write_region = (parent_path,)
+    else:
+        read_region = (target_path,)
+        write_region = (target_path,)
+    return _E3ExactCandidate(
+        frontend=frontend,
+        fixture_id=f"e3/{case_id}",
+        exact_work_id=f"e3/{frontend}/work",
+        compartment="body",
+        operation=operation,
+        candidate_population_root=_e3_candidate_root(f"e3/{case_id}", operation),
+        declared_read_region=read_region,
+        declared_write_region=write_region,
+    )
+
+
+def _e3_statute(frontend: Literal["ee", "se"], *, extra: bool = False) -> IRStatute:
+    sections = [
+        IRNode(kind=IRNodeKind.SECTION, label="1", text="Original 1."),
+        IRNode(kind=IRNodeKind.SECTION, label="2", text="Original 2."),
+        IRNode(kind=IRNodeKind.SECTION, label="5", text="Original 5."),
+    ]
+    if extra:
+        sections.append(IRNode(kind=IRNodeKind.SECTION, label="9", text="Outside."))
+    return IRStatute(
+        statute_id=f"e3/{frontend}/work",
+        title=f"E3 {frontend}",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(sections)),
+        supplements=(),
+    )
+
+
+def _e3_operation(
+    frontend: Literal["ee", "se"],
+    case_id: str,
+    action: StructuralAction,
+    target: LegalAddress,
+    *,
+    payload: IRNode | None = None,
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=f"e3-{frontend}-{case_id}",
+        sequence=1,
+        action=action,
+        target=target,
+        payload=payload,
+        source=OperationSource(statute_id=f"e3/{frontend}/amendment"),
+    )
+
+
+def _e3_section_payload(label: str, text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+
+def _e3_case_operation(
+    frontend: Literal["ee", "se"], case_id: str
+) -> LegalOperation:
+    body_target = LegalAddress(path=(("section", "1"),))
+    if case_id == "replace_occupied":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.REPLACE,
+            body_target,
+            payload=_e3_section_payload("1", "Amended 1."),
+        )
+    if case_id == "replace_absent":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.REPLACE,
+            LegalAddress(path=(("section", "4"),)),
+            payload=_e3_section_payload("4", "Amended 4."),
+        )
+    if case_id == "replace_wrong_payload":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.REPLACE,
+            body_target,
+            payload=IRNode(kind=IRNodeKind.CONTENT, text="wrong payload"),
+        )
+    if case_id == "insert_absent":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.INSERT,
+            LegalAddress(path=(("section", "4"),)),
+            payload=_e3_section_payload("4", "Inserted 4."),
+        )
+    if case_id == "insert_occupied":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.INSERT,
+            body_target,
+            payload=_e3_section_payload("1", "Inserted 1."),
+        )
+    if case_id == "repeal_occupied":
+        return _e3_operation(frontend, case_id, StructuralAction.REPEAL, body_target)
+    if case_id == "repeal_absent":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.REPEAL,
+            LegalAddress(path=(("section", "4"),)),
+        )
+    if case_id == "content_identical":
+        return _e3_operation(
+            frontend,
+            case_id,
+            StructuralAction.REPLACE,
+            body_target,
+            payload=_e3_section_payload("1", "Original 1."),
+        )
+    raise AssertionError(f"unregistered E3 case: {case_id}")
+
+
+def _e3_before_subject(
+    candidate: _E3ExactCandidate, statute: IRStatute
+) -> tuple[_E3BeforeSubject, str | None]:
+    target_path = _e3_path(candidate.operation.target)
+    target, ambiguous = _e3_unique_resolve(statute.body, target_path)
+    parent, parent_ambiguous = _e3_unique_resolve(statute.body, target_path[:-1])
+    before = _E3BeforeSubject(
+        value_root=structural_subtree_hash(statute.body),
+        target_occupied=target is not None,
+        parent_occupied=parent is not None,
+        target_kind=_e3_node_kind(target),
+        target_key=target.label if target is not None else None,
+        candidate_population_root=candidate.candidate_population_root,
+    )
+    if ambiguous or parent_ambiguous:
+        return before, "ambiguous_exact_target"
+    return before, None
+
+
+def _e3_precondition_reason(
+    candidate: _E3ExactCandidate,
+    before: _E3BeforeSubject,
+    statute: IRStatute,
+    *,
+    enforce_exact_state: bool,
+) -> str | None:
+    operation = candidate.operation
+    if candidate.exact_work_id != statute.statute_id:
+        return "wrong_work"
+    if candidate.compartment != "body" or operation.target.root_kind() is not None:
+        return "wrong_compartment"
+    if operation.target.ordinals:
+        return "unsupported_ordinal"
+    if candidate.candidate_population_root != _e3_candidate_root(
+        candidate.fixture_id, operation
+    ):
+        return "candidate_root_mismatch"
+    if not operation.target.path:
+        return "incomplete_target"
+    if not enforce_exact_state:
+        return None
+    if operation.action is StructuralAction.REPLACE:
+        if not before.target_occupied:
+            return "target_absent"
+        if operation.payload is None or _e3_node_kind(operation.payload) != "section":
+            return "payload_incompatible"
+    elif operation.action is StructuralAction.INSERT:
+        if before.target_occupied:
+            return "target_occupied"
+        if not before.parent_occupied:
+            return "parent_absent"
+        if operation.payload is None or _e3_node_kind(operation.payload) != "section":
+            return "payload_incompatible"
+    elif operation.action is StructuralAction.REPEAL:
+        if not before.target_occupied:
+            return "target_absent"
+    else:
+        return "unsupported_action"
+    return None
+
+
+def _e3_receipt_root(receipts: tuple[WriteReceipt, ...]) -> str:
+    rows: list[dict[str, str | list[list[str] | str]]] = []
+    for receipt in receipts:
+        # Both frontend receipt carriers are the same typed WriteReceipt.  The
+        # projection intentionally excludes helper/op spelling and retains only
+        # the footprint proposition E3 compares.
+        rows.append(
+            {
+                "action": str(receipt.action),
+                "bound": [[kind, label] for kind, label in (receipt.bound_target_path or ())],
+                "landed": [[kind, label] for kind, label in (receipt.landed_primary_path or ())],
+                "created": [str(path) for path in receipt.created_paths],
+                "replaced": [str(path) for path in receipt.replaced_paths],
+                "removed": [str(path) for path in receipt.removed_paths],
+            }
+        )
+    return semantic_hash({"schema": "lawvm.e3.receipt_footprint.v1", "rows": rows})
+
+
+def _e3_run(
+    candidate: _E3ExactCandidate,
+    statute: IRStatute,
+    *,
+    enforce_exact_state: bool = True,
+) -> _E3NormalizedOutcome:
+    before, ambiguity = _e3_before_subject(candidate, statute)
+    reason = ambiguity or _e3_precondition_reason(
+        candidate,
+        before,
+        statute,
+        enforce_exact_state=enforce_exact_state,
+    )
+    if reason is not None:
+        reason_root = semantic_hash(
+            {"schema": "lawvm.e3.precondition_residual.v1", "reason": reason}
+        )
+        return _E3NormalizedOutcome(
+            candidate_population_root=candidate.candidate_population_root,
+            decision="rejected" if reason != "ambiguous_exact_target" else "unresolved",
+            before_value_root=before.value_root,
+            candidate_value_root=None,
+            after_value_root=before.value_root,
+            declared_read_region=candidate.declared_read_region,
+            declared_write_region=candidate.declared_write_region,
+            observed_write_region=(),
+            boundary_status="not_run",
+            landed_write=False,
+            terminal_disposition=reason,
+            producer_reason_code=reason,
+            residual_population_root=reason_root,
+            finding_population_root=reason_root,
+            receipt_footprint_root=_e3_receipt_root(()),
+            production_attempted=False,
+        )
+
+    if candidate.frontend == "ee":
+        from lawvm.estonia.grafter import apply_ee_ops_conserved
+
+        receipts: list[WriteReceipt] = []
+        applied = apply_ee_ops_conserved(
+            statute,
+            [candidate.operation],
+            write_receipts_out=receipts,
+        )
+        after_statute = applied.statute
+        accepted = applied.applied_ops
+        rejected = applied.skipped_items
+    else:
+        from lawvm.sweden.grafter import apply_se_ops_conserved
+
+        applied = apply_se_ops_conserved(
+            statute,
+            [candidate.operation],
+            emit_receipts=True,
+        )
+        after_statute = applied.statute
+        accepted = applied.applied_ops
+        rejected = applied.skipped_items
+        receipts = list(applied.write_receipts)
+
+    assert len(accepted) + len(rejected) == 1
+    after_root = structural_subtree_hash(after_statute.body)
+    producer_reason_code = "admitted" if accepted else rejected[0].reason_code
+    if accepted:
+        terminal = "admitted"
+        decision: Literal["admitted", "rejected", "unresolved", "violation"] = "admitted"
+    elif "target_not_found" in producer_reason_code:
+        terminal = "target_absent"
+        decision = "rejected"
+    elif "payload_missing" in producer_reason_code:
+        terminal = "payload_incompatible"
+        decision = "rejected"
+    elif "occupied" in producer_reason_code or "block_violation" in producer_reason_code:
+        terminal = "target_occupied"
+        decision = "rejected"
+    elif (
+        candidate.operation.action is StructuralAction.INSERT
+        and before.target_occupied
+    ):
+        # SE's strict INSERT guard is surfaced as the generic unsupported-action
+        # code, while EE's occupancy gate names the block explicitly.  E3 keeps
+        # the typed producer reason above and normalizes this shared proposition
+        # to the exact occupancy cell.
+        terminal = "target_occupied"
+        decision = "rejected"
+    elif "noop" in producer_reason_code:
+        terminal = "content_identical"
+        decision = "rejected"
+    else:
+        terminal = "producer_rejected"
+        decision = "rejected"
+    observed_region: TreePaths = ()
+    if receipts:
+        observed_paths: list[TreePath] = []
+        for receipt in receipts:
+            observed_paths.extend(receipt.declared_footprint)
+        observed_region = tuple(observed_paths)
+    reason_root = semantic_hash(
+        {
+            "schema": "lawvm.e3.producer_residual.v1",
+            "reason_code": producer_reason_code,
+            "terminal": terminal,
+        }
+    )
+    return _E3NormalizedOutcome(
+        candidate_population_root=candidate.candidate_population_root,
+        decision=decision,
+        before_value_root=before.value_root,
+        candidate_value_root=after_root if accepted else None,
+        after_value_root=after_root,
+        declared_read_region=candidate.declared_read_region,
+        declared_write_region=candidate.declared_write_region,
+        observed_write_region=observed_region,
+        boundary_status="clean",
+        landed_write=bool(accepted) and after_root != before.value_root,
+        terminal_disposition=terminal,
+        producer_reason_code=producer_reason_code,
+        residual_population_root=reason_root,
+        finding_population_root=reason_root,
+        receipt_footprint_root=_e3_receipt_root(tuple(receipts)),
+        production_attempted=True,
+    )
+
+
+def _e3_observe_case(case_id: str) -> _E3CaseObservation:
+    ee_statute = _e3_statute("ee")
+    se_statute = _e3_statute("se")
+    ee_candidate = _e3_candidate(
+        "ee", case_id, _e3_case_operation("ee", case_id)
+    )
+    se_candidate = _e3_candidate(
+        "se", case_id, _e3_case_operation("se", case_id)
+    )
+    # The fixture work id is intentionally derived from each frontend's exact
+    # statute id; no ambient/global identity is consulted.
+    ee_candidate = replace(ee_candidate, exact_work_id=ee_statute.statute_id)
+    se_candidate = replace(se_candidate, exact_work_id=se_statute.statute_id)
+    return _E3CaseObservation(
+        case_id=case_id,
+        # E3-1 observes the existing frontend owners even on cells whose
+        # proposed exact predicate would reject before dispatch.  The strict
+        # predicate itself is exercised by the guard tests below.
+        ee=_e3_run(ee_candidate, ee_statute, enforce_exact_state=False),
+        se=_e3_run(se_candidate, se_statute, enforce_exact_state=False),
+    )
+
+
+def _e3_parity_signature(outcome: _E3NormalizedOutcome) -> tuple[object, ...]:
+    """Compare propositions, not frontend diagnostic spellings or roots."""
+
+    return (
+        outcome.decision,
+        outcome.terminal_disposition,
+        outcome.landed_write,
+        outcome.declared_read_region,
+        outcome.declared_write_region,
+        outcome.observed_write_region,
+        outcome.receipt_footprint_root,
+    )
+
+
+def test_e3_exact_prestate_matrix_records_bounded_frontend_parity() -> None:
+    """Run the E3-1 matrix through both maintained production apply folds.
+
+    The common proposition is intentionally narrow.  The current payload-kind
+    result is a real counterexample (EE accepts a content payload for a section
+    replace while SE rejects it), so the test records that bounded negative
+    rather than weakening a frontend or introducing a shared resolver.
+    """
+
+    cases = (
+        "replace_occupied",
+        "replace_absent",
+        "replace_wrong_payload",
+        "insert_absent",
+        "insert_occupied",
+        "repeal_occupied",
+        "repeal_absent",
+        "content_identical",
+    )
+    observations = tuple(_e3_observe_case(case_id) for case_id in cases)
+    by_case = {observation.case_id: observation for observation in observations}
+    for case_id in cases:
+        observation = by_case[case_id]
+        assert observation.ee.production_attempted
+        assert observation.se.production_attempted
+        assert observation.ee.declared_read_region == observation.se.declared_read_region
+        assert observation.ee.declared_write_region == observation.se.declared_write_region
+        if case_id != "replace_wrong_payload":
+            assert _e3_parity_signature(observation.ee) == _e3_parity_signature(observation.se), case_id
+
+    wrong_payload = by_case["replace_wrong_payload"]
+    assert wrong_payload.ee.decision == "admitted"
+    assert wrong_payload.se.decision == "rejected"
+    assert wrong_payload.se.terminal_disposition == "payload_incompatible"
+    assert wrong_payload.ee.terminal_disposition == "admitted"
+
+
+def test_e3_rejections_are_state_preserving_and_partition_total() -> None:
+    """Every exact-prestate rejection keeps the before root and one terminal."""
+
+    for case_id in (
+        "replace_absent",
+        "insert_occupied",
+        "repeal_absent",
+        "content_identical",
+    ):
+        observation = _e3_observe_case(case_id)
+        for outcome in (observation.ee, observation.se):
+            assert outcome.decision == "rejected"
+            assert outcome.before_value_root == outcome.after_value_root
+            assert outcome.candidate_value_root is None
+            assert outcome.landed_write is False
+            assert outcome.production_attempted is True
+            assert outcome.terminal_disposition
+            assert outcome.receipt_footprint_root == _e3_receipt_root(())
+
+
+def test_e3_exact_prestate_guard_rejects_invalid_occupancy_and_payload() -> None:
+    """The proposed exact predicate rejects invalid cells before frontend apply."""
+
+    for case_id, expected_reason in (
+        ("replace_absent", "target_absent"),
+        ("replace_wrong_payload", "payload_incompatible"),
+        ("insert_occupied", "target_occupied"),
+        ("repeal_absent", "target_absent"),
+    ):
+        for frontend in ("ee", "se"):
+            typed_frontend: Literal["ee", "se"] = frontend
+            statute = _e3_statute(typed_frontend)
+            operation = _e3_case_operation(typed_frontend, case_id)
+            candidate = replace(
+                _e3_candidate(typed_frontend, case_id, operation),
+                exact_work_id=statute.statute_id,
+            )
+            outcome = _e3_run(candidate, statute)
+            assert outcome.production_attempted is False
+            assert outcome.decision == "rejected"
+            assert outcome.terminal_disposition == expected_reason
+            assert outcome.before_value_root == outcome.after_value_root
+
+
+def test_e3_duplicate_exact_key_is_unresolved_without_order_winner() -> None:
+    """A duplicate label cannot be resolved by the first child in a tuple."""
+
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        statute = IRStatute(
+            statute_id=f"e3/{typed_frontend}/work",
+            title="E3 duplicate",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1", text="First."),
+                    IRNode(kind=IRNodeKind.SECTION, label="1", text="Second."),
+                ),
+            ),
+            supplements=(),
+        )
+        operation = _e3_case_operation(typed_frontend, "replace_occupied")
+        candidate = replace(
+            _e3_candidate(typed_frontend, "duplicate", operation),
+            exact_work_id=statute.statute_id,
+        )
+        outcome = _e3_run(candidate, statute)
+        assert outcome.production_attempted is False
+        assert outcome.decision == "unresolved"
+        assert outcome.terminal_disposition == "ambiguous_exact_target"
+        assert outcome.before_value_root == outcome.after_value_root
+
+
+def test_e3_exact_prestate_repeat_is_deterministic() -> None:
+    """Repeated runs produce identical normalized propositions and evidence roots."""
+
+    for case_id in (
+        "replace_occupied",
+        "insert_absent",
+        "repeal_occupied",
+        "content_identical",
+    ):
+        first = _e3_observe_case(case_id)
+        second = _e3_observe_case(case_id)
+        assert first == second
+
+
+def test_e3_outside_footprint_does_not_change_the_exact_decision() -> None:
+    """Changing a section outside the declared read region is non-interfering."""
+
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        statute = _e3_statute(typed_frontend)
+        outside = _e3_statute(typed_frontend, extra=True)
+        operation = _e3_case_operation(typed_frontend, "replace_occupied")
+        candidate = replace(
+            _e3_candidate(typed_frontend, "outside", operation),
+            exact_work_id=statute.statute_id,
+        )
+        outside_candidate = replace(candidate, exact_work_id=outside.statute_id)
+        base = _e3_run(candidate, statute)
+        changed = _e3_run(outside_candidate, outside)
+        assert _e3_parity_signature(base) == _e3_parity_signature(changed)
+        assert base.before_value_root != changed.before_value_root
+
+
+def test_e3_candidate_root_work_and_compartment_guards_fail_before_apply() -> None:
+    """Identity/compartment mismatches cannot reach either production fold."""
+
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        statute = _e3_statute(typed_frontend)
+        operation = _e3_case_operation(typed_frontend, "replace_occupied")
+        candidate = replace(
+            _e3_candidate(typed_frontend, "identity", operation),
+            exact_work_id=statute.statute_id,
+        )
+        wrong_root = replace(candidate, candidate_population_root="sha256:" + "0" * 64)
+        wrong_work = replace(candidate, exact_work_id="foreign/work")
+        wrong_compartment = replace(
+            candidate,
+            operation=replace(
+                operation,
+                target=LegalAddress(path=(("section", "1"),), root="supplements"),
+            ),
+        )
+        for tampered, reason in (
+            (wrong_root, "candidate_root_mismatch"),
+            (wrong_work, "wrong_work"),
+            (wrong_compartment, "wrong_compartment"),
+        ):
+            outcome = _e3_run(tampered, statute)
+            assert outcome.production_attempted is False
+            assert outcome.decision == "rejected"
+            assert outcome.terminal_disposition == reason
+            assert outcome.before_value_root == outcome.after_value_root
+            assert outcome.receipt_footprint_root == _e3_receipt_root(())
+
+
+def test_e3_insert_with_absent_parent_is_unresolved_without_broadening() -> None:
+    """An exact nested insert never falls back to a unique top-level label."""
+
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        statute = _e3_statute(typed_frontend)
+        operation = _e3_operation(
+            typed_frontend,
+            "insert_parent_absent",
+            StructuralAction.INSERT,
+            LegalAddress(path=(("chapter", "9"), ("section", "4"))),
+            payload=_e3_section_payload("4", "Inserted 4."),
+        )
+        candidate = replace(
+            _e3_candidate(typed_frontend, "insert_parent_absent", operation),
+            exact_work_id=statute.statute_id,
+        )
+        outcome = _e3_run(candidate, statute)
+        assert outcome.production_attempted is False
+        assert outcome.decision == "rejected"
+        assert outcome.terminal_disposition == "parent_absent"
+        assert outcome.before_value_root == outcome.after_value_root
