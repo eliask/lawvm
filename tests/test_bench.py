@@ -4588,6 +4588,7 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
         ("2012/916", -1.0, "NO_TRUTH"),  # non-scored exclusion
         ("1996/195", -1.0, "NO_ORACLE_TREE"),  # typed unavailable comparison
         ("1961/302", -1.0, "NO_ORACLE_SECS"),  # typed empty comparison
+        ("1998/238", -1.0, "BLOCKED_RESIDUAL"),  # preserved blocker receipt
         ("2018/1", -1.0, "SOURCE_UNAVAILABLE"),  # non-scored exclusion
         ("2020/5", -1.0, "ValueError: boom"),  # genuine crash
     ]
@@ -4602,6 +4603,9 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
     assert by_id["1996/195"].bench_unit_status is BenchStatus.NO_TRUTH
     assert by_id["1961/302"].bench_unit_status is BenchStatus.NO_TRUTH
     assert by_id["2018/1"].bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
+    blocked = by_id["1998/238"]
+    assert blocked.bench_unit_status is BenchStatus.BLOCKED_RESIDUAL
+    assert blocked.witnesses == ("BLOCKED_RESIDUAL",)
     crash = by_id["2020/5"]
     assert crash.bench_unit_status is BenchStatus.CRASH
     assert crash.witnesses == ("ValueError: boom",)

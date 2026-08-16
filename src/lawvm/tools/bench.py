@@ -6121,7 +6121,22 @@ def _fi_unit_results_from_rows(
         if sim < 0:
             mapped = _status_map.get(status)
             if mapped is not None:
-                out.append(BenchUnitResult(unit_id=sid, bench_unit_status=mapped))
+                # The shared contract requires a typed witness for a blocked
+                # residual. The legacy flat row has no separate diagnostic
+                # column, but its stable status string is the preserved
+                # blocker receipt; do not drop it at this adapter seam.
+                witnesses = (
+                    (status,)
+                    if mapped is BenchStatus.BLOCKED_RESIDUAL
+                    else ()
+                )
+                out.append(
+                    BenchUnitResult(
+                        unit_id=sid,
+                        bench_unit_status=mapped,
+                        witnesses=witnesses,
+                    )
+                )
             else:
                 # Genuine exception (status == str(exception)) — a crash.
                 out.append(
