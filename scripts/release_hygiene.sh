@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# release_hygiene.sh - public release-safety checks.
+# release_hygiene.sh - deterministic public release-safety checks.
+#
+# This script checks only mechanically decidable propositions. It does not
+# adjudicate whether current prose, durable names, schemas, or commit narrative
+# truthfully describe the system. That separate reviewer-owned gate is defined
+# in notes/SEMANTIC_RELEASE_HYGIENE.md.
 #
 # Usage:
 #   ./scripts/release_hygiene.sh
@@ -326,10 +331,11 @@ run_stage 5 "tracked generated/local artifact paths" stage_artifact_paths
 run_stage 6 "large tracked files" stage_large_files
 
 if [ "${#stage_failures[@]}" -ne 0 ]; then
-    printf '\n=== RELEASE HYGIENE FAILED ===\n' >&2
+    printf '\n=== DETERMINISTIC RELEASE HYGIENE FAILED ===\n' >&2
     printf 'Failed stages (later stages were still run): %s\n' "${stage_failures[*]}" >&2
     exit 1
 fi
 
 echo ""
-echo "=== RELEASE HYGIENE GREEN ==="
+echo "=== DETERMINISTIC RELEASE HYGIENE GREEN ==="
+echo "Semantic review remains required: notes/SEMANTIC_RELEASE_HYGIENE.md"
