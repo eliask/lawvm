@@ -3155,14 +3155,21 @@ class ResolvedOp:
 def _op_target_subsection_label(op: "AmendmentOp") -> Optional[str]:
     """Return the AmendmentOp subsection coordinate as a bare structural label.
 
-    ``AmendmentOp`` carries the subsection as an int paragraph; FailedOp stores
-    the subsection as a bare label so governance consumers can match it against
-    structural path labels without re-parsing the rendered description.
+    ``FailedOp`` stores the subsection as a bare label so governance consumers
+    can match it against structural path labels without re-parsing the rendered
+    description.  Legacy selectors may only carry numeric ``target_paragraph``;
+    when that projection is missing, the attached typed ``LegalOperation`` is
+    the authoritative source for a lettered label such as ``3a``.
     """
-    target_paragraph = _amendment_target_view(op.target_selector).target_paragraph
-    if target_paragraph is None:
+    target = _amendment_target_view(op.target_selector)
+    if target.target_subsection_label is not None:
+        return target.target_subsection_label
+    if op.lo is None:
         return None
-    return str(target_paragraph)
+    typed_labels = tuple(
+        label for kind, label in op.lo.target.path if kind == "subsection"
+    )
+    return typed_labels[0] if len(typed_labels) == 1 else None
 
 
 @dataclass

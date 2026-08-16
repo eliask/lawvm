@@ -13,6 +13,7 @@ from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.ops import (
     AmendmentOp,
     OpType,
+    _op_target_subsection_label,
     _lettered_subsection_replace_transport_payload,
 )
 from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
@@ -152,8 +153,12 @@ def test_paired_sparse_slots_bind_numeric_and_lettered_targets_by_typed_witness(
         payload, [replace_op, insert_op]
     )
 
-    assert assignment.for_op(replace_op).label == "5"
-    assert assignment.for_op(insert_op).label == "6"
+    replace_payload = assignment.for_op(replace_op)
+    insert_payload = assignment.for_op(insert_op)
+    assert replace_payload is not None
+    assert insert_payload is not None
+    assert replace_payload.label == "5"
+    assert insert_payload.label == "6"
     assert assignment.unassigned_payload_slots == ()
     assert {
         binding.op_id: binding.binding_rule_id
@@ -193,6 +198,27 @@ def test_lettered_sparse_binding_stays_unresolved_when_witness_is_ambiguous() ->
 
     assert assignment.for_op(insert_op) is None
     assert assignment.unassigned_payload_slots == ("1:5", "2:6")
+
+
+def test_failed_operation_coordinate_uses_typed_lettered_target() -> None:
+    op = AmendmentOp(
+        op_id="typed-lettered-coordinate",
+        op_type=OpType.INSERT,
+        lo=LegalOperation(
+            op_id="typed-lettered-coordinate",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(
+                    ("chapter", "4"),
+                    ("section", "25"),
+                    ("subsection", "3a"),
+                )
+            ),
+        ),
+    )
+
+    assert _op_target_subsection_label(op) == "3a"
 
 
 def test_real_1996_965_replace_targets_preserve_lettered_momentti() -> None:
