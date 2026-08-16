@@ -3852,6 +3852,51 @@ def test_score_one_with_warning_summary_uses_typed_sv_commensurability(monkeypat
     assert counts["oracle_commensurability:SV_ORACLE_OLDER"] == 1
 
 
+def test_score_one_with_warning_summary_joins_typed_fi_commensurability(
+    monkeypatch,
+) -> None:
+    """FI scoring keeps its denominator but persists the checkpoint join."""
+
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="fi",
+                        status=OracleCommensurabilityStatus.SV_ORACLE_NEWER,
+                        checkpoint_proof=SimpleNamespace(
+                            proof_id="fi.oracle_checkpoint.proof.v1:2000/1:test"
+                        ),
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: bench._empty_bench_semantic_score(1.0, 1.0),
+    )
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2000/1", lang="fi"
+    )
+
+    assert (sid, sim, status, lev_sim) == ("2000/1", 1.0, "OK", 1.0)
+    assert counts["oracle_commensurability:SV_ORACLE_NEWER"] == 1
+    assert (
+        counts["oracle_checkpoint_proof:fi.oracle_checkpoint.proof.v1:2000/1:test"]
+        == 1
+    )
+
+
 def test_score_one_with_warning_summary_exports_events_for_noncommensurate_sv(
     monkeypatch,
 ) -> None:

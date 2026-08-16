@@ -127,7 +127,7 @@ _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
 _EMPTY_MAX_BYTES = 2000  # body text (tag-stripped) shorter than this → EMPTY
 _ORACLE_STALE_DIAGNOSIS = "ORACLE_STALE"
 _BLOCKED_RESIDUAL_STATUS = "BLOCKED_RESIDUAL"
-_SV_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
+_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
     {
         "SV_ORACLE_OLDER",
         "SV_ORACLE_NEWER",
@@ -135,6 +135,10 @@ _SV_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
         "NO_COMMENSURATE_ORACLE",
     }
 )
+# Compatibility name for the Swedish-only exclusion path.  The checkpoint
+# carrier is emitted for both FI and SV; only the exclusion policy remains
+# language-specific.
+_SV_ORACLE_NONCOMMENSURABLE_STATUSES = _ORACLE_NONCOMMENSURABLE_STATUSES
 _FI_BENCH_DEFAULT_MAX_WORKERS = 16
 # Keep rows with a recent/known replay estimate near the hard per-row budget in
 # a single-worker lane.  Four concurrent FI workers can make otherwise-safe
@@ -429,23 +433,34 @@ def _expression_lane_source_unavailable(
     return "SOURCE_UNAVAILABLE", Counter({key: 1})
 
 
-def _sv_oracle_commensurability(
+def _oracle_commensurability(
     master: Any,
     diagnostics: Counter[str],
+    *,
+    expected_language: str,
+    exclude_noncommensurate: bool,
 ) -> tuple[str | None, Counter[str]]:
-    """Return the non-scored SV status when replay and oracle are not commensurate.
+    """Join a typed replay/oracle checkpoint into the bench evidence ledger.
 
     The replay already carries the selected-artifact adjudication.  Reusing that
-    typed carrier keeps the FI→SV bench from independently re-reading metadata
-    (and from turning a cache miss into a crash).  Raw score computation remains
-    available through the existing oracle-aware diagnostic report; normal SV
-    headlines must not charge a known stale oracle to replay.
+    typed carrier keeps both Finland expression lanes from independently
+    re-reading metadata (and from turning a cache miss into a crash).  The
+    caller chooses whether a non-commensurate checkpoint excludes the score:
+    Swedish comparison currently does; Finnish scoring retains its historical
+    score while persisting the proof/status join in the manifest.
     """
 
     source_adjudication = getattr(master, "source_adjudication", None)
     commensurability = getattr(source_adjudication, "commensurability", None)
     if commensurability is not None:
         language = str(getattr(commensurability, "language", "") or "").strip().lower()
+        if language and language != expected_language:
+            merged = Counter(diagnostics)
+            merged["oracle_commensurability:LANGUAGE_MISMATCH"] += 1
+            merged["oracle_commensurability:NO_COMMENSURATE_ORACLE"] += 1
+            if exclude_noncommensurate:
+                return "NO_COMMENSURATE_ORACLE", merged
+            return None, merged
         raw_status = getattr(commensurability, "status", "")
         status = str(getattr(raw_status, "value", raw_status) or "").strip()
         if language == "sv" and status:
@@ -456,13 +471,25 @@ def _sv_oracle_commensurability(
             if proof_id:
                 merged[f"oracle_checkpoint_proof:{proof_id}"] += 1
             merged["oracle_suspect"] += 1
-            if status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+            if status in _ORACLE_NONCOMMENSURABLE_STATUSES:
+                if not exclude_noncommensurate:
+                    return None, merged
                 return status, merged
             # An exact typed checkpoint is evidence, not a warning. Preserve
             # its proof ID in the diagnostic ledger while keeping the score.
             merged["oracle_suspect"] -= 1
             if merged["oracle_suspect"] <= 0:
                 del merged["oracle_suspect"]
+            return None, merged
+        if status:
+            merged = Counter(diagnostics)
+            merged[f"oracle_commensurability:{status}"] += 1
+            proof = getattr(commensurability, "checkpoint_proof", None)
+            proof_id = str(getattr(proof, "proof_id", "") or "").strip()
+            if proof_id:
+                merged[f"oracle_checkpoint_proof:{proof_id}"] += 1
+            if status in _ORACLE_NONCOMMENSURABLE_STATUSES and exclude_noncommensurate:
+                return status, merged
             return None, merged
     suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
     if source_adjudication is not None and not suspect:
@@ -479,7 +506,37 @@ def _sv_oracle_commensurability(
     merged = Counter(diagnostics)
     merged["oracle_commensurability:ORACLE_STALE"] += 1
     merged["oracle_suspect"] += 1
-    return _ORACLE_STALE_DIAGNOSIS, merged
+    if exclude_noncommensurate:
+        return _ORACLE_STALE_DIAGNOSIS, merged
+    return None, merged
+
+
+def _sv_oracle_commensurability(
+    master: Any,
+    diagnostics: Counter[str],
+) -> tuple[str | None, Counter[str]]:
+    """Return the non-scored SV status when replay and oracle are not commensurate."""
+
+    return _oracle_commensurability(
+        master,
+        diagnostics,
+        expected_language="sv",
+        exclude_noncommensurate=True,
+    )
+
+
+def _fi_oracle_commensurability(
+    master: Any,
+    diagnostics: Counter[str],
+) -> tuple[str | None, Counter[str]]:
+    """Join FI checkpoint evidence without changing the FI score denominator."""
+
+    return _oracle_commensurability(
+        master,
+        diagnostics,
+        expected_language="fi",
+        exclude_noncommensurate=False,
+    )
 
 
 def _sv_terminal_coverage(
@@ -4165,6 +4222,14 @@ def _score_one_with_warning_summary(
                 )
             if non_scored_status is not None and semantic_event_rows_out is None:
                 return sid, -1.0, non_scored_status, -1.0, warning_counts
+        else:
+            # FI replay products carry the same typed checkpoint proof. Join
+            # it into the diagnostic/manifest account without changing the
+            # historical Finnish score denominator.
+            _ignored_status, warning_counts = _fi_oracle_commensurability(
+                master,
+                warning_counts,
+            )
         if fast:
             # Fast mode has no semantic comparison from which to produce event
             # rows.  Preserve the historical non-scored disposition exactly.
@@ -4619,6 +4684,11 @@ def _section_score_with_warning_summary(
                     )
                 )
                 return sid, -1.0, -1.0, non_scored_status, warning_counts
+        else:
+            _ignored_status, warning_counts = _fi_oracle_commensurability(
+                master,
+                warning_counts,
+            )
 
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
