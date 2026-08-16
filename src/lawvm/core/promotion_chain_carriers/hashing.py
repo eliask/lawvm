@@ -152,13 +152,18 @@ def content_address(domain: str, value: JsonValue) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def _canonicalize_detail(value: object) -> JsonValue:
+def _canonicalize_detail(
+    value: object,
+    _ancestors: tuple[int, ...] = (),
+) -> JsonValue:
     """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
 
     Must NOT depend on ``PYTHONHASHSEED`` or dict/set iteration order: floats are
     stringified, sets are sorted by their canonical bytes, mappings sort by key
-    (via the canonical encoder), and any other object becomes its ``repr``. Two
-    equal inputs always fold to identical bytes across processes.
+    (via the canonical encoder), and any other object becomes its type name.
+    Cyclic built-in containers use a structural reference to their ancestor
+    rather than recursing forever. Two equal inputs always fold to identical
+    bytes across processes.
     """
 
     if value is None or isinstance(value, bool):
@@ -171,6 +176,13 @@ def _canonicalize_detail(value: object) -> JsonValue:
         return "float:" + repr(value)
     if isinstance(value, bytes):
         return "bytes:" + value.hex()
+    if isinstance(value, Mapping | list | tuple | set | frozenset):
+        value_id = id(value)
+        if value_id in _ancestors:
+            return ["cycle_ref", _ancestors.index(value_id)]
+        ancestors = (*_ancestors, value_id)
+    else:
+        ancestors = _ancestors
     if isinstance(value, Mapping):
         # Canonical JSON only permits string mapping keys.  Preserve the
         # distinction between non-canonical key types instead of coercing them
@@ -185,10 +197,13 @@ def _canonicalize_detail(value: object) -> JsonValue:
                     raise CanonicalJsonError(
                         "mapping key type changed during detail normalization"
                     )
-                normalized_mapping[key] = _canonicalize_detail(inner)
+                normalized_mapping[key] = _canonicalize_detail(inner, ancestors)
             return normalized_mapping
         pairs = [
-            [_canonicalize_detail(key), _canonicalize_detail(inner)]
+            [
+                _canonicalize_detail(key, ancestors),
+                _canonicalize_detail(inner, ancestors),
+            ]
             for key, inner in value.items()
         ]
         return [
@@ -196,9 +211,9 @@ def _canonicalize_detail(value: object) -> JsonValue:
             sorted(pairs, key=canonical_json_bytes),
         ]
     if isinstance(value, (list, tuple)):
-        return [_canonicalize_detail(inner) for inner in value]
+        return [_canonicalize_detail(inner, ancestors) for inner in value]
     if isinstance(value, (set, frozenset)):
-        normalized = [_canonicalize_detail(inner) for inner in value]
+        normalized = [_canonicalize_detail(inner, ancestors) for inner in value]
         return sorted(normalized, key=canonical_json_bytes)
     # Arbitrary objects: the default repr embeds a memory address (non-deterministic
     # across processes), so commit to the fully-qualified type name instead. This is

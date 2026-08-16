@@ -677,6 +677,22 @@ def test_noncanonical_detail_mapping_key_types_remain_distinct() -> None:
     assert detail_commitment(domain, integer_key) != detail_commitment(domain, string_key)
 
 
+def test_noncanonical_detail_cycles_are_structurally_distinguished() -> None:
+    """Cyclic evidence stays bounded without collapsing different shapes."""
+
+    from lawvm.core.promotion_chain_carriers.hashing import detail_commitment
+
+    direct: list[object] = []
+    direct.append(direct)
+    nested: list[object] = []
+    nested.append([nested])
+    domain = "promotion_candidate_set_coverage_detail"
+    direct_hash = detail_commitment(domain, {"value": direct})
+    nested_hash = detail_commitment(domain, {"value": nested})
+    assert direct_hash != nested_hash
+    assert direct_hash == detail_commitment(domain, {"value": direct})
+
+
 def test_duplicate_wrapper_transport_matches_identity() -> None:
     # Exact wrapper multiplicity is input accounting: 2 vs 3 must have distinct
     # identities, remain present in transport, and stay blocking.
