@@ -986,6 +986,80 @@ def _typed_commencement_with_accounted_tail(
     return selected
 
 
+def _typed_commencement_across_paragraphs(
+    paragraphs: tuple[etree._Element, ...],
+) -> SurfaceMetaClause | None:
+    """Select one fixed commencement from a fully accounted paragraph group.
+
+    Finlex has a second, structurally equivalent layout for the narrow
+    law-wide family: the commencement sentence and its pre-commencement
+    transition are separate ``content/p`` units instead of sentences in one
+    paragraph.  Paragraph boundaries are not legal authority by themselves,
+    so this helper admits the layout only after the canonical meta parser owns
+    every non-empty paragraph and finds exactly one law-wide fixed date.  A
+    competing commencement, an unparsed sentence, or any other meta family
+    keeps the legacy residual visible.
+    """
+
+    if len(paragraphs) < 2:
+        return None
+    clauses: list[SurfaceMetaClause] = []
+    for paragraph in paragraphs:
+        paragraph_text = _paragraph_text(paragraph)
+        paragraph_clauses = tuple(extract_meta_surface_clauses(paragraph_text))
+        if not paragraph_clauses:
+            return None
+        normalized_source = " ".join(paragraph_text.split())
+        normalized_clauses = " ".join(
+            " ".join(clause.text.split()) for clause in paragraph_clauses
+        )
+        if normalized_source != normalized_clauses:
+            return None
+        clauses.extend(paragraph_clauses)
+
+    fixed_commencements = tuple(
+        clause
+        for clause in clauses
+        if (
+            clause.kind is MetaClauseKind.COMMENCEMENT
+            and clause.scope is MetaClauseScope.LAW_WIDE
+            and clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            and clause.witness is not None
+        )
+    )
+    if len(fixed_commencements) != 1:
+        return None
+    selected = fixed_commencements[0]
+    if any(
+        clause is not selected and clause.kind is not MetaClauseKind.TRANSITION
+        for clause in clauses
+    ):
+        return None
+    for clause in clauses:
+        if clause is selected:
+            continue
+        witness = clause.witness
+        if witness is None:
+            return None
+        if witness.rule_id in {
+            "meta_parse:precommencement_implementation_transition",
+            "meta_parse:precommencement_implementation_transition_for_clause",
+        }:
+            continue
+        # The broad transition classifier also recognizes a bare heading such
+        # as ``Siirtymäsäännös.``.  That label is not an owned transition
+        # clause.  Admit the broad family only when its typed text contains
+        # the operative applicability/commencement cue that the recognizer
+        # actually models.
+        normalized_text = " ".join(clause.text.casefold().split())
+        if not any(
+            cue in normalized_text
+            for cue in ("sovelletaan", "voimaantuloa")
+        ):
+            return None
+    return selected
+
+
 def _attach_cross_act_commencement_residual(
     qualification: FixedEntryIntoForceQualification,
     residual: CrossActCommencementResidual,
@@ -4314,13 +4388,28 @@ def qualify_fixed_entry_into_force_authority(
     paragraphs = tuple(
         child for child in contents[0] if etree.QName(child).localname == "p"
     )
-    if len(paragraphs) != 1 or len(contents[0]) != 1:
+    if len(paragraphs) != len(contents[0]):
+        paragraphs = ()
+    if len(paragraphs) != 1:
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
             return with_cross_act_residual(
                 _qualification(
                     FixedEntryIntoForceQualificationStatus.UNRESOLVED,
                     "fi_entry_into_force_legacy_family_conflict",
                     clause_snippet=_bounded_descendant_text(container),
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
+        multi_paragraph_clause = _typed_commencement_across_paragraphs(paragraphs)
+        if multi_paragraph_clause is not None:
+            return with_cross_act_residual(
+                _qualify_validated_fixed_clause(
+                    clause=multi_paragraph_clause,
+                    clause_text=multi_paragraph_clause.text,
+                    source_ref=source_ref,
+                    source_bytes=source_bytes,
+                    source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
+                    rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
                 ),
                 reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )

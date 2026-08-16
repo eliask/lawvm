@@ -167,6 +167,39 @@ def test_fixed_commencement_with_typed_transition_tail_is_qualified() -> None:
     assert authority.source_anchor.byte_len == len(authority.clause_text.encode())
 
 
+def test_fixed_commencement_and_transition_in_separate_paragraphs_are_qualified() -> None:
+    commencement = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2010."
+    transition = (
+        "Ennen lain voimaantuloa voidaan ryhtyä lain täytäntöönpanon "
+        "edellyttämiin toimenpiteisiin."
+    )
+    qualification = _qualify(
+        _xml(f"<p>{commencement}</p><p>{transition}</p>")
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.clause_text == commencement
+    assert qualification.authority.effective_date == dt.date(2010, 1, 1)
+
+
+def test_separate_paragraph_with_unowned_tail_stays_deferred() -> None:
+    commencement = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2010."
+    qualification = _qualify(
+        _xml(f"<p>{commencement}</p><p>Toinen kappale.</p>")
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.authority is None
+    assert qualification.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+
+
 def test_fixed_date_embedded_in_exact_enacting_action_block_is_qualified() -> None:
     clause = "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
     source_bytes = (
@@ -326,6 +359,26 @@ def test_real_1995_1786_embedded_formula_authority_is_byte_anchored() -> None:
     anchor = qualification.authority.source_anchor
     assert source_bytes[anchor.byte_offset : anchor.byte_offset + anchor.byte_len].decode() == (
         qualification.authority.clause_text
+    )
+
+
+def test_real_2009_1293_split_commencement_tail_is_qualified() -> None:
+    source_bytes = get_corpus_store().read_source("2009/1293")
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2009/1293",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2010, 1, 1)
+    assert qualification.authority.clause_text == (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2010."
     )
 
 
