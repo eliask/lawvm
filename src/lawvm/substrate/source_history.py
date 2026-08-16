@@ -260,6 +260,11 @@ class SourceResidualCode(str, Enum):
     CURRENT_SELECTION_BLOCKED = "source_policy_current_selection_blocked"
     HISTORY_ADVANCED = "source_policy_history_advanced"
     MEMBERSHIP_SUPERSEDED = "source_policy_membership_superseded"
+    WORK_BINDING_REVISION_UNKNOWN = "source_work_binding_revision_unknown"
+    WORK_BINDING_ACCOUNT_HEAD_MISMATCH = "source_work_binding_account_head_mismatch"
+    WORK_BINDING_ACCOUNT_ROOT_MISMATCH = "source_work_binding_account_root_mismatch"
+    WORK_BINDING_SUPERSESSION_INVALID = "source_work_binding_supersession_invalid"
+    WORK_BINDING_VERDICT_INVALID = "source_work_binding_verdict_invalid"
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,13 +356,28 @@ def _event_seq(value: int) -> None:
 
 @dataclass(frozen=True, slots=True)
 class SourceUnitCoordinate:
-    """Stable source-unit coordinate; it is independent of a revision."""
+    """Stable source-local coordinate; it is independent of a revision.
+
+    ``work_id`` and ``source_role`` are retained as legacy source
+    classifications while the cross-frontend migration is in flight.  They
+    are deliberately *not* part of :attr:`coordinate_id`: one source unit can
+    be assessed against more than one work and a role reclassification must
+    not duplicate or re-key the source occurrence.  The exact work binding is
+    owned by :class:`SourceWorkBindingAssessment` below.
+
+    ``topology_path`` and ``source_anchor_hash`` are source-local witnesses.
+    They are optional for old rows, but when present they are intrinsic to the
+    coordinate and make duplicate labels under different containment
+    distinguishable without consulting a work id or rendered text.
+    """
 
     source_record_id: str
     work_id: str
     unit_kind: str
     unit_key: str
     source_role: str = "enacted"
+    topology_path: tuple[str, ...] = ()
+    source_anchor_hash: str | None = None
     schema: str = "lawvm.source_unit_coordinate.internal.v1"
 
     def __post_init__(self) -> None:
@@ -366,8 +386,52 @@ class SourceUnitCoordinate:
         _token(self.unit_kind, "unit_kind")
         _text(self.unit_key, "unit_key")
         _token(self.source_role, "source_role")
+        topology = tuple(self.topology_path)
+        if any(type(value) is not str or not value.strip() for value in topology):
+            raise ValueError("topology_path must contain non-empty text")
+        object.__setattr__(self, "topology_path", topology)
+        if self.source_anchor_hash is not None:
+            _hash(self.source_anchor_hash, "source_anchor_hash")
 
-    def to_canonical_dict(self) -> dict[str, JsonValue]:
+    @property
+    def source_local_key(self) -> str:
+        """The source-local key; never a work or publication identifier."""
+
+        return self.unit_key
+
+    @property
+    def source_local_topology(self) -> tuple[str, ...]:
+        """The ordered source-local containment witness."""
+
+        return self.topology_path
+
+    def identity_body(self) -> dict[str, JsonValue]:
+        """Return only facts that define the source-local coordinate.
+
+        In particular, work binding and source role are absent.  Callers that
+        need those propositions must use a typed assessment rather than
+        silently letting a classification change re-key the coordinate.
+        """
+
+        return {
+            "schema": self.schema,
+            "source_record_id": self.source_record_id,
+            "unit_kind": self.unit_kind,
+            "unit_key": self.unit_key,
+            "topology_path": list(self.topology_path),
+            "source_anchor_hash": self.source_anchor_hash,
+        }
+
+    def legacy_identity_body(self) -> dict[str, JsonValue]:
+        """Return the pre-X2 identity for an unmigrated source row.
+
+        A row without a source-local topology/anchor cannot be safely
+        re-keyed yet: doing so would silently invalidate retained account
+        rows and downstream crosswalks.  Such rows remain explicitly marked
+        ``legacy`` until their production consumer supplies the stronger
+        source witness.  New rows with either witness use ``identity_body``.
+        """
+
         return {
             "schema": self.schema,
             "source_record_id": self.source_record_id,
@@ -378,8 +442,32 @@ class SourceUnitCoordinate:
         }
 
     @property
+    def identity_mode(self) -> str:
+        """Whether this row has crossed the source-local identity seam."""
+
+        return "source_local" if (self.topology_path or self.source_anchor_hash) else "legacy"
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            **self.identity_body(),
+            "work_id": self.work_id,
+            "source_role": self.source_role,
+            "coordinate_id": self.coordinate_id,
+            "canonical_coordinate_id": self.canonical_coordinate_id,
+            "identity_mode": self.identity_mode,
+        }
+
+    @property
     def coordinate_id(self) -> str:
-        return leaf_hash("source_unit_coordinate", self.to_canonical_dict())
+        if self.identity_mode == "legacy":
+            return leaf_hash("source_unit_coordinate", self.legacy_identity_body())
+        return self.canonical_coordinate_id
+
+    @property
+    def canonical_coordinate_id(self) -> str:
+        """The X2 source-local identity, independent of work/role fields."""
+
+        return leaf_hash("source_unit_coordinate", self.identity_body())
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,6 +546,137 @@ class SourceUnitRevision:
             extraction_basis=extraction_basis,
             source_evidence_refs=(unit.source_unit_id,),
         )
+
+
+class SourceWorkBindingVerdict(str, Enum):
+    """Closed assessment outcomes for one revision/work proposition."""
+
+    BOUND = "bound"
+    REJECTED = "rejected"
+    UNRESOLVED = "unresolved"
+    WITHDRAWN = "withdrawn"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceWorkBindingAssessment:
+    """Versioned, non-authorizing binding of a revision to a candidate work.
+
+    A source coordinate can participate in multiple assessments.  The
+    assessment, rather than ``SourceUnitCoordinate.work_id`` or
+    ``SourceUnitCoordinate.source_role``, owns the proposition that a
+    revision is fit for one work.  Its account head/root fields pin the exact
+    source population that was assessed; changing policy, evidence, or
+    supersession creates a different assessment id.
+    """
+
+    revision_id: str
+    candidate_work_id: str
+    proposition: str
+    source_account_head: int
+    source_account_root: str
+    policy_id: str
+    protocol_id: str
+    verdict: SourceWorkBindingVerdict
+    recorded_at: str
+    source_evidence_refs: tuple[str, ...] = ()
+    supersedes_assessment_id: str | None = None
+    schema: str = "lawvm.source_work_binding_assessment.internal.v1"
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _hash(self.revision_id, "revision_id")
+        _token(self.candidate_work_id, "candidate_work_id")
+        _token(self.proposition, "proposition")
+        if type(self.source_account_head) is not int or self.source_account_head < 0:
+            raise ValueError("source_account_head must be a non-negative integer")
+        _hash(self.source_account_root, "source_account_root")
+        _token(self.policy_id, "policy_id")
+        _token(self.protocol_id, "protocol_id")
+        if not isinstance(self.verdict, SourceWorkBindingVerdict):
+            raise TypeError("verdict must be SourceWorkBindingVerdict")
+        _text(self.recorded_at, "recorded_at")
+        object.__setattr__(self, "source_evidence_refs", _sorted_unique(self.source_evidence_refs))
+        if self.supersedes_assessment_id is not None:
+            _hash(self.supersedes_assessment_id, "supersedes_assessment_id")
+
+    def to_canonical_dict(self, *, include_id: bool = True) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": self.schema,
+            "revision_id": self.revision_id,
+            "candidate_work_id": self.candidate_work_id,
+            "proposition": self.proposition,
+            "source_account_head": self.source_account_head,
+            "source_account_root": self.source_account_root,
+            "policy_id": self.policy_id,
+            "protocol_id": self.protocol_id,
+            "verdict": self.verdict.value,
+            "recorded_at": self.recorded_at,
+            "source_evidence_refs": list(self.source_evidence_refs),
+            "supersedes_assessment_id": self.supersedes_assessment_id,
+        }
+        if include_id:
+            body["assessment_id"] = self.assessment_id
+        return body
+
+    @property
+    def assessment_id(self) -> str:
+        return leaf_hash(
+            "source_work_binding_assessment",
+            self.to_canonical_dict(include_id=False),
+        )
+
+
+def check_source_work_binding_assessment(
+    account: "SourceAccount", assessment: SourceWorkBindingAssessment
+) -> tuple[SourceHistoryResidual, ...]:
+    """Check one binding against an exact source account without authorizing use."""
+
+    if type(account) is not SourceAccount:
+        raise TypeError("account must be exactly SourceAccount")
+    if type(assessment) is not SourceWorkBindingAssessment:
+        raise TypeError("assessment must be exactly SourceWorkBindingAssessment")
+    residuals: list[SourceHistoryResidual] = []
+    revision = account.revision_map.get(assessment.revision_id)
+    if revision is None:
+        residuals.append(
+            _residual(
+                SourceResidualCode.WORK_BINDING_REVISION_UNKNOWN,
+                assessment.assessment_id,
+                "binding assessment names a revision outside the retained source account",
+                refs=(assessment.revision_id,),
+            )
+        )
+    else:
+        head = account.account_head
+        if assessment.source_account_head != head.source_ledger_head:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.WORK_BINDING_ACCOUNT_HEAD_MISMATCH,
+                    assessment.assessment_id,
+                    "binding assessment was evaluated at a different source-account head",
+                    refs=(str(assessment.source_account_head), str(head.source_ledger_head)),
+                )
+            )
+        if assessment.source_account_root != head.source_account_root:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.WORK_BINDING_ACCOUNT_ROOT_MISMATCH,
+                    assessment.assessment_id,
+                    "binding assessment does not close over the supplied source-account root",
+                    refs=(assessment.source_account_root, head.source_account_root),
+                )
+            )
+    if assessment.supersedes_assessment_id == assessment.assessment_id:
+        residuals.append(
+            _residual(
+                SourceResidualCode.WORK_BINDING_SUPERSESSION_INVALID,
+                assessment.assessment_id,
+                "binding assessment cannot supersede itself",
+            )
+        )
+    return tuple(residuals)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1443,6 +1443,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "evidence_reports": (
         "test_fi_explain_facade.py",
         "test_fi_strict_report.py",
+        # Lane X source-account identity/census qualification remains an
+        # evidence-plane seam until a production consumer promotes it.
+        "test_lane_x_*.py",
         # Source-history/correction account and the non-FI crosswalk remain
         # evidence-plane qualification, not replay authority.
         "test_source_account_checker.py",
@@ -2732,6 +2735,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
     "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
+    # Lane X X0 manifests are discovery/evidence artifacts; changes must run
+    # the evidence-plane census tests rather than acquire replay authority.
+    "scripts/lane_x_census.py": ("evidence_reports",),
     # Observation-only FI E2 source-mutant runner and its saved campaign are
     # owned by the same semantic-matrix shard as the witness contract.
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
