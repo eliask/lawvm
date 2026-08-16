@@ -216,6 +216,10 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
     ("producer_path", "sink_field"),
     (
         (
+            "lawvm.finland.process_pipeline.bind_fi_source_groups_to_canonical_stage",
+            "source_group_binding_results_out",
+        ),
+        (
             "lawvm.finland.process_pipeline.build_fi_s2_member_slot_scope_account",
             "fi_s2_member_accounts_out",
         ),
@@ -243,7 +247,9 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
 
     monkeypatch.setattr(producer_path, forbidden_builder)
     destination: list[Any] = ["destination-sentinel"]
-    if sink_field == "fi_s2_member_accounts_out":
+    if sink_field == "source_group_binding_results_out":
+        sinks = ReplayXmlSinks(source_group_binding_results_out=destination)
+    elif sink_field == "fi_s2_member_accounts_out":
         sinks = ReplayXmlSinks(fi_s2_member_accounts_out=destination)
     elif sink_field == "fi_r4b_selection_accounts_out":
         sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
