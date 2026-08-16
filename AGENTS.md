@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Current. Normative (operating contract for agents). Authoritative section numbering: §0-§4; invariants run §1.0-§1.12 (there is NO §1.13 — the regex/recognizer doctrine is §1.11 + §1.12, expanded in §2.4/§2.5). Other docs that cite "AGENTS.md §1.13" are stale against this file.
+> **Status (2026-08-16):** Current. Normative (operating contract for agents). Authoritative section numbering: §0-§4; invariants run §1.0-§1.12 (there is NO §1.13 — the regex/recognizer doctrine is §1.11 + §1.12, expanded in §2.4/§2.5). Other docs that cite "AGENTS.md §1.13" are stale against this file.
 
 # LawVM Agent Guide
 
@@ -8,17 +8,9 @@ This is an operating contract for agents working in the repository, not backgrou
 
 This file governs *semantics*. The *process/orchestration* protocol — how Claude/Opus (implementation inner loop), Claude subagents (breadth), and codex/`gpt-5.6-sol` (strategic adjudicator) divide labor, run parallel worktree lanes pinned to an exact commit, and gate merges — lives in `CLAUDE.md` at the repo root. codex/sol: read it for your role and the reliance-safety guardrails you must not overclaim past.
 
-Within each bounded work stage, run independent, non-conflicting tool calls
-concurrently using the harness's supported batching mechanism, especially for
-read-only inspections. Keep dependencies, adaptive investigations, approvals,
-waits/resumes, and conflicting mutations sequential. Keep batches scoped and
-outputs bounded, inspect every result and failure, and do not split or repeat
-otherwise-batchable work.
+Within each bounded work stage, run independent, non-conflicting tool calls concurrently using the harness's supported batching mechanism, especially for read-only inspections. Keep dependencies, adaptive investigations, approvals, waits/resumes, and conflicting mutations sequential. Keep batches scoped and outputs bounded, inspect every result and failure, and do not split or repeat otherwise-batchable work.
 
-In Codex Code Mode, place independent `tools.*` calls in one `exec` cell: use
-`Promise.allSettled` when partial results remain useful and `Promise.all` when
-any failure should invalidate the batch. In native parallel-tool harnesses,
-issue the independent calls together in one turn.
+In Codex Code Mode, place independent `tools.*` calls in one `exec` cell: use `Promise.allSettled` when partial results remain useful and `Promise.all` when any failure should invalidate the batch. In native parallel-tool harnesses, issue the independent calls together in one turn.
 
 ---
 
@@ -149,21 +141,9 @@ A frontend's source-language recognizers should converge on exactly ONE canonica
 Special-case-heavy frontend code is legitimate discovery sediment — a drafting "source language" is recovered empirically, and **compression comes AFTER the phenomenon is understood, never before**; do not demand a spec or a premature abstraction before the shape is known. But when the same fix shape (a substring guard, a bound, a recovery) lands for the **third** time (count it), that is a missing abstraction, not three fixes: stop patching site N+1, build the general thing extraction-ready (small public surface), and delete the sediment behind a totality predicate.
 
 ### 2.6a Scaffolding must buy evidence, not become a second compiler
-Every fake, scaffold, shim, shadow recognizer, or compatibility layer names the
-one primary seam or claim it exercises and must buy near-term operational value,
-qualification evidence, or the cheapest discriminating falsifier. Tests against
-it prove only the scaffold unless they drive the real frontend/core/replay seam.
-It may discover a rule family; it may not invent convenient legal authority,
-timeline, identity, migration, persistence, or publication truth, nor rebuild an
-unratified future compiler beside the real one.
+Every fake, scaffold, shim, shadow recognizer, or compatibility layer names the one primary seam or claim it exercises and must buy near-term operational value, qualification evidence, or the cheapest discriminating falsifier. Tests against it prove only the scaffold unless they drive the real frontend/core/replay seam. It may discover a rule family; it may not invent convenient legal authority, timeline, identity, migration, persistence, or publication truth, nor rebuild an unratified future compiler beside the real one.
 
-Before implementation, state the stop, bank, parity/replacement, and deletion
-triggers. Stop for review if the scaffold needs a generic ontology, a durable
-schema change, or further scaffolding chiefly to validate itself. When the real
-owner or parser exists, replace or delete the active scaffold and retain only
-fixtures/tests that exercise that owner or preserve independent regression
-evidence. A compatibility layer remains only by an explicit decision that it is
-the maintained seam; operational usefulness never grants replay authority.
+Before implementation, state the stop, bank, parity/replacement, and deletion triggers. Stop for review if the scaffold needs a generic ontology, a durable schema change, or further scaffolding chiefly to validate itself. When the real owner or parser exists, replace or delete the active scaffold and retain only fixtures/tests that exercise that owner or preserve independent regression evidence. A compatibility layer remains only by an explicit decision that it is the maintained seam; operational usefulness never grants replay authority.
 
 ### 2.7 Performance discipline
 A single-statute compile + replay over ~10s is a signal, not a fact of nature — legal amendment streams are not algorithmically hard. **Profile (`cProfile`) the single-statute path before reasoning about the cause; code-reading hypotheses about hot paths are usually wrong.** The usual culprits are catastrophic regex backtracking and O(N²) tree/text walks that should be O(1) index lookups; build explicit indexes for repeated `eId`/label/table lookups, and cache per-source-root extraction context (per-call re-parsing has dominated compile cost). **Source-root cache lifecycle is a known high-memory failure mode:** caches keyed on a parsed source root retain that whole tree, so a long run accumulates roots and exhausts memory (the UK ~20GB leak). Wrap the use of a source root in `try`/`finally` and call `evict_source_root_caches(root)` after that source's last effect; any new cache keyed on a source root must register for the same eviction. `tests/test_uk_source_root_lifecycle.py` pins the exact caches that retain roots. Never optimize away findings, rejected ops, diagnostics, or strict-mode behavior to improve wall time or a benchmark; if a fix cannot bring a statute under ~10s, document the specific algorithmic reason.
@@ -186,6 +166,14 @@ LawVM carries six kinds of truth on separate planes; collapsing one into another
 - **Overlay/enrichment** (external provider assertions, LLM proposals, morphology like Voikko/Omorfi, human review, registry enrichments): *providers may help LawVM see more; they may not become the reason LawVM claims to know.*
 
 The deterministic core must run and emit complete, honest output with typed residuals **without any external box** (the determinism firewall); overlays attach outside the spine, never as a hidden dependency, and a surface/overlay node defaults to `replay_authorized=False`. Promotion across a plane boundary (surface→legal-state, evidence→authority, overlay→replay) happens only through typed validation and an exact-subject, exact-state phase-local admission step with its rule id and required proofs — never through an author-carried `ExecutionAuthorization` flag, never by a value crossing silently, and never by a `confidence`/`certified`/`selected` string branching control flow. `ExecutionAuthorization` is a non-granting assessment/reporting carrier; no current portable permit or serialized capability authorizes mutation. Full plane/waist long form: `notes/LAWVM_ARCHITECTURE_INDEX.md`.
+
+### 2.11 Current narrative, documentation ownership, and commit record
+Tracked current comments, docstrings, `README.md`, `docs/`, and current `notes/` must describe the **present system and its live invariants**, not answer a deleted predecessor or narrate a completed migration. Each durable contract has one normative owner; other surfaces link to it and state only their local implication. A canonical cutover updates or deletes stale current prose in the same change. Historical rationale belongs in the commit record or an explicitly historical record, not in comments that future readers will mistake for current architecture.
+
+
+A commit subject states one imperative **semantic proposition** (for example, `Bind source use to exact plan occurrences`), not lane activity such as `Implement X10`; Conventional-Commit `type(scope):` prefixes are optional, not required. One commit establishes one reviewable proposition. Add a concise body when the change alters semantic ownership, parsing/replay/materialization, conservation, identity, authority, persistence/public schema, canonical cutover/deletion, measured performance/parity/coverage, or an important nonclaim. The body records only facts that the subject + diff + tests would not preserve: why the change is safe, what became canonical, what was conserved or deleted, meaningful verification, and what was **not** proved. Omit ritual bodies for self-evident mechanical changes. A body does not replace typed evidence, tests, or the normative owner.
+
+Hard gates cover only mechanically decidable hygiene and exact known propositions. Whether prose still describes the current system, whether a commit message truthfully summarizes its diff, and whether two documents contradict each other require semantic review of the exact change and its bounded semantic cone. An LLM review is evidence for the reviewer of record, never an authority-bearing permit; do not hide an LLM inside deterministic CI or `scripts/release_hygiene.sh`.
 
 ---
 
