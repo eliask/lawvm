@@ -1,11 +1,12 @@
-"""Export a certified transition graph for a replayed statute (Design D).
+"""Export a replay-derived transition-graph projection for a statute.
 
-LawVM's Python replay engine is the only authority for resolving legal targets
-and interpreting amendment language. This exporter runs that engine once for a
-statute, then re-materializes the point-in-time tree at every change-date and
-emits a self-contained SQLite database that a browser can use to RENDER the
-statute and optionally FOLD CERTIFIED PATCHES without ever resolving legal
-targets or interpreting amendment text itself.
+LawVM's Python replay engine resolves legal targets and amendment language.
+This exporter runs that engine once for a statute, then re-materializes the
+point-in-time tree at every change-date and emits a self-contained SQLite
+projection that a browser can use to RENDER the statute and optionally
+FOLD HASH-CHECKED DISPLAY PATCHES without ever resolving legal targets or
+interpreting amendment text itself. The projection is evidence for that run,
+not independent legal authority or publication normativity.
 
 Three operation levels (see the module docstring chain in the design notes):
 
@@ -13,7 +14,7 @@ Three operation levels (see the module docstring chain in the design notes):
 * L2 resolved legal operations ("at address A, effective D, replace/insert/
   repeal payload P") are produced by the engine and carried for *display* on
   each transition (``legal_op_kind`` / ``legal_op_summary``).
-* L3 certified tree transitions ("at path P with subtree hash H_pre, set/delete
+* L3 replay-derived tree transitions ("at path P with subtree hash H_pre, set/delete
   to payload Q; resulting subtree hash H_post") are the cheap, safe artifacts a
   JS reducer can apply with hash assertions.
 
@@ -30,11 +31,35 @@ import hashlib
 import json
 import sqlite3
 import time
+from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash as structural_subtree_hash
+from lawvm.finland.references.derivation_edges import (
+    DerivationEdgeSet,
+    DerivationResidual as FiDerivationResidual,
+)
+from lawvm.substrate.relation_edge import (
+    AuthorityPlane,
+    DeltaVerificationAssessment,
+    EdgeStatus,
+    DerivationEvidenceRelation,
+    DerivationResidualProtocol,
+    RelationKind,
+    SCHEMA_RELATION_EDGE,
+    TargetSetSemantics,
+    VerificationLevel,
+    _is_registered_delta_assessment,
+    _require_content_hash,
+    edge_authority_violation,
+    recompute_edge_id,
+)
+from lawvm.substrate.model_code_derivation import (
+    DerivationResidual as ModelCodeDerivationResidual,
+)
+from lawvm.substrate.roots import leaf_hash
 from lawvm.tools.transition_graph_interlinks import (
     InterlinkTargetPreviewContext,
     LawvmInterlinkExportProvider,
@@ -53,11 +78,15 @@ from lawvm.tools.transition_graph_overlays import (
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 
-SCHEMA_VERSION = "transition-graph.v1"
+# Typed derivation-assessment/residual tables and the removal of the generic
+# execution-permission projection column require a new durable schema version;
+# v1 is not changed in place.
+SCHEMA_VERSION = "transition-graph.v2"
 ADDRESS_NAMESPACE_RULE_ID = "transition_graph.address_namespace.transparent_wrapper"
 
 # Base-version sentinel effective date used by compile_timelines for the
-# original (unamended) provision content. It is not a real calendar change-date.
+# snapshot-genesis (unamended) provision content. It is not a real calendar
+# change-date.
 _BASE_SENTINEL_DATE = "0000-00-00"
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -150,14 +179,14 @@ class ActiveAtRow:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class InitialStateRow:
-    """One covering unit in the unamended replay baseline.
+    """One covering unit in the snapshot-genesis replay baseline.
 
     This is deliberately a separate lane from ``checkpoints``/``active_at``:
-    the original tree is the engine's replay baseline, not an invented
+    the snapshot-genesis tree is the engine's replay baseline, not an invented
     in-force calendar instant.  Keeping the sentinel and provenance explicit
     lets a consumer compare the first dated checkpoint/history with the real
     pre-amendment text without pretending that there is a day before
-    commencement in the statute's displayed date axis.  The v1 certified
+    commencement in the statute's displayed date axis.  The v1 replay-derived
     transition stream remains empty-seeded for compatibility; this table is
     the explicit baseline lane consumed by history/localization projections.
     """
@@ -208,22 +237,23 @@ class DerivationEdgeRow:
     """One typed FI derivation/relation edge projected into the exported graph.
 
     Carries the substrate ``lawvm.legal_relation_edge.v0`` identity (content-
-    addressed ``edge_id``, ``relation_kind``, ``authority_plane``) plus the
-    FI-layer ``derivation_kind`` (textual | model_code | conformance | citation)
-    so a viewer can render the four categorically-distinct relationships WITHOUT
-    re-deriving them, and can never read a textual byte-match as a lineage claim
-    (the non-conflation is carried in the row). The full edge body is stored as
-    ``edge_json`` so the checkable claim (edit-script id, text hashes, honesty
-    boundary) travels intact.
+    addressed ``edge_id``, ``relation_kind``, ``authority_plane``, and
+    ``verification_level``) plus the FI-layer ``derivation_kind`` (textual |
+    model_code | conformance | citation).  A typed assessment id travels with
+    positive derivation relations so a viewer can render the four
+    categorically-distinct relationships WITHOUT re-deriving them.  No generic
+    execution-permission column is projected. The full edge body is stored as
+    ``edge_json`` so the checkable claim travels intact.
     """
 
     edge_id: str
     derivation_kind: str
     relation_kind: str
     authority_plane: str
+    verification_level: str
+    assessment_id: str
     source_ref: str
     target_ref: str
-    effect_execution_authorization: int
     edge_status: str
     edge_json: str
 
@@ -233,12 +263,46 @@ class DerivationEdgeRow:
             self.derivation_kind,
             self.relation_kind,
             self.authority_plane,
+            self.verification_level,
+            self.assessment_id,
             self.source_ref,
             self.target_ref,
-            self.effect_execution_authorization,
             self.edge_status,
             self.edge_json,
         )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DerivationAssessmentRow:
+    """One retained delta assessment, including negative outcomes."""
+
+    assessment_id: str
+    status: str
+    basis_ref: str
+    derived_ref: str
+    assessment_json: str
+
+    def sql_values(self) -> tuple[object, ...]:
+        return (
+            self.assessment_id,
+            self.status,
+            self.basis_ref,
+            self.derived_ref,
+            self.assessment_json,
+        )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DerivationResidualRow:
+    """One retained derivation residual, including unpaired/duplicate rows."""
+
+    residual_id: str
+    occurrence_index: int
+    kind: str
+    residual_json: str
+
+    def sql_values(self) -> tuple[object, ...]:
+        return (self.residual_id, self.occurrence_index, self.kind, self.residual_json)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -274,7 +338,7 @@ class EvidenceEventRow:
 
 
 # ---------------------------------------------------------------------------
-# Structural subtree hashing (L3 certification primitive)
+# Structural subtree hashing (L3 proof/checking primitive)
 # ---------------------------------------------------------------------------
 
 
@@ -418,7 +482,7 @@ def covering_units(
       * ``"section"``  — descend chapters, emit sections.
       * ``"subsection"`` (default) — descend to labeled subsections; a section
         with no labeled subsection child is itself the unit. This is what gives
-        the certified graph section/subsection-granular transitions.
+        the replay-derived graph section/subsection-granular transitions.
 
     When ``slice_prefix`` is set, only units at or below that prefix are emitted
     (ancestors of the slice are traversed through to reach it).
@@ -525,7 +589,7 @@ def display_node_rows(
 def reproducible_tree_hash(units: List[Tuple[str, str]]) -> str:
     """Hash an (address, subtree_hash) covering set, ordered by address.
 
-    This is the certified checkpoint hash. It is reproducible by a JS reducer
+    This is the replay checkpoint hash. It is reproducible by a JS reducer
     that folds the same covering-unit transitions, because it depends only on
     the covering set and each unit's subtree hash (sorted by address for a
     canonical order) — never on engine internals or document order. Document
@@ -554,7 +618,7 @@ def resolve_commencement_date(
 ) -> str:
     """Resolve the statute's real commencement (display axis), or ``""``.
 
-    The engine seeds the original (unamended) provision content at the
+    The engine seeds the snapshot-genesis (unamended) provision content at the
     ``0000-00-00`` base sentinel, which is load-bearing for ``--query-type
     governing`` but is NOT a real calendar date. For the viewer/cert *display*
     axis we need the real commencement so the as-enacted version anchors at the
@@ -592,7 +656,7 @@ def compute_change_dates(
     """Return the sorted list of real calendar change-dates from timelines.
 
     The union of every version effective/expires date. The ``0000-00-00`` base
-    sentinel is the engine's placeholder for the original (unamended) content;
+    sentinel is the engine's placeholder for the snapshot-genesis (unamended) content;
     for the display axis it is SUBSTITUTED with the statute's real commencement
     (see :func:`resolve_commencement_date`) rather than dropped, so that
     ``change_dates[0]`` is the commencement — the as-enacted version's window
@@ -792,7 +856,7 @@ def _sidecar_base_body(result: Any) -> IRNode:
     Finnish replay states expose ``result.ctx.base_ir`` (already an IRNode body).
     Generic IRStatute-shaped states (e.g. UK) expose ``result.base_ir`` with a
     ``body`` + ``supplements`` split; both are wrapped under one addressable root
-    so the browser-side L2 folder sees the same covering surface the certified
+    so the browser-side L2 folder sees the same covering surface the replay-derived
     transitions tile.
     """
     ctx = getattr(result, "ctx", None)
@@ -828,11 +892,11 @@ def emit_l2_sidecar(
     the temporal/structural fields a JS folder needs: effective/expires dates,
     same-day ``sequence``, action, target/destination/anchor addresses, payload
     subtree, and variant kind. Plus the engine oracle checkpoint hashes so the
-    JS folder can self-score WITHOUT consulting the certified transition graph.
+    JS folder can self-score WITHOUT consulting the replay-derived transition graph.
     """
     result = bundle.result
     export_profile = profile or _default_export_profile()
-    base_body = _sidecar_base_body(result)  # IRNode root of the unamended statute
+    base_body = _sidecar_base_body(result)  # IRNode root at snapshot genesis
     ops_json: List[Dict[str, Any]] = []
     for op in bundle.lo_ops:
         src = op.source
@@ -900,7 +964,7 @@ def _source_expression_gap_rows(
 
     A gap is an evidence row, not a replacement source or a replay operation.
     Keeping it in the exported metadata lets the browser preserve the shared
-    work clock while making the uncertified date visible.
+    work clock while making the unresolved date visible.
     """
 
     rows: list[dict[str, str]] = []
@@ -1193,7 +1257,566 @@ def build_evidence_event_rows(
 # ---------------------------------------------------------------------------
 
 
-def build_derivation_edge_rows(edge_set: Any) -> List[DerivationEdgeRow]:
+# Scope is a typed descriptive carrier.  Keep a closed key vocabulary per
+# relation family so an execution-like alias cannot hide in an otherwise weak
+# edge's free-form scope.  The checked textual profile has a stricter allowlist
+# below because it carries the complete assessment commitment.
+_DERIVATION_SCOPE_KEYS: dict[str, frozenset[str]] = {
+    RelationKind.KINSHIP.value: frozenset(
+        {
+            "branch_id",
+            "derivation_kind",
+            "title_skeleton",
+            "lineage_decided",
+            "lineage_basis",
+            "means",
+            "does_not_imply",
+        }
+    ),
+    RelationKind.INCORPORATES_BY_REFERENCE.value: frozenset(
+        {"branch_id", "orc_section"}
+    ),
+    RelationKind.CONFORMANCE_ASSESSMENT.value: frozenset(
+        {
+            "branch_id",
+            "derivation_kind",
+            "assessment_present",
+            "directive_binding_status",
+            "directive_surface",
+            "means",
+            "does_not_imply",
+            # Legacy substrate bridge evidence is retained as descriptive
+            # aliases while the canonical controlled fields above remain
+            # mandatory at this projection boundary.
+            "conformance",
+            "note",
+        }
+    ),
+    RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: frozenset(
+        {
+            "branch_id",
+            "derivation_kind",
+            "claim",
+            "directive_binding_status",
+            "directive_surface",
+            "means",
+            "does_not_imply",
+            "claim_surface",
+            "binding_status",
+        }
+    ),
+    RelationKind.CITATION.value: frozenset(
+        {"branch_id", "derivation_kind", "target_resolved", "means", "does_not_imply"}
+    ),
+    RelationKind.TIMELINESS_FACT.value: frozenset(
+        {
+            "branch_id",
+            "commencement_date",
+            "transposition_deadline",
+            "timeliness_verdict",
+        }
+    ),
+}
+
+_REQUIRED_DERIVATION_SCOPE_KEYS: dict[str, frozenset[str]] = {
+    RelationKind.KINSHIP.value: frozenset(
+        {"derivation_kind", "lineage_decided", "lineage_basis", "means", "does_not_imply"}
+    ),
+    RelationKind.INCORPORATES_BY_REFERENCE.value: frozenset({"orc_section"}),
+    RelationKind.CONFORMANCE_ASSESSMENT.value: frozenset(
+        {
+            "derivation_kind",
+            "assessment_present",
+            "directive_binding_status",
+            "directive_surface",
+            "means",
+            "does_not_imply",
+        }
+    ),
+    RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: frozenset(
+        {
+            "derivation_kind",
+            "claim",
+            "directive_binding_status",
+            "directive_surface",
+            "means",
+            "does_not_imply",
+        }
+    ),
+    RelationKind.CITATION.value: frozenset(
+        {"derivation_kind", "target_resolved", "means", "does_not_imply"}
+    ),
+    RelationKind.TIMELINESS_FACT.value: frozenset(
+        {"commencement_date", "transposition_deadline", "timeliness_verdict"}
+    ),
+}
+
+
+def _validate_derivation_scope_values(
+    relation_kind: str, scope: dict[str, Any]
+) -> None:
+    """Validate controlled scope values, not only their field names.
+
+    Descriptive source strings remain open text, but fields that describe the
+    relation's means, kind, lineage posture, or nonclaims are closed values.
+    This prevents an execution-grant phrase from travelling through an allowed
+    key such as ``means`` or ``does_not_imply``.
+    """
+
+    required_keys = _REQUIRED_DERIVATION_SCOPE_KEYS.get(relation_kind, frozenset())
+    missing_keys = required_keys.difference(scope)
+    if missing_keys:
+        raise ValueError(
+            "DERIVATION_EDGE_SCOPE_KEYS_MISSING: required scope keys are absent "
+            f"for {relation_kind!r}: {sorted(missing_keys)!r}"
+        )
+
+    def expect(key: str, expected: object) -> None:
+        actual = scope[key]
+        if type(actual) is not type(expected) or actual != expected:
+            raise ValueError(
+                "DERIVATION_EDGE_SCOPE_VALUE_INVALID: "
+                f"{relation_kind}.{key} has an unrecognised controlled value"
+            )
+
+    expected_derivation_kind = {
+        RelationKind.KINSHIP.value: "model_code",
+        RelationKind.CONFORMANCE_ASSESSMENT.value: "conformance",
+        RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: "conformance",
+        RelationKind.CITATION.value: "citation",
+    }.get(relation_kind)
+    if expected_derivation_kind is not None:
+        expect("derivation_kind", expected_derivation_kind)
+
+    expected_means = {
+        RelationKind.KINSHIP.value: "resemblance_candidate_for_modelling",
+        RelationKind.CONFORMANCE_ASSESSMENT.value: "conformance_not_assessed",
+        RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: "act_asserts_it_transposes_directive",
+        RelationKind.CITATION.value: "text_points_at_target",
+    }.get(relation_kind)
+    if expected_means is not None:
+        expect("means", expected_means)
+
+    if relation_kind == RelationKind.TIMELINESS_FACT.value:
+        verdict = scope.get("timeliness_verdict")
+        if verdict not in {"on_time", "late", "deadline_unknown"}:
+            raise ValueError(
+                "DERIVATION_EDGE_SCOPE_VALUE_INVALID: timeliness_fact."
+                "timeliness_verdict has an unrecognised controlled value"
+            )
+        if type(scope.get("commencement_date")) is not str:
+            raise ValueError(
+                "DERIVATION_EDGE_SCOPE_VALUE_INVALID: timeliness_fact."
+                "commencement_date must be text"
+            )
+        deadline = scope.get("transposition_deadline")
+        if deadline is not None and type(deadline) is not str:
+            raise ValueError(
+                "DERIVATION_EDGE_SCOPE_VALUE_INVALID: timeliness_fact."
+                "transposition_deadline must be text or null"
+            )
+
+    expected_nonclaims = {
+        RelationKind.KINSHIP.value: [
+            "established_legal_lineage",
+            "verified_textual_derivation",
+        ],
+        RelationKind.CONFORMANCE_ASSESSMENT.value: [
+            "verified_conformance",
+            "verified_textual_derivation",
+        ],
+        RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: [
+            "verified_conformance",
+            "verified_textual_derivation",
+        ],
+        RelationKind.CITATION.value: [
+            "shared_wording",
+            "model_code_lineage",
+            "eu_conformance",
+        ],
+    }.get(relation_kind)
+    if expected_nonclaims is not None:
+        expect("does_not_imply", expected_nonclaims)
+
+    if relation_kind == RelationKind.KINSHIP.value:
+        expect("lineage_decided", False)
+        expect("lineage_basis", "bytes_only_not_lineage")
+    elif relation_kind == RelationKind.CONFORMANCE_ASSESSMENT.value:
+        expect("assessment_present", False)
+    elif relation_kind == RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value:
+        expect("claim", "act_declares_transposition")
+    elif relation_kind == RelationKind.CITATION.value:
+        if "target_resolved" in scope and type(scope["target_resolved"]) is not bool:
+            raise ValueError(
+                "DERIVATION_EDGE_SCOPE_VALUE_INVALID: citation.target_resolved "
+                "must be a boolean"
+            )
+
+
+def _validated_derivation_edge(
+    edge: Any,
+    *,
+    _require_scope: bool = True,
+) -> dict[str, Any]:
+    """Admit only a matrix-legal, self-addressed typed relation edge.
+
+    The exporter is a projection boundary, not a relation checker. It therefore
+    refuses mutable/duck-typed evidence claims and requires positive delta edges
+    to carry the complete assessment body that their id names. This keeps a
+    dangling ``assessment_id`` from becoming a durable product claim.
+    """
+
+    if type(edge) is not dict:
+        raise TypeError("derivation edge must be an exact dict carrier")
+    expected_edge_keys = {
+        "schema",
+        "relation_kind",
+        "source_ref",
+        "target_set",
+        "target_set_semantics",
+        "authority_plane",
+        "verification_level",
+        "effect_execution_authorization",
+        "edge_status",
+        "effective_scope",
+        "corpus_version",
+        "branch_id",
+        "policy_id",
+        "evidence_refs",
+        "residual_refs",
+        "finding_refs",
+        "edge_id",
+    }
+    if set(edge) != expected_edge_keys:
+        missing = sorted(expected_edge_keys.difference(edge))
+        extra = sorted(set(edge).difference(expected_edge_keys))
+        raise ValueError(
+            "DERIVATION_EDGE_SCHEMA_KEYS_INVALID: relation edge keys must be "
+            f"exact (missing={missing!r}, extra={extra!r})"
+        )
+    if edge.get("schema") != SCHEMA_RELATION_EDGE:
+        raise ValueError("DERIVATION_EDGE_SCHEMA_INVALID: unexpected relation-edge schema")
+    if edge.get("relation_kind") not in {kind.value for kind in RelationKind}:
+        raise ValueError("DERIVATION_EDGE_RELATION_KIND_INVALID: unknown relation kind")
+    if edge.get("authority_plane") not in {plane.value for plane in AuthorityPlane}:
+        raise ValueError("DERIVATION_EDGE_AUTHORITY_PLANE_INVALID: unknown authority plane")
+    if edge.get("verification_level") not in {level.value for level in VerificationLevel}:
+        raise ValueError("DERIVATION_EDGE_VERIFICATION_LEVEL_INVALID: unknown verification level")
+    if edge.get("target_set_semantics") not in {semantics.value for semantics in TargetSetSemantics}:
+        raise ValueError("DERIVATION_EDGE_TARGET_SET_SEMANTICS_INVALID: unknown target semantics")
+    if edge.get("edge_status") not in {status.value for status in EdgeStatus}:
+        raise ValueError("DERIVATION_EDGE_STATUS_INVALID: unknown edge status")
+    if edge.get("effect_execution_authorization") is not False:
+        raise ValueError(
+            "DERIVATION_EDGE_EXECUTION_AUTHORIZATION_FORBIDDEN: derivation "
+            "exports are evidence/projection only and never carry execution permission"
+        )
+    if edge.get("relation_kind") == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value and edge.get(
+        "verification_level"
+    ) != VerificationLevel.DELTA_VERIFIED.value:
+        raise ValueError(
+            "DERIVATION_EDGE_TEXTUAL_RELATION_VERIFICATION_INVALID: "
+            "verified_textual_derivation requires delta_verified"
+        )
+    violation = edge_authority_violation(edge)
+    if violation is not None:
+        raise ValueError(f"DERIVATION_EDGE_AUTHORITY_INVALID: {violation}")
+    source_ref = edge.get("source_ref")
+    target_set = edge.get("target_set")
+    if not isinstance(source_ref, str) or not source_ref:
+        raise ValueError("DERIVATION_EDGE_SOURCE_REF_INVALID: source_ref is empty")
+    if type(target_set) is not list or not target_set:
+        raise ValueError("DERIVATION_EDGE_TARGET_SET_INVALID: target_set is empty")
+    if any(type(target) is not str or not target for target in target_set):
+        raise ValueError("DERIVATION_EDGE_TARGET_REF_INVALID: target_set has an empty ref")
+    if len(set(target_set)) != len(target_set):
+        raise ValueError(
+            "DERIVATION_EDGE_TARGET_SET_DUPLICATE: target_set is a set and "
+            "cannot contain duplicate fan-out targets"
+        )
+    edge_id = edge.get("edge_id")
+    if not isinstance(edge_id, str) or recompute_edge_id(edge) != edge_id:
+        raise ValueError("DERIVATION_EDGE_ID_MISMATCH: exported edge id is stale")
+    scope = edge.get("effective_scope")
+    if type(scope) is not dict or not scope:
+        if not _require_scope:
+            return edge
+        raise ValueError(
+            "DERIVATION_EDGE_SCOPE_INVALID: effective_scope must be a non-empty dict"
+        )
+    if type(scope.get("branch_id")) is not str or not scope["branch_id"]:
+        raise ValueError("DERIVATION_EDGE_SCOPE_BRANCH_INVALID: scope branch_id is empty")
+    if scope.get("branch_id") != edge.get("branch_id"):
+        raise ValueError("DERIVATION_EDGE_SCOPE_BRANCH_MISMATCH: scope branch differs from edge")
+    forbidden_scope_keys = {
+        "effect_execution_authorization",
+        "execution_authorization",
+        "authorizes_mutation",
+        "executable",
+        "execution_permit",
+        "execution_permission",
+        "execution_allowed",
+        "can_execute",
+        "grants_execution_permit",
+        "mutation_authority",
+        "mutation_allowed",
+        "mutation_permission",
+        "replay_authority",
+        "replay_authorized",
+        "replay_allowed",
+        "replay_permission",
+        "allows_replay",
+        "permits_mutation",
+        "authorization_status",
+        "authorization_rule_id",
+        "authorization",
+        "authority",
+        "permit",
+        "permit_id",
+        "permit_status",
+        "grant",
+        "replay",
+        "legal_state",
+    }
+    forbidden_present = forbidden_scope_keys.intersection(scope)
+    if forbidden_present:
+        raise ValueError(
+            "DERIVATION_EDGE_SCOPE_AUTHORITY_FIELD_FORBIDDEN: effective_scope "
+            f"contains authority-like fields {sorted(forbidden_present)!r}"
+        )
+    if edge.get("verification_level") != VerificationLevel.DELTA_VERIFIED.value:
+        relation_kind = str(edge["relation_kind"])
+        expected_verification_levels: dict[str, frozenset[str]] = {
+            RelationKind.KINSHIP.value: frozenset(
+                {VerificationLevel.INDUCED_SIMILARITY.value}
+            ),
+            RelationKind.INCORPORATES_BY_REFERENCE.value: frozenset(
+                {VerificationLevel.SOURCE_ASSERTED.value}
+            ),
+            RelationKind.CONFORMANCE_ASSESSMENT.value: frozenset(
+                {VerificationLevel.EXTERNAL_ASSESSMENT.value}
+            ),
+            RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: frozenset(
+                {VerificationLevel.SOURCE_ASSERTED.value}
+            ),
+            RelationKind.CITATION.value: frozenset(
+                {
+                    VerificationLevel.REGISTRY_RESOLVED.value,
+                    VerificationLevel.SOURCE_ASSERTED.value,
+                }
+            ),
+            RelationKind.TIMELINESS_FACT.value: frozenset(
+                {VerificationLevel.DATE_COMPUTABLE.value}
+            ),
+        }
+        allowed_verification_levels = expected_verification_levels.get(relation_kind)
+        if (
+            allowed_verification_levels is not None
+            and edge.get("verification_level") not in allowed_verification_levels
+        ):
+            raise ValueError(
+                "DERIVATION_EDGE_VERIFICATION_PROFILE_INVALID: "
+                f"{relation_kind} cannot carry verification level "
+                f"{edge.get('verification_level')!r}"
+            )
+        allowed_scope_keys = _DERIVATION_SCOPE_KEYS.get(relation_kind)
+        if allowed_scope_keys is not None:
+            unexpected_scope_keys = set(scope).difference(allowed_scope_keys)
+            if unexpected_scope_keys:
+                raise ValueError(
+                    "DERIVATION_EDGE_SCOPE_KEYS_INVALID: scope keys are not "
+                    f"allowed for {relation_kind!r}: "
+                    f"{sorted(unexpected_scope_keys)!r}"
+                )
+            _validate_derivation_scope_values(relation_kind, scope)
+        return edge
+    if edge.get("relation_kind") != RelationKind.VERIFIED_TEXTUAL_DERIVATION.value:
+        raise ValueError(
+            "DERIVATION_EDGE_DELTA_RELATION_KIND_INVALID: delta_verified edges "
+            "must be verified_textual_derivation"
+        )
+    if edge.get("authority_plane") != AuthorityPlane.EVIDENCE.value:
+        raise ValueError(
+            "DERIVATION_EDGE_DELTA_PLANE_INVALID: delta derivation exports must "
+            "remain on the evidence plane"
+        )
+    expected_scope_keys = {
+        "branch_id",
+        "policy_id",
+        "derivation_kind",
+        "basis_value_root",
+        "derived_value_root",
+        "root_profile",
+        "operation_commitment",
+        "checker_id",
+        "checker_profile",
+        "assessment_id",
+        "assessment",
+        "relation_id",
+        "means",
+        "does_not_imply",
+    }
+    if set(scope) != expected_scope_keys:
+        missing = sorted(expected_scope_keys.difference(scope))
+        extra = sorted(set(scope).difference(expected_scope_keys))
+        raise ValueError(
+            "DERIVATION_EDGE_TEXTUAL_SCOPE_KEYS_INVALID: checked textual scope "
+            f"keys must be exact (missing={missing!r}, extra={extra!r})"
+        )
+    assessment = scope.get("assessment")
+    assessment_id = scope.get("assessment_id")
+    if type(assessment) is not dict or not isinstance(assessment_id, str):
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_UNAVAILABLE: delta edge must carry its "
+            "typed assessment body and id"
+        )
+    required_assessment_keys = {
+        "assessment_id",
+        "basis_ref",
+        "derived_ref",
+        "basis_value_root",
+        "derived_value_root",
+        "operation_commitment",
+        "checker_id",
+        "checker_profile",
+        "value_root_profile",
+        "status",
+        "replayed_value_root",
+        "residual_code",
+        "residual_detail",
+    }
+    if set(assessment) != required_assessment_keys:
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_UNAVAILABLE: assessment body is incomplete"
+        )
+    if scope.get("derivation_kind") != "textual":
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_DERIVATION_KIND_INVALID: delta relation must be textual"
+        )
+    if scope.get("means") != "independently_checked_derivation_relation":
+        raise ValueError("DERIVATION_SCOPE_MEANS_INVALID: delta relation means is not the checked relation")
+    if scope.get("does_not_imply") != ["mutation_permission", "legal_lineage"]:
+        raise ValueError("DERIVATION_SCOPE_NONCLAIMS_INVALID: delta relation nonclaims are not canonical")
+    for name in ("basis_ref", "derived_ref", "checker_id", "checker_profile", "value_root_profile"):
+        if type(assessment.get(name)) is not str or not assessment[name]:
+            raise ValueError(f"DERIVATION_ASSESSMENT_{name.upper()}_INVALID")
+    for name in ("basis_value_root", "derived_value_root", "operation_commitment", "replayed_value_root", "assessment_id"):
+        _require_content_hash(f"assessment.{name}", assessment.get(name))
+    if type(assessment.get("status")) is not str:
+        raise ValueError("DERIVATION_ASSESSMENT_STATUS_INVALID")
+    assessment_body = {
+        key: value for key, value in assessment.items() if key != "assessment_id"
+    }
+    if assessment.get("assessment_id") != assessment_id:
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_ID_MISMATCH: embedded assessment id disagrees "
+            "with its enclosing scope"
+        )
+    if leaf_hash("delta_verification_assessment", assessment_body) != assessment_id:
+        raise ValueError("DERIVATION_ASSESSMENT_ID_MISMATCH: assessment body is stale")
+    if assessment.get("status") != "verified":
+        raise ValueError("DERIVATION_EDGE_REQUIRES_VERIFIED_ASSESSMENT")
+    if assessment.get("replayed_value_root") != assessment.get("derived_value_root"):
+        raise ValueError("DERIVATION_ASSESSMENT_REPLAY_ROOT_MISMATCH")
+    if assessment.get("residual_code") is not None or assessment.get("residual_detail") is not None:
+        raise ValueError("DERIVATION_ASSESSMENT_VERIFIED_RESIDUAL_PRESENT")
+    target_set = edge.get("target_set")
+    if type(target_set) is not list or target_set != [assessment.get("basis_ref")]:
+        raise ValueError("DERIVATION_ASSESSMENT_BASIS_REF_MISMATCH")
+    if edge.get("source_ref") != assessment.get("derived_ref"):
+        raise ValueError("DERIVATION_ASSESSMENT_DERIVED_REF_MISMATCH")
+    if scope.get("branch_id") != edge.get("branch_id") or scope.get("policy_id") != edge.get("policy_id"):
+        raise ValueError("DERIVATION_ASSESSMENT_OUTER_SCOPE_MISMATCH")
+    if scope.get("basis_value_root") != assessment.get("basis_value_root"):
+        raise ValueError("DERIVATION_ASSESSMENT_BASIS_ROOT_MISMATCH")
+    if scope.get("derived_value_root") != assessment.get("derived_value_root"):
+        raise ValueError("DERIVATION_ASSESSMENT_DERIVED_ROOT_MISMATCH")
+    for scope_key, assessment_key in (
+        ("operation_commitment", "operation_commitment"),
+        ("checker_id", "checker_id"),
+        ("checker_profile", "checker_profile"),
+        ("root_profile", "value_root_profile"),
+    ):
+        if scope.get(scope_key) != assessment.get(assessment_key):
+            raise ValueError(
+                f"DERIVATION_ASSESSMENT_{scope_key.upper()}_MISMATCH"
+            )
+    relation_id = scope.get("relation_id")
+    _require_content_hash("relation_id", relation_id)
+    for name in ("basis_value_root", "derived_value_root", "root_profile", "operation_commitment", "checker_id", "checker_profile", "assessment_id"):
+        if name == "root_profile" or name in {"checker_id", "checker_profile"}:
+            if type(scope.get(name)) is not str or not scope[name]:
+                raise ValueError(f"DERIVATION_SCOPE_{name.upper()}_INVALID")
+        elif name == "assessment_id":
+            if scope.get(name) != assessment_id:
+                raise ValueError("DERIVATION_ASSESSMENT_SCOPE_ID_MISMATCH")
+        else:
+            _require_content_hash(f"scope.{name}", scope.get(name))
+    evidence_refs = edge.get("evidence_refs")
+    if evidence_refs != sorted((assessment_id, assessment["operation_commitment"])):
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_EVIDENCE_REFS_INVALID: checked textual "
+            "relations require exactly assessment and operation evidence refs"
+        )
+    if edge.get("residual_refs") != [] or edge.get("finding_refs") != []:
+        raise ValueError(
+            "DERIVATION_ASSESSMENT_AUX_REFS_INVALID: checked textual relations "
+            "cannot smuggle residual or finding refs"
+        )
+    relation_body = {
+        "basis_ref": assessment["basis_ref"],
+        "derived_ref": assessment["derived_ref"],
+        "basis_value_root": assessment["basis_value_root"],
+        "derived_value_root": assessment["derived_value_root"],
+        "relation_kind": edge["relation_kind"],
+        "derivation_kind": scope["derivation_kind"],
+        "operation_commitment": assessment["operation_commitment"],
+        "checker_id": assessment["checker_id"],
+        "checker_profile": assessment["checker_profile"],
+        "assessment": assessment,
+        "assessment_id": assessment_id,
+    }
+    if leaf_hash("derivation_evidence_relation", relation_body) != relation_id:
+        raise ValueError("DERIVATION_RELATION_ID_MISMATCH: relation scope is stale")
+    return edge
+
+
+def _require_derivation_edge_set(value: object) -> DerivationEdgeSet:
+    """Admit the one typed provider-result carrier used by this exporter.
+
+    A provider that omits any accounting ledger is a contract violation, not an
+    empty result.  The concrete FI carrier owns all four edge lists plus the
+    assessment/relation/residual ledgers, so this boundary never needs a
+    ``getattr(..., None)`` default that could hide missing work.
+    """
+    if not isinstance(value, DerivationEdgeSet):
+        raise TypeError(
+            "DERIVATION_PROVIDER_RESULT_INVALID: provider must return a "
+            "typed DerivationEdgeSet with mandatory ledgers"
+        )
+    if type(value.textual) is not list:
+        raise TypeError("DERIVATION_PROVIDER_TEXTUAL_LEDGER_INVALID: expected list")
+    if type(value.model_code) is not list:
+        raise TypeError("DERIVATION_PROVIDER_MODEL_CODE_LEDGER_INVALID: expected list")
+    if type(value.conformance) is not list:
+        raise TypeError("DERIVATION_PROVIDER_CONFORMANCE_LEDGER_INVALID: expected list")
+    if type(value.citation) is not list:
+        raise TypeError("DERIVATION_PROVIDER_CITATION_LEDGER_INVALID: expected list")
+    if type(value.assessments) is not list:
+        raise TypeError("DERIVATION_PROVIDER_ASSESSMENT_LEDGER_INVALID: expected list")
+    if type(value.relations) is not list:
+        raise TypeError("DERIVATION_PROVIDER_RELATION_LEDGER_INVALID: expected list")
+    if type(value.residuals) is not list:
+        raise TypeError("DERIVATION_PROVIDER_RESIDUAL_LEDGER_INVALID: expected list")
+    return value
+
+
+def build_derivation_edge_rows(
+    edge_set: DerivationEdgeSet,
+    *,
+    assessment_snapshot: Sequence[DeltaVerificationAssessment] | None = None,
+    relation_snapshot: Sequence[DerivationEvidenceRelation] | None = None,
+) -> List[DerivationEdgeRow]:
     """Flatten a FI :class:`DerivationEdgeSet` into export rows, kind-tagged.
 
     The FI reference-edge classifier (``lawvm.finland.references.derivation_edges``)
@@ -1208,34 +1831,246 @@ def build_derivation_edge_rows(edge_set: Any) -> List[DerivationEdgeRow]:
     becomes its own row (a multi-target edge fans out) so the table is a flat
     ``(source_ref, target_ref)`` relation keyed by the shared ``edge_id``.
     """
+    edge_set = _require_derivation_edge_set(edge_set)
     rows: List[DerivationEdgeRow] = []
-    for edge in edge_set.all_edges():
-        derivation_kind = edge_set.kind_of(edge).value
+    if assessment_snapshot is None:
+        assessment_snapshot = tuple(edge_set.assessments)
+    assessment_ids: set[str] = set()
+    assessment_by_id: dict[str, DeltaVerificationAssessment] = {}
+    for assessment in assessment_snapshot:
+        if type(assessment) is not DeltaVerificationAssessment:
+            raise TypeError(
+                "DERIVATION_ASSESSMENT_CARRIER_INVALID: assessments must contain "
+                "exact DeltaVerificationAssessment values"
+            )
+        assessment.validate_integrity()
+        if assessment.is_verified and not _is_registered_delta_assessment(
+            assessment, assessment._registry_fingerprint()
+        ):
+            raise ValueError(
+                "DERIVATION_ASSESSMENT_UNREGISTERED: assessment was not minted "
+                "by its typed producer seam"
+            )
+        if assessment.assessment_id in assessment_ids:
+            raise ValueError("DERIVATION_ASSESSMENT_DUPLICATE: duplicate assessment id")
+        assessment_ids.add(assessment.assessment_id)
+        assessment_by_id[assessment.assessment_id] = assessment
+    if relation_snapshot is None:
+        relation_snapshot = tuple(edge_set.relations)
+    relation_by_id: dict[str, DerivationEvidenceRelation] = {}
+    for relation in relation_snapshot:
+        if type(relation) is not DerivationEvidenceRelation:
+            raise TypeError(
+                "DERIVATION_RELATION_CARRIER_INVALID: relations must contain "
+                "exact DerivationEvidenceRelation values"
+            )
+        relation.validate_integrity()
+        if relation.relation_id in relation_by_id:
+            raise ValueError("DERIVATION_RELATION_DUPLICATE: duplicate relation id")
+        relation_by_id[relation.relation_id] = relation
+    edges = edge_set.all_edges()
+    if type(edges) is not list:
+        raise TypeError("derivation edge set must return an exact list of edges")
+    seen_row_keys: set[tuple[str, str]] = set()
+    for raw_edge in edges:
+        # Snapshot the provider-owned carrier *before* validation.  The edge
+        # set may retain and mutate its own dict while ``kind_of`` runs; the
+        # admitted projection must be derived from our immutable snapshot, not
+        # from that alias.
+        edge = _validated_derivation_edge(deepcopy(raw_edge), _require_scope=False)
+        # ``kind_of`` is a provider callback. Give it a deep copy so a hostile
+        # implementation cannot mutate the already-admitted edge that will be
+        # serialized below.
+        from lawvm.finland.references.derivation_edges import DerivationKind
+
+        provider_kind = edge_set.kind_of(deepcopy(edge))
+        if type(provider_kind) is not DerivationKind:
+            raise TypeError(
+                "DERIVATION_KIND_CARRIER_INVALID: provider must return exact "
+                "DerivationKind"
+            )
+        derivation_kind = provider_kind.value
+        expected_derivation_kind = {
+            RelationKind.VERIFIED_TEXTUAL_DERIVATION.value: "textual",
+            RelationKind.KINSHIP.value: "model_code",
+            RelationKind.CITATION.value: "citation",
+            RelationKind.CONFORMANCE_ASSESSMENT.value: "conformance",
+            RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value: "conformance",
+            RelationKind.TIMELINESS_FACT.value: "conformance",
+        }.get(edge["relation_kind"])
+        if expected_derivation_kind is None:
+            raise ValueError(
+                "DERIVATION_RELATION_KIND_UNSUPPORTED: relation kind is not an "
+                "exporter derivation profile"
+            )
+        if derivation_kind != expected_derivation_kind:
+            raise ValueError(
+                "DERIVATION_KIND_RELATION_MISMATCH: provider kind disagrees with "
+                "the typed relation_kind"
+            )
         relation_kind = str(edge.get("relation_kind") or "")
         authority_plane = str(edge.get("authority_plane") or "")
+        verification_level = str(edge.get("verification_level") or "")
         source_ref = str(edge.get("source_ref") or "")
         edge_id = str(edge.get("edge_id") or "")
         edge_status = str(edge.get("edge_status") or "")
-        effect_execution_authorization = 1 if bool(edge.get("effect_execution_authorization")) else 0
+        scope = edge.get("effective_scope")
+        assessment_id = ""
+        if isinstance(scope, dict):
+            assessment_id_value = scope.get("assessment_id")
+            if isinstance(assessment_id_value, str):
+                assessment_id = assessment_id_value
+        if (
+            edge["relation_kind"] == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value
+            and assessment_id not in assessment_ids
+        ):
+            raise ValueError(
+                "DERIVATION_ASSESSMENT_NOT_IN_EDGE_SET: positive textual relation "
+                "must have a retained typed assessment"
+            )
+        if edge["relation_kind"] == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value:
+            scope_assessment = scope.get("assessment") if isinstance(scope, dict) else None
+            linked_assessment = assessment_by_id[assessment_id]
+            if scope_assessment != linked_assessment.to_json():
+                raise ValueError(
+                    "DERIVATION_ASSESSMENT_LINK_MISMATCH: edge assessment does "
+                    "not equal the retained typed assessment"
+                )
+        edge = _validated_derivation_edge(edge)
+        if edge["relation_kind"] == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value:
+            scope = edge["effective_scope"]
+            relation_id = scope.get("relation_id")
+            if type(relation_id) is not str:
+                raise ValueError(
+                    "DERIVATION_RELATION_UNAVAILABLE: textual relation must carry "
+                    "a typed relation id"
+                )
+            relation = relation_by_id.get(relation_id)
+            if relation is None:
+                raise ValueError(
+                    "DERIVATION_RELATION_NOT_IN_EDGE_SET: positive textual relation "
+                    "must have its exact registered relation carrier"
+                )
+            expected_relation_edge = relation.to_edge_body(
+                corpus_version=edge["corpus_version"],
+                branch_id=edge["branch_id"],
+                policy_id=edge["policy_id"],
+            )
+            if expected_relation_edge != edge:
+                raise ValueError(
+                    "DERIVATION_RELATION_EDGE_MISMATCH: textual edge is not the "
+                    "registered relation projection"
+                )
         edge_json = json.dumps(edge, ensure_ascii=False, sort_keys=True)
-        targets = edge.get("target_set") or []
-        target_list = list(targets) if isinstance(targets, (list, tuple)) else [targets]
-        if not target_list:
-            target_list = [""]
+        target_list = edge["target_set"]
         for target in target_list:
+            row_key = (edge_id, str(target))
+            if row_key in seen_row_keys:
+                raise ValueError(
+                    "DERIVATION_EDGE_DUPLICATE_ROW: repeated edge/target pair "
+                    "would collapse under the export primary key"
+                )
+            seen_row_keys.add(row_key)
             rows.append(
                 DerivationEdgeRow(
                     edge_id=edge_id,
                     derivation_kind=derivation_kind,
                     relation_kind=relation_kind,
                     authority_plane=authority_plane,
+                    verification_level=verification_level,
+                    assessment_id=assessment_id,
                     source_ref=source_ref,
                     target_ref=str(target),
-                    effect_execution_authorization=effect_execution_authorization,
                     edge_status=edge_status,
                     edge_json=edge_json,
                 )
             )
+    return rows
+
+
+def build_derivation_assessment_rows(
+    edge_set: DerivationEdgeSet,
+    *,
+    assessments: Sequence[DeltaVerificationAssessment] | None = None,
+) -> List[DerivationAssessmentRow]:
+    """Project every typed delta assessment, including non-verified outcomes."""
+    edge_set = _require_derivation_edge_set(edge_set)
+    if assessments is None:
+        assessments = tuple(edge_set.assessments)
+    rows: list[DerivationAssessmentRow] = []
+    seen: set[str] = set()
+    for assessment in assessments:
+        if type(assessment) is not DeltaVerificationAssessment:
+            raise TypeError(
+                "DERIVATION_ASSESSMENT_CARRIER_INVALID: assessments must contain "
+                "exact DeltaVerificationAssessment values"
+            )
+        assessment.validate_integrity()
+        if assessment.is_verified and not _is_registered_delta_assessment(
+            assessment, assessment._registry_fingerprint()
+        ):
+            raise ValueError(
+                "DERIVATION_ASSESSMENT_UNREGISTERED: assessment was not minted "
+                "by its typed constructor"
+            )
+        payload = assessment.to_json()
+        assessment_id = payload.get("assessment_id")
+        if type(assessment_id) is not str or assessment_id != assessment.assessment_id:
+            raise ValueError("DERIVATION_ASSESSMENT_ID_INVALID: assessment id is stale")
+        if assessment_id in seen:
+            raise ValueError("DERIVATION_ASSESSMENT_DUPLICATE: duplicate assessment id")
+        seen.add(assessment_id)
+        rows.append(
+            DerivationAssessmentRow(
+                assessment_id=assessment_id,
+                status=assessment.status.value,
+                basis_ref=assessment.basis_ref,
+                derived_ref=assessment.derived_ref,
+                assessment_json=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+            )
+        )
+    return rows
+
+
+def build_derivation_residual_rows(
+    edge_set: DerivationEdgeSet,
+    *,
+    residuals: Sequence[DerivationResidualProtocol] | None = None,
+) -> List[DerivationResidualRow]:
+    """Project every typed derivation residual instead of dropping failed work."""
+    edge_set = _require_derivation_edge_set(edge_set)
+    residual_values: Sequence[DerivationResidualProtocol]
+    if residuals is None:
+        residual_values = tuple(edge_set.residuals)
+    else:
+        residual_values = residuals
+    rows: list[DerivationResidualRow] = []
+    for occurrence_index, residual in enumerate(residual_values):
+        if type(residual) not in {FiDerivationResidual, ModelCodeDerivationResidual}:
+            raise TypeError(
+                "DERIVATION_RESIDUAL_CARRIER_INVALID: residuals must contain an "
+                "exact FI or model-code DerivationResidual"
+            )
+        payload = residual.to_json()
+        kind = payload.get("kind")
+        detail = payload.get("detail")
+        if type(kind) is not str:
+            raise TypeError(
+                "DERIVATION_RESIDUAL_JSON_INVALID: residual must expose kind/detail"
+            )
+        if type(detail) is not str:
+            raise TypeError(
+                "DERIVATION_RESIDUAL_JSON_INVALID: residual detail must be text"
+            )
+        residual_id = leaf_hash("derivation_residual", payload)
+        rows.append(
+            DerivationResidualRow(
+                residual_id=residual_id,
+                occurrence_index=occurrence_index,
+                kind=kind,
+                residual_json=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+            )
+        )
     return rows
 
 
@@ -1334,12 +2169,27 @@ CREATE TABLE derivation_edges (
     derivation_kind   TEXT,   -- textual | model_code | conformance | citation
     relation_kind     TEXT,   -- substrate lawvm.legal_relation_edge.v0 relation_kind
     authority_plane   TEXT,   -- legal_state | evidence | overlay | surface
+    verification_level TEXT, -- delta_verified | source_asserted | ...
+    assessment_id     TEXT,  -- typed DeltaVerificationAssessment id, when present
     source_ref        TEXT,
     target_ref        TEXT,
-    effect_execution_authorization INTEGER,-- 1 only for byte-verified textual derivation
     edge_status       TEXT,
     edge_json         TEXT,   -- full edge body (checkable claim travels intact)
     PRIMARY KEY (edge_id, target_ref)
+);
+CREATE TABLE derivation_assessments (
+    assessment_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    basis_ref TEXT NOT NULL,
+    derived_ref TEXT NOT NULL,
+    assessment_json TEXT NOT NULL
+);
+CREATE TABLE derivation_residuals (
+    residual_id TEXT NOT NULL,       -- content-derived identity (may repeat)
+    occurrence_index INTEGER NOT NULL, -- deterministic input occurrence identity
+    kind TEXT NOT NULL,
+    residual_json TEXT NOT NULL,
+    PRIMARY KEY (residual_id, occurrence_index)
 );
 CREATE TABLE lawvm_interlinks (
     interlink_id             TEXT PRIMARY KEY,
@@ -1441,6 +2291,8 @@ class ExportStats:
     db_path: str
     db_size_bytes: int
     replay_seconds: float
+    n_derivation_assessments: int = 0
+    n_derivation_residuals: int = 0
 
     @property
     def dedup_ratio(self) -> float:
@@ -1510,9 +2362,10 @@ def export_transition_graph(
     overlay_provider: LawvmSurfaceOverlayExportProvider | None = None,
     replay_runner: Any | None = None,
     tree_materializer: Any | None = None,
-    derivation_provider: Any | None = None,
+    derivation_provider: Callable[[str, object, Sequence[object]], DerivationEdgeSet]
+    | None = None,
 ) -> ExportStats:
-    """Export the certified transition graph for ``statute_id`` to ``out_path``.
+    """Export a replay-derived transition-graph projection for ``statute_id``.
 
     ``statute_id`` may be either canonical 'num/year' (e.g. "301/2004") or
     engine 'year/num' (e.g. "2004/301"); both are accepted. ``slice_prefix`` is
@@ -1541,7 +2394,7 @@ def export_transition_graph(
 
     t0 = time.time()
     if not quiet:
-        print(f"[export] replaying {engine_id} (engine authority)...", flush=True)
+        print(f"[export] replaying {engine_id} (deterministic replay)...", flush=True)
     run_replay = replay_runner or run_engine_replay
     materialize_tree = tree_materializer or materialize_oracle_tree
     bundle = dataclasses.replace(
@@ -1596,7 +2449,8 @@ def export_transition_graph(
         # ``cur_state`` maps covering-address -> subtree_hash.
         # ``cur_order`` is the document-ordered covering-address list.
         #
-        # Keep the v1 certified fold seeded from {}. The original, unamended
+        # Keep the v1 transition fold seeded from {}. The snapshot-genesis,
+        # unamended
         # tree is exported separately below so history/localization consumers
         # can compare it with the first dated checkpoint. This preserves the
         # existing transition/checkpoint contract while making the baseline
@@ -1616,7 +2470,7 @@ def export_transition_graph(
         # When two distinct nodes tile to the same address (a structural pathology
         # seen in some UK acts, e.g. a duplicated subsection number), the verifiable
         # surfaces — transitions, active_at, and the browser fold — all dedupe by
-        # address (last-in-document-order wins). The certified checkpoint MUST hash
+        # address (last-in-document-order wins). The replay checkpoint MUST hash
         # that same deduped set or it could never match a fold; we collect the
         # colliding addresses so the silent dedup is surfaced, never hidden.
         address_collisions: set[str] = set()
@@ -1655,7 +2509,7 @@ def export_transition_graph(
                 cur_order.append(addr)
                 active_rows.append(ActiveAtRow(date=date, address=addr, content_hash=h))
 
-            # Certified checkpoint hash over the deduped covering set (keyed by
+            # Replay checkpoint hash over the deduped covering set (keyed by
             # address), matching exactly what the transition stream reconstructs
             # and the browser folds — reproducible_tree_hash sorts by address, so
             # document order is irrelevant to the hash and preserved separately
@@ -1750,7 +2604,7 @@ def export_transition_graph(
             print(
                 f"[export] WARNING: {len(address_collisions)} covering address(es) "
                 f"collided (two distinct nodes tiled to the same address); the "
-                f"certified checkpoint and all verifiable surfaces keep the "
+                f"replay checkpoint and all verifiable surfaces keep the "
                 f"last-in-document-order node and drop the earlier one. This is a "
                 f"structural pathology in the materialized tree, not a clean "
                 f"covering. Colliding: {sample}",
@@ -1822,10 +2676,33 @@ def export_transition_graph(
         # relationships into the four DISTINCT typed kinds and we carry that
         # typing verbatim into the exported graph.
         derivation_rows: List[DerivationEdgeRow] = []
+        derivation_assessment_rows: List[DerivationAssessmentRow] = []
+        derivation_residual_rows: List[DerivationResidualRow] = []
         if derivation_provider is not None:
-            derivation_edge_set = derivation_provider(canonical_id, corpus, bundle.lo_ops)
-            if derivation_edge_set is not None:
-                derivation_rows = build_derivation_edge_rows(derivation_edge_set)
+            derivation_edge_set = _require_derivation_edge_set(
+                derivation_provider(canonical_id, corpus, bundle.lo_ops)
+            )
+            assessment_snapshot = tuple(derivation_edge_set.assessments)
+            residual_snapshot = tuple(derivation_edge_set.residuals)
+            relation_snapshot = tuple(derivation_edge_set.relations)
+            # Materialize the typed accounting rows before invoking the
+            # provider's edge/kind callbacks.  The callbacks receive the
+            # provider object and may mutate retained residual/assessment
+            # instances; rows already contain immutable JSON snapshots,
+            # so such aliasing cannot rewrite the exported accounting.
+            derivation_assessment_rows = build_derivation_assessment_rows(
+                derivation_edge_set,
+                assessments=assessment_snapshot,
+            )
+            derivation_residual_rows = build_derivation_residual_rows(
+                derivation_edge_set,
+                residuals=residual_snapshot,
+            )
+            derivation_rows = build_derivation_edge_rows(
+                derivation_edge_set,
+                assessment_snapshot=assessment_snapshot,
+                relation_snapshot=relation_snapshot,
+            )
 
         source_rows: List[SourceArtifactRow] = []
         source_ref_by_amendment: Dict[str, str] = {}
@@ -2013,10 +2890,21 @@ def export_transition_graph(
         )
         conn.executemany(
             "INSERT OR REPLACE INTO derivation_edges"
-            "(edge_id, derivation_kind, relation_kind, authority_plane, source_ref, "
-            " target_ref, effect_execution_authorization, edge_status, edge_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "(edge_id, derivation_kind, relation_kind, authority_plane, verification_level, "
+            " assessment_id, source_ref, target_ref, edge_status, edge_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [row.sql_values() for row in derivation_rows],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO derivation_assessments"
+            "(assessment_id, status, basis_ref, derived_ref, assessment_json) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [row.sql_values() for row in derivation_assessment_rows],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO derivation_residuals"
+            "(residual_id, occurrence_index, kind, residual_json) VALUES (?, ?, ?, ?)",
+            [row.sql_values() for row in derivation_residual_rows],
         )
 
         # --- meta ---
@@ -2025,14 +2913,15 @@ def export_transition_graph(
             "title": bundle.title,
             "slice": slice_prefix or None,
             "granularity": granularity,
-            # Certification vs localization provenance (viewer contract):
-            # transitions are CERTIFIED at the covering-frontier granularity;
-            # any finer-grained change attribution a consumer renders is DERIVED
-            # by diffing the certified pre/post subtrees, and must be labelled
-            # as such, never presented as engine certification.
-            "certification_granularity": granularity,
+            # The projection records its coverage and explicit non-authorizing
+            # status. It is not itself a public certificate or legal authority.
+            "coverage_granularity": granularity,
             "localization_granularity": "node",
-            "localization_status": "derived_from_certified_subtree_diff",
+            "localization_status": "derived_from_replay_subtree_diff",
+            "exporter_invariants_passed": True,
+            "certificate_root": None,
+            "certificate_status": "not_certified",
+            "authority_regime": "projection_evidence_only",
             # Node addresses come from engine-exported labels/nums, never from
             # positional counters in the consumer.
             "node_address_source": "exported",
@@ -2042,11 +2931,12 @@ def export_transition_graph(
             "schema_version": SCHEMA_VERSION,
             "change_dates": bundle.change_dates,
             "source_gaps": source_gap_rows,
-            # ``initial_state`` is the original unamended replay baseline. It is
+            # ``initial_state`` is the snapshot-genesis unamended replay
+            # baseline. It is
             # intentionally outside the displayed date axis: consumers may
             # compare it with the first checkpoint, but must not call it an
             # in-force version at a fabricated pre-commencement date.
-            "initial_state_kind": "original_unamended_baseline",
+            "initial_state_kind": "snapshot_genesis_unamended_baseline",
             "initial_state_effective": _BASE_SENTINEL_DATE,
             "initial_state_source_id": canonical_id,
             "initial_state_count": len(initial_rows),
@@ -2054,12 +2944,13 @@ def export_transition_graph(
             # source occurrences (range/coordination grouped to ONE occurrence).
             "interlink_placement_summary": interlink_placement_summary,
             "generated_note": (
-                "Certified transition graph exported by LawVM "
-                "export_transition_graph (Design D). The Python replay engine is "
-                "the only authority; checkpoints/active_at are engine-authored "
-                "oracles. L3 transitions carry pre/post structural hashes for "
-                "browser-side certified folding; L2 legal_op_* fields are "
-                "display-only."
+                "LawVM transition-graph projection exported by "
+                "export_transition_graph. The replay engine supplies "
+                "the typed covering transitions and checkpoint evidence; this "
+                "SQLite projection is not legal authority or publication "
+                "normativity. L3 transitions carry pre/post structural hashes "
+                "for hash-checked browser display folding; L2 legal_op_* fields "
+                "are display-only."
             ),
         }
         conn.executemany(
@@ -2098,6 +2989,8 @@ def export_transition_graph(
         n_lawvm_interlink_targets=len(interlink_target_rows),
         n_lawvm_surface_overlays=len(overlay_rows),
         n_derivation_edges=len(derivation_rows),
+        n_derivation_assessments=len(derivation_assessment_rows),
+        n_derivation_residuals=len(derivation_residual_rows),
         db_path=str(out_path),
         db_size_bytes=db_size,
         replay_seconds=replay_seconds,
@@ -2165,4 +3058,6 @@ def main(args: Any) -> None:
     print(f"  interlink_targets: {stats.n_lawvm_interlink_targets}", flush=True)
     print(f"  surface_overlays: {stats.n_lawvm_surface_overlays}", flush=True)
     print(f"  derivation_edges: {stats.n_derivation_edges}", flush=True)
+    print(f"  derivation_assessments: {stats.n_derivation_assessments}", flush=True)
+    print(f"  derivation_residuals: {stats.n_derivation_residuals}", flush=True)
     print(f"  replay seconds:   {stats.replay_seconds:.1f}", flush=True)

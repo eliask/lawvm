@@ -861,7 +861,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--transition-dir",
         default=None,
-        help="directory of transition-graph.v1 .db exports (for timeline/change-dates/work)",
+        help="directory of transition-graph.v1/v2 .db exports (for timeline/change-dates/work)",
     )
     parser.add_argument("--runtime-cache-size", type=int, default=50)
     parser.add_argument("--pit-cache-size", type=int, default=50)

@@ -492,7 +492,7 @@ _INV_EU_TRANSPOSITION_NOT_CONFORMANCE = InvariantSpec(
     audit_registry_ref="",
 )
 
-# --- Claim: transclusion typed-derivation edges (Wave-2 #74) ------------- #
+# --- Claim: transclusion typed-derivation edges -------------------------- #
 _INV_DERIVATION_KINDS_DISTINCT = InvariantSpec(
     id="REF-DER-01",
     claim_id="lawvm.fi.derivation_edge.v1",
@@ -502,8 +502,9 @@ _INV_DERIVATION_KINDS_DISTINCT = InvariantSpec(
     predicate=(
         "each derivation edge is typed into exactly one of {textual, model_code, "
         "conformance, citation} and asserted matrix-legal (edge_authority_violation) "
-        "before emission; a textual legal-state grant is carried by an explicit "
-        "ExecutionAuthorization — forging a resemblance onto legal_state raises"
+        "before emission; a textual delta relation remains evidence-plane and "
+        "non-authorizing — no ExecutionAuthorization or replay permission is "
+        "carried, and forging a resemblance onto legal_state raises"
     ),
     owner="lawvm.finland.references.derivation_edges",
     bucket="implemented_check",

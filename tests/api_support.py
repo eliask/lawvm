@@ -521,7 +521,12 @@ def make_synthetic_transition_db(
     con.close()
 
 
-def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -> None:
+def make_synthetic_family_db(
+    path: Path,
+    *,
+    family_id: str = "fi:test-family",
+    schema_version: str = "statute-family-graph.v2",
+) -> None:
     """Build a minimal namespaced family graph for read-only API tests."""
     con = sqlite3.connect(path)
     con.executescript(
@@ -558,9 +563,33 @@ def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -
         );
         """
     )
+    if schema_version == "statute-family-graph.v2":
+        con.executescript(
+            """
+            CREATE TABLE segment_derivation_edges (
+                segment_id TEXT NOT NULL, edge_id TEXT NOT NULL,
+                derivation_kind TEXT, relation_kind TEXT, authority_plane TEXT,
+                verification_level TEXT, assessment_id TEXT, source_ref TEXT,
+                target_ref TEXT NOT NULL, edge_status TEXT, edge_json TEXT,
+                PRIMARY KEY (segment_id, edge_id, target_ref)
+            );
+            CREATE TABLE segment_derivation_assessments (
+                segment_id TEXT NOT NULL, assessment_id TEXT NOT NULL,
+                status TEXT NOT NULL, basis_ref TEXT NOT NULL,
+                derived_ref TEXT NOT NULL, assessment_json TEXT NOT NULL,
+                PRIMARY KEY (segment_id, assessment_id)
+            );
+            CREATE TABLE segment_derivation_residuals (
+                segment_id TEXT NOT NULL, residual_id TEXT NOT NULL,
+                occurrence_index INTEGER NOT NULL, kind TEXT NOT NULL,
+                residual_json TEXT NOT NULL,
+                PRIMARY KEY (segment_id, residual_id, occurrence_index)
+            );
+            """
+        )
     metadata = {
-        "schema": "statute-family-graph.v1",
-        "schema_version": "statute-family-graph.v1",
+        "schema": schema_version,
+        "schema_version": schema_version,
         "family_id": family_id,
         "statute_id": family_id,
         "title": "Synthetic regime",
@@ -576,8 +605,8 @@ def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -
     con.executemany(
         "INSERT INTO family_segments VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
-            ("segment:1/2000", 0, "1/2000", "Old", "fi", "fi", None, "2020-01-01", "old.db", "transition-graph.v1", "h1", 1, "[]"),
-            ("segment:2/2020", 1, "2/2020", "New", "fi", "fi", "2020-01-01", None, "new.db", "transition-graph.v1", "h2", 1, "[]"),
+            ("segment:1/2000", 0, "1/2000", "Old", "fi", "fi", None, "2020-01-01", "old.db", "transition-graph.v2" if schema_version.endswith(".v2") else "transition-graph.v1", "h1", 1, "[]"),
+            ("segment:2/2020", 1, "2/2020", "New", "fi", "fi", "2020-01-01", None, "new.db", "transition-graph.v2" if schema_version.endswith(".v2") else "transition-graph.v1", "h2", 1, "[]"),
         ],
     )
     con.execute(

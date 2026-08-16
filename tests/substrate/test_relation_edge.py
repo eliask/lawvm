@@ -15,8 +15,12 @@ Covers three things:
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Callable, cast
+
+import pytest
 
 from lawvm.substrate.canonical_json import JsonValue, wrap_row
 from lawvm.substrate.checker import (
@@ -34,17 +38,44 @@ from lawvm.substrate.manifest import PackLayer, PackManifest, PackProvenance
 from lawvm.substrate.relation_edge import (
     SCHEMA_RELATION_EDGE,
     AuthorityPlane,
+    DeltaVerificationAssessment,
+    DeltaVerificationStatus,
+    DeltaVerificationWitness,
     EdgeStatus,
+    DerivationEvidenceRelation,
     RelationKind,
     TargetSetSemantics,
     VerificationLevel,
+    _make_verified_delta_assessment,
     build_relation_edge,
     edge_authority_violation,
     recompute_edge_id,
 )
+from lawvm.substrate.model_code_derivation import Provision, derive_model_code_edges
 from lawvm.substrate.roots import leaf_hash, set_root
 
 CV = "fi:corpus:2026-06-22"
+
+
+def _checked_result() -> tuple[DeltaVerificationAssessment, DerivationEvidenceRelation]:
+    baseline = Provision(address="1.1", header="## 1.1", body="same")
+    sibling = Provision(address="1.1", header="### 1.1", body="same")
+    result = derive_model_code_edges(
+        baseline_work_id="test:baseline",
+        sibling_work_id="test:sibling",
+        baseline_provisions=[baseline],
+        sibling_provisions=[sibling],
+        corpus_version=CV,
+    )
+    (assessment,) = result.assessments
+    (relation,) = result.relations
+    assert assessment.is_verified
+    return assessment, relation
+
+
+def _checked_assessment() -> DeltaVerificationAssessment:
+    assessment, _relation = _checked_result()
+    return assessment
 
 
 # --------------------------------------------------------------------------- #
@@ -69,10 +100,10 @@ def _surface_citation() -> dict[str, JsonValue]:
     )
 
 
-def _legal_state_derivation() -> dict[str, JsonValue]:
-    """A legal-state textual derivation: replay_verified + replay authorized."""
+def _legal_state_strong_edge() -> dict[str, JsonValue]:
+    """A generic legal-state edge: replay_verified + replay authorized."""
     return build_relation_edge(
-        relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+        relation_kind=RelationKind.SAME_CONTENT,
         source_ref="sha256:" + "c" * 64,
         target_set=("sha256:" + "d" * 64,),
         target_set_semantics=TargetSetSemantics.SINGLE,
@@ -98,13 +129,189 @@ def test_edge_schema_round_trip_and_edge_id_independent_recompute() -> None:
     assert independent == declared
     # The production helper agrees with the independent recompute.
     assert recompute_edge_id(edge) == declared
-
     # edge_id is a function of CONTENT — changing a field changes the id.
     other = dict(edge)
     other.pop("edge_id")
     other["edge_status"] = EdgeStatus.QUALIFIED.value
     assert leaf_hash("legal_relation_edge", other) != declared
 
+
+def test_delta_assessment_and_relation_are_separate_and_non_granting() -> None:
+    assessment, relation = _checked_result()
+    edge = relation.to_edge_body(corpus_version=CV)
+    assert edge["authority_plane"] == AuthorityPlane.EVIDENCE.value
+    assert edge["verification_level"] == VerificationLevel.DELTA_VERIFIED.value
+    assert edge["effect_execution_authorization"] is False
+    scope = cast(dict[str, JsonValue], edge["effective_scope"])
+    assert scope["assessment_id"] == assessment.assessment_id
+    assert scope["relation_id"] == relation.relation_id
+
+
+def test_relation_carrier_cannot_be_copied_or_object_new_forged() -> None:
+    """A positive relation remains bound to its import-registered producer carrier."""
+    _assessment, relation = _checked_result()
+    copied = copy.copy(relation)
+    with pytest.raises(TypeError, match="UNREGISTERED"):
+        copied.to_json()
+
+    forged = object.__new__(DerivationEvidenceRelation)
+    for name in (
+        "basis_ref",
+        "derived_ref",
+        "basis_value_root",
+        "derived_value_root",
+        "relation_kind",
+        "derivation_kind",
+        "operation_commitment",
+        "checker_id",
+        "checker_profile",
+        "assessment",
+        "assessment_id",
+        "relation_id",
+    ):
+        object.__setattr__(forged, name, getattr(relation, name))
+    with pytest.raises(TypeError, match="UNREGISTERED"):
+        forged.to_edge_body(corpus_version=CV)
+
+
+def test_positive_carrier_registry_does_not_retain_released_objects() -> None:
+    """Producer registration must not pin an entire corpus in process memory."""
+    import gc
+    import weakref
+
+    assessment, relation = _checked_result()
+    assessment_ref = weakref.ref(assessment)
+    relation_ref = weakref.ref(relation)
+    del relation
+    del assessment
+    gc.collect()
+    assert assessment_ref() is None
+    assert relation_ref() is None
+
+
+def test_positive_assessment_and_relation_constructors_are_closed() -> None:
+    """Caller flags/duck types cannot mint a positive relation claim."""
+    with pytest.raises(TypeError, match="producer"):
+        DeltaVerificationWitness._from_checked_replay(
+            cast(DeltaVerificationWitness, object())
+        )
+    with pytest.raises(TypeError):
+        cast(Callable[..., object], _make_verified_delta_assessment)(
+            basis_ref="fi-provision:base#1 §",
+            derived_ref="fi-provision:amendment#1 §",
+            basis_value_root="sha256:" + "a" * 64,
+            derived_value_root="sha256:" + "b" * 64,
+            operation_commitment="sha256:" + "c" * 64,
+            checker_id="attacker",
+            checker_profile="attacker_v1",
+            value_root_profile="attacker_value_v1",
+        )
+
+    with pytest.raises(TypeError, match="checked replay factory"):
+        DeltaVerificationAssessment(
+            basis_ref="fi-provision:base#1 §",
+            derived_ref="fi-provision:amendment#1 §",
+            basis_value_root="sha256:" + "a" * 64,
+            derived_value_root="sha256:" + "b" * 64,
+            operation_commitment="sha256:" + "c" * 64,
+            checker_id="attacker",
+            checker_profile="attacker_v1",
+            value_root_profile="attacker_value_v1",
+            status=DeltaVerificationStatus.VERIFIED,
+            replayed_value_root="sha256:" + "b" * 64,
+        )
+
+    forged = object.__new__(DeltaVerificationWitness)
+    for name, value in (
+        ("basis_ref", "fi-provision:base#1 §"),
+        ("derived_ref", "fi-provision:amendment#1 §"),
+        ("basis_value_root", "sha256:" + "a" * 64),
+        ("derived_value_root", "sha256:" + "b" * 64),
+        ("operation_commitment", "sha256:" + "c" * 64),
+        ("checker_id", "attacker"),
+        ("checker_profile", "attacker_v1"),
+        ("value_root_profile", "attacker_value_v1"),
+        ("replayed_value_root", "sha256:" + "b" * 64),
+    ):
+        object.__setattr__(forged, name, value)
+    with pytest.raises(TypeError, match="producer"):
+        _make_verified_delta_assessment(forged)
+
+    assessment = _checked_assessment()
+    with pytest.raises(TypeError, match="checked assessment"):
+        DerivationEvidenceRelation(
+            basis_ref=assessment.basis_ref,
+            derived_ref=assessment.derived_ref,
+            basis_value_root=assessment.basis_value_root,
+            derived_value_root=assessment.derived_value_root,
+            relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+            derivation_kind="textual",
+            operation_commitment=assessment.operation_commitment,
+            checker_id=assessment.checker_id,
+            checker_profile=assessment.checker_profile,
+            assessment=assessment,
+            assessment_id=assessment.assessment_id,
+        )
+
+
+def test_dynamic_function_cannot_spoof_producer_module_name() -> None:
+    """A function whose globals merely claim a producer name is not a seam."""
+    namespace = {
+        "__name__": "lawvm.finland.references.derivation_edges",
+        "DeltaVerificationWitness": DeltaVerificationWitness,
+        "object": object,
+    }
+    exec(
+        "def mint():\n"
+        "    return DeltaVerificationWitness._from_checked_replay("
+        "object.__new__(DeltaVerificationWitness))\n",
+        namespace,
+    )
+    with pytest.raises(TypeError, match="producer"):
+        cast(Callable[[], object], namespace["mint"])()
+
+
+def test_dynamically_compiled_producer_filename_cannot_cross_mint_seam() -> None:
+    """A spoofed module name *and* filename still lacks a registered code object."""
+    import lawvm.finland.references.derivation_edges as module
+    namespace = {
+        "__name__": module.__name__,
+        "__file__": module.__file__,
+        "DeltaVerificationWitness": DeltaVerificationWitness,
+        "object": object,
+    }
+    code = compile(
+        "def mint():\n"
+        "    return DeltaVerificationWitness._from_checked_replay("
+        "object.__new__(DeltaVerificationWitness))\n",
+        module.__file__,
+        "exec",
+    )
+    exec(code, namespace)
+    with pytest.raises(TypeError, match="import-registered producer seam"):
+        cast(Callable[[], object], namespace["mint"])()
+
+
+def test_non_verified_delta_cannot_emit_relation() -> None:
+    assessment = DeltaVerificationAssessment(
+        basis_ref="fi-provision:base#1 §",
+        derived_ref="fi-provision:amendment#1 §",
+        basis_value_root="sha256:" + "a" * 64,
+        derived_value_root="sha256:" + "b" * 64,
+        operation_commitment="sha256:" + "c" * 64,
+        checker_id="test.delta_checker",
+        checker_profile="test_v1",
+        value_root_profile="test_value_v1",
+        status=DeltaVerificationStatus.MISMATCH,
+        residual_code="DELTA_REPLAY_MISMATCH",
+        residual_detail="tampered endpoint",
+    )
+    with pytest.raises(ValueError, match="REQUIRES_VERIFIED_ASSESSMENT"):
+        DerivationEvidenceRelation.from_assessment(
+            assessment,
+            relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+            derivation_kind="textual",
+        )
 
 def test_edge_id_is_byte_stable_under_ref_order() -> None:
     """target_set / *_refs are sorted by the builder → order-independent id."""
@@ -146,8 +353,27 @@ def test_matrix_accepts_legal_surface_citation() -> None:
     assert edge_authority_violation(_surface_citation()) is None
 
 
-def test_matrix_accepts_legal_state_replay_verified_derivation() -> None:
-    assert edge_authority_violation(_legal_state_derivation()) is None
+def test_matrix_accepts_generic_legal_state_replay_verified_edge() -> None:
+    assert edge_authority_violation(_legal_state_strong_edge()) is None
+
+
+def test_matrix_rejects_textual_derivation_replay_authority() -> None:
+    """A checked textual delta remains evidence and never a replay permit."""
+    bad = build_relation_edge(
+        relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+        source_ref="sha256:src",
+        target_set=("sha256:tgt",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.LEGAL_STATE,
+        verification_level=VerificationLevel.DELTA_VERIFIED,
+        effect_execution_authorization=True,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={"corpus_version": CV},
+        corpus_version=CV,
+    )
+    reason = edge_authority_violation(bad)
+    assert reason is not None
+    assert "evidence-only" in reason
 
 
 def test_matrix_rejects_legal_state_with_induced_similarity() -> None:
@@ -190,7 +416,7 @@ def test_matrix_rejects_source_asserted_on_legal_state() -> None:
 
 def test_matrix_rejects_legal_state_without_replay_authority() -> None:
     """A strong evidence class on legal_state still needs effect_execution_authorization."""
-    bad = dict(_legal_state_derivation())
+    bad = dict(_legal_state_strong_edge())
     bad.pop("edge_id")
     bad["effect_execution_authorization"] = False
     bad["edge_id"] = leaf_hash("legal_relation_edge", bad)
@@ -288,7 +514,7 @@ def _edges_only_pack(objects: list[Mapping[str, JsonValue]]) -> Pack:
 
 
 def test_checker_accepts_legal_relation_edge_rows() -> None:
-    pack = _edges_only_pack([_surface_citation(), _legal_state_derivation()])
+    pack = _edges_only_pack([_surface_citation(), _legal_state_strong_edge()])
     verdict = check_pack(pack, mode=CheckMode.BROWSE)
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations

@@ -518,7 +518,7 @@ trace replay begins.
 
 ## 10. Relationship to the transition-graph projection
 
-The browser-facing transition graph (`transition-graph.v1`, SQLite + L2
+The browser-facing transition graph (`transition-graph.v1/v2`, SQLite + L2
 sidecar) is a PROJECTION of this trace family, not a second authority: its
 transitions, blobs, and checkpoints carry the same structural and
 covering-state hashes defined here, plus display annotation and rendering

@@ -1,9 +1,9 @@
 """The model-code derivation ladder — proof-graded city↔city / city→ORC edges.
 
-This is the first substrate producer that emits the STRONG side of the §25.3
-authority×evidence legality matrix: a ``verified_textual_derivation`` edge on the
-``legal_state`` plane with ``verification_level=delta_verified`` and
-``effect_execution_authorization=true``. Everything below it is a profile of the SAME
+This substrate producer emits a checked ``verified_textual_derivation`` relation
+on the evidence plane.  Its ``DeltaVerificationAssessment`` binds exact value
+roots and an independent checker/profile; the relation carries no execution
+permission. Everything below it is a profile of the SAME
 ``lawvm.legal_relation_edge.v0`` algebra, never a special architecture (design
 §25.6 three transclusions / §25.7 three adoption shapes / §25.9 Step 3).
 
@@ -32,12 +32,11 @@ The ladder, per provision (and the exact matrix-legal mapping each tier earns):
 * **verified_textual_derivation** — a deterministic edit script
   (:func:`compute_edit_script`) from the BASELINE provision text to the SIBLING
   provision text, REPLAYED (:func:`apply_edit_script`) to reproduce the sibling
-  text BYTE-FOR-BYTE. Only then: ``authority_plane=legal_state``,
-  ``verification_level=delta_verified``, ``effect_execution_authorization=true``. The edge body
-  CARRIES the edit script + its content hash and the replayed-output hash, so the
-  ``delta_verified`` claim is checkable, not asserted. If replay does NOT
-  reproduce the sibling exactly, the engine FALLS BACK to a kinship edge and
-  records a typed residual — it NEVER fabricates a legal-state edge.
+  text BYTE-FOR-BYTE. Only then an evidence-plane relation with
+  ``verification_level=delta_verified`` is emitted. The edge body carries the
+  assessment and endpoint roots; it never authorizes mutation. If replay does
+  NOT reproduce the sibling exactly, the engine FALLS BACK to a kinship edge and
+  records a typed residual — it NEVER fabricates a verified relation.
 
 Every edge is asserted matrix-legal (``edge_authority_violation(body) is None``)
 before it leaves the builder, exactly as the §14 reference bridge does. The
@@ -49,21 +48,27 @@ silent drop.
 from __future__ import annotations
 
 import difflib
+import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
     from lawvm.substrate.locus import LocusRow
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.relation_edge import (
     AuthorityPlane,
+    DeltaVerificationAssessment,
+    DeltaVerificationStatus,
+    DeltaVerificationWitness,
     EdgeStatus,
+    DerivationEvidenceRelation,
     RelationKind,
     TargetSetSemantics,
     VerificationLevel,
+    _make_verified_delta_assessment,
+    _register_delta_producer,
     build_relation_edge,
     edge_authority_violation,
 )
@@ -103,6 +108,33 @@ class Provision:
     address: str
     header: str
     body: str
+    work_id: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or (self.work_id and "#" in self.work_id):
+            raise ValueError(
+                "DERIVATION_ENDPOINT_WORK_ID_INVALID: work_id cannot contain "
+                "the provision-ref separator '#'")
+        if type(self.address) is not str or not self.address or "#" in self.address:
+            raise ValueError(
+                "DERIVATION_ENDPOINT_ADDRESS_INVALID: address must be non-empty "
+                "and cannot contain the provision-ref separator '#'")
+        if type(self.header) is not str or type(self.body) is not str:
+            raise TypeError("DERIVATION_ENDPOINT_TEXT_INVALID: provision text must be str")
+
+    def bound_to_work(self, work_id: str) -> "Provision":
+        """Bind this immutable provision value to one explicit work id.
+
+        A non-empty prebinding cannot be silently rerouted to another work. An
+        unbound LOCUS row is bound once at the classifier seam, before any root
+        or relation is emitted.
+        """
+        if self.work_id and self.work_id != work_id:
+            raise ValueError(
+                "DERIVATION_ENDPOINT_WORK_MISMATCH: provision is already bound "
+                f"to {self.work_id!r}, not {work_id!r}"
+            )
+        return self if self.work_id else replace(self, work_id=work_id)
 
     @property
     def derivation_text(self) -> str:
@@ -138,6 +170,29 @@ class Provision:
                 seen.append(cite)
         return tuple(seen)
 
+    def value_root(self, work_id: str | None = None) -> str:
+        """Return this bounded immutable provision-value commitment.
+
+        The work id is the caller's source binding for this local model-code
+        pack.  This is deliberately not a legal-state snapshot root or a
+        cross-snapshot identity claim.
+        """
+        bound_work_id = self.work_id if work_id is None else work_id
+        if not bound_work_id:
+            raise ValueError("DERIVATION_ENDPOINT_WORK_UNBOUND: value root needs a work id")
+        if self.work_id and self.work_id != bound_work_id:
+            raise ValueError(
+                "DERIVATION_ENDPOINT_WORK_MISMATCH: value root work id disagrees "
+                "with the immutable endpoint binding"
+            )
+        return leaf_hash(
+            "model_code_derivation_provision_value",
+            {
+                "provision_ref": _provision_ref(bound_work_id, self.address),
+                "text_hash": _text_hash(self.derivation_text),
+            },
+        )
+
 
 # --------------------------------------------------------------------------- #
 # Deterministic edit script + replay (the delta_verified core)                #
@@ -162,18 +217,23 @@ class EditOp:
     text: str = ""
 
     def to_json(self) -> JsonValue:
-        if self.op == _OP_COPY:
-            return {"op": _OP_COPY, "start": self.start, "end": self.end}
-        return {"op": _OP_INSERT, "text": self.text}
+        # Bind every carrier field into the script commitment. Inactive fields
+        # are validated as canonical defaults at the replay seam below.
+        return {
+            "op": self.op,
+            "start": self.start,
+            "end": self.end,
+            "text": self.text,
+        }
 
 
 # A derivation is a VERBATIM-adoption claim: the sibling is reproduced FROM the
 # baseline by a BOUNDED delta. An edit script always reproduces its target (it is
 # a full diff), so "replay reproduces the sibling" alone is necessary but NOT
 # sufficient — a script that COPIES nothing of the baseline (a fresh local text)
-# replays fine yet is no derivation. The copy-coverage gate makes the legal-state
-# claim meaningful: the sibling must be SUBSTANTIALLY the baseline's bytes.
-# Below this fraction the pair is kinship + residual, never legal-state.
+# replays fine yet is no derivation. The copy-coverage gate makes the evidence
+# relation meaningful: the sibling must be SUBSTANTIALLY the baseline's bytes.
+# Below this fraction the pair is kinship + residual, never a derivation relation.
 DERIVATION_COPY_COVERAGE_MIN = 0.80
 
 
@@ -204,6 +264,7 @@ class EditScript:
             "ops": [op.to_json() for op in self.ops],
             "baseline_text_hash": self.baseline_text_hash,
             "sibling_text_hash": self.sibling_text_hash,
+            "copy_coverage": _coverage_commitment(self.copy_coverage),
         }
         return body
 
@@ -216,12 +277,91 @@ def _text_hash(text: str) -> str:
     return leaf_hash("model_code_text", {"text": text})
 
 
+def _safe_script_commitment(script: EditScript) -> str:
+    """Keep malformed candidate ids typed when assessment hashing fails."""
+    try:
+        value = script.edit_script_id
+    except AttributeError:
+        return "unavailable:edit_script_id"
+    return value if isinstance(value, str) and value else "unavailable:edit_script_id"
+
+
+def _checked_replay_witness(
+    *,
+    baseline_work_id: str,
+    sibling_work_id: str,
+    address: str,
+    baseline_text: str,
+    sibling_text: str,
+    script: EditScript,
+    baseline_provision: Provision,
+    sibling_provision: Provision,
+) -> DeltaVerificationWitness:
+    """Construct a witness only after this producer checks its concrete delta.
+
+    The seam accepts immutable endpoint carriers plus the candidate edit script,
+    not caller-supplied refs/roots/checker strings. It performs the independent
+    replay/coverage check itself so a caller cannot mint a positive assessment by
+    invoking a raw-string helper with fabricated commitments.
+    """
+    if type(baseline_provision) is not Provision or type(sibling_provision) is not Provision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: checked replay requires exact "
+            "Provision endpoints"
+        )
+    baseline_provision = baseline_provision.bound_to_work(baseline_work_id)
+    sibling_provision = sibling_provision.bound_to_work(sibling_work_id)
+    if (
+        baseline_provision.address != address
+        or sibling_provision.address != address
+        or baseline_provision.derivation_text != baseline_text
+        or sibling_provision.derivation_text != sibling_text
+    ):
+        raise ValueError(
+            "DERIVATION_ENDPOINT_TEXT_MISMATCH: checked replay text/address must "
+            "equal the immutable Provision endpoints"
+        )
+    _require_verified_edit_script(baseline_text, sibling_text, script)
+    basis_ref = _provision_ref(baseline_work_id, address)
+    derived_ref = _provision_ref(sibling_work_id, address)
+    basis_value_root = baseline_provision.value_root(baseline_work_id)
+    derived_value_root = sibling_provision.value_root(sibling_work_id)
+    witness = object.__new__(DeltaVerificationWitness)
+    for name, value in (
+        ("basis_ref", basis_ref),
+        ("derived_ref", derived_ref),
+        ("basis_value_root", basis_value_root),
+        ("derived_value_root", derived_value_root),
+        ("operation_commitment", script.edit_script_id),
+        ("checker_id", "lawvm.substrate.model_code_derivation.delta_checker"),
+        ("checker_profile", "model_code_textual_copy_v1"),
+        ("value_root_profile", "model_code_provision_value_v1"),
+        ("replayed_value_root", derived_value_root),
+        ("_basis_text", baseline_text),
+        ("_derived_text", sibling_text),
+        ("_replay_ops", tuple(op.to_json() for op in script.ops)),
+    ):
+        object.__setattr__(witness, name, value)
+    return DeltaVerificationWitness._from_checked_replay(witness)
+
+
+def _coverage_commitment(value: float) -> str:
+    """Encode coverage as canonical text; canonical JSON forbids floats."""
+    if type(value) is not float or not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(
+            "DERIVATION_COVERAGE_VALUE_INVALID: copy_coverage must be a finite "
+            "float in [0, 1]"
+        )
+    return format(value, ".17g")
+
+
 def _edit_script_body(script: EditScript) -> dict[str, JsonValue]:
     """Return the canonical, content-addressed body of an edit script."""
     return {
         "ops": [op.to_json() for op in script.ops],
         "baseline_text_hash": script.baseline_text_hash,
         "sibling_text_hash": script.sibling_text_hash,
+        "copy_coverage": _coverage_commitment(script.copy_coverage),
     }
 
 
@@ -234,7 +374,7 @@ def compute_edit_script(baseline_text: str, sibling_text: str) -> EditScript:
     ``insert`` → insert the sibling span; ``delete`` → drop the baseline span (no
     op). Replaying the script (:func:`apply_edit_script`) over the baseline MUST
     reproduce the sibling; this is asserted at the call site before any
-    legal-state edge is emitted.
+    verified relation is emitted.
     """
     matcher = difflib.SequenceMatcher(a=baseline_text, b=sibling_text, autojunk=False)
     ops: list[EditOp] = []
@@ -242,11 +382,12 @@ def compute_edit_script(baseline_text: str, sibling_text: str) -> EditScript:
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             ops.append(EditOp(op=_OP_COPY, start=i1, end=i2))
-            copied += i2 - i1
+            copied += len(baseline_text[i1:i2].encode("utf-8"))
         elif tag in ("replace", "insert"):
             ops.append(EditOp(op=_OP_INSERT, text=sibling_text[j1:j2]))
         # ``delete`` contributes nothing to the output (baseline-only span).
-    coverage = (copied / len(sibling_text)) if sibling_text else 1.0
+    sibling_bytes = len(sibling_text.encode("utf-8"))
+    coverage = (copied / sibling_bytes) if sibling_bytes else 1.0
     body = _edit_script_body(
         EditScript(
             ops=tuple(ops),
@@ -270,7 +411,7 @@ def _require_verified_edit_script(
     sibling_text: str,
     script: EditScript,
 ) -> None:
-    """Validate the witness required before emitting a legal-state edge.
+    """Validate the witness required before emitting a verified relation.
 
     A caller-provided ``EditScript`` is only a candidate until its source and
     target hashes, canonical id, replay output, and copy-coverage accounting all
@@ -278,6 +419,7 @@ def _require_verified_edit_script(
     calls this guard so it cannot mint authority from an unverified caller claim.
     """
 
+    _validate_edit_script_carrier(script)
     baseline_hash = _text_hash(baseline_text)
     if script.baseline_text_hash != baseline_hash:
         raise ValueError(
@@ -296,36 +438,57 @@ def _require_verified_edit_script(
             "DERIVATION_SCRIPT_ID_MISMATCH: edit script content hash is not "
             "consistent with its operations and text hashes"
         )
+    canonical_script = compute_edit_script(baseline_text, sibling_text)
+    if script != canonical_script:
+        raise ValueError(
+            "DERIVATION_SCRIPT_NONCANONICAL: checked model-code deltas must use "
+            "the deterministic producer edit script"
+        )
     copied = 0
     for op in script.ops:
         if op.op == _OP_COPY:
             if not (
-                isinstance(op.start, int)
-                and isinstance(op.end, int)
+                type(op.start) is int
+                and type(op.end) is int
                 and 0 <= op.start <= op.end <= len(baseline_text)
             ):
                 raise ValueError(
                     "DERIVATION_COPY_RANGE_INVALID: copy operation is outside "
                     "the bound baseline span"
                 )
-            copied += op.end - op.start
+            copied += len(baseline_text[op.start : op.end].encode("utf-8"))
+            if op.text != "":
+                raise ValueError(
+                    "DERIVATION_COPY_TEXT_FIELD_INVALID: copy operation carries "
+                    "non-canonical inactive text"
+                )
         elif op.op == _OP_INSERT:
-            if not isinstance(op.text, str):
+            if type(op.text) is not str:
                 raise ValueError(
                     "DERIVATION_INSERT_TEXT_INVALID: insert operation text is "
                     "not a string"
+                )
+            if (
+                type(op.start) is not int
+                or type(op.end) is not int
+                or op.start != 0
+                or op.end != 0
+            ):
+                raise ValueError(
+                    "DERIVATION_INSERT_RANGE_FIELD_INVALID: insert operation carries "
+                    "non-canonical inactive range"
                 )
         else:
             raise ValueError(
                 f"DERIVATION_EDIT_OP_UNKNOWN: unsupported edit operation {op.op!r}"
             )
-    replayed = apply_edit_script(baseline_text, script)
+    replayed = _replay_edit_script_independently(baseline_text, script)
     if replayed != sibling_text:
         raise ValueError(
             "DERIVATION_REPLAY_MISMATCH: edit script does not reproduce the "
             "provided sibling text byte-for-byte"
         )
-    coverage = copied / len(sibling_text) if sibling_text else 1.0
+    coverage = copied / len(sibling_text.encode("utf-8")) if sibling_text else 1.0
     if script.copy_coverage != coverage:
         raise ValueError(
             "DERIVATION_COVERAGE_ACCOUNTING_MISMATCH: edit script coverage does "
@@ -345,7 +508,7 @@ def apply_edit_script(baseline_text: str, script: EditScript) -> str:
     ``insert`` ops emit literal text. The result is compared BYTE-FOR-BYTE to the
     sibling text by the classifier; only an exact match earns ``delta_verified``.
     A corrupted script (a tampered copy span or insert literal) reproduces the
-    WRONG bytes here, so the legal-state edge is never emittable for it.
+    WRONG bytes here, so the verified relation is never emittable for it.
     """
     out: list[str] = []
     for op in script.ops:
@@ -358,6 +521,71 @@ def apply_edit_script(baseline_text: str, script: EditScript) -> str:
     return "".join(out)
 
 
+def _replay_edit_script_independently(baseline_text: str, script: EditScript) -> str:
+    """Replay a candidate script without calling the producer helper."""
+    _validate_edit_script_carrier(script)
+    fragments: list[str] = []
+    for op in script.ops:
+        if op.op == _OP_COPY:
+            if not (
+                type(op.start) is int
+                and type(op.end) is int
+                and 0 <= op.start <= op.end <= len(baseline_text)
+            ):
+                raise ValueError(
+                    "DERIVATION_COPY_RANGE_INVALID: assessor range is outside baseline"
+                )
+            fragments.append(baseline_text[op.start : op.end])
+            if op.text != "":
+                raise ValueError(
+                    "DERIVATION_COPY_TEXT_FIELD_INVALID: assessor copy carries "
+                    "non-canonical inactive text"
+                )
+        elif op.op == _OP_INSERT:
+            if type(op.text) is not str:
+                raise ValueError(
+                    "DERIVATION_INSERT_TEXT_INVALID: assessor insert is not text"
+                )
+            if (
+                type(op.start) is not int
+                or type(op.end) is not int
+                or op.start != 0
+                or op.end != 0
+            ):
+                raise ValueError(
+                    "DERIVATION_INSERT_RANGE_FIELD_INVALID: assessor insert carries "
+                    "non-canonical inactive range"
+                )
+            fragments.append(op.text)
+        else:
+            raise ValueError(f"DERIVATION_EDIT_OP_UNKNOWN: assessor saw {op.op!r}")
+    return "".join(fragments)
+
+
+def _validate_edit_script_carrier(script: EditScript) -> None:
+    """Reject malformed candidate containers before canonical hashing/replay."""
+    if type(script) is not EditScript:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_CARRIER_INVALID: expected EditScript")
+    if type(script.ops) is not tuple:
+        raise TypeError("DERIVATION_EDIT_OPS_CONTAINER_INVALID: ops must be a tuple")
+    _coverage_commitment(script.copy_coverage)
+    if type(script.baseline_text_hash) is not str or type(script.sibling_text_hash) is not str:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_HASH_INVALID: text hashes must be strings")
+    if type(script.edit_script_id) is not str:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_ID_INVALID: edit_script_id must be a string")
+    for index, op in enumerate(script.ops):
+        if type(op) is not EditOp:
+            raise TypeError(
+                "DERIVATION_EDIT_OP_CARRIER_INVALID: "
+                f"operation at index {index} is not an EditOp"
+            )
+        if type(op.op) is not str:
+            raise TypeError(
+                "DERIVATION_EDIT_OP_KIND_INVALID: "
+                f"operation at index {index} has a non-string op kind"
+            )
+
+
 # --------------------------------------------------------------------------- #
 # Ladder classification result                                                #
 # --------------------------------------------------------------------------- #
@@ -365,20 +593,29 @@ def apply_edit_script(baseline_text: str, script: EditScript) -> str:
 
 @dataclass(frozen=True, slots=True)
 class DerivationResidual:
-    """A typed residual — a derivation that did NOT byte-reproduce (kinship-only).
+    """A typed, self-evidencing residual owned by the derivation ladder.
 
-    ``kind`` is ``model_code_derivation_replay_mismatch`` (the delta did not
-    reproduce the sibling) — the provision is owned as a kinship edge + this
-    residual, NEVER as a fabricated legal-state edge. The detail embeds the
-    offending address + the byte lengths so the diagnostic is self-evidencing.
+    Residuals cover duplicate or unpaired endpoints as well as unavailable or
+    non-byte-identical replay and other assessment outcomes.  Each remains a
+    residual rather than a fabricated verified relation; the detail embeds the
+    offending address and source context needed to triage it without rerunning
+    extraction.
     """
 
     kind: str
     address: str
     detail: str
+    baseline_work_id: str = ""
+    sibling_work_id: str = ""
 
     def to_json(self) -> dict[str, JsonValue]:
-        return {"kind": self.kind, "address": self.address, "detail": nfc(self.detail)}
+        return {
+            "kind": self.kind,
+            "address": self.address,
+            "detail": nfc(self.detail),
+            "baseline_work_id": self.baseline_work_id,
+            "sibling_work_id": self.sibling_work_id,
+        }
 
 
 @dataclass(slots=True)
@@ -391,6 +628,8 @@ class DerivationResult:
     n_incorporates_by_reference: int = 0
     n_verified_textual_derivation: int = 0
     n_replay_mismatch: int = 0
+    assessments: list[DeltaVerificationAssessment] = field(default_factory=list)
+    relations: list[DerivationEvidenceRelation] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -398,6 +637,7 @@ class DerivationResult:
 # --------------------------------------------------------------------------- #
 
 RESIDUAL_REPLAY_MISMATCH = "model_code_derivation_replay_mismatch"
+RESIDUAL_ASSESSMENT = "model_code_derivation_assessment_residual"
 
 
 def _assert_legal(body: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -417,6 +657,86 @@ def _provision_ref(work_id: str, address: str) -> str:
     return f"provision:{work_id}#{address}"
 
 
+def _assess_model_code_delta(
+    *,
+    baseline_work_id: str,
+    sibling_work_id: str,
+    address: str,
+    baseline_text: str,
+    sibling_text: str,
+    script: EditScript,
+    baseline_provision: Provision,
+    sibling_provision: Provision,
+) -> DeltaVerificationAssessment:
+    """Independently classify one municipal delta and retain failures."""
+    if type(baseline_provision) is not Provision or type(sibling_provision) is not Provision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: assessment requires exact "
+            "Provision endpoints"
+        )
+    baseline_provision = baseline_provision.bound_to_work(baseline_work_id)
+    sibling_provision = sibling_provision.bound_to_work(sibling_work_id)
+    basis_ref = _provision_ref(baseline_work_id, address)
+    derived_ref = _provision_ref(sibling_work_id, address)
+    if (
+        baseline_provision.address != address
+        or sibling_provision.address != address
+        or baseline_provision.derivation_text != baseline_text
+        or sibling_provision.derivation_text != sibling_text
+    ):
+        return DeltaVerificationAssessment(
+            basis_ref=basis_ref,
+            derived_ref=derived_ref,
+            basis_value_root=baseline_provision.value_root(baseline_work_id),
+            derived_value_root=sibling_provision.value_root(sibling_work_id),
+            operation_commitment=_safe_script_commitment(script),
+            checker_id="lawvm.substrate.model_code_derivation.delta_checker",
+            checker_profile="model_code_textual_copy_v1",
+            value_root_profile="model_code_provision_value_v1",
+            status=DeltaVerificationStatus.RESIDUAL,
+            residual_code="DERIVATION_ENDPOINT_TEXT_MISMATCH",
+            residual_detail=(
+                "caller-supplied text or address does not equal the immutable "
+                f"Provision endpoints for {address!r}"
+            ),
+        )
+    basis_root = baseline_provision.value_root(baseline_work_id)
+    derived_root = sibling_provision.value_root(sibling_work_id)
+    try:
+        witness = _checked_replay_witness(
+            baseline_work_id=baseline_work_id,
+            sibling_work_id=sibling_work_id,
+            address=address,
+            baseline_text=baseline_text,
+            sibling_text=sibling_text,
+            script=script,
+            baseline_provision=baseline_provision,
+            sibling_provision=sibling_provision,
+        )
+    except (TypeError, ValueError) as exc:
+        message = str(exc)
+        code = message.split(":", 1)[0]
+        status = (
+            DeltaVerificationStatus.MISMATCH
+            if "REPLAY_MISMATCH" in code
+            else DeltaVerificationStatus.RESIDUAL
+        )
+        return DeltaVerificationAssessment(
+            basis_ref=basis_ref,
+            derived_ref=derived_ref,
+            basis_value_root=basis_root,
+            derived_value_root=derived_root,
+            operation_commitment=_safe_script_commitment(script),
+            checker_id="lawvm.substrate.model_code_derivation.delta_checker",
+            checker_profile="model_code_textual_copy_v1",
+            value_root_profile="model_code_provision_value_v1",
+            status=status,
+            residual_code=code,
+            residual_detail=message,
+        )
+    return _make_verified_delta_assessment(witness)
+
+
 def _orc_ref(orc_section: str) -> str:
     """A stable ref for an Ohio Revised Code section (the incorporation target)."""
     return f"us-oh-orc:section:{orc_section}"
@@ -433,7 +753,7 @@ def build_kinship_edge(
     """A discovery-only resemblance: ``kinship`` on the OVERLAY plane (§25.3).
 
     Two city provisions share a normalized title skeleton. This is NEVER
-    legal-state — ``induced_similarity`` evidence on the overlay plane with
+    and never an operative legal-state claim — ``induced_similarity`` evidence on the overlay plane with
     ``effect_execution_authorization=false``. Status ``qualified`` (a resemblance, not a pinned
     identity).
     """
@@ -488,62 +808,69 @@ def build_verified_derivation_edge(
     baseline_text: str,
     sibling_text: str,
     script: EditScript,
+    baseline_provision: Provision,
+    sibling_provision: Provision,
     corpus_version: str,
 ) -> dict[str, JsonValue]:
-    """A byte-reproducible derivation: ``verified_textual_derivation``, LEGAL_STATE.
+    """Project a positive, independently checked textual relation."""
+    relation = build_verified_derivation_relation(
+        baseline_work_id=baseline_work_id,
+        sibling_work_id=sibling_work_id,
+        address=address,
+        baseline_text=baseline_text,
+        sibling_text=sibling_text,
+        script=script,
+        baseline_provision=baseline_provision,
+        sibling_provision=sibling_provision,
+    )
+    return _assert_legal(relation.to_edge_body(corpus_version=corpus_version))
 
-    The STRONG side of the matrix — ``delta_verified`` evidence, ``legal_state``
-    plane, ``effect_execution_authorization=true``. The concrete source and
-    sibling bytes are required so this authority boundary can independently
-    validate the script's hashes, content id, replay output, and coverage. A
-    caller's prior replay claim is evidence only; it is not trusted as authority.
-    The edge body carries the ``edit_script_id`` + the baseline/sibling text
-    hashes (in ``effective_scope``), so the ``delta_verified`` claim is checkable,
-    not asserted.
-    """
+
+def build_verified_derivation_relation(
+    *,
+    baseline_work_id: str,
+    sibling_work_id: str,
+    address: str,
+    baseline_text: str,
+    sibling_text: str,
+    script: EditScript,
+    baseline_provision: Provision,
+    sibling_provision: Provision,
+) -> DerivationEvidenceRelation:
+    """Build the typed relation after checking the exact endpoint delta."""
+    if type(baseline_provision) is not Provision or type(sibling_provision) is not Provision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: relation requires exact "
+            "Provision endpoints"
+        )
+    baseline_provision = baseline_provision.bound_to_work(baseline_work_id)
+    sibling_provision = sibling_provision.bound_to_work(sibling_work_id)
+    if (
+        baseline_provision.address != address
+        or sibling_provision.address != address
+        or baseline_provision.derivation_text != baseline_text
+        or sibling_provision.derivation_text != sibling_text
+    ):
+        raise ValueError(
+            "DERIVATION_ENDPOINT_TEXT_MISMATCH: supplied delta text must equal "
+            "the immutable Provision endpoints"
+        )
     _require_verified_edit_script(baseline_text, sibling_text, script)
-    authorization = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
-        authorization_rule_id="model_code_verified_textual_derivation_delta_verified",
-        owner_phase="substrate.model_code_derivation",
-        strict_disposition="record",
-        safe_default="block_without_delta_verified_replay",
-        forbidden_shortcuts=(
-            "raw_similarity_as_replay_authority",
-            "source_asserted_orc_citation_as_textual_derivation",
-            "author_set_projection_replay_authority_without_execution_authorization",
-        ),
-        detail={
-            "edit_script_id": script.edit_script_id,
-            "baseline_text_hash": script.baseline_text_hash,
-            "sibling_text_hash": script.sibling_text_hash,
-            "copy_coverage": repr(script.copy_coverage),
-        },
+    assessment = _assess_model_code_delta(
+        baseline_work_id=baseline_work_id,
+        sibling_work_id=sibling_work_id,
+        address=address,
+        baseline_text=baseline_text,
+        sibling_text=sibling_text,
+        script=script,
+        baseline_provision=baseline_provision,
+        sibling_provision=sibling_provision,
     )
-    body = build_relation_edge(
+    return DerivationEvidenceRelation.from_assessment(
+        assessment,
         relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
-        source_ref=_provision_ref(sibling_work_id, address),
-        target_set=(_provision_ref(baseline_work_id, address),),
-        target_set_semantics=TargetSetSemantics.SINGLE,
-        authority_plane=AuthorityPlane.LEGAL_STATE,
-        verification_level=VerificationLevel.DELTA_VERIFIED,
-        effect_execution_authorization=authorization.effect_execution_authorization,
-        edge_status=EdgeStatus.RESOLVED,
-        effective_scope={
-            "branch_id": "actual",
-            "edit_script_id": script.edit_script_id,
-            "baseline_text_hash": script.baseline_text_hash,
-            "sibling_text_hash": script.sibling_text_hash,
-            "replay_reproduces_sibling": True,
-            # Carried as an exact string (floats are forbidden in canonical JSON).
-            "copy_coverage": repr(script.copy_coverage),
-        },
-        corpus_version=corpus_version,
-        evidence_refs=(script.edit_script_id,),
+        derivation_kind="textual",
     )
-    return _assert_legal(body)
 
 
 # --------------------------------------------------------------------------- #
@@ -551,17 +878,30 @@ def build_verified_derivation_edge(
 # --------------------------------------------------------------------------- #
 
 
-def _index_by_address(provisions: Sequence[Provision]) -> dict[str, Provision]:
-    """Index provisions by their dotted address; first occurrence wins.
+def _index_by_address(
+    provisions: Sequence[Provision],
+) -> tuple[dict[str, Provision], tuple[str, ...]]:
+    """Index provisions and retain duplicate-address residual ownership.
 
-    A duplicate address within ONE work is a baseline/sibling pathology the LOCUS
-    adapter already residualizes upstream; here we keep the first occurrence so
-    the join key is unambiguous.
+    The first occurrence remains in the index so the caller can account for the
+    address, but every duplicate address is returned separately.  A duplicate
+    address is *not* a deterministic join witness: the caller must exclude it
+    from all relation tiers rather than letting insertion order select one
+    endpoint and minting a positive relation from an ambiguous pair.
     """
     out: dict[str, Provision] = {}
+    duplicates: list[str] = []
     for p in provisions:
-        out.setdefault(p.address, p)
-    return out
+        if type(p) is not Provision:
+            raise TypeError(
+                "DERIVATION_ENDPOINT_CARRIER_INVALID: provision sequences require "
+                "exact Provision values"
+            )
+        if p.address in out:
+            duplicates.append(p.address)
+        else:
+            out[p.address] = p
+    return out, tuple(duplicates)
 
 
 def derive_model_code_edges(
@@ -581,8 +921,8 @@ def derive_model_code_edges(
     2. emit an **incorporates_by_reference** edge per distinct ``(ORC x.y)`` cite
        in the SIBLING body (evidence/source_asserted) — the localized provenance;
     3. compute the city↔city delta + REPLAY it; iff it reproduces the sibling text
-       byte-for-byte, emit a **verified_textual_derivation** edge (legal_state/
-       delta_verified/effect_execution_authorization=true); else emit NOTHING legal-state, keep
+       byte-for-byte, emit a **verified_textual_derivation** evidence relation
+       (delta_verified, no execution permission); else emit no relation, keep
        the kinship edge, and record a typed ``replay_mismatch`` residual.
 
     Deterministic + fail-loud: provisions are visited in sorted-address order;
@@ -592,12 +932,76 @@ def derive_model_code_edges(
     produce a city↔city edge here.
     """
     result = DerivationResult()
-    baseline_idx = _index_by_address(baseline_provisions)
-    sibling_idx = _index_by_address(sibling_provisions)
+    baseline_idx, baseline_duplicates = _index_by_address(baseline_provisions)
+    sibling_idx, sibling_duplicates = _index_by_address(sibling_provisions)
 
-    for address in sorted(sibling_idx.keys() & baseline_idx.keys()):
-        baseline = baseline_idx[address]
-        sibling = sibling_idx[address]
+    for address in baseline_duplicates:
+        result.residuals.append(
+            DerivationResidual(
+                kind="model_code_derivation_duplicate_address",
+                address=address,
+                baseline_work_id=baseline_work_id,
+                detail=(
+                    f"baseline work {baseline_work_id!r} supplied more than one "
+                    f"immutable provision for address {address!r}; no occurrence "
+                    "is admitted as a join witness, so all relation tiers remain "
+                    "unresolved"
+                ),
+            )
+        )
+    for address in sibling_duplicates:
+        result.residuals.append(
+            DerivationResidual(
+                kind="model_code_derivation_duplicate_address",
+                address=address,
+                sibling_work_id=sibling_work_id,
+                detail=(
+                    f"sibling work {sibling_work_id!r} supplied more than one "
+                    f"immutable provision for address {address!r}; no occurrence "
+                    "is admitted as a join witness, so all relation tiers remain "
+                    "unresolved"
+                ),
+            )
+        )
+
+    for address in sorted(baseline_idx.keys() - sibling_idx.keys()):
+        result.residuals.append(
+            DerivationResidual(
+                kind="model_code_derivation_unpaired_baseline",
+                address=address,
+                baseline_work_id=baseline_work_id,
+                sibling_work_id=sibling_work_id,
+                detail=(
+                    f"baseline work {baseline_work_id!r} has provision {address!r} "
+                    f"but sibling work {sibling_work_id!r} has no exact endpoint; "
+                    "derivation is unavailable and no relation was emitted"
+                ),
+            )
+        )
+    for address in sorted(sibling_idx.keys() - baseline_idx.keys()):
+        result.residuals.append(
+            DerivationResidual(
+                kind="model_code_derivation_unpaired_sibling",
+                address=address,
+                baseline_work_id=baseline_work_id,
+                sibling_work_id=sibling_work_id,
+                detail=(
+                    f"sibling work {sibling_work_id!r} has provision {address!r} "
+                    f"but baseline work {baseline_work_id!r} has no exact endpoint; "
+                    "derivation is unavailable and no relation was emitted"
+                ),
+            )
+        )
+
+    # A duplicate on either endpoint makes the address ambiguous.  Keep the
+    # duplicate residual(s) above as the total-accounting owner, but do not
+    # select the first occurrence for kinship, incorporation, or textual
+    # derivation.  Insertion order is not legal precedence.
+    ambiguous_addresses = set(baseline_duplicates) | set(sibling_duplicates)
+    join_addresses = (sibling_idx.keys() & baseline_idx.keys()) - ambiguous_addresses
+    for address in sorted(join_addresses):
+        baseline = baseline_idx[address].bound_to_work(baseline_work_id)
+        sibling = sibling_idx[address].bound_to_work(sibling_work_id)
 
         # Tier 1 — kinship (shared normalized title skeleton).
         if baseline.title_skeleton == sibling.title_skeleton:
@@ -628,45 +1032,75 @@ def derive_model_code_edges(
         baseline_text = baseline.derivation_text
         sibling_text = sibling.derivation_text
         script = compute_edit_script(baseline_text, sibling_text)
-        replayed = apply_edit_script(baseline_text, script)
+        replay_error: str | None = None
+        try:
+            replayed = _replay_edit_script_independently(baseline_text, script)
+        except (TypeError, ValueError) as exc:
+            replayed = None
+            replay_error = str(exc)
         replay_ok = replayed == sibling_text
-        verbatim_enough = script.copy_coverage >= DERIVATION_COPY_COVERAGE_MIN
-        if replay_ok and verbatim_enough:
+        assessment = _assess_model_code_delta(
+            baseline_work_id=baseline_work_id,
+            sibling_work_id=sibling_work_id,
+            address=address,
+            baseline_text=baseline_text,
+            sibling_text=sibling_text,
+            script=script,
+            baseline_provision=baseline,
+            sibling_provision=sibling,
+        )
+        result.assessments.append(assessment)
+        if assessment.is_verified:
             # A genuine verbatim adoption: replay reproduces the sibling AND the
             # sibling is SUBSTANTIALLY the baseline's bytes (a bounded delta).
+            relation = DerivationEvidenceRelation.from_assessment(
+                assessment,
+                relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+                derivation_kind="textual",
+            )
+            result.relations.append(relation)
             result.edges.append(
-                build_verified_derivation_edge(
-                    baseline_work_id=baseline_work_id,
-                    sibling_work_id=sibling_work_id,
-                    address=address,
-                    baseline_text=baseline_text,
-                    sibling_text=sibling_text,
-                    script=script,
-                    corpus_version=corpus_version,
-                )
+                _assert_legal(relation.to_edge_body(corpus_version=corpus_version))
             )
             result.n_verified_textual_derivation += 1
         else:
             # NOT a derivation — either replay did not reproduce the sibling (a
             # tampered/invalid delta) or the sibling shares too little of the
-            # baseline to be a verbatim adoption. DO NOT fabricate legal-state;
+            # baseline to be a verbatim adoption. DO NOT fabricate a derivation relation;
             # the kinship edge (if any) owns the resemblance. The residual is
             # typed + self-evidencing (embeds the offending address + measure).
-            if not replay_ok:
+            if assessment.residual_code and assessment.residual_code not in {
+                "DERIVATION_REPLAY_MISMATCH",
+                "DERIVATION_COPY_COVERAGE_BELOW_MINIMUM",
+            }:
                 reason = (
-                    f"edit-script replay reproduced {len(replayed)} bytes, sibling "
-                    f"is {len(sibling_text)} bytes (not byte-identical)"
+                    f"assessment {assessment.residual_code}: "
+                    f"{assessment.residual_detail}"
                 )
+                residual_kind = RESIDUAL_ASSESSMENT
+            elif replayed is None:
+                reason = f"independent replay was unavailable: {replay_error}"
+                residual_kind = RESIDUAL_REPLAY_MISMATCH
+            elif not replay_ok:
+                reason = (
+                    f"edit-script replay reproduced {len(replayed.encode('utf-8'))} "
+                    f"bytes, sibling is {len(sibling_text.encode('utf-8'))} bytes "
+                    "(not byte-identical)"
+                )
+                residual_kind = RESIDUAL_REPLAY_MISMATCH
             else:
                 reason = (
                     f"copy-coverage {script.copy_coverage:.3f} < "
                     f"{DERIVATION_COPY_COVERAGE_MIN} (sibling shares too little of "
                     f"the baseline to be a verbatim adoption)"
                 )
+                residual_kind = RESIDUAL_REPLAY_MISMATCH
             result.residuals.append(
                 DerivationResidual(
-                    kind=RESIDUAL_REPLAY_MISMATCH,
+                    kind=residual_kind,
                     address=address,
+                    baseline_work_id=baseline_work_id,
+                    sibling_work_id=sibling_work_id,
                     detail=(
                         f"provision {address!r}: {reason}; emitted kinship only, "
                         f"NOT verified_textual_derivation"
@@ -692,14 +1126,15 @@ def provisions_from_locus_rows(rows: Sequence["LocusRow"]) -> list[Provision]:
     induces no address, or whose induced leaf is a non-dotted container path, are
     skipped here (they cannot be a city↔city derivation join key); the snapshot
     pack already residualizes un-inducible headers, so nothing is lost — this is
-    the derivation VIEW, not the totality producer. The first occurrence of a
-    dotted address wins (a within-work duplicate is a LOCUS-side residual).
+    the derivation VIEW, not the totality producer. Every exact-dotted
+    occurrence is retained, including duplicates, so the downstream joiner can
+    own a repeated address as a terminal ambiguity instead of selecting one by
+    row order.
     """
     from lawvm.substrate.locus import AddressInducer
 
     inducer = AddressInducer()
     out: list[Provision] = []
-    seen: set[str] = set()
     for row in rows:
         induced = inducer.induce(row.header)
         if induced is None:
@@ -710,9 +1145,6 @@ def provisions_from_locus_rows(rows: Sequence["LocusRow"]) -> list[Provision]:
         if induced.method != "exact_dotted" or "." not in induced.dotted:
             continue
         address = induced.dotted
-        if address in seen:
-            continue
-        seen.add(address)
         out.append(
             Provision(
                 address=address,
@@ -737,6 +1169,9 @@ class ModelCodeCorpusResult:
     n_verified_textual_derivation: int
     n_replay_mismatch: int
     residual_addresses: tuple[str, ...]
+    residuals: tuple[DerivationResidual, ...]
+    assessments: tuple[DeltaVerificationAssessment, ...]
+    relations: tuple[DerivationEvidenceRelation, ...]
 
 
 def build_model_code_corpus_pack(
@@ -776,6 +1211,11 @@ def build_model_code_corpus_pack(
     residual_addresses: list[str] = []
 
     for sib_pack_dir, sib_work_id, sib_provisions in siblings:
+        if sib_work_id in member_pack_dirs:
+            raise ValueError(
+                "MODEL_CODE_CORPUS_DUPLICATE_WORK_ID: sibling work id would "
+                "overwrite an existing immutable member pack"
+            )
         member_pack_dirs[sib_work_id] = sib_pack_dir
         sibling_work_ids.append(sib_work_id)
         res = derive_model_code_edges(
@@ -790,6 +1230,9 @@ def build_model_code_corpus_pack(
         totals.n_incorporates_by_reference += res.n_incorporates_by_reference
         totals.n_verified_textual_derivation += res.n_verified_textual_derivation
         totals.n_replay_mismatch += res.n_replay_mismatch
+        totals.residuals.extend(res.residuals)
+        totals.assessments.extend(res.assessments)
+        totals.relations.extend(res.relations)
         residual_addresses.extend(r.address for r in res.residuals)
 
     corpus = build_corpus_pack(
@@ -808,7 +1251,10 @@ def build_model_code_corpus_pack(
         n_incorporates_by_reference=totals.n_incorporates_by_reference,
         n_verified_textual_derivation=totals.n_verified_textual_derivation,
         n_replay_mismatch=totals.n_replay_mismatch,
-        residual_addresses=tuple(sorted(set(residual_addresses))),
+        residual_addresses=tuple(residual_addresses),
+        residuals=tuple(totals.residuals),
+        assessments=tuple(totals.assessments),
+        relations=tuple(totals.relations),
     )
 
 
@@ -831,14 +1277,29 @@ __all__ = [
     "EditScript",
     "DerivationResidual",
     "DerivationResult",
+    "DeltaVerificationAssessment",
+    "DeltaVerificationStatus",
+    "DerivationEvidenceRelation",
     "RESIDUAL_REPLAY_MISMATCH",
     "compute_edit_script",
     "apply_edit_script",
     "build_kinship_edge",
     "build_incorporation_edge",
     "build_verified_derivation_edge",
+    "build_verified_derivation_relation",
     "derive_model_code_edges",
     "provisions_from_locus_rows",
     "ModelCodeCorpusResult",
     "build_model_code_corpus_pack",
 ]
+
+
+_register_delta_producer(
+    __name__,
+    (
+        _checked_replay_witness,
+        _assess_model_code_delta,
+        build_verified_derivation_relation,
+        derive_model_code_edges,
+    ),
+)

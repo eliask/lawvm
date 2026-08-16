@@ -166,6 +166,13 @@ with sync_playwright() as p:
     page.goto(BASE)
     wait_for_document(page)
     check("verify badge OK", True)
+    check(
+        "viewer accepts transition/family v2 schemas",
+        page.evaluate(
+            "isTransitionGraphSchema('transition-graph.v2') "
+            "&& isFamilyGraphSchema('statute-family-graph.v2')"
+        ),
+    )
     success_proof = page.locator("#verify-slot .verification-success")
     check("successful verification provenance stays quiet",
           success_proof.count() >= 1 and not success_proof.first.is_visible())

@@ -144,6 +144,18 @@ def _write_family(path: Path, *, language: str) -> None:
         "CREATE TABLE segment_content_blobs (segment_id TEXT, content_hash TEXT, content_json BLOB)"
     )
     conn.execute(
+        "CREATE TABLE segment_derivation_edges (segment_id TEXT, edge_id TEXT, "
+        "target_ref TEXT, PRIMARY KEY (segment_id, edge_id, target_ref))"
+    )
+    conn.execute(
+        "CREATE TABLE segment_derivation_assessments (segment_id TEXT, assessment_id TEXT, "
+        "PRIMARY KEY (segment_id, assessment_id))"
+    )
+    conn.execute(
+        "CREATE TABLE segment_derivation_residuals (segment_id TEXT, residual_id TEXT, "
+        "occurrence_index INTEGER, PRIMARY KEY (segment_id, residual_id, occurrence_index))"
+    )
+    conn.execute(
         "INSERT INTO segment_active_at VALUES (?, ?, ?, ?)",
         ("segment:2020/1", "2020-01-01", "section:1", "h1"),
     )
@@ -196,6 +208,22 @@ def test_family_db_is_expanded_to_segment_expressions(tmp_path: Path) -> None:
         spec=InvariantSpec(name="citation", compare_kinds=(KIND_CITATION,)),
     )
     assert result.findings == ()
+
+
+def test_legacy_family_v1_remains_read_only_compatible(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-family.db"
+    _write_family(path, language="fi")
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "UPDATE meta SET value = ? WHERE key = 'schema_version'",
+            (json.dumps("statute-family-graph.v1"),),
+        )
+        conn.execute("DROP TABLE segment_derivation_edges")
+        conn.execute("DROP TABLE segment_derivation_assessments")
+        conn.execute("DROP TABLE segment_derivation_residuals")
+    discovered = discover_artifacts(tmp_path)
+    assert not discovered.diagnostics
+    assert discovered.artifacts[0].schema_version == "statute-family-graph.v1"
 
 
 def test_scan_reports_invariant_candidates_and_keeps_date_equivalence(tmp_path: Path) -> None:

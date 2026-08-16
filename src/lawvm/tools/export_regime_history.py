@@ -1,7 +1,7 @@
 """Export a branch/merge-capable, projection-only regime-history descriptor.
 
-This exporter composes already-certified transition-graph databases and an
-explicit, witnessed edge dossier.  It never infers a regime from titles,
+This exporter composes validated transition-graph projections and an explicit,
+witnessed edge dossier.  It never infers a regime from titles,
 dates, or text similarity, and it never writes a synthetic replay database.
 The resulting JSON is intentionally separate from ``statute-family.v1``: the
 older artifact remains a compact linear compatibility projection, while this
@@ -135,7 +135,7 @@ def _load_baselines(specs: tuple[tuple[str, Path], ...]) -> tuple[BaselineArtifa
     for specified, path in specs:
         if specified in seen:
             raise StatuteFamilyExportError(f"duplicate regime work id {specified!r}")
-        baseline = read_baseline(path)
+        baseline = read_baseline(path, allow_legacy_v1=True)
         if specified != baseline.work_id:
             raise StatuteFamilyExportError(
                 f"segment id {specified!r} does not match artifact meta.statute_id {baseline.work_id!r}"
@@ -1022,7 +1022,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--title", required=True)
     parser.add_argument(
         "--segment", action="append", required=True, metavar="WORK_ID=PATH",
-        help="certified transition-graph.v1 artifact; repeat for each work",
+        help=(
+            "transition-graph.v2 artifact (legacy v1 is accepted by the "
+            "compatibility reader); repeat for each work"
+        ),
     )
     parser.add_argument("--edge-path", required=True, metavar="JSONL")
     parser.add_argument("--out", required=True, metavar="PATH")

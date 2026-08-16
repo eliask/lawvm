@@ -29,6 +29,11 @@ from lawvm.tools.export_statute_family import (
     read_baseline,
 )
 from lawvm.tools.export_transition_graph import reproducible_tree_hash
+from lawvm.substrate.model_code_derivation import Provision, derive_model_code_edges
+from lawvm.tools.export_transition_graph import (
+    DerivationEdgeSet,
+    build_derivation_residual_rows,
+)
 
 
 def _segment(work_id: str, artifact: str) -> StatuteFamilySegment:
@@ -293,6 +298,7 @@ def _write_db(
     *,
     active_rows: list[tuple[str, str, str]] | None = None,
     checkpoint_dates: list[str] | None = None,
+    derivation_residual_rows: list[tuple[str, int, str, str]] | None = None,
 ) -> None:
     active = active_rows or []
     dates = checkpoint_dates or sorted({row[0] for row in active})
@@ -304,6 +310,18 @@ def _write_db(
         CREATE TABLE content_blobs (content_hash TEXT PRIMARY KEY, content_json BLOB);
         CREATE TABLE active_at (date TEXT, address TEXT, content_hash TEXT, transition_id TEXT);
         CREATE TABLE checkpoints (date TEXT PRIMARY KEY, address_prefix TEXT, tree_hash TEXT, active_node_count INTEGER);
+        CREATE TABLE derivation_edges (
+            edge_id TEXT, derivation_kind TEXT, relation_kind TEXT,
+            authority_plane TEXT, verification_level TEXT, assessment_id TEXT,
+            source_ref TEXT, target_ref TEXT, edge_status TEXT, edge_json TEXT
+        );
+        CREATE TABLE derivation_assessments (
+            assessment_id TEXT, status TEXT, basis_ref TEXT, derived_ref TEXT,
+            assessment_json TEXT
+        );
+        CREATE TABLE derivation_residuals (
+            residual_id TEXT, occurrence_index INTEGER, kind TEXT, residual_json TEXT
+        );
         """
     )
     values = {
@@ -311,13 +329,18 @@ def _write_db(
         "title": title,
         "jurisdiction": "fi",
         "lang": "fi",
-        "schema_version": "transition-graph.v1",
-        "initial_state_kind": "original_unamended_baseline",
+        "schema_version": "transition-graph.v2",
+        "initial_state_kind": "snapshot_genesis_unamended_baseline",
         "initial_state_effective": "0000-00-00",
         "initial_state_count": len(rows),
         "change_dates": dates,
     }
     conn.executemany("INSERT INTO meta VALUES (?, ?)", [(key, json.dumps(value)) for key, value in values.items()])
+    if derivation_residual_rows:
+        conn.executemany(
+            "INSERT INTO derivation_residuals VALUES (?, ?, ?, ?)",
+            derivation_residual_rows,
+        )
     for ordinal, (address, content_hash, text) in enumerate(rows):
         conn.execute(
             "INSERT INTO initial_state VALUES (?, ?, ?, ?, ?)",
@@ -337,6 +360,90 @@ def _write_db(
         )
     conn.commit()
     conn.close()
+
+
+def test_duplicate_model_residual_occurrences_survive_export_and_family_copy(
+    tmp_path: Path,
+) -> None:
+    """A duplicate-address model residual is content-equal but not one row."""
+    baseline = [
+        Provision(address="337.17", header="same", body="same")
+        for _ in range(3)
+    ]
+    sibling = [Provision(address="337.17", header="same", body="same")]
+    model_result = derive_model_code_edges(
+        baseline_work_id="LOCUS:baseline",
+        sibling_work_id="LOCUS:sibling",
+        baseline_provisions=baseline,
+        sibling_provisions=sibling,
+        corpus_version="test:duplicate-residual-export",
+    )
+    assert len(model_result.residuals) == 2
+    edge_set = DerivationEdgeSet()
+    edge_set.residuals.extend(model_result.residuals)
+    rows = build_derivation_residual_rows(edge_set)
+    assert [row.occurrence_index for row in rows] == [0, 1]
+    assert rows[0].residual_id == rows[1].residual_id
+
+    first = tmp_path / "first-duplicate.db"
+    second = tmp_path / "second-duplicate.db"
+    residual_values = [
+        (row.residual_id, row.occurrence_index, row.kind, row.residual_json)
+        for row in rows
+    ]
+    _write_db(
+        first,
+        "1/2000",
+        "Old Act",
+        [("section:1", "hash-a", "same")],
+        derivation_residual_rows=residual_values,
+    )
+    _write_db(
+        second,
+        "2/2000",
+        "New Act",
+        [("section:1", "hash-a", "same")],
+        derivation_residual_rows=residual_values,
+    )
+    edges = tmp_path / "duplicate-edges.jsonl"
+    edges.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1/2000",
+                "successor_work_id": "2/2000",
+                "effective_from": "2024-01-01",
+                "witness_id": "witness:duplicate",
+                "witness_text": "explicit successor",
+                "rule_id": "rule:duplicate",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "duplicate-family.db"
+    export_statute_family_db(
+        family_id="fi:duplicate-residual-family",
+        segment_specs=(
+            parse_segment_spec(f"1/2000={first}"),
+            parse_segment_spec(f"2/2000={second}"),
+        ),
+        edge_path=edges,
+        out_path=out,
+    )
+    conn = sqlite3.connect(out)
+    try:
+        grouped = conn.execute(
+            "SELECT segment_id, residual_id, occurrence_index "
+            "FROM segment_derivation_residuals ORDER BY segment_id, occurrence_index"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert grouped == [
+        ("segment:1/2000", rows[0].residual_id, 0),
+        ("segment:1/2000", rows[1].residual_id, 1),
+        ("segment:2/2000", rows[0].residual_id, 0),
+        ("segment:2/2000", rows[1].residual_id, 1),
+    ]
 
 
 def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
@@ -456,7 +563,7 @@ def test_export_family_db_is_one_namespaced_axis_with_aliasable_segments(tmp_pat
     conn = sqlite3.connect(out)
     try:
         meta = {key: json.loads(value) for key, value in conn.execute("SELECT key, value FROM meta")}
-        assert meta["schema"] == "statute-family-graph.v1"
+        assert meta["schema"] == "statute-family-graph.v2"
         assert {"1/2000", "2/2000"}.issubset(meta["family_aliases"])
         segments = conn.execute(
             "SELECT segment_id, work_id FROM family_segments ORDER BY ordinal"
@@ -636,7 +743,7 @@ def test_export_family_compares_predecessor_state_before_boundary(tmp_path: Path
     )
     _write_db(second, "2/2000", "New Act", [("section:1", "hash-original", "original")])
     # Add the amended blob to the predecessor after the helper has written its
-    # initial rows; this is a certified pre-boundary state, not a family guess.
+    # initial rows; this is a validated pre-boundary state, not a family guess.
     conn = sqlite3.connect(first)
     conn.execute(
         "INSERT INTO content_blobs VALUES (?, ?)",
@@ -671,7 +778,7 @@ def test_export_family_compares_predecessor_state_before_boundary(tmp_path: Path
     assert projection["comparisons"][0]["predecessor_snapshot_date"] == "2023-01-01"
 
 
-def test_read_baseline_preserves_certified_empty_checkpoint(tmp_path: Path) -> None:
+def test_read_baseline_preserves_hash_checked_empty_checkpoint(tmp_path: Path) -> None:
     artifact = tmp_path / "empty-at-boundary.db"
     _write_db(
         artifact,
@@ -686,7 +793,7 @@ def test_read_baseline_preserves_certified_empty_checkpoint(tmp_path: Path) -> N
     assert nodes == ()
 
 
-def test_read_baseline_rejects_uncertified_transition_artifact(tmp_path: Path) -> None:
+def test_read_baseline_rejects_invalid_transition_artifact(tmp_path: Path) -> None:
     artifact = tmp_path / "wrong-schema.db"
     _write_db(artifact, "1/2000", "Old Act", [("section:1", "hash", "text")])
     conn = sqlite3.connect(artifact)
@@ -700,6 +807,19 @@ def test_read_baseline_rejects_uncertified_transition_artifact(tmp_path: Path) -
         read_baseline(artifact)
 
 
+def test_read_baseline_rejects_v2_without_derivation_accounting_tables(
+    tmp_path: Path,
+) -> None:
+    artifact = tmp_path / "missing-derivation-tables.db"
+    _write_db(artifact, "1/2000", "Old Act", [("section:1", "hash", "text")])
+    conn = sqlite3.connect(artifact)
+    conn.execute("DROP TABLE derivation_residuals")
+    conn.commit()
+    conn.close()
+    with pytest.raises(StatuteFamilyExportError, match="derivation_residuals"):
+        read_baseline(artifact)
+
+
 def test_read_baseline_rejects_invented_original_effective_date(tmp_path: Path) -> None:
     artifact = tmp_path / "dated-original.db"
     _write_db(artifact, "1/2000", "Old Act", [("section:1", "hash", "text")])
@@ -710,7 +830,7 @@ def test_read_baseline_rejects_invented_original_effective_date(tmp_path: Path) 
     )
     conn.commit()
     conn.close()
-    with pytest.raises(StatuteFamilyExportError, match="original-baseline sentinel"):
+    with pytest.raises(StatuteFamilyExportError, match="snapshot-genesis sentinel"):
         read_baseline(artifact)
 
 

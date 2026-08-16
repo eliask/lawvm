@@ -6,7 +6,8 @@ first implementation over real, precomputed seams:
 - ``state`` → the ``lawvm.provision_state.v1`` seam (hash-pinned consumer
   contract) via a bounded, thread-safe ``ProvisionStateRuntime`` LRU.
 - ``timeline`` / ``change_dates`` / ``work`` → a read-only reader over
-  ``transition-graph.v1`` SQLite exports (the same artifacts the viewer reads).
+  ``transition-graph.v1``/``transition-graph.v2`` SQLite exports (the same
+  artifacts the viewer reads).
 - ``resolve`` → deterministic statute-id canonicalization and provision-address
   validation; no silent best-guess resolution.
 - ``release`` → an honest (non-immutable) dev identity until a real release
@@ -410,7 +411,7 @@ class _RuntimeCache:
 
 
 # ---------------------------------------------------------------------------
-# Read-only transition-graph.v1 SQLite reader
+# Read-only transition-graph.v1/v2 SQLite reader
 # ---------------------------------------------------------------------------
 
 
@@ -475,8 +476,13 @@ def _regime_export_id(regime_id: str) -> str:
     return f"rg-{encoded}"
 
 
+_FAMILY_GRAPH_SCHEMA_V1 = "statute-family-graph.v1"
+_FAMILY_GRAPH_SCHEMA_V2 = "statute-family-graph.v2"
+_FAMILY_GRAPH_SCHEMAS = frozenset({_FAMILY_GRAPH_SCHEMA_V1, _FAMILY_GRAPH_SCHEMA_V2})
+
+
 class _TransitionGraphReader:
-    """Read-only accessor for ``transition-graph.v1`` SQLite exports."""
+    """Read-only accessor for v1/v2 transition-graph SQLite exports."""
 
     def __init__(self, directory: Path) -> None:
         import sqlite3
@@ -543,13 +549,13 @@ class _TransitionGraphReader:
             schema_raw = meta.get("schema_version")
             schema_value = _json_meta(schema_raw) if schema_raw is not None else _json_meta(meta.get("schema"))
             schema = schema_value if isinstance(schema_value, str) else ""
-            if schema == "statute-family-graph.v1":
+            if schema in _FAMILY_GRAPH_SCHEMAS:
                 # Family/regime artifacts are catalogued by the dedicated
                 # reader below.  A mixed transition directory is valid; the
                 # work reader must not try to interpret namespaced tables as a
-                # transition-graph.v1 work.
+                # transition-graph.v1/v2 work.
                 continue
-            if schema != "transition-graph.v1":
+            if schema not in {"transition-graph.v1", "transition-graph.v2"}:
                 raise TransitionGraphCatalogError(
                     f"transition artifact has unsupported schema {schema!r}: {candidate.name}"
                 )
@@ -1391,7 +1397,7 @@ class _RegimeGraphReader:
                 raise TransitionGraphCatalogError(
                     f"regime artifact is not a readable SQLite database: {candidate.name}"
                 ) from exc
-            if schema != "statute-family-graph.v1":
+            if schema not in _FAMILY_GRAPH_SCHEMAS:
                 if conn is not None:
                     conn.close()
                 continue
@@ -1414,7 +1420,7 @@ class _RegimeGraphReader:
                 _RegimeGraphArtifact(
                     regime_id=regime_id, title=title,
                     jurisdiction=jurisdiction, language=language,
-                    schema="statute-family-graph.v1",
+                    schema=str(schema),
                     export_id=_regime_export_id(regime_id), path=path,
                     kind="statute_family_graph", media_type="application/x-sqlite3",
                     aliases=aliases, segment_ids=segment_ids,
@@ -1535,12 +1541,25 @@ class _RegimeGraphReader:
         regime_id: str,
         name: str,
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        schema = _json_meta(meta.get("schema_version") or meta.get("schema"))
+        if schema not in _FAMILY_GRAPH_SCHEMAS:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} has unsupported family schema {schema!r}"
+            )
         required_tables = {
             "family_segments",
             "family_boundaries",
             "family_boundary_effects",
             "family_matches",
         }
+        if schema == _FAMILY_GRAPH_SCHEMA_V2:
+            required_tables.update(
+                {
+                    "segment_derivation_edges",
+                    "segment_derivation_assessments",
+                    "segment_derivation_residuals",
+                }
+            )
         tables = {
             row["name"]
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")

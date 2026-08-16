@@ -1,8 +1,8 @@
 """Export a jurisdiction's viewer corpus and write a complete manifest.
 
-This is an orchestration tool around the existing certified transition-graph
+This is an orchestration tool around the existing replay-derived transition-graph
 exporter.  It does not decide which legal operations are valid: replay and
-the transition-graph exporter remain the authority.  The tool owns only the
+the transition-graph exporter remain the source of the projected evidence.  The tool owns only the
 enumeration/accounting layer, so every requested ``(work, language)`` ends up
 as either a published DB manifest entry or a typed failure row.
 
@@ -39,9 +39,18 @@ from lawvm.tools.export_transition_graph import (
     ExportStats,
     export_transition_graph,
 )
+
+SUPPORTED_TRANSITION_GRAPH_SCHEMAS = frozenset(
+    {"transition-graph.v1", TRANSITION_GRAPH_SCHEMA_VERSION}
+)
 from lawvm.tools.export_statute_family import (
+    FAMILY_GRAPH_SCHEMA_VERSION,
+    LEGACY_FAMILY_GRAPH_SCHEMA_VERSION,
     export_statute_family_db,
     read_successor_edges,
+)
+SUPPORTED_FAMILY_GRAPH_SCHEMAS = frozenset(
+    {LEGACY_FAMILY_GRAPH_SCHEMA_VERSION, FAMILY_GRAPH_SCHEMA_VERSION}
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.tools.transition_graph_profile import ExportTitleMetadata
@@ -526,9 +535,10 @@ def _entry_from_existing_db(
             values[key] = json.loads(raw_value)
         except json.JSONDecodeError as exc:
             raise ValueError(f"{db_path} meta.{key} is not valid JSON") from exc
-    if values.get("schema_version") != TRANSITION_GRAPH_SCHEMA_VERSION:
+    if values.get("schema_version") not in SUPPORTED_TRANSITION_GRAPH_SCHEMAS:
         raise ValueError(
-            f"{db_path} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}"
+            f"{db_path} meta.schema_version must be one of "
+            f"{sorted(SUPPORTED_TRANSITION_GRAPH_SCHEMAS)!r}"
         )
     if values.get("statute_id") != work_id:
         raise ValueError(
@@ -633,8 +643,25 @@ def _entry_from_family_db(
             values[key] = json.loads(raw_value)
         except json.JSONDecodeError as exc:
             raise ValueError(f"{db_path} meta.{key} is not valid JSON") from exc
-    if values.get("schema_version") != "statute-family-graph.v1":
-        raise ValueError(f"{db_path} meta.schema_version is not statute-family-graph.v1")
+    family_schema = values.get("schema_version")
+    if family_schema not in SUPPORTED_FAMILY_GRAPH_SCHEMAS:
+        raise ValueError(
+            f"{db_path} meta.schema_version must be one of "
+            f"{sorted(SUPPORTED_FAMILY_GRAPH_SCHEMAS)!r}"
+        )
+    if family_schema == FAMILY_GRAPH_SCHEMA_VERSION:
+        missing_derivation_tables = sorted(
+            {
+                "segment_derivation_edges",
+                "segment_derivation_assessments",
+                "segment_derivation_residuals",
+            } - table_names
+        )
+        if missing_derivation_tables:
+            raise ValueError(
+                f"{db_path} is missing required v2 derivation tables: "
+                f"{', '.join(missing_derivation_tables)}"
+            )
     family_id = values.get("family_id")
     title = values.get("title")
     jurisdiction = values.get("jurisdiction")
@@ -729,7 +756,7 @@ def _entry_from_family_db(
         if boundary_id is not None and boundary_id not in boundary_ids:
             raise ValueError(f"{db_path} timeline point {point_id!r} references an unknown boundary")
     return {
-        "schema": "statute-family-graph.v1",
+        "schema": str(family_schema),
         "statute_id": str(family_id),
         "family_artifact_key": str(family_id),
         "family_db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
@@ -739,7 +766,7 @@ def _entry_from_family_db(
         # Family IDs are normally language-prefixed (fi-family/... and
         # sv-family/...).  Strip that projection prefix so corresponding
         # FI/SV chains receive one source-expression group without treating
-        # the two independently certified artifacts as one legal identity.
+        # the two independently replay-derived artifacts as one legal identity.
         "expression_group": (
             f"{jurisdiction}:family:{str(family_id)[len(str(language)) + 8:]}"
             if str(family_id).startswith(f"{language}-family/")
@@ -1197,7 +1224,7 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
         # exporter creates/truncates its output before replay; pointing it at
         # the manifest path directly would leave a zero-byte or partial DB
         # behind when a worker is killed or its source lane raises.  Keep the
-        # prior certified artifact intact until the new one has returned
+        # prior replay-derived artifact intact until the new one has returned
         # stats, then replace it in one filesystem operation.
         job.db_path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary_name = tempfile.mkstemp(
@@ -1456,9 +1483,10 @@ def _json_meta_values(conn: sqlite3.Connection, path: Path) -> dict[str, object]
 
 def _transition_dates(conn: sqlite3.Connection, path: Path) -> tuple[str, ...]:
     values = _json_meta_values(conn, path)
-    if values.get("schema_version") != TRANSITION_GRAPH_SCHEMA_VERSION:
+    if values.get("schema_version") not in SUPPORTED_TRANSITION_GRAPH_SCHEMAS:
         raise ValueError(
-            f"{path} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}"
+            f"{path} meta.schema_version must be one of "
+            f"{sorted(SUPPORTED_TRANSITION_GRAPH_SCHEMAS)!r}"
         )
     raw_dates = values.get("change_dates")
     if not isinstance(raw_dates, list) or not all(isinstance(date, str) for date in raw_dates):
@@ -1575,7 +1603,7 @@ def _parallel_findings_for_pair(
     if not _sqlite_header(left_db) or not _sqlite_header(right_db):
         # A monkeypatched/unit-test exporter may return a stats-shaped entry
         # without a real SQLite artifact.  There is no projection surface to
-        # inspect in that case; the certified export itself remains untouched.
+        # inspect in that case; the replay-derived export itself remains untouched.
         return ()
     with sqlite3.connect(left_db) as left_conn, sqlite3.connect(right_db) as right_conn:
         left_dates = _transition_dates(left_conn, left_db)
@@ -1706,12 +1734,13 @@ class _ViewerClockRecord:
 
 
 def _transition_meta_dates(conn: sqlite3.Connection, path: Path) -> tuple[str, ...]:
-    """Read only the certified transition metadata needed for clock pairing."""
+    """Read only validated transition metadata needed for clock pairing."""
 
     values = _json_meta_values(conn, path)
-    if values.get("schema_version") != TRANSITION_GRAPH_SCHEMA_VERSION:
+    if values.get("schema_version") not in SUPPORTED_TRANSITION_GRAPH_SCHEMAS:
         raise ValueError(
-            f"{path} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}"
+            f"{path} meta.schema_version must be one of "
+            f"{sorted(SUPPORTED_TRANSITION_GRAPH_SCHEMAS)!r}"
         )
     raw_dates = values.get("change_dates")
     if not isinstance(raw_dates, list) or not all(isinstance(date, str) for date in raw_dates):
@@ -1805,7 +1834,7 @@ def _project_shared_work_clock(
                         "effective_date": date,
                         "code": key[1],
                         "message": (
-                            f"{member.language} has no certified amendment checkpoint "
+                            f"{member.language} has no validated amendment checkpoint "
                             f"for the shared {work_id} work date {date}; no other "
                             "language was substituted."
                         ),
@@ -2059,6 +2088,12 @@ def _attach_parallel_findings_to_families(
 
     written = 0
     for family_entry in family_entries:
+        # Legacy family artifacts are a read-only compatibility lane.  Their
+        # common tables remain consumable, but this post-export projection owns
+        # only the v2 family schema; never add a side table to a tracked v1
+        # artifact while composing a viewer manifest.
+        if family_entry.get("schema") != FAMILY_GRAPH_SCHEMA_VERSION:
+            continue
         family_language = family_entry.get("lang")
         family_db = _family_entry_db_path(family_entry, manifest_path)
         raw_segments = family_entry.get("segments")
@@ -2131,7 +2166,7 @@ def _refresh_manifest_artifact_metadata(
     for entry in [*entries, *family_entries]:
         path = (
             _family_entry_db_path(entry, manifest_path)
-            if entry.get("schema") == "statute-family-graph.v1"
+            if entry.get("schema") in SUPPORTED_FAMILY_GRAPH_SCHEMAS
             else _entry_db_path(entry, manifest_path)
         )
         if path is None:
@@ -2485,7 +2520,7 @@ def export_viewer_corpus(
         )
         if skip_existing and db_path.exists():
             # Existing bytes are still accounted for in the manifest.  Read
-            # the certified metadata through the normal stats-independent
+            # the replay-derived metadata through the normal stats-independent
             # SQLite surface rather than inventing a title or count.
             try:
                 entries.append(
@@ -2745,7 +2780,7 @@ def add_arguments(
     parser.add_argument(
         "--family-db", action="append", default=[], metavar="PATH",
         help=(
-            "validated statute-family-graph.v1 SQLite artifact to include in the manifest "
+            "validated statute-family-graph.v1/v2 SQLite artifact to include in the manifest "
             "(repeatable; when omitted, family*.db files under --out-dir/families are discovered)"
         ),
     )

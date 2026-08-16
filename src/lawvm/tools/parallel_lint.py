@@ -1,6 +1,6 @@
 """Corpus-scale, language-neutral invariant lint for replay expressions.
 
-This is a report-only projection over already certified replay artifacts.  It
+This is a report-only projection over validated replay-derived artifacts.  It
 does not compare translated prose and it never changes legal state.  Instead,
 for every selected pair of language expressions of the same work and effective
 date, it compares the set of configured language-invariant tokens (citations,
@@ -43,8 +43,15 @@ from lawvm.ingest.parallel_text_witness import (
 )
 
 
-TRANSITION_GRAPH_SCHEMA = "transition-graph.v1"
-FAMILY_GRAPH_SCHEMA = "statute-family-graph.v1"
+TRANSITION_GRAPH_SCHEMA = "transition-graph.v2"
+SUPPORTED_TRANSITION_GRAPH_SCHEMAS = frozenset(
+    {"transition-graph.v1", TRANSITION_GRAPH_SCHEMA}
+)
+FAMILY_GRAPH_SCHEMA = "statute-family-graph.v2"
+LEGACY_FAMILY_GRAPH_SCHEMA = "statute-family-graph.v1"
+SUPPORTED_FAMILY_GRAPH_SCHEMAS = frozenset(
+    {LEGACY_FAMILY_GRAPH_SCHEMA, FAMILY_GRAPH_SCHEMA}
+)
 SUMMARY_SCHEMA = "lawvm.parallel-lint-summary.v1"
 RECORD_SCHEMA = "lawvm.parallel-lint-record.v1"
 MAX_WORKERS = 8
@@ -101,7 +108,7 @@ _NON_ADDRESSABLE_KINDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class ExpressionArtifact:
-    """One independently certified expression (ordinary or family segment)."""
+    """One independently validated expression (ordinary or family segment)."""
 
     path: Path
     work_id: str
@@ -407,7 +414,7 @@ def _state_fingerprint(
     *,
     segment_id: str | None,
 ) -> str:
-    """Hash the certified active address/hash stream, not rendered text."""
+    """Hash the validated active address/hash stream, not rendered text."""
 
     if segment_id is None:
         table = "active_at"
@@ -438,8 +445,10 @@ def _state_fingerprint(
 def _read_transition_artifact(path: Path, conn: sqlite3.Connection) -> ExpressionArtifact:
     values = _meta_values(conn, path)
     schema = _required_string(values, "schema_version", path)
-    if schema != TRANSITION_GRAPH_SCHEMA:
-        raise ValueError(f"{path} schema is not {TRANSITION_GRAPH_SCHEMA}")
+    if schema not in SUPPORTED_TRANSITION_GRAPH_SCHEMAS:
+        raise ValueError(
+            f"{path} schema is not one of {sorted(SUPPORTED_TRANSITION_GRAPH_SCHEMAS)}"
+        )
     work_id = _required_string(values, "statute_id", path)
     language = _language_tag(_required_string(values, "lang", path), path)
     dates = _dates(values.get("change_dates"), path, "meta.change_dates")
@@ -462,8 +471,10 @@ def _read_transition_artifact(path: Path, conn: sqlite3.Connection) -> Expressio
 def _read_family_artifacts(path: Path, conn: sqlite3.Connection) -> tuple[ExpressionArtifact, ...]:
     values = _meta_values(conn, path)
     schema = _required_string(values, "schema_version", path)
-    if schema != FAMILY_GRAPH_SCHEMA:
-        raise ValueError(f"{path} schema is not {FAMILY_GRAPH_SCHEMA}")
+    if schema not in SUPPORTED_FAMILY_GRAPH_SCHEMAS:
+        raise ValueError(
+            f"{path} schema is not one of {sorted(SUPPORTED_FAMILY_GRAPH_SCHEMAS)}"
+        )
     family_id = _required_string(values, "family_id", path)
     root_language = _language_tag(_required_string(values, "lang", path), path)
     if not _table_exists(conn, "family_segments"):
@@ -471,6 +482,14 @@ def _read_family_artifacts(path: Path, conn: sqlite3.Connection) -> tuple[Expres
     for table in ("segment_active_at", "segment_content_blobs"):
         if not _table_exists(conn, table):
             raise ValueError(f"{path} is missing required table {table!r}")
+    if schema == FAMILY_GRAPH_SCHEMA:
+        for table in (
+            "segment_derivation_edges",
+            "segment_derivation_assessments",
+            "segment_derivation_residuals",
+        ):
+            if not _table_exists(conn, table):
+                raise ValueError(f"{path} is missing required v2 table {table!r}")
     rows = conn.execute(
         "SELECT segment_id, work_id, title, lang, change_dates "
         "FROM family_segments ORDER BY ordinal, segment_id"
@@ -520,13 +539,14 @@ def _discover_one(path: Path) -> tuple[ExpressionArtifact, ...]:
         with _open_readonly(path) as conn:
             values = _meta_values(conn, path)
             schema = _required_string(values, "schema_version", path)
-            if schema == TRANSITION_GRAPH_SCHEMA:
+            if schema in SUPPORTED_TRANSITION_GRAPH_SCHEMAS:
                 return (_read_transition_artifact(path, conn),)
-            if schema == FAMILY_GRAPH_SCHEMA:
+            if schema in SUPPORTED_FAMILY_GRAPH_SCHEMAS:
                 return _read_family_artifacts(path, conn)
             raise ValueError(
                 f"{path} has unsupported schema {schema!r}; expected "
-                f"{TRANSITION_GRAPH_SCHEMA!r} or {FAMILY_GRAPH_SCHEMA!r}"
+                f"{TRANSITION_GRAPH_SCHEMA!r} or one of "
+                f"{sorted(SUPPORTED_FAMILY_GRAPH_SCHEMAS)!r}"
             )
     except (OSError, sqlite3.Error, ValueError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError(str(exc)) from exc
@@ -567,7 +587,7 @@ def _select_one(
     work_id: str,
     language: str,
 ) -> tuple[ExpressionArtifact | None, tuple[LintDiagnostic, ...]]:
-    """Resolve duplicate paths only with explicit certified-state evidence."""
+    """Resolve duplicate paths only with explicit replay-state evidence."""
 
     if len(candidates) == 1:
         return candidates[0], ()
@@ -600,7 +620,7 @@ def _select_one(
             LintDiagnostic(
                 "parallel_lint_duplicate_state_ambiguous",
                 f"ordinary artifacts for {work_id}/{language} have different "
-                "certified active-state fingerprints: "
+                "validated active-state fingerprints: "
                 + ", ".join(str(item.path) for item in candidates),
                 work_id=work_id,
                 language=language,
@@ -612,7 +632,7 @@ def _select_one(
         LintDiagnostic(
             "parallel_lint_duplicate_same_state_deduplicated",
             f"ordinary artifacts for {work_id}/{language} have the same "
-            "certified active-state fingerprint; selected one deterministically",
+            "validated active-state fingerprint; selected one deterministically",
             path=str(chosen.path),
             work_id=work_id,
             language=language,
@@ -808,7 +828,7 @@ def _deepest_blob_units(
 
     Viewer artifacts intentionally store subsection-sized subtrees.  The
     language audit must not require a second export granularity: it descends
-    those certified blobs itself, emits the deepest labeled node on each path,
+    those validated blobs itself, emits the deepest labeled node on each path,
     and projects only body text from that node.  Structural ``num``/heading
     nodes are traversed but never become text-bearing witnesses.
     """

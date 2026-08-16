@@ -1,6 +1,6 @@
 """Typed derivation-edge classification for Finnish works — four DISTINCT kinds.
 
-The motivating honesty rule (Pro relation-edge decision, round-12):
+The motivating honesty rule:
 
     "deduplication is not authority; shared bytes do not prove shared legal
     origin."
@@ -16,9 +16,9 @@ planes. They must NEVER be conflated:
   a deterministic edit-script replay. This is the ONLY kind a byte comparison
   can establish, and it establishes ONLY shared wording — it says *nothing*
   about which provision is the legal ancestor, whether one was modelled on the
-  other, or whether either conforms to anything. Substrate edge:
-  ``verified_textual_derivation`` on the ``legal_state`` plane
-  (``delta_verified``) when the replay reproduces the target byte-for-byte.
+  other, or whether either conforms to anything. The bounded output is an
+  evidence-plane ``verified_textual_derivation`` relation backed by a separate
+  ``DeltaVerificationAssessment``; it carries no replay permission.
 
 * **model_code** (:data:`DerivationKind.MODEL_CODE`) — one provision MODELLED on
   another (a template/model-code kinship). This is a claim about LINEAGE, and
@@ -55,10 +55,10 @@ transposition extraction, with the SAME four-way non-conflation discipline.
 HONESTY BOUNDARY (what is computed vs. not):
 
 * ``textual``  — COMPUTED from bytes only (NFC + deterministic edit-script replay
-  + a copy-coverage gate). A ``legal_state`` ``verified_textual_derivation`` edge
-  is emitted ONLY when the replay reproduces the target byte-for-byte and the
-  target is substantially the source's bytes. Otherwise a ``kinship`` resemblance
-  edge + a typed residual — never a fabricated lineage claim.
+  + a copy-coverage gate). An evidence-plane derivation relation is emitted ONLY
+  when an independent checker reproduces the target byte-for-byte and the target
+  is substantially the source's bytes. Otherwise a ``kinship`` resemblance edge
+  + a typed residual — never a fabricated lineage claim or mutation permit.
 * ``model_code`` — NOT decidable from bytes. Emitted as a ``kinship`` edge whose
   ``effective_scope`` carries ``lineage_decided=False`` and
   ``lineage_basis="bytes_only_not_lineage"``: a structurally-honest
@@ -75,17 +75,24 @@ from __future__ import annotations
 
 import difflib
 import enum
+import math
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.relation_edge import (
     AuthorityPlane,
+    DeltaVerificationAssessment,
+    DeltaVerificationStatus,
+    DeltaVerificationWitness,
     EdgeStatus,
+    DerivationEvidenceRelation,
     RelationKind,
     TargetSetSemantics,
     VerificationLevel,
+    DerivationResidualProtocol,
+    _make_verified_delta_assessment,
+    _register_delta_producer,
     build_relation_edge,
     edge_authority_violation,
 )
@@ -125,7 +132,7 @@ class DerivationKind(enum.Enum):
 # The fraction of the TARGET bytes that must come verbatim from the SOURCE for a
 # textual match to count as a genuine copy (rather than a coincidental overlap of
 # boilerplate). Mirrors substrate.model_code_derivation's coverage gate so the FI
-# and US ladders share the same legal-state threshold.
+# and US ladders share the same evidence threshold.
 TEXTUAL_COPY_COVERAGE_MIN = 0.80
 
 
@@ -161,17 +168,20 @@ class DerivationEdgeSet:
     model_code: list[dict[str, JsonValue]] = field(default_factory=list)
     conformance: list[dict[str, JsonValue]] = field(default_factory=list)
     citation: list[dict[str, JsonValue]] = field(default_factory=list)
-    residuals: list[DerivationResidual] = field(default_factory=list)
+    residuals: list[DerivationResidualProtocol] = field(default_factory=list)
+    assessments: list[DeltaVerificationAssessment] = field(default_factory=list)
+    relations: list[DerivationEvidenceRelation] = field(default_factory=list)
 
     def all_edges(self) -> list[dict[str, JsonValue]]:
         """All edges, kind-grouped order (textual, model_code, conformance, cite)."""
         return [*self.textual, *self.model_code, *self.conformance, *self.citation]
 
-    def kind_of(self, edge: dict[str, JsonValue]) -> DerivationKind:
+    def kind_of(self, _edge: dict[str, JsonValue]) -> DerivationKind:
         """Return the :class:`DerivationKind` an emitted edge belongs to.
 
         Derived purely from the substrate ``relation_kind`` + authority posture —
         the same byte that a consumer reads — so the taxonomy round-trips."""
+        edge = _edge
         rk = edge.get("relation_kind")
         plane = edge.get("authority_plane")
         if rk == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value:
@@ -225,6 +235,18 @@ class FiProvision:
     text: str
     header: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or not self.work_id or "#" in self.work_id:
+            raise ValueError(
+                "DERIVATION_ENDPOINT_WORK_ID_INVALID: work_id must be non-empty "
+                "and cannot contain the provision-ref separator '#'")
+        if type(self.address) is not str or not self.address or "#" in self.address:
+            raise ValueError(
+                "DERIVATION_ENDPOINT_ADDRESS_INVALID: address must be non-empty "
+                "and cannot contain the provision-ref separator '#'")
+        if type(self.text) is not str or type(self.header) is not str:
+            raise TypeError("DERIVATION_ENDPOINT_TEXT_INVALID: provision text must be str")
+
     @property
     def normalized_text(self) -> str:
         """NFC-normalized provision text — the byte string a textual edge matches.
@@ -237,6 +259,18 @@ class FiProvision:
     def ref(self) -> str:
         """A content-addressable provision ref ``fi-provision:<work>#<address>``."""
         return f"fi-provision:{self.work_id}#{self.address}"
+
+    def value_root(self) -> str:
+        """Return this bounded family's immutable provision-value root.
+
+        The root binds the provision reference and NFC text bytes.  It is a
+        value root for this exact endpoint, not a whole-statute snapshot,
+        cross-snapshot continuity, public identity, or replay permit.
+        """
+        return leaf_hash(
+            "fi_derivation_provision_value",
+            {"provision_ref": self.ref(), "text_hash": _text_hash(self.normalized_text)},
+        )
 
     def title_skeleton(self) -> str:
         """Whitespace-collapsed, case-folded HEADING — the kinship resemblance key.
@@ -261,12 +295,81 @@ def _text_hash(text: str) -> str:
     return leaf_hash(_DOMAIN_TEXT, {"text": text})
 
 
+def _safe_script_commitment(script: EditScript) -> str:
+    """Keep malformed candidate ids typed when assessment hashing fails."""
+    try:
+        value = script.edit_script_id
+    except AttributeError:
+        return "unavailable:edit_script_id"
+    return value if isinstance(value, str) and value else "unavailable:edit_script_id"
+
+
+def _checked_replay_witness(
+    *,
+    source: FiProvision,
+    target: FiProvision,
+    source_text: str,
+    target_text: str,
+    script: EditScript,
+) -> DeltaVerificationWitness:
+    """Construct a witness only after this producer checks its concrete delta.
+
+    The seam deliberately accepts immutable endpoint carriers plus the candidate
+    edit script, not caller-supplied refs/roots/checker strings.  It performs the
+    independent replay/coverage check itself so a caller cannot mint a positive
+    assessment by invoking a raw-string helper with fabricated commitments.
+    """
+    if type(source) is not FiProvision or type(target) is not FiProvision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: checked replay requires exact "
+            "FiProvision endpoints"
+        )
+    if source_text != source.normalized_text or target_text != target.normalized_text:
+        raise ValueError(
+            "DERIVATION_ENDPOINT_TEXT_MISMATCH: checked replay text must equal the "
+            "immutable FiProvision endpoints"
+        )
+    _require_verified_edit_script(source_text, target_text, script)
+    basis_ref = source.ref()
+    derived_ref = target.ref()
+    basis_value_root = source.value_root()
+    derived_value_root = target.value_root()
+    witness = object.__new__(DeltaVerificationWitness)
+    for name, value in (
+        ("basis_ref", basis_ref),
+        ("derived_ref", derived_ref),
+        ("basis_value_root", basis_value_root),
+        ("derived_value_root", derived_value_root),
+        ("operation_commitment", script.edit_script_id),
+        ("checker_id", "lawvm.fi.derivation_edges.delta_checker"),
+        ("checker_profile", "fi_textual_copy_v1"),
+        ("value_root_profile", "fi_provision_value_v1"),
+        ("replayed_value_root", derived_value_root),
+        ("_basis_text", source_text),
+        ("_derived_text", target_text),
+        ("_replay_ops", tuple(op.to_json() for op in script.ops)),
+    ):
+        object.__setattr__(witness, name, value)
+    return DeltaVerificationWitness._from_checked_replay(witness)
+
+
+def _coverage_commitment(value: float) -> str:
+    """Encode coverage as canonical text; canonical JSON forbids floats."""
+    if type(value) is not float or not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(
+            "DERIVATION_COVERAGE_VALUE_INVALID: copy_coverage must be a finite "
+            "float in [0, 1]"
+        )
+    return format(value, ".17g")
+
+
 def _edit_script_body(script: EditScript) -> dict[str, JsonValue]:
     """Return the canonical, content-addressed body of an edit script."""
     return {
         "ops": [op.to_json() for op in script.ops],
         "source_text_hash": script.source_text_hash,
         "target_text_hash": script.target_text_hash,
+        "copy_coverage": _coverage_commitment(script.copy_coverage),
     }
 
 
@@ -281,9 +384,14 @@ class EditOp:
     text: str = ""
 
     def to_json(self) -> JsonValue:
-        if self.op == _OP_COPY:
-            return {"op": _OP_COPY, "start": self.start, "end": self.end}
-        return {"op": _OP_INSERT, "text": self.text}
+        # Bind every carrier field into the script commitment. Inactive fields
+        # are validated as canonical defaults at the replay seam below.
+        return {
+            "op": self.op,
+            "start": self.start,
+            "end": self.end,
+            "text": self.text,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,11 +418,12 @@ def compute_edit_script(source_text: str, target_text: str) -> EditScript:
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             ops.append(EditOp(op=_OP_COPY, start=i1, end=i2))
-            copied += i2 - i1
+            copied += len(source_text[i1:i2].encode("utf-8"))
         elif tag in ("replace", "insert"):
             ops.append(EditOp(op=_OP_INSERT, text=target_text[j1:j2]))
         # ``delete`` contributes nothing to the output (source-only span).
-    coverage = (copied / len(target_text)) if target_text else 1.0
+    target_bytes = len(target_text.encode("utf-8"))
+    coverage = (copied / target_bytes) if target_bytes else 1.0
     body = _edit_script_body(
         EditScript(
             ops=tuple(ops),
@@ -338,7 +447,7 @@ def _require_verified_edit_script(
     target_text: str,
     script: EditScript,
 ) -> None:
-    """Validate the witness required before emitting a legal-state edge.
+    """Validate the witness required before emitting a verified relation.
 
     A caller-provided ``EditScript`` is only a candidate until its source and
     target hashes, canonical id, replay output, and copy-coverage accounting all
@@ -346,6 +455,7 @@ def _require_verified_edit_script(
     calls this guard so it cannot mint authority from an unverified caller claim.
     """
 
+    _validate_edit_script_carrier(script)
     source_hash = _text_hash(source_text)
     if script.source_text_hash != source_hash:
         raise ValueError(
@@ -364,36 +474,57 @@ def _require_verified_edit_script(
             "DERIVATION_SCRIPT_ID_MISMATCH: edit script content hash is not "
             "consistent with its operations and text hashes"
         )
+    canonical_script = compute_edit_script(source_text, target_text)
+    if script != canonical_script:
+        raise ValueError(
+            "DERIVATION_SCRIPT_NONCANONICAL: checked textual deltas must use "
+            "the deterministic producer edit script"
+        )
     copied = 0
     for op in script.ops:
         if op.op == _OP_COPY:
             if not (
-                isinstance(op.start, int)
-                and isinstance(op.end, int)
+                type(op.start) is int
+                and type(op.end) is int
                 and 0 <= op.start <= op.end <= len(source_text)
             ):
                 raise ValueError(
                     "DERIVATION_COPY_RANGE_INVALID: copy operation is outside "
                     "the bound source span"
                 )
-            copied += op.end - op.start
+            copied += len(source_text[op.start : op.end].encode("utf-8"))
+            if op.text != "":
+                raise ValueError(
+                    "DERIVATION_COPY_TEXT_FIELD_INVALID: copy operation carries "
+                    "non-canonical inactive text"
+                )
         elif op.op == _OP_INSERT:
-            if not isinstance(op.text, str):
+            if type(op.text) is not str:
                 raise ValueError(
                     "DERIVATION_INSERT_TEXT_INVALID: insert operation text is "
                     "not a string"
+                )
+            if (
+                type(op.start) is not int
+                or type(op.end) is not int
+                or op.start != 0
+                or op.end != 0
+            ):
+                raise ValueError(
+                    "DERIVATION_INSERT_RANGE_FIELD_INVALID: insert operation carries "
+                    "non-canonical inactive range"
                 )
         else:
             raise ValueError(
                 f"DERIVATION_EDIT_OP_UNKNOWN: unsupported edit operation {op.op!r}"
             )
-    replayed = apply_edit_script(source_text, script)
+    replayed = _replay_edit_script_independently(source_text, script)
     if replayed != target_text:
         raise ValueError(
             "DERIVATION_REPLAY_MISMATCH: edit script does not reproduce the "
             "provided target text byte-for-byte"
         )
-    coverage = copied / len(target_text) if target_text else 1.0
+    coverage = copied / len(target_text.encode("utf-8")) if target_text else 1.0
     if script.copy_coverage != coverage:
         raise ValueError(
             "DERIVATION_COVERAGE_ACCOUNTING_MISMATCH: edit script coverage does "
@@ -422,6 +553,76 @@ def apply_edit_script(source_text: str, script: EditScript) -> str:
     return "".join(out)
 
 
+def _replay_edit_script_independently(source_text: str, script: EditScript) -> str:
+    """Replay a candidate script without calling the producer helper.
+
+    The relation assessment uses this separate reconstruction path so a
+    producer's success flag or ``apply_edit_script`` implementation is not its
+    only proof.  The operation vocabulary and source bounds are checked again.
+    """
+    _validate_edit_script_carrier(script)
+    fragments: list[str] = []
+    for op in script.ops:
+        if op.op == _OP_COPY:
+            if not (
+                type(op.start) is int
+                and type(op.end) is int
+                and 0 <= op.start <= op.end <= len(source_text)
+            ):
+                raise ValueError(
+                    "DERIVATION_COPY_RANGE_INVALID: assessor range is outside source"
+                )
+            fragments.append(source_text[op.start : op.end])
+            if op.text != "":
+                raise ValueError(
+                    "DERIVATION_COPY_TEXT_FIELD_INVALID: assessor copy carries "
+                    "non-canonical inactive text"
+                )
+        elif op.op == _OP_INSERT:
+            if type(op.text) is not str:
+                raise ValueError(
+                    "DERIVATION_INSERT_TEXT_INVALID: assessor insert is not text"
+                )
+            if (
+                type(op.start) is not int
+                or type(op.end) is not int
+                or op.start != 0
+                or op.end != 0
+            ):
+                raise ValueError(
+                    "DERIVATION_INSERT_RANGE_FIELD_INVALID: assessor insert carries "
+                    "non-canonical inactive range"
+                )
+            fragments.append(op.text)
+        else:
+            raise ValueError(f"DERIVATION_EDIT_OP_UNKNOWN: assessor saw {op.op!r}")
+    return "".join(fragments)
+
+
+def _validate_edit_script_carrier(script: EditScript) -> None:
+    """Reject malformed candidate containers before canonical hashing/replay."""
+    if type(script) is not EditScript:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_CARRIER_INVALID: expected EditScript")
+    if type(script.ops) is not tuple:
+        raise TypeError("DERIVATION_EDIT_OPS_CONTAINER_INVALID: ops must be a tuple")
+    _coverage_commitment(script.copy_coverage)
+    if type(script.source_text_hash) is not str or type(script.target_text_hash) is not str:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_HASH_INVALID: text hashes must be strings")
+    if type(script.edit_script_id) is not str:
+        raise TypeError("DERIVATION_EDIT_SCRIPT_ID_INVALID: edit_script_id must be a string")
+    for index, op in enumerate(script.ops):
+        if type(op) is not EditOp:
+            raise TypeError(
+                "DERIVATION_EDIT_OP_CARRIER_INVALID: "
+                f"operation at index {index} is not an EditOp"
+            )
+        if type(op.op) is not str:
+            raise TypeError(
+                "DERIVATION_EDIT_OP_KIND_INVALID: "
+                f"operation at index {index} has a non-string op kind"
+            )
+
+
 # --------------------------------------------------------------------------- #
 # Edge builders — each pinned to its exact matrix-legal posture.              #
 # --------------------------------------------------------------------------- #
@@ -448,72 +649,54 @@ def build_textual_edge(
     script: EditScript,
     corpus_version: str,
 ) -> dict[str, JsonValue]:
-    """A byte-reproducible TEXTUAL derivation: ``verified_textual_derivation``.
+    """Project a positive, independently checked textual relation.
 
-    The STRONG side of the §25.3 matrix — ``legal_state`` / ``delta_verified`` /
-    ``effect_execution_authorization=true``. The concrete source and target
-    bytes are required so this authority boundary can independently validate
-    the script's hashes, content id, replay output, and coverage. A caller's
-    prior replay claim is evidence only; it is not trusted as authority. The edge
-    body CARRIES the ``edit_script_id`` + both text hashes so the claim is
-    checkable, not asserted.
-
-    CRITICAL non-conflation: ``effective_scope`` explicitly records what this
-    edge does and does NOT mean — shared bytes, NOT lineage / conformance /
-    citation. A consumer reading this edge cannot mistake it for any of those.
-
-    The ``effect_execution_authorization`` legal-state grant is NOT author-set on the edge: it
-    is carried by an explicit, granting :class:`ExecutionAuthorization` (PROJ-02 —
-    a projection row may never hard-code replay authority; only a grant carrier
-    may). The forbidden shortcuts name the exact crossings this builder must never
-    take — the byte match is the ONLY authority, never a resemblance or a cite."""
-    _require_verified_edit_script(source_text, target_text, script)
-    authorization = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
-        authorization_rule_id="fi_verified_textual_derivation_delta_verified",
-        owner_phase="finland.references.derivation_edges",
-        strict_disposition="record",
-        safe_default="block_without_delta_verified_replay",
-        forbidden_shortcuts=(
-            "title_skeleton_resemblance_as_replay_authority",
-            "citation_pointer_as_textual_derivation",
-            "eu_conformance_claim_as_textual_derivation",
-        ),
-        detail={
-            "edit_script_id": script.edit_script_id,
-            "source_text_hash": script.source_text_hash,
-            "target_text_hash": script.target_text_hash,
-            "copy_coverage": repr(script.copy_coverage),
-        },
+    The result is an evidence-plane relation.  It carries no mutation
+    permission and is not a structural admission input.
+    """
+    relation = build_textual_relation(
+        source=source,
+        target=target,
+        source_text=source_text,
+        target_text=target_text,
+        script=script,
     )
-    body = build_relation_edge(
+    return _assert_legal(relation.to_edge_body(corpus_version=corpus_version))
+
+
+def build_textual_relation(
+    *,
+    source: FiProvision,
+    target: FiProvision,
+    source_text: str,
+    target_text: str,
+    script: EditScript,
+) -> DerivationEvidenceRelation:
+    """Build the typed relation after checking its exact delta."""
+    if type(source) is not FiProvision or type(target) is not FiProvision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: textual relations require "
+            "exact FiProvision endpoints"
+        )
+    if source_text != source.normalized_text or target_text != target.normalized_text:
+        raise ValueError(
+            "DERIVATION_ENDPOINT_TEXT_MISMATCH: supplied delta text must equal the "
+            "immutable FiProvision endpoint text"
+        )
+    assessment = _make_verified_delta_assessment(
+        _checked_replay_witness(
+            source=source,
+            target=target,
+            source_text=source_text,
+            target_text=target_text,
+            script=script,
+        )
+    )
+    return DerivationEvidenceRelation.from_assessment(
+        assessment,
         relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
-        source_ref=target.ref(),
-        target_set=(source.ref(),),
-        target_set_semantics=TargetSetSemantics.SINGLE,
-        authority_plane=AuthorityPlane.LEGAL_STATE,
-        verification_level=VerificationLevel.DELTA_VERIFIED,
-        effect_execution_authorization=authorization.effect_execution_authorization,
-        edge_status=EdgeStatus.RESOLVED,
-        effective_scope={
-            "branch_id": "actual",
-            "derivation_kind": DerivationKind.TEXTUAL.value,
-            "edit_script_id": script.edit_script_id,
-            "source_text_hash": script.source_text_hash,
-            "target_text_hash": script.target_text_hash,
-            "replay_reproduces_target": True,
-            # Floats are forbidden in canonical JSON — carry as an exact string.
-            "copy_coverage": repr(script.copy_coverage),
-            # The honesty boundary, encoded IN the edge:
-            "means": "shared_wording_byte_reproducible",
-            "does_not_imply": ["model_code_lineage", "eu_conformance", "citation"],
-        },
-        corpus_version=corpus_version,
-        evidence_refs=(script.edit_script_id,),
+        derivation_kind=DerivationKind.TEXTUAL.value,
     )
-    return _assert_legal(body)
 
 
 def build_model_code_kinship_edge(
@@ -692,6 +875,57 @@ def build_citation_edge(
 
 RESIDUAL_TEXTUAL_NOT_BYTE_IDENTICAL = "fi_derivation_textual_replay_not_byte_identical"
 RESIDUAL_TEXTUAL_COVERAGE = "fi_derivation_textual_copy_coverage_below_min"
+RESIDUAL_TEXTUAL_ASSESSMENT = "fi_derivation_textual_assessment_residual"
+
+
+def _assess_textual_delta(
+    *,
+    source: FiProvision,
+    target: FiProvision,
+    source_text: str,
+    target_text: str,
+    script: EditScript,
+) -> DeltaVerificationAssessment:
+    """Independently classify one FI delta as verified or retained residual."""
+    if type(source) is not FiProvision or type(target) is not FiProvision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: assessment requires exact "
+            "FiProvision endpoints"
+        )
+    basis_root = source.value_root()
+    derived_root = target.value_root()
+    try:
+        _require_verified_edit_script(source_text, target_text, script)
+    except (TypeError, ValueError) as exc:
+        message = str(exc)
+        code = message.split(":", 1)[0]
+        status = (
+            DeltaVerificationStatus.MISMATCH
+            if "REPLAY_MISMATCH" in code
+            else DeltaVerificationStatus.RESIDUAL
+        )
+        return DeltaVerificationAssessment(
+            basis_ref=source.ref(),
+            derived_ref=target.ref(),
+            basis_value_root=basis_root,
+            derived_value_root=derived_root,
+            operation_commitment=_safe_script_commitment(script),
+            checker_id="lawvm.fi.derivation_edges.delta_checker",
+            checker_profile="fi_textual_copy_v1",
+            value_root_profile="fi_provision_value_v1",
+            status=status,
+            residual_code=code,
+            residual_detail=message,
+        )
+    return _make_verified_delta_assessment(
+        _checked_replay_witness(
+            source=source,
+            target=target,
+            source_text=source_text,
+            target_text=target_text,
+            script=script,
+        )
+    )
 
 
 def classify_textual(
@@ -705,31 +939,45 @@ def classify_textual(
     Computes a deterministic source→target edit script and REPLAYS it:
 
     * replay reproduces the target byte-for-byte AND copy-coverage
-      ≥ :data:`TEXTUAL_COPY_COVERAGE_MIN` → a ``textual`` (legal_state) edge;
-    * otherwise NO legal-state edge — a ``model_code`` resemblance edge (iff the
+      ≥ :data:`TEXTUAL_COPY_COVERAGE_MIN` → an evidence-plane ``textual`` relation;
+    * otherwise NO derivation relation — a ``model_code`` resemblance edge (iff the
       normalized skeletons match) owns the resemblance, plus a typed residual.
 
     This is the honesty boundary made operational: we NEVER fabricate a textual
     derivation; shared text that does not byte-replay stays a resemblance."""
+    if type(source) is not FiProvision or type(target) is not FiProvision:
+        raise TypeError(
+            "DERIVATION_ENDPOINT_CARRIER_INVALID: textual classification requires "
+            "exact FiProvision endpoints"
+        )
     result = DerivationEdgeSet()
     src_text = source.normalized_text
     tgt_text = target.normalized_text
     script = compute_edit_script(src_text, tgt_text)
-    replayed = apply_edit_script(src_text, script)
+    replay_error: str | None = None
+    try:
+        replayed = _replay_edit_script_independently(src_text, script)
+    except (TypeError, ValueError) as exc:
+        replayed = None
+        replay_error = str(exc)
     replay_ok = replayed == tgt_text
-    verbatim_enough = script.copy_coverage >= TEXTUAL_COPY_COVERAGE_MIN
+    assessment = _assess_textual_delta(
+        source=source,
+        target=target,
+        source_text=src_text,
+        target_text=tgt_text,
+        script=script,
+    )
+    result.assessments.append(assessment)
 
-    if replay_ok and verbatim_enough:
-        result.textual.append(
-            build_textual_edge(
-                source=source,
-                target=target,
-                source_text=src_text,
-                target_text=tgt_text,
-                script=script,
-                corpus_version=corpus_version,
-            )
+    if assessment.is_verified:
+        relation = DerivationEvidenceRelation.from_assessment(
+            assessment,
+            relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+            derivation_kind=DerivationKind.TEXTUAL.value,
         )
+        result.relations.append(relation)
+        result.textual.append(_assert_legal(relation.to_edge_body(corpus_version=corpus_version)))
         return result
 
     # NOT a textual derivation. The resemblance (if any) is a model-code kinship
@@ -743,13 +991,39 @@ def classify_textual(
                 corpus_version=corpus_version,
             )
         )
-    if not replay_ok:
+    if assessment.residual_code and assessment.residual_code not in {
+        "DERIVATION_REPLAY_MISMATCH",
+        "DERIVATION_COPY_COVERAGE_BELOW_MINIMUM",
+    }:
+        result.residuals.append(
+            DerivationResidual(
+                kind=RESIDUAL_TEXTUAL_ASSESSMENT,
+                detail=(
+                    f"{target.ref()} vs {source.ref()}: assessment "
+                    f"{assessment.residual_code}: {assessment.residual_detail}; "
+                    "emitted model_code resemblance only, NOT a textual derivation"
+                ),
+            )
+        )
+    elif replayed is None:
+        result.residuals.append(
+            DerivationResidual(
+                kind=RESIDUAL_TEXTUAL_NOT_BYTE_IDENTICAL,
+                detail=(
+                    f"{target.ref()} vs {source.ref()}: independent replay was "
+                    f"unavailable ({replay_error}); emitted model_code resemblance "
+                    "only, NOT a textual derivation"
+                ),
+            )
+        )
+    elif not replay_ok:
         result.residuals.append(
             DerivationResidual(
                 kind=RESIDUAL_TEXTUAL_NOT_BYTE_IDENTICAL,
                 detail=(
                     f"{target.ref()} vs {source.ref()}: replay reproduced "
-                    f"{len(replayed)} bytes, target is {len(tgt_text)} bytes "
+                    f"{len(replayed.encode('utf-8'))} bytes, target is "
+                    f"{len(tgt_text.encode('utf-8'))} bytes "
                     f"(not byte-identical); emitted model_code resemblance only, "
                     f"NOT a textual derivation"
                 ),
@@ -855,6 +1129,8 @@ def classify_relationships(
         out.textual.extend(sub.textual)
         out.model_code.extend(sub.model_code)
         out.residuals.extend(sub.residuals)
+        out.assessments.extend(sub.assessments)
+        out.relations.extend(sub.relations)
 
     for source, target in model_code_candidates:
         edge = classify_model_code_candidate(
@@ -897,7 +1173,11 @@ __all__ = [
     "EditScript",
     "compute_edit_script",
     "apply_edit_script",
+    "DeltaVerificationAssessment",
+    "DeltaVerificationStatus",
+    "DerivationEvidenceRelation",
     "build_textual_edge",
+    "build_textual_relation",
     "build_model_code_kinship_edge",
     "build_conformance_absence_edge",
     "build_conformance_claim_edge",
@@ -909,3 +1189,14 @@ __all__ = [
     "classify_conformance",
     "classify_relationships",
 ]
+
+
+_register_delta_producer(
+    __name__,
+    (
+        _checked_replay_witness,
+        _assess_textual_delta,
+        build_textual_relation,
+        classify_textual,
+    ),
+)

@@ -497,6 +497,13 @@ class ApplyResolvedOpRequest:
     fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
 
+    def __post_init__(self) -> None:
+        if type(self.rop) is not ResolvedOp:
+            raise TypeError(
+                "FI_APPLY_REQUEST_OP_CARRIER_INVALID: structural admission "
+                "requires an exact ResolvedOp, not an evidence relation"
+            )
+
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
 # Strict-mode blocking code for a landed write whose conservation receipt does
@@ -1207,6 +1214,13 @@ def apply_resolved_op_with_audit(
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
     """Apply one resolved op with a bounded per-op path-resolution memo."""
+    if type(request) is not ApplyResolvedOpRequest:
+        raise TypeError("FI_APPLY_REQUEST_CARRIER_INVALID: expected ApplyResolvedOpRequest")
+    if type(request.rop) is not ResolvedOp:
+        raise TypeError(
+            "FI_APPLY_REQUEST_OP_CARRIER_INVALID: structural admission requires "
+            "an exact ResolvedOp, not an evidence relation"
+        )
     if sinks.fi_creation_observations_out is not None and type(
         sinks.fi_creation_observations_out
     ) is not list:

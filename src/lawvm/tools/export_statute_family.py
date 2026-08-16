@@ -3,9 +3,9 @@
 The input boundary is intentionally narrow: callers provide explicit segment
 artifacts and an explicit witnessed successor-edge JSONL.  Amendment-parent
 indexes, matching titles, and Finlex ``repealedBy`` candidates are not accepted
-as family authority here.  Each segment remains an independently certified
-transition graph; this module only joins their metadata and emits conservative
-baseline comparison rows for navigation.
+as family authority here.  Each segment remains an independently validated
+transition-graph evidence projection; this module only joins their metadata and
+emits conservative baseline comparison rows for navigation.
 """
 
 from __future__ import annotations
@@ -36,11 +36,13 @@ from lawvm.tools.export_transition_graph import reproducible_tree_hash
 
 
 SCHEMA_VERSION = "statute-family.v1"
-TRANSITION_GRAPH_SCHEMA_VERSION = "transition-graph.v1"
-INITIAL_STATE_KIND = "original_unamended_baseline"
+TRANSITION_GRAPH_SCHEMA_VERSION = "transition-graph.v2"
+INITIAL_STATE_KIND = "snapshot_genesis_unamended_baseline"
+_LEGACY_INITIAL_STATE_KIND = "original_unamended_baseline"
 DEFAULT_EDGE_RULE_ID = "fi.reference_successor.witnessed_edge"
 EDGE_ID_ALIAS_RULE_ID = "core.statute_family.explicit_segment_id_alias_v1"
-FAMILY_GRAPH_SCHEMA_VERSION = "statute-family-graph.v1"
+FAMILY_GRAPH_SCHEMA_VERSION = "statute-family-graph.v2"
+LEGACY_FAMILY_GRAPH_SCHEMA_VERSION = "statute-family-graph.v1"
 FAMILY_BOUNDARY_RULE_ID = "core.statute_family.legislative_transition_projection_v2"
 _PROMOTION_CLAIM_FIELDS = frozenset(
     {
@@ -57,12 +59,15 @@ _PROMOTION_CLAIM_FIELDS = frozenset(
 _REQUIRED_TRANSITION_TABLES = frozenset(
     {"active_at", "checkpoints", "content_blobs", "initial_state", "meta"}
 )
+_REQUIRED_V2_TRANSITION_TABLES = _REQUIRED_TRANSITION_TABLES | frozenset(
+    {"derivation_edges", "derivation_assessments", "derivation_residuals"}
+)
 
-# The family artifact deliberately keeps the independently certified segment
+# The family artifact deliberately keeps the independently validated segment
 # graphs namespaced instead of concatenating their act-local transition ids and
 # dates.  The outer axis is a projection over those copies; the segment rows
-# remain the replay/certification authority and can be folded exactly as their
-# source transition-graph.v1 artifacts are folded today.
+# remain replay-derived evidence and can be folded exactly as their source
+# transition-graph.v2 artifacts are folded today.
 _FAMILY_GRAPH_SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE family_segments (
@@ -263,12 +268,30 @@ CREATE TABLE segment_derivation_edges (
     derivation_kind TEXT,
     relation_kind TEXT,
     authority_plane TEXT,
+    verification_level TEXT,
+    assessment_id TEXT,
     source_ref TEXT,
     target_ref TEXT NOT NULL,
-    effect_execution_authorization INTEGER,
     edge_status TEXT,
     edge_json TEXT,
     PRIMARY KEY (segment_id, edge_id, target_ref)
+);
+CREATE TABLE segment_derivation_assessments (
+    segment_id TEXT NOT NULL,
+    assessment_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    basis_ref TEXT NOT NULL,
+    derived_ref TEXT NOT NULL,
+    assessment_json TEXT NOT NULL,
+    PRIMARY KEY (segment_id, assessment_id)
+);
+CREATE TABLE segment_derivation_residuals (
+    segment_id TEXT NOT NULL,
+    residual_id TEXT NOT NULL,
+    occurrence_index INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    residual_json TEXT NOT NULL,
+    PRIMARY KEY (segment_id, residual_id, occurrence_index)
 );
 CREATE TABLE segment_lawvm_interlinks (
     segment_id TEXT NOT NULL,
@@ -364,7 +387,7 @@ class BaselineArtifact:
     dated_states: tuple[tuple[str, tuple[NodeSnapshot, ...]], ...] = ()
 
     def snapshot_before(self, effective_from: dt.date) -> tuple[str, tuple[NodeSnapshot, ...]]:
-        """Return the latest certified state strictly before a boundary date."""
+        """Return the latest validated state strictly before a boundary date."""
         selected_date = "0000-00-00"
         selected = self.initial_state
         for date_value, nodes in self.dated_states:
@@ -380,7 +403,7 @@ class EdgeIdResolution:
     """Projection-only record for an edge endpoint representation adapter.
 
     Successor witnesses are often authored in a source-facing work-id form,
-    while a certified transition artifact may expose the same work in its
+    while a validated transition artifact may expose the same work in its
     canonical display form.  The family join may bridge that representation
     only when the endpoint resolves exactly (or to one explicit reciprocal
     ``a/b`` segment id).  Keeping the source spelling here makes that adapter
@@ -412,8 +435,15 @@ def parse_segment_spec(value: str) -> tuple[str, Path]:
     return work_id, Path(raw_path)
 
 
-def read_baseline(path: str | Path) -> BaselineArtifact:
-    """Read only the certified baseline/hash lane from one transition DB."""
+def read_baseline(
+    path: str | Path, *, allow_legacy_v1: bool = False
+) -> BaselineArtifact:
+    """Read only the validated baseline/hash lane from one transition DB.
+
+    Family repacking requires v2 because it copies the typed derivation tables.
+    The regime-history reader can opt into the narrower v1 baseline/hash lane,
+    which does not consume those tables and therefore remains a legacy reader.
+    """
     artifact = Path(path)
     if not artifact.is_file():
         raise StatuteFamilyExportError(f"transition artifact does not exist: {artifact}")
@@ -427,29 +457,49 @@ def read_baseline(path: str | Path) -> BaselineArtifact:
             row["name"]
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        missing_tables = sorted(_REQUIRED_TRANSITION_TABLES - tables)
+        meta = {str(row["key"]): row["value"] for row in conn.execute("SELECT key, value FROM meta")}
+        schema_version = _meta_text(meta, "schema_version", artifact)
+        if schema_version != TRANSITION_GRAPH_SCHEMA_VERSION and not (
+            allow_legacy_v1 and schema_version == "transition-graph.v1"
+        ):
+            if schema_version == "transition-graph.v1":
+                raise StatuteFamilyExportError(
+                    f"{artifact} is a legacy transition-graph.v1 artifact; API and "
+                    "parallel-lint readers remain v1-compatible, but family "
+                    "repacking requires transition-graph.v2 because the segment "
+                    "derivation assessment/residual tables are v2"
+                )
+            raise StatuteFamilyExportError(
+                f"{artifact} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}, "
+                f"got {schema_version!r}"
+            )
+        required_tables = (
+            _REQUIRED_V2_TRANSITION_TABLES
+            if schema_version == TRANSITION_GRAPH_SCHEMA_VERSION
+            else _REQUIRED_TRANSITION_TABLES
+        )
+        missing_tables = sorted(required_tables - tables)
         if missing_tables:
             raise StatuteFamilyExportError(
                 f"{artifact} is not a complete transition-graph export; missing tables: "
                 + ", ".join(missing_tables)
             )
-        meta = {str(row["key"]): row["value"] for row in conn.execute("SELECT key, value FROM meta")}
-        schema_version = _meta_text(meta, "schema_version", artifact)
-        if schema_version != TRANSITION_GRAPH_SCHEMA_VERSION:
-            raise StatuteFamilyExportError(
-                f"{artifact} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}, "
-                f"got {schema_version!r}"
-            )
         initial_state_kind = _meta_text(meta, "initial_state_kind", artifact)
-        if initial_state_kind != INITIAL_STATE_KIND:
+        accepted_initial_state_kinds = {INITIAL_STATE_KIND}
+        if schema_version == "transition-graph.v1":
+            # The compatibility reader may consume pre-v2 artifacts that used
+            # the old label; no newly emitted v2 artifact may repeat it.
+            accepted_initial_state_kinds.add(_LEGACY_INITIAL_STATE_KIND)
+        if initial_state_kind not in accepted_initial_state_kinds:
             raise StatuteFamilyExportError(
-                f"{artifact} meta.initial_state_kind must be {INITIAL_STATE_KIND!r}, "
+                f"{artifact} meta.initial_state_kind must be one of "
+                f"{sorted(accepted_initial_state_kinds)!r}, "
                 f"got {initial_state_kind!r}"
             )
         initial_state_effective = _meta_text(meta, "initial_state_effective", artifact)
         if initial_state_effective != "0000-00-00":
             raise StatuteFamilyExportError(
-                f"{artifact} meta.initial_state_effective must be the original-baseline "
+                f"{artifact} meta.initial_state_effective must be the snapshot-genesis "
                 f"sentinel '0000-00-00', got {initial_state_effective!r}"
             )
         work_id = _meta_text(meta, "statute_id", artifact)
@@ -499,7 +549,7 @@ def read_baseline(path: str | Path) -> BaselineArtifact:
                     f"{artifact} checkpoint {date_value} active_node_count does not match active_at rows"
                 )
             # Iterating checkpoints rather than DISTINCT active_at dates is
-            # load-bearing: a certified empty/repealed state has zero active_at
+            # load-bearing: a validated empty/repealed state has zero active_at
             # rows but must still replace the previous state.
             dated_states.append((date_value, _snapshot_rows(dated_rows, blobs)))
         return BaselineArtifact(
@@ -550,7 +600,7 @@ def build_family_projection(
                 "language": baseline.language,
                 "change_dates": list(baseline.change_dates),
                 "initial_state_count": len(baseline.initial_state),
-                "initial_state_kind": "original_unamended_baseline",
+                "initial_state_kind": INITIAL_STATE_KIND,
             }
         )
 
@@ -663,8 +713,10 @@ def build_family_projection(
         "boundaries": boundaries,
         "comparisons": comparisons,
         "authority_note": (
-            "Each segment remains independently certified. Boundaries are explicit witnessed successor edges; "
-            "same-address/hash matches are observations, while cross-address matches are candidates only."
+            "Each segment remains an independently validated transition-graph evidence projection. "
+            "Boundaries are explicit witnessed successor edges; same-address/hash matches are observations, "
+            "while cross-address matches are candidates only. This family projection does not assert "
+            "identity continuity, legal lineage, normative continuity, publication normativity, or replay authority."
         ),
     }
 
@@ -802,11 +854,25 @@ _SEGMENT_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "derivation_kind",
         "relation_kind",
         "authority_plane",
+        "verification_level",
+        "assessment_id",
         "source_ref",
         "target_ref",
-        "effect_execution_authorization",
         "edge_status",
         "edge_json",
+    ),
+    "derivation_assessments": (
+        "assessment_id",
+        "status",
+        "basis_ref",
+        "derived_ref",
+        "assessment_json",
+    ),
+    "derivation_residuals": (
+        "residual_id",
+        "occurrence_index",
+        "kind",
+        "residual_json",
     ),
     "lawvm_interlinks": (
         "interlink_id",
@@ -888,6 +954,8 @@ _SEGMENT_DEST_TABLE = {
     "evidence_events": "segment_evidence_events",
     "source_artifacts": "segment_source_artifacts",
     "derivation_edges": "segment_derivation_edges",
+    "derivation_assessments": "segment_derivation_assessments",
+    "derivation_residuals": "segment_derivation_residuals",
     "lawvm_interlinks": "segment_lawvm_interlinks",
     "lawvm_interlink_targets": "segment_lawvm_interlink_targets",
     "lawvm_surface_overlays": "segment_lawvm_surface_overlays",
@@ -903,8 +971,8 @@ def export_statute_family_db(
 ) -> FamilyGraphExportStats:
     """Export one namespaced SQLite graph for an explicitly witnessed chain.
 
-    This is intentionally a different schema from ``transition-graph.v1``.
-    Segment transitions/checkpoints remain independently certified and are
+    This is intentionally a different schema from ``transition-graph.v2``.
+    Segment transitions/checkpoints remain independently validated evidence and are
     copied under a segment namespace; ``family_timeline_points`` is the one
     continuous navigation axis.  No act-local transition is reinterpreted or
     concatenated with another act's state.
@@ -927,10 +995,10 @@ def export_statute_family_db(
     ordered = family.ordered_segments
     segment_ids = {segment.work_id: f"segment:{segment.work_id}" for segment in ordered}
 
-    # A segment's local checkpoints are already certified in its own date
+    # A segment's local checkpoints are already validated in its own date
     # axis.  The family axis uses half-open intervals at witnessed boundaries;
     # accepting a pre-boundary successor checkpoint would silently reposition
-    # legal state, so reject it explicitly.
+    # operative state, so reject it explicitly.
     for segment in ordered:
         baseline = by_id[segment.work_id]
         incoming_edge = incoming.get(segment.work_id)
@@ -1077,6 +1145,12 @@ def _copy_segment_graph(
         str(row["name"])
         for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
+    missing_tables = sorted(_REQUIRED_V2_TRANSITION_TABLES - tables)
+    if missing_tables:
+        raise StatuteFamilyExportError(
+            "segment repacking requires complete transition-graph.v2 tables; "
+            "missing: " + ", ".join(missing_tables)
+        )
     for table, columns in _SEGMENT_TABLE_COLUMNS.items():
         if table not in tables:
             continue
@@ -1268,7 +1342,7 @@ def _write_family_projection(
     # not evidence that the source enactment took effect on that date.  Keep a
     # same-day baseline checkpoint as a second conceptual point when it exists;
     # the viewer presents the origin as all-added and the checkpoint as the
-    # independently certified dated state.
+    # independently validated dated state.
     first = ordered[0]
     first_baseline = by_id[first.work_id]
     first_baseline_hash = reproducible_tree_hash(
@@ -1312,7 +1386,7 @@ def _write_family_projection(
                 )
             )
             axis_ordinal += 1
-        # ``read_baseline`` has already certified this order; use its dated
+        # ``read_baseline`` has already validated this order; use its dated
         # state sequence for counts, while retaining the source checkpoint's
         # exact tree hash as the verification value.
         for date_value, nodes in baseline.dated_states:
@@ -1372,9 +1446,10 @@ def _write_family_projection(
         "content_blob_collisions": list(content_blob_collisions),
         "family_segments": [segment_ids[segment.work_id] for segment in ordered],
         "generated_note": (
-            "Namespaced continuous successor-family projection. Segment transition graphs and checkpoints remain "
-            "independently certified; family_timeline_points is a navigation projection and boundary witnesses "
-            "are not enacted amendment operations."
+            "Namespaced successor-family navigation projection. Segment transition graphs and checkpoints remain "
+            "independently validated evidence; family_timeline_points is navigation only and boundary witnesses "
+            "are not enacted amendment operations. This artifact does not assert identity continuity, legal lineage, "
+            "normative continuity, publication normativity, or replay authority."
         ),
     }
     conn.executemany(
@@ -1424,7 +1499,7 @@ def _checkpoint_for_date(path: str, date_value: str) -> tuple[str, int]:
         conn.close()
     if row is None or not isinstance(row[0], str) or not isinstance(row[1], int):
         raise StatuteFamilyExportError(
-            f"{path} missing a certified checkpoint row for {date_value}"
+            f"{path} missing a validated checkpoint row for {date_value}"
         )
     return row[0], row[1]
 
@@ -1708,7 +1783,7 @@ def _snapshot_rows(rows: Iterable[Any], blobs: dict[str, tuple[str | None, str |
         content_hash = _required_db_text(row["content_hash"], "snapshot.content_hash")
         if content_hash not in blobs:
             raise StatuteFamilyExportError(
-                "certified transition artifact snapshot references missing content blob "
+                "validated transition artifact snapshot references missing content blob "
                 f"{content_hash!r}"
             )
         text_info = blobs[content_hash]
@@ -1869,7 +1944,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         metavar="WORK_ID=PATH",
-        help="transition-graph.v1 segment; repeat in chain order",
+        help="transition-graph.v2 segment; repeat in chain order",
     )
     parser.add_argument("--successor-edges", required=True, metavar="JSONL")
     parser.add_argument("--out", required=True, metavar="PATH")
@@ -1895,6 +1970,7 @@ __all__ = [
     "EdgeIdResolution",
     "FAMILY_BOUNDARY_RULE_ID",
     "FAMILY_GRAPH_SCHEMA_VERSION",
+    "LEGACY_FAMILY_GRAPH_SCHEMA_VERSION",
     "FamilyGraphExportStats",
     "SCHEMA_VERSION",
     "StatuteFamilyExportError",

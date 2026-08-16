@@ -726,18 +726,32 @@ def test_mixed_transition_and_family_catalog_exposes_regime_queries(tmp_path: Pa
     service = LocalService(LocalServiceConfig(transition_dir=directory))
     exports = service.exports().artifacts
     family_export = next(item for item in exports if item.kind == "statute_family_graph")
-    assert family_export.schema == "statute-family-graph.v1"
+    assert family_export.schema == "statute-family-graph.v2"
     regimes = service.regimes().regimes
     assert regimes[0].regime_id == "fi:test-family"
     regime_id = family_export.export_id
     summary = service.regime(regime_id)
-    assert summary.schema == "statute-family-graph.v1"
+    assert summary.schema == "statute-family-graph.v2"
     effects = service.regime_effects(regime_id)
     assert effects.effects[0].effect == "work_repeal"
     dated = service.regime_at_date(regime_id, "2020-01-01")
     assert dated.primary_work_ids == ("2/2020",)
     correspondence = service.regime_correspondence(regime_id, boundary_id=None, limit=1)
     assert correspondence.rows[0].status == "unmapped_predecessor"
+
+
+def test_api_catalog_reads_legacy_family_v1_without_derivation_ledgers(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    make_synthetic_family_db(
+        directory / "legacy-family.db",
+        schema_version="statute-family-graph.v1",
+    )
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    family_export = next(
+        item for item in service.exports().artifacts if item.kind == "statute_family_graph"
+    )
+    assert family_export.schema == "statute-family-graph.v1"
+    assert service.regime(family_export.export_id).schema == "statute-family-graph.v1"
 
 
 def test_export_catalog_cors_is_explicit_and_read_only() -> None:

@@ -6147,7 +6147,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "parallel-lint",
         help="report language-invariant token disagreements across replay expressions",
         description=(
-            "Language-neutral, report-only lint over certified transition-graph "
+            "Language-neutral, report-only lint over validated transition-graph "
             "and statute-family replay artifacts.  It compares configured sets "
             "of citations, numbers, dates, and context-typed symbols across every "
             "selected language pair; prose is never compared.  With no reference "
@@ -6158,7 +6158,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     parallel_lint_p.add_argument(
         "artifact_dir",
         metavar="DIR",
-        help="directory containing transition-graph.v1/statute-family-graph.v1 SQLite artifacts",
+        help="directory containing transition-graph.v1/v2 and statute-family-graph.v1/v2 SQLite artifacts",
     )
     parallel_lint_p.add_argument(
         "--languages",
@@ -15270,14 +15270,14 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     export_tg_p = sub.add_parser(
         "export-transition-graph",
         parents=_P,
-        help="export a certified transition graph (SQLite) for the selected jurisdiction",
+        help="export a replay-derived transition-graph projection (SQLite) for the selected jurisdiction",
         description=(
             "Run the selected jurisdiction replay adapter once for a statute and emit a "
-            "self-contained SQLite database of certified L3 tree transitions, "
-            "per-change-date engine oracle checkpoints, and content blobs. The "
-            "Python engine is the only authority; the export lets a browser "
-            "render and optionally fold certified patches without resolving "
-            "legal targets in JS."
+            "self-contained SQLite projection of typed L3 tree transitions, "
+            "per-change-date engine checkpoint evidence, and content blobs. The "
+            "projection is not legal authority or publication normativity; it "
+            "lets a browser render and optionally hash-check display folding "
+            "without resolving legal targets in JS."
         ),
     )
     export_tg_p.add_argument(
@@ -15327,7 +15327,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         action="append",
         required=True,
         metavar="WORK_ID=PATH",
-        help="transition-graph.v1 segment; repeat once per segment",
+        help="transition-graph.v2 segment; repeat once per segment",
     )
     export_family_p.add_argument(
         "--successor-edges",
@@ -15342,8 +15342,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "export-statute-family-db",
         help="export one namespaced SQLite graph for an explicitly witnessed successor chain",
         description=(
-            "Build statute-family-graph.v1 from independently certified transition graphs. "
-            "Segment rows remain namespaced and certified; the family timeline is one navigation axis."
+            "Build statute-family-graph.v2 from independently validated transition-graph projections "
+            "(legacy v1 family artifacts remain read-only compatible). "
+            "Segment rows remain namespaced evidence; the family timeline is one navigation axis and "
+            "does not assert identity or legal continuity."
         ),
     )
     export_family_db_p.add_argument("--family-id", required=True, metavar="ID")
@@ -15352,7 +15354,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         action="append",
         required=True,
         metavar="WORK_ID=PATH",
-        help="transition-graph.v1 segment; repeat once per chain segment",
+        help="transition-graph.v2 segment; repeat once per chain segment",
     )
     export_family_db_p.add_argument(
         "--successor-edges",
@@ -15367,9 +15369,9 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "export-regime-history",
         help="export a branch/merge-capable witnessed regime-history descriptor",
         description=(
-            "Compose independently certified transition-graph artifacts and an explicit "
-            "successor-effect dossier into lawvm.regime_transition_graph.v1. This is a "
-            "projection only; it never concatenates replay state."
+            "Compose validated transition-graph artifacts and an explicit successor-effect dossier "
+            "into lawvm.regime_transition_graph.v1. This is a projection only; it never concatenates "
+            "replay state or asserts identity, lineage, normativity, or replay authority."
         ),
     )
     from lawvm.tools.export_regime_history import add_arguments as _add_regime_arguments
@@ -15382,8 +15384,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="export any registered jurisdiction's transition graphs and a searchable viewer manifest",
         description=(
             "Enumerate or read an explicit work list through the selected jurisdiction adapter, "
-            "export certified transition graphs with bounded parallel workers, and write one "
-            "complete manifest."
+            "export replay-derived transition-graph projections with bounded parallel workers, and "
+            "write one complete manifest."
         ),
     )
     from lawvm.tools.export_viewer_corpus import add_arguments as _add_viewer_arguments

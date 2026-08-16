@@ -1,4 +1,4 @@
-"""Regression tests for the certified transition-graph exporter (Design D).
+"""Regression tests for the replay-derived transition-graph projection.
 
 These tests are hermetic: they inject a synthetic engine (a fixed timeline of
 materialized trees plus a small resolved-op stream) so the SQLite assembly,
@@ -12,12 +12,13 @@ statute when the corpus is available (skipped otherwise).
 from __future__ import annotations
 from typing_extensions import override
 
+import copy
 import json
 import os
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence, cast
 
 import pytest
 
@@ -32,6 +33,8 @@ from lawvm.finland.interlink_targets import (
 )
 from lawvm.finland import transition_graph_replay as fi_transition_graph_replay
 from lawvm.finland.ops import FailedOp
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.roots import leaf_hash
 from lawvm.tools import export_transition_graph as etg
 from lawvm.tools.transition_graph_interlinks import (
     LawvmInterlinkTargetRow,
@@ -541,13 +544,13 @@ def patched_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _fold_certifies_checkpoints(db_path: Path) -> None:
-    """Python port of exp1_certified_reducer.mjs.
+def _fold_hash_checks_checkpoints(db_path: Path) -> None:
+    """Python port of the hash-checked browser reducer.
 
     Folds ``transitions`` in sequence into a live covering set (address ->
     subtree_hash), asserting pre/post hashes per transition, and at every
     change-date recomputes the reproducible tree hash over the live covering set
-    and asserts it equals ``checkpoints.tree_hash``. This is the certification
+    and asserts it equals ``checkpoints.tree_hash``. This is the hash-check
     contract a browser-side JS reducer relies on: the finer subsection/section
     transitions MUST still fold back to every engine checkpoint exactly.
     """
@@ -563,9 +566,9 @@ def _fold_certifies_checkpoints(db_path: Path) -> None:
     finally:
         conn.close()
 
-    # transition-graph.v1 certified rows are folded from an empty covering
+    # transition-graph.v1 hash-checked rows are folded from an empty covering
     # state. The explicit ``initial_state`` table is a history/localization
-    # baseline and is intentionally not mixed into this certificate fold.
+    # baseline and is intentionally not mixed into this fold.
     live: Dict[str, str] = {}
     ti = 0
     for date, expected_hash in checkpoints:
@@ -603,9 +606,19 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert json.loads(meta["schema_version"]) == etg.SCHEMA_VERSION
         assert json.loads(meta["change_dates"]) == _CHANGE_DATES
         assert json.loads(meta["address_namespace_rule_id"]) == etg.ADDRESS_NAMESPACE_RULE_ID
-        assert json.loads(meta["initial_state_kind"]) == "original_unamended_baseline"
+        assert json.loads(meta["initial_state_kind"]) == "snapshot_genesis_unamended_baseline"
         assert json.loads(meta["initial_state_effective"]) == "0000-00-00"
         assert json.loads(meta["initial_state_source_id"]) == "100/2010"
+        assert json.loads(meta["coverage_granularity"]) == etg.DEFAULT_GRANULARITY
+        assert json.loads(meta["localization_status"]) == "derived_from_replay_subtree_diff"
+        assert json.loads(meta["exporter_invariants_passed"]) is True
+        assert json.loads(meta["certificate_root"]) is None
+        assert json.loads(meta["certificate_status"]) == "not_certified"
+        assert json.loads(meta["authority_regime"]) == "projection_evidence_only"
+        assert "certification_granularity" not in meta
+        generated_note = json.loads(meta["generated_note"])
+        assert "not legal authority" in generated_note
+        assert "publication normativity" in generated_note
 
         # --- at least one checkpoint, one per change-date ---
         cp = conn.execute("SELECT date, tree_hash, active_node_count FROM checkpoints").fetchall()
@@ -734,12 +747,12 @@ def test_export_seeds_same_day_first_amendment_from_original_state(
             "SELECT pre_hash, post_hash, source_id, action FROM transitions "
             "WHERE effective_date='2020-01-01' AND target_address='section:1'"
         ).fetchone()
-        # The certified v1 transition remains empty-seeded; the viewer uses
+        # The hash-checked v1 transition remains empty-seeded; the viewer uses
         # ``initial_state`` for the before-side history/diff lane.
         assert first == ("", amended_hash, "840/2020", "set_subtree")
         assert initial_hash != amended_hash
         # v1 still establishes the first covering checkpoint from an empty
-        # certified fold, including the unchanged sibling. Its baseline hash
+        # hash-checked fold, including the unchanged sibling. Its baseline hash
         # is nevertheless identical, so the viewer's baseline comparison does
         # not report it as an amendment.
         sibling_base = conn.execute(
@@ -753,7 +766,7 @@ def test_export_seeds_same_day_first_amendment_from_original_state(
         assert stats.n_initial_state_rows == 2
     finally:
         conn.close()
-    _fold_certifies_checkpoints(out)
+    _fold_hash_checks_checkpoints(out)
 
 
 def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
@@ -763,7 +776,7 @@ def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
 
     A duplicate printed label is source pathology, not permission to overwrite
     one node with another.  The production exporter must therefore retain both
-    covering units with deterministic addresses so the certified fold remains
+    covering units with deterministic addresses so the hash-checked fold remains
     lossless.
     """
     duplicate_tree = _body(
@@ -1363,15 +1376,660 @@ def test_export_emits_empty_derivation_edges_table_without_provider(
             "derivation_kind",
             "relation_kind",
             "authority_plane",
+            "verification_level",
+            "assessment_id",
             "source_ref",
             "target_ref",
-            "effect_execution_authorization",
             "edge_status",
             "edge_json",
         )
         assert conn.execute("SELECT COUNT(*) FROM derivation_edges").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM derivation_assessments").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM derivation_residuals").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_export_rejects_provider_without_mandatory_derivation_ledgers(
+    patched_engine: None, tmp_path: Path
+) -> None:
+    class _MissingLedgerCarrier:
+        def all_edges(self):
+            return []
+
+        def kind_of(self, _edge):
+            from lawvm.finland.references.derivation_edges import DerivationKind
+
+            return DerivationKind.CITATION
+
+    with pytest.raises(TypeError, match="DERIVATION_PROVIDER_RESULT_INVALID"):
+        etg.export_transition_graph(
+            "100/2010",
+            tmp_path / "missing-ledger.db",
+            quiet=True,
+            derivation_provider=cast(
+                Any, lambda _id, _corpus, _ops: _MissingLedgerCarrier()
+            ),
+        )
+
+
+def test_derivation_projection_retains_negative_assessments_and_residuals() -> None:
+    from lawvm.finland.references.derivation_edges import (
+        FiProvision,
+        classify_textual,
+    )
+
+    result = classify_textual(
+        source=FiProvision(work_id="w1", address="1 §", text="aaaa", header="same"),
+        target=FiProvision(work_id="w2", address="1 §", text="zzzz", header="same"),
+        corpus_version="export:test",
+    )
+    assert result.relations == []
+    assessment_rows = etg.build_derivation_assessment_rows(result)
+    residual_rows = etg.build_derivation_residual_rows(result)
+    assert len(assessment_rows) == 1
+    assert assessment_rows[0].status == "residual"
+    assert len(residual_rows) == 1
+    assert residual_rows[0].kind == "fi_derivation_textual_copy_coverage_below_min"
+
+
+def test_derivation_residual_projection_rejects_duck_typed_carrier() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationResidual, DerivationEdgeSet
+
+    fake = cast(DerivationResidual, object())
+    with pytest.raises(TypeError, match="DERIVATION_RESIDUAL_CARRIER_INVALID"):
+        etg.build_derivation_residual_rows(DerivationEdgeSet(), residuals=[fake])
+
+
+def test_derivation_projection_rejects_stale_edge_claim() -> None:
+    """The durable exporter rechecks relation identity instead of trusting a dict."""
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:2014/527#5 §",
+        target_set=("fi-provision:2014/527#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.REGISTRY_RESOLVED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={"means": "test"},
+        corpus_version="test",
+    )
+    edge["edge_id"] = "sha256:" + "f" * 64
+
+    class _FakeEdgeSet(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            from lawvm.finland.references.derivation_edges import DerivationKind
+
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="DERIVATION_EDGE_ID_MISMATCH"):
+        etg.build_derivation_edge_rows(_FakeEdgeSet())
+
+
+def _positive_textual_derivation_edge() -> dict[str, JsonValue]:
+    from lawvm.finland.references.derivation_edges import FiProvision, classify_textual
+
+    result = classify_textual(
+        source=FiProvision(work_id="w1", address="1 §", text="same"),
+        target=FiProvision(work_id="w2", address="1 §", text="same"),
+        corpus_version="export:test",
+    )
+    assert len(result.textual) == 1
+    return result.textual[0]
+
+
+def test_derivation_projection_snapshots_provider_edge_before_kind_callback() -> None:
+    """A provider retaining its source dict cannot mutate admitted JSON."""
+    from lawvm.finland.references.derivation_edges import (
+        DerivationKind,
+        FiProvision,
+        classify_textual,
+    )
+    from lawvm.substrate.relation_edge import recompute_edge_id
+
+    edge_set = classify_textual(
+        source=FiProvision(work_id="w1", address="1 §", text="same"),
+        target=FiProvision(work_id="w2", address="1 §", text="same"),
+        corpus_version="export:test",
+    )
+    (edge,) = edge_set.textual
+    expected_source = edge["source_ref"]
+
+    class _MutatingEdgeSet(etg.DerivationEdgeSet):
+        def __init__(self) -> None:
+            super().__init__(
+                assessments=edge_set.assessments,
+                relations=edge_set.relations,
+            )
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            edge["source_ref"] = "fi-provision:evil#9 §"
+            return DerivationKind.TEXTUAL
+
+    (row,) = etg.build_derivation_edge_rows(_MutatingEdgeSet())
+    assert row.source_ref == expected_source
+    assert recompute_edge_id(json.loads(row.edge_json)) == row.edge_id
+
+
+def test_derivation_projection_rejects_positive_edge_auth_and_stale_assessment() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import recompute_edge_id
+
+    authorized = _positive_textual_derivation_edge()
+    authorized["effect_execution_authorization"] = True
+    authorized["edge_id"] = recompute_edge_id(authorized)
+
+    class _AuthorizedEdgeSet(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [authorized]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="EXECUTION_AUTHORIZATION_FORBIDDEN"):
+        etg.build_derivation_edge_rows(_AuthorizedEdgeSet())
+
+    stale = _positive_textual_derivation_edge()
+    scope = cast(dict[str, JsonValue], stale["effective_scope"])
+    assessment = cast(dict[str, JsonValue], scope["assessment"])
+    assessment["assessment_id"] = "sha256:" + "f" * 64
+    stale["edge_id"] = recompute_edge_id(stale)
+
+    class _StaleAssessmentEdgeSet(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [stale]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="ASSESSMENT_ID_MISMATCH"):
+        etg.build_derivation_edge_rows(_StaleAssessmentEdgeSet())
+
+
+def test_derivation_projection_rejects_unregistered_positive_assessment() -> None:
+    """A copied positive body without the producer-linked witness is not a
+    sufficient assessment carrier at the row-admission boundary."""
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import DeltaVerificationAssessment
+
+    # Rebuild the genuine result solely to obtain its assessment and edge.
+    from lawvm.finland.references.derivation_edges import FiProvision, classify_textual
+
+    result = classify_textual(
+        source=FiProvision(work_id="w1", address="1 §", text="same"),
+        target=FiProvision(work_id="w2", address="1 §", text="same"),
+        corpus_version="export:test",
+    )
+    genuine = result.assessments[0]
+    forged = object.__new__(DeltaVerificationAssessment)
+    for name in (
+        "basis_ref",
+        "derived_ref",
+        "basis_value_root",
+        "derived_value_root",
+        "operation_commitment",
+        "checker_id",
+        "checker_profile",
+        "value_root_profile",
+        "status",
+        "replayed_value_root",
+        "residual_code",
+        "residual_detail",
+        "assessment_id",
+    ):
+        object.__setattr__(forged, name, getattr(genuine, name))
+    object.__setattr__(forged, "_positive_mint_owner", None)
+    with pytest.raises(TypeError, match="ASSESSMENT_UNREGISTERED"):
+        forged.to_json()
+
+    class _ForgedAssessmentSet(etg.DerivationEdgeSet):
+        def __init__(self) -> None:
+            super().__init__(assessments=[forged])
+
+        def all_edges(self):
+            return [result.textual[0]]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="ASSESSMENT_UNREGISTERED"):
+        etg.build_derivation_edge_rows(_ForgedAssessmentSet())
+
+
+def test_derivation_projection_requires_registered_relation_carrier() -> None:
+    """A genuine assessment alone cannot authorize a positive edge projection."""
+    from lawvm.finland.references.derivation_edges import DerivationKind, FiProvision, classify_textual
+
+    result = classify_textual(
+        source=FiProvision(work_id="w1", address="1 §", text="same"),
+        target=FiProvision(work_id="w2", address="1 §", text="same"),
+        corpus_version="export:test",
+    )
+
+    class _AssessmentOnly(etg.DerivationEdgeSet):
+        def __init__(self) -> None:
+            super().__init__(assessments=result.assessments)
+
+        def all_edges(self):
+            return [result.textual[0]]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="RELATION_NOT_IN_EDGE_SET"):
+        etg.build_derivation_edge_rows(_AssessmentOnly())
+
+    class _CopiedRelation(etg.DerivationEdgeSet):
+        def __init__(self) -> None:
+            super().__init__(
+                assessments=result.assessments,
+                relations=[copy.copy(result.relations[0])],
+            )
+
+        def all_edges(self):
+            return [result.textual[0]]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(TypeError, match="RELATION_CARRIER_INVALID|UNREGISTERED"):
+        etg.build_derivation_edge_rows(_CopiedRelation())
+
+
+def test_derivation_projection_rejects_duplicate_fanout_target() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §", "fi-provision:target#1 §"),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.SOURCE_ASSERTED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "derivation_kind": "citation",
+            "target_resolved": True,
+            "means": "text_points_at_target",
+            "does_not_imply": ["shared_wording", "model_code_lineage", "eu_conformance"],
+        },
+        corpus_version="test",
+    )
+
+    class _DuplicateTargetSet(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="TARGET_SET_DUPLICATE"):
+        etg.build_derivation_edge_rows(_DuplicateTargetSet())
+
+
+def test_derivation_projection_rejects_repeated_edge_target_pair() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.SOURCE_ASSERTED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "derivation_kind": "citation",
+            "target_resolved": True,
+            "means": "text_points_at_target",
+            "does_not_imply": [
+                "shared_wording",
+                "model_code_lineage",
+                "eu_conformance",
+            ],
+        },
+        corpus_version="test",
+    )
+
+    class _RepeatedEdgeSet(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge, edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="DUPLICATE_ROW"):
+        etg.build_derivation_edge_rows(_RepeatedEdgeSet())
+
+
+def test_derivation_projection_rejects_execution_alias_in_weak_scope() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.SOURCE_ASSERTED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "derivation_kind": "citation",
+            "can_apply": True,
+        },
+        corpus_version="test",
+    )
+
+    class _ExecutionAlias(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="SCOPE_KEYS_INVALID"):
+        etg.build_derivation_edge_rows(_ExecutionAlias())
+
+
+def test_derivation_projection_rejects_execution_phrase_in_controlled_scope_value() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.SOURCE_ASSERTED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "derivation_kind": "citation",
+            "target_resolved": True,
+            "means": "execution_permission_granted",
+            "does_not_imply": ["shared_wording", "model_code_lineage", "eu_conformance"],
+        },
+        corpus_version="test",
+    )
+
+    class _ExecutionPhrase(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="SCOPE_VALUE_INVALID"):
+        etg.build_derivation_edge_rows(_ExecutionPhrase())
+
+
+def test_derivation_projection_rejects_wrong_verification_profile() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.REPLAY_VERIFIED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "derivation_kind": "citation",
+            "target_resolved": True,
+            "means": "text_points_at_target",
+            "does_not_imply": ["shared_wording", "model_code_lineage", "eu_conformance"],
+        },
+        corpus_version="test",
+    )
+
+    class _WrongVerification(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="VERIFICATION_PROFILE_INVALID"):
+        etg.build_derivation_edge_rows(_WrongVerification())
+
+
+def test_timeliness_scope_uses_closed_bridge_vocabulary() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    edge = build_relation_edge(
+        relation_kind=RelationKind.TIMELINESS_FACT,
+        source_ref="fi:act:source",
+        target_set=("eu:directive:target",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.EVIDENCE,
+        verification_level=VerificationLevel.DATE_COMPUTABLE,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={
+            "branch_id": "actual",
+            "commencement_date": "2025-01-01",
+            "transposition_deadline": "2025-02-01",
+            "timeliness_verdict": "on_time",
+        },
+        corpus_version="test",
+    )
+
+    class _Timeliness(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CONFORMANCE
+
+    rows = etg.build_derivation_edge_rows(_Timeliness())
+    assert len(rows) == 1
+    assert rows[0].relation_kind == RelationKind.TIMELINESS_FACT.value
+
+    invalid_scope = dict(cast(dict[str, JsonValue], edge["effective_scope"]))
+    invalid_scope["means"] = "execution_permission_granted"
+    invalid_edge = dict(edge)
+    invalid_edge["effective_scope"] = invalid_scope
+    invalid_edge["edge_id"] = etg.recompute_edge_id(invalid_edge)
+
+    class _TimelinessAlias(etg.DerivationEdgeSet):
+
+        def all_edges(self):
+            return [invalid_edge]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CONFORMANCE
+
+    with pytest.raises(ValueError, match="SCOPE_KEYS_INVALID"):
+        etg.build_derivation_edge_rows(_TimelinessAlias())
+
+
+def test_derivation_projection_rejects_generic_execution_auth_and_kind_mismatch() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+    )
+
+    authorized = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.EVIDENCE,
+        verification_level=VerificationLevel.REPLAY_VERIFIED,
+        effect_execution_authorization=True,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={},
+        corpus_version="test",
+    )
+
+    class _AuthorizedEdgeSet(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [authorized]
+
+        def kind_of(self, _edge):
+            return DerivationKind.CITATION
+
+    with pytest.raises(ValueError, match="EXECUTION_AUTHORIZATION_FORBIDDEN"):
+        etg.build_derivation_edge_rows(_AuthorizedEdgeSet())
+
+    mislabelled = build_relation_edge(
+        relation_kind=RelationKind.CITATION,
+        source_ref="fi-provision:source#1 §",
+        target_set=("fi-provision:target#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.SURFACE,
+        verification_level=VerificationLevel.REGISTRY_RESOLVED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={},
+        corpus_version="test",
+    )
+
+    class _MislabelledEdgeSet(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [mislabelled]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="KIND_RELATION_MISMATCH"):
+        etg.build_derivation_edge_rows(_MislabelledEdgeSet())
+
+
+def test_derivation_projection_rejects_textual_scope_and_verification_drift() -> None:
+    from lawvm.finland.references.derivation_edges import DerivationKind
+    from lawvm.substrate.relation_edge import (
+        AuthorityPlane,
+        EdgeStatus,
+        RelationKind,
+        TargetSetSemantics,
+        VerificationLevel,
+        build_relation_edge,
+        recompute_edge_id,
+    )
+
+    extra_scope = _positive_textual_derivation_edge()
+    scope = cast(dict[str, JsonValue], extra_scope["effective_scope"])
+    scope["executable"] = True
+    extra_scope["edge_id"] = recompute_edge_id(extra_scope)
+
+    class _ExtraScope(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [extra_scope]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="SCOPE_AUTHORITY_FIELD_FORBIDDEN"):
+        etg.build_derivation_edge_rows(_ExtraScope())
+
+    drifted = build_relation_edge(
+        relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,
+        source_ref="fi-provision:derived#1 §",
+        target_set=("fi-provision:basis#1 §",),
+        target_set_semantics=TargetSetSemantics.SINGLE,
+        authority_plane=AuthorityPlane.EVIDENCE,
+        verification_level=VerificationLevel.REPLAY_VERIFIED,
+        effect_execution_authorization=False,
+        edge_status=EdgeStatus.RESOLVED,
+        effective_scope={"branch_id": "actual"},
+        corpus_version="test",
+    )
+
+    class _Drifted(etg.DerivationEdgeSet):
+        def all_edges(self):
+            return [drifted]
+
+        def kind_of(self, _edge):
+            return DerivationKind.TEXTUAL
+
+    with pytest.raises(ValueError, match="TEXTUAL_RELATION_VERIFICATION_INVALID"):
+        etg.build_derivation_edge_rows(_Drifted())
 
 
 def test_export_emits_typed_derivation_edges_when_provider_supplied(
@@ -1402,8 +2060,8 @@ def test_export_emits_typed_derivation_edges_when_provider_supplied(
     )
 
     def derivation_provider(
-        canonical_id: str, _corpus: Any, _lo_ops: List[Any]
-    ) -> Any:
+        canonical_id: str, _corpus: object, _lo_ops: Sequence[object]
+    ) -> etg.DerivationEdgeSet:
         claims = recognize_transposition_claims(
             transposition_prose, citing_engine_id="2014/527"
         )
@@ -1439,24 +2097,25 @@ def test_export_emits_typed_derivation_edges_when_provider_supplied(
         }
         assert kinds == {"textual", "conformance", "citation"}
 
-        # The byte-verified textual edge is the ONLY one carrying a legal_state
-        # authority grant — the non-conflation reaches the viewer intact.
+        # The byte-verified textual relation is evidence with an independent
+        # delta assessment; it carries no replay permission.
         textual = conn.execute(
-            "SELECT authority_plane, effect_execution_authorization, source_ref FROM derivation_edges "
+            "SELECT authority_plane, verification_level, assessment_id, source_ref FROM derivation_edges "
             "WHERE derivation_kind='textual'"
         ).fetchall()
         assert len(textual) == 1
-        assert textual[0][0] == "legal_state"
-        assert textual[0][1] == 1
-        assert textual[0][2] == "fi-provision:2014/903#22 §"
+        assert textual[0][0] == "evidence"
+        assert textual[0][1] == "delta_verified"
+        assert textual[0][2]
+        assert textual[0][3] == "fi-provision:2014/903#22 §"
 
-        # Conformance edges are NOT legal_state and never replay-authorized.
+        # Conformance edges remain separately typed evidence/overlay relations.
         conformance = conn.execute(
-            "SELECT authority_plane, effect_execution_authorization FROM derivation_edges "
+            "SELECT authority_plane, verification_level FROM derivation_edges "
             "WHERE derivation_kind='conformance'"
         ).fetchall()
         assert len(conformance) == 2
-        assert all(plane != "legal_state" and grant == 0 for plane, grant in conformance)
+        assert all(plane != "legal_state" for plane, _level in conformance)
 
         # The full edge body round-trips as JSON and re-carries its kind.
         (raw,) = conn.execute(
@@ -1467,6 +2126,116 @@ def test_export_emits_typed_derivation_edges_when_provider_supplied(
         assert body["authority_plane"] == "surface"
     finally:
         conn.close()
+
+
+def test_export_persists_duplicate_derivation_residual_occurrences_through_provider(
+    patched_engine: None, tmp_path: Path
+) -> None:
+    """The production exporter preserves equal residual content at each occurrence."""
+    from lawvm.substrate.model_code_derivation import (
+        Provision,
+        derive_model_code_edges,
+    )
+
+    def derivation_provider(
+        _canonical_id: str, _corpus: object, _lo_ops: Sequence[object]
+    ) -> etg.DerivationEdgeSet:
+        result = derive_model_code_edges(
+            baseline_work_id="provider:baseline",
+            sibling_work_id="provider:sibling",
+            baseline_provisions=[
+                Provision(address="337.17", header="same", body="same")
+                for _ in range(3)
+            ],
+            sibling_provisions=[
+                Provision(address="337.17", header="same", body="same")
+            ],
+            corpus_version="export:duplicate-residual-provider",
+        )
+        assert len(result.residuals) == 2
+        # DerivationEdgeSet is the mandatory provider carrier; the residual
+        # row builder admits both FI and substrate model-code residual values.
+        edge_set = etg.DerivationEdgeSet()
+        edge_set.residuals.extend(result.residuals)
+        return edge_set
+
+    out = tmp_path / "synth_duplicate_derivation_residuals.db"
+    etg.export_transition_graph(
+        "100/2010",
+        out,
+        quiet=True,
+        derivation_provider=derivation_provider,
+    )
+
+    conn = sqlite3.connect(str(out))
+    try:
+        rows = conn.execute(
+            "SELECT residual_id, occurrence_index, kind, residual_json "
+            "FROM derivation_residuals ORDER BY occurrence_index"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 2
+    assert [row[1] for row in rows] == [0, 1]
+    assert rows[0][0] == rows[1][0]
+    assert all(row[2] == "model_code_derivation_duplicate_address" for row in rows)
+    for residual_id, _occurrence_index, _kind, residual_json in rows:
+        payload = json.loads(residual_json)
+        assert leaf_hash("derivation_residual", payload) == residual_id
+
+
+def test_export_snapshots_residual_payload_before_provider_callback(
+    patched_engine: None, tmp_path: Path
+) -> None:
+    """A provider callback cannot rewrite residual detail after accounting is
+    snapshotted for the durable export."""
+    from lawvm.finland.references.derivation_edges import (
+        FiProvision,
+        classify_relationships,
+    )
+
+    result = classify_relationships(
+        textual_candidates=[
+            (
+                FiProvision(work_id="residual:source", address="1 §", text="aaaa"),
+                FiProvision(work_id="residual:target", address="1 §", text="zzzz"),
+            )
+        ],
+        corpus_version="export:residual-snapshot",
+    )
+    assert result.residuals
+    original_detail = result.residuals[0].detail
+
+    class _MutatingProvider(etg.DerivationEdgeSet):
+        def __init__(self) -> None:
+            super().__init__(
+                assessments=result.assessments,
+                residuals=result.residuals,
+            )
+
+        def all_edges(self):
+            object.__setattr__(self.residuals[0], "detail", "mutated-after-snapshot")
+            return result.all_edges()
+
+        def kind_of(self, _edge):
+            return result.kind_of(_edge)
+
+    out = tmp_path / "synth_derivation_residual_snapshot.db"
+    etg.export_transition_graph(
+        "100/2010",
+        out,
+        quiet=True,
+        derivation_provider=lambda _canonical_id, _corpus, _lo_ops: _MutatingProvider(),
+    )
+    conn = sqlite3.connect(str(out))
+    try:
+        (payload,) = conn.execute(
+            "SELECT residual_json FROM derivation_residuals"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert original_detail in payload
+    assert "mutated-after-snapshot" not in payload
 
 
 def test_export_places_surface_overlays_in_rendered_text(
@@ -1712,31 +2481,31 @@ def test_subsection_provenance_attributed_from_section_op(
         conn.close()
 
 
-def test_certified_reducer_reproduces_checkpoints_subsection(
+def test_hash_checked_reducer_reproduces_checkpoints_subsection(
     patched_deep_engine: None, tmp_path: Path
 ) -> None:
-    """The certified L3 fold of the finer subsection transitions reproduces every
+    """The hash-checked L3 fold of the finer subsection transitions reproduces every
     engine checkpoint tree-hash exactly (Exp-1 reducer contract)."""
     out = tmp_path / "deep_cert.db"
     etg.export_transition_graph("200/2011", out, quiet=True)
-    _fold_certifies_checkpoints(out)
+    _fold_hash_checks_checkpoints(out)
 
 
-def test_certified_reducer_reproduces_checkpoints_flat(
+def test_hash_checked_reducer_reproduces_checkpoints_flat(
     patched_engine: None, tmp_path: Path
 ) -> None:
-    """Certification also holds for the flat section fixture under the default
+    """Hash-checking also holds for the flat section fixture under the default
     subsection granularity (sections with no labeled subsection stay whole)."""
     out = tmp_path / "flat_cert.db"
     etg.export_transition_graph("100/2010", out, quiet=True)
-    _fold_certifies_checkpoints(out)
+    _fold_hash_checks_checkpoints(out)
 
 
 def test_chapter_granularity_fallback(
     patched_deep_engine: None, tmp_path: Path
 ) -> None:
     """The legacy chapter granularity still tiles at whole-chapter depth and
-    remains certified."""
+    remains hash-checked."""
     out = tmp_path / "chapter.db"
     stats = etg.export_transition_graph(
         "200/2011", out, granularity="chapter", quiet=True
@@ -1752,7 +2521,7 @@ def test_chapter_granularity_fallback(
         assert addrs == {"chapter:1"}
     finally:
         conn.close()
-    _fold_certifies_checkpoints(out)
+    _fold_hash_checks_checkpoints(out)
 
 
 def test_unknown_granularity_rejected(patched_deep_engine: None, tmp_path: Path) -> None:
@@ -1873,12 +2642,12 @@ def test_corpus_9_2023_baseline_is_separate_from_840_2023(tmp_path: Path) -> Non
             "WHERE effective_date='2023-06-01' AND target_address=?",
             (address,),
         ).fetchone()
-        # v1's certified transition is still empty-seeded; the original hash
+        # v1's transition stream is still empty-seeded; the snapshot-genesis hash
         # is now explicit in initial_state for viewer history/localization.
         assert transition == ("", first_hash, "840/2023")
         assert json.loads(
             conn.execute("SELECT value FROM meta WHERE key='initial_state_kind'").fetchone()[0]
-        ) == "original_unamended_baseline"
+        ) == "snapshot_genesis_unamended_baseline"
     finally:
         conn.close()
 

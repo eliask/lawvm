@@ -1,7 +1,7 @@
-// statute-timeline.js — Universal viewer for LawVM "certified transition graph"
-// exports (SQLite, schema transition-graph.v1), any jurisdiction.
+// statute-timeline.js — Universal viewer for LawVM replay-derived transition
+// graph exports (SQLite, transition-graph.v1/v2), any jurisdiction.
 //
-// Loads a per-statute SQLite DB via sql.js (CDN), folds the certified L3
+// Loads a per-statute SQLite DB via sql.js (CDN), folds the hash-checked L3
 // transitions in the browser to reconstruct the statute at any change-date,
 // and self-verifies by recomputing the reproducible tree hash and asserting it
 // equals checkpoints.tree_hash — the hash authored by the Python LawVM engine.
@@ -12,12 +12,12 @@
 //   NOT claimed: that the engine matches the official consolidation, nor that
 //     either matches enacted law. Those are separate layers, tested engine-side.
 //
-// Certification vs localization (the honest-modesty contract):
-//   Transitions are CERTIFIED at the export's covering-frontier granularity
-//   (meta.certification_granularity — chapter for the bundled 301/2004).
+// Hash-checked fold vs localization (the honest-modesty contract):
+//   Transitions are checked at the export's covering-frontier granularity
+//   (meta.coverage_granularity — chapter for the bundled 301/2004).
 //   Any finer-grained attribution shown here (per-§ / per-momentti version
 //   trails, changed-provision highlighting) is DERIVED in the browser by
-//   diffing the certified pre/post subtrees, and is labelled as derived.
+//   diffing the hash-checked pre/post subtrees, and is labelled as derived.
 //
 // Universality: all UI strings live in STR[lang]; jurisdiction-specific
 // presentation (kind labels, address formatting, op-kind vocabulary,
@@ -27,6 +27,17 @@
 // localized strings, no structural changes.
 
 'use strict';
+
+const TRANSITION_GRAPH_SCHEMAS = new Set(['transition-graph.v1', 'transition-graph.v2']);
+const FAMILY_GRAPH_SCHEMAS = new Set(['statute-family-graph.v1', 'statute-family-graph.v2']);
+
+function isTransitionGraphSchema(value) {
+  return TRANSITION_GRAPH_SCHEMAS.has(String(value || ''));
+}
+
+function isFamilyGraphSchema(value) {
+  return FAMILY_GRAPH_SCHEMAS.has(String(value || ''));
+}
 
 // =====================================================================
 // Localization: UI strings per language
@@ -298,7 +309,8 @@ let compareSel = { d1: null, d2: null };
 // successor boundaries become legislative-transition markers.
 let statuteFamilies = [];
 let currentFamily = null;
-// A statute-family-graph.v1 artifact keeps multiple independently certified
+// A statute-family-graph.v1/v2 artifact keeps multiple independently
+// replay-derived, hash-checked
 // transition graphs in one SQLite container.  The active segment is explicit;
 // it is never inferred from a date or an amendment relationship.
 let activeFamilyGraph = null;
@@ -313,7 +325,8 @@ let activeFamilyPointId = null;
 let selectedFamilyTransitionId = null;
 let loadRequestGeneration = 0;
 let activeLoadController = null;
-// A bilingual comparison is a projection over two independently certified
+// A bilingual comparison is a projection over two independently replay-derived,
+// hash-checked
 // exports.  Keep the paired sql.js handle and fold caches separate from the
 // active legal-state database: no FI/SV text observation can participate in
 // the active replay or checkpoint verification.
@@ -1780,10 +1793,10 @@ function displayNodeFor(addr, date) {
   const exact = displayNodeByDateAddress.get(`${date}\n${addr}`);
   if (exact) return exact;
   // A shared bilingual work clock can expose a date for which this language
-  // has no certified checkpoint/display projection (for example SV
+  // has no hash-checked checkpoint/display projection (for example SV
   // 2026-06-26 in Ulkomaalaislaki). Keep structural headings readable by using
   // the latest *earlier* display metadata only; the source-gap badge still
-  // makes clear that this is not a certified state for the selected date.
+  // makes clear that this is not a hash-checked state for the selected date.
   const byDate = displayRowsByAddress.get(addr) || [];
   for (let i = byDate.length - 1; i >= 0; i -= 1) {
     if (String(byDate[i].date) <= String(date)) return byDate[i];
@@ -1856,16 +1869,16 @@ function getBlob(contentHash) {
 }
 
 // =====================================================================
-// Certified fold + verification
+// Hash-checked replay fold + verification
 // =====================================================================
 // NOTE on expires_date: the engine encodes temporal reversion as EXPLICIT
 // engine-authored transitions, not as expires_date rows. A silent expires_date
 // delete here would render WRONG LAW, so we FAIL LOUDLY if one is encountered.
 function foldAt(date) {
-  // transition-graph.v1 transitions are certified against an empty seed: the
+  // transition-graph.v1/v2 transitions are checked against an empty seed: the
   // first checkpoint's covering units are established by their set_subtree
   // rows. ``initialLive`` is a separate baseline/history lane and must not be
-  // mixed into this certified fold (doing so would make legacy pre_hash rows
+  // mixed into this hash-checked fold (doing so would make legacy pre_hash rows
   // fail verification).
   const live = new Map();
   const tombstoned = new Map();
@@ -1985,9 +1998,9 @@ async function fetchJsonChecked(url, headers, options) {
 
 function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
   const isTransition = artifact && artifact.kind === 'transition_graph'
-    && artifact.schema === 'transition-graph.v1';
+    && isTransitionGraphSchema(artifact.schema);
   const isFamily = artifact && artifact.kind === 'statute_family_graph'
-    && artifact.schema === 'statute-family-graph.v1';
+    && isFamilyGraphSchema(artifact.schema);
   if ((!isTransition && !isFamily)
       || typeof artifact.work_id !== 'string'
       || typeof artifact.download_path !== 'string') return null;
@@ -2038,7 +2051,7 @@ async function manifestFromApi(rawApiBase, defaults) {
     .map(a => apiArtifactEntry(a, apiBase, releaseId, defaults || {}))
     .filter(Boolean);
   if (!entries.length) throw new Error(tr('apiCatalogEmpty'));
-  const familyEntries = entries.filter(entry => entry.schema === 'statute-family-graph.v1');
+  const familyEntries = entries.filter(entry => isFamilyGraphSchema(entry.schema));
   if (familyEntries.length) {
     // The export catalog intentionally stays compact.  Fetch the typed regime
     // summaries once to obtain the physical segment IDs needed to validate a
@@ -2754,7 +2767,7 @@ function standaloneExpressionEntry(parent, row, { pickerId, groupId }) {
   const language = String(row.lang || '').trim().toLowerCase();
   const statuteId = String(row.statute_id || `${workId}~${language}`).trim();
   if (!statuteId) throw manifestDiagnostic('manifest_expression_statute_id_missing', pickerId);
-  if (row.schema === 'statute-family-graph.v1') {
+  if (isFamilyGraphSchema(row.schema)) {
     throw manifestDiagnostic('manifest_expression_family_nesting_invalid', pickerId, statuteId);
   }
   const child = {
@@ -2784,7 +2797,7 @@ function normalizeManifestEntries(rawEntries) {
     if (!raw || typeof raw !== 'object') throw manifestDiagnostic('manifest_entry_invalid');
     const entryId = String(raw.statute_id || '').trim();
     if (!entryId) throw manifestDiagnostic('manifest_statute_id_missing');
-    if (raw.schema !== 'statute-family-graph.v1') {
+    if (!isFamilyGraphSchema(raw.schema)) {
       const parent = {
         ...raw,
         statute_id: entryId,
@@ -2878,7 +2891,7 @@ function normalizeManifestEntries(rawEntries) {
       };
       entries.push(parent);
       for (const expression of segment.expressions) {
-        if (expression.schema === 'statute-family-graph.v1') {
+        if (isFamilyGraphSchema(expression.schema)) {
           const childSegments = Array.isArray(expression.segments) ? expression.segments : [];
           const childSegment = childSegments.find(item =>
             String(item && (item.work_id || item.statute_id) || '').trim() === segment.work_id
@@ -3129,8 +3142,17 @@ function loadFamilyGraphDescriptor(entry) {
   }
   const schemaRow = qStrict("SELECT value FROM meta WHERE key='schema'", [], 'family_graph_meta_read')[0];
   const dbSchema = schemaRow ? parseFamilyJson(schemaRow.value, 'family_graph_schema_invalid', schemaRow.value) : null;
-  if (dbSchema !== 'statute-family-graph.v1') {
+  if (!isFamilyGraphSchema(dbSchema)) {
     throw manifestDiagnostic('family_graph_schema_mismatch', dbSchema || 'missing');
+  }
+  if (dbSchema === 'statute-family-graph.v2') {
+    for (const table of [
+      'segment_derivation_edges',
+      'segment_derivation_assessments',
+      'segment_derivation_residuals',
+    ]) {
+      if (!tableExists(table)) throw manifestDiagnostic('family_graph_table_missing', table);
+    }
   }
   const familyIdRow = qStrict("SELECT value FROM meta WHERE key='family_id'", [], 'family_graph_meta_read')[0];
   const dbFamilyId = familyIdRow
@@ -3641,7 +3663,7 @@ function expressionMetaValue(rows, key) {
 }
 
 function readExpressionDataset(rawDb, entry) {
-  const family = entry && entry.schema === 'statute-family-graph.v1';
+  const family = entry && isFamilyGraphSchema(entry.schema);
   const required = family
     ? ['meta', 'segment_meta', 'segment_transitions', 'segment_initial_state',
       'segment_checkpoints', 'segment_content_blobs']
@@ -3655,10 +3677,10 @@ function readExpressionDataset(rawDb, entry) {
   const rootSchema = expressionMetaValue(rootMetaRows, 'schema_version')
     || expressionMetaValue(rootMetaRows, 'schema');
   if (family) {
-    if (rootSchema !== 'statute-family-graph.v1') {
+    if (!isFamilyGraphSchema(rootSchema)) {
       throw manifestDiagnostic('expression_compare_family_schema_mismatch', rootSchema || 'missing');
     }
-  } else if (rootSchema !== 'transition-graph.v1') {
+  } else if (!isTransitionGraphSchema(rootSchema)) {
     throw manifestDiagnostic('expression_compare_schema_mismatch', rootSchema || 'missing');
   }
 
@@ -3676,7 +3698,7 @@ function readExpressionDataset(rawDb, entry) {
     if (!metaRows.length) throw manifestDiagnostic('expression_compare_family_segment_unknown', segmentId);
     const segmentSchema = expressionMetaValue(metaRows, 'schema_version')
       || expressionMetaValue(metaRows, 'schema');
-    if (segmentSchema !== 'transition-graph.v1') {
+    if (!isTransitionGraphSchema(segmentSchema)) {
       throw manifestDiagnostic('expression_compare_segment_schema_mismatch', segmentId, segmentSchema || 'missing');
     }
     where = [segmentId];
@@ -4021,7 +4043,7 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
     title: entry.title || metaValue('title') || '',
     lang: metaValue('lang') || entry.lang || 'en',
     jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
-    certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
+    coverageGranularity: metaValue('coverage_granularity') || metaValue('granularity') || 'chapter',
   };
   applyLocale(metaInfo.lang, metaInfo.jurisdiction);
   updateSourceExpressionToggle();
@@ -4074,7 +4096,7 @@ async function loadStatute(statuteId, permalink) {
 
   try {
     const artifactKey = entry.family_artifact_key || `statute:${canonicalId}`;
-    if (entry.schema === 'statute-family-graph.v1'
+    if (isFamilyGraphSchema(entry.schema)
         && db && activeFamilyGraph && currentArtifactKey === artifactKey) {
       const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
       if (!segment || segment.statute_id !== canonicalId) {
@@ -4121,7 +4143,7 @@ async function loadStatute(statuteId, permalink) {
     db = nextDb;
     setLoadProgress(88, tr('indexingDb'), '', false);
     currentArtifactKey = artifactKey;
-    if (entry.schema === 'statute-family-graph.v1') {
+    if (isFamilyGraphSchema(entry.schema)) {
       activeFamilyGraph = loadFamilyGraphDescriptor(entry);
       const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
       if (!segment || segment.statute_id !== canonicalId) {
@@ -4358,7 +4380,7 @@ function familyTransitionArrowTarget(delta) {
 
 // An undated baseline is a real, selectable state but it is not safe to
 // invent an enactment date for it. Give it an explicit relative label using
-// the first certified dated checkpoint in the same segment.
+// the first hash-checked dated checkpoint in the same segment.
 function familyPointLabel(point) {
   if (!point) return tr('originalAct');
   const date = point.date || point.local_checkpoint_date;
@@ -4401,7 +4423,7 @@ function familyPointAxisPercentages(points) {
   for (const [key, group] of byStamp) {
     const stamp = Number(key);
     const base = span ? left + ((stamp - t0) / span) * (right - left) : 50;
-    // Same-day origin/checkpoint states are distinct only when their certified
+    // Same-day origin/checkpoint states are distinct only when their hash-checked
     // hashes differ. Keep their explicit axis order visible without allowing a
     // dense cluster to cover the labels or cursor.
     const spread = group.length > 1 ? Math.min(1.8, 8 / Math.max(1, group.length - 1)) : 0;
@@ -5146,7 +5168,7 @@ async function selectFamilyOrigin(point, opts) {
   const validity = document.getElementById('validity');
   const interval = familyPointValidityInterval(point);
   // An undated first baseline has no defensible enactment date.  Reuse the
-  // compact point label (which names the first certified checkpoint) instead
+  // compact point label (which names the first hash-checked checkpoint) instead
   // of presenting a long pseudo-validity interval or inventing a start date.
   if (validity) validity.textContent = interval.start
     ? `${tr('inForce')} ${interval.start}–${interval.end || '—'}`
@@ -5278,9 +5300,9 @@ function addrCompare(a, b) {
 
 // Resolve the node at `addr` from a covering set, in either direction:
 //  * a covering key equals addr → that blob;
-//  * a covering key is an ANCESTOR of addr (coarse certification) → walk down
+//  * a covering key is an ANCESTOR of addr (coarse coverage) → walk down
 //    inside the blob via label-derived child addresses;
-//  * covering keys are DESCENDANTS of addr (fine certification) → synthesize
+//  * covering keys are DESCENDANTS of addr (fine coverage) → synthesize
 //    the missing address-tree ancestors under the prefix, in address order.
 function syntheticNodeForAddress(addr, date, segmentId) {
   const [kind, label = ''] = (addr.split('/').pop() || '').split(':');
@@ -6682,11 +6704,11 @@ function jumpFirstTocMatch() {
 // =====================================================================
 // Derived per-provision version trail (the localization layer)
 // =====================================================================
-// For ANY addressable node — independent of the certification granularity —
-// walk all change dates, extract the node from the certified fold, and group
+// For ANY addressable node — independent of the coverage granularity —
+// walk all change dates, extract the node from the hash-checked fold, and group
 // consecutive dates with identical subtree fingerprints into versions. This is
-// DERIVED localization over certified states (labelled as such in the UI when
-// the certification granularity is coarser than the requested address).
+// DERIVED localization over hash-checked states (labelled as such in the UI when
+// the coverage granularity is coarser than the requested address).
 function versionTrail(addr) {
   const folds = allFolds();
   const versions = [];
@@ -6733,7 +6755,7 @@ function versionTrail(addr) {
 
 // ---- per-provision change index (derived, computed once per statute) ----
 // addr -> ordered events [{idx, kind}] (kind: added | changed | removed) over
-// the change dates. Computed by walking consecutive certified folds and
+// the change dates. Computed by walking consecutive hash-checked folds and
 // recursively comparing the addressable nodes of each changed covering unit
 // (and, for new exports, the explicit original replay baseline). Powers the change badges,
 // the per-provision lifecycle strips, and the derived ghost tombstones.
@@ -6933,7 +6955,7 @@ function ghostHtml(g) {
 }
 
 // Transitions on `date` whose target is related to `addr` (equal, ancestor or
-// descendant) — the certified provenance for a derived version boundary.
+// descendant) — the hash-checked provenance for a derived version boundary.
 function transitionsFor(addr, date) {
   return transitions.filter(t => {
     if (t.effective_date !== date) return false;
@@ -7066,7 +7088,7 @@ function historyHtml(addr) {
     + `</div>`;
 
   if (certCoarserThan(addr)) {
-    const g = tr({ chapter: 'granChapter', section: 'granSection', subsection: 'granSubsection' }[metaInfo.certGranularity] || 'granChapter');
+    const g = tr({ chapter: 'granChapter', section: 'granSection', subsection: 'granSubsection' }[metaInfo.coverageGranularity] || 'granChapter');
     html += `<p class="hist-derived-note">${escHtml(tr('derivedNote', g))}</p>`;
   }
 
@@ -7148,7 +7170,7 @@ function historyHtml(addr) {
       + (isFuture ? ` <span class="future-tag">${escHtml(tr('futureTag'))}</span>` : '')
       + `</div>`;
     // The op kind shown is THIS node's own change (derived from the trail),
-    // not the aggregated kinds of the whole certified transition — opening a
+    // not the aggregated kinds of the whole hash-checked transition — opening a
     // single momentti must not announce its chapter's unrelated ops. The raw
     // machine summary (addresses, brackets) is deliberately not rendered; the
     // localized diff below shows what actually changed.
@@ -7454,13 +7476,13 @@ function renderAmendDetail(sourceId) {
   wireDiffDetails(el);
 }
 
-// Hierarchically localized rendering of one certified transition: decompose
-// the certified pre/post subtrees into the changed addressable nodes (derived
+// Hierarchically localized rendering of one hash-checked transition: decompose
+// the hash-checked pre/post subtrees into the changed addressable nodes (derived
 // localization) and diff each separately — never one flat wall of text.
 function localizedOpChangesHtml(t) {
-  // v1 certified rows at the first displayed date are empty-seeded. For the
+  // v1 hash-checked rows at the first displayed date are empty-seeded. For the
   // human amendment projection, substitute the explicit original baseline
-  // only for that before-side diff; the certified fold itself still checks the
+  // only for that before-side diff; the hash-checked fold itself still checks the
   // row's literal empty pre_hash.
   let preNode = t.pre_hash ? getBlob(t.pre_hash) : null;
   if (!t.pre_hash && initialStateAvailable && changeDates[0] === t.effective_date) {
@@ -7481,7 +7503,7 @@ function localizedOpChangesHtml(t) {
   }
   changes.sort((a, b) => addrCompare(a.addr, b.addr));
   const openAll = changes.length <= 4;
-  let html = `<div class="op-changes" title="${escAttr(tr('derivedNote', metaInfo.certGranularity))}">`;
+  let html = `<div class="op-changes" title="${escAttr(tr('derivedNote', metaInfo.coverageGranularity))}">`;
   for (const c of changes) {
     html += `<div class="op-change">`
       + `<span class="op-kind vk-${c.kind}">${escHtml(changeKindLabel(c.kind))}</span> `
@@ -7573,7 +7595,7 @@ function runDiachronicSearch(rawQuery) {
   const sorted = [...matchAddrs].sort(addrCompare);
   for (const addr of sorted) {
     // 2) Per deep address: walk every change date, extract the node from the
-    //    certified fold, and track when the phrase entered / left it.
+    //    hash-checked fold, and track when the phrase entered / left it.
     const intervals = [];
     const introduced = [];
     const removed = [];
@@ -7617,7 +7639,7 @@ function runDiachronicSearch(rawQuery) {
 }
 
 // Attribution for a phrase entering/leaving at changeDates[idx]: the amending
-// act(s) effective that day whose certified transition covers this address.
+// act(s) effective that day whose hash-checked transition covers this address.
 function attributionRow(label, idx, addr, phrase) {
   const date = changeDates[idx];
   const ts = transitionsFor(addr, date);

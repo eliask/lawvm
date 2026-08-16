@@ -738,9 +738,74 @@ def test_family_db_is_composed_as_explicit_manifest_entry(tmp_path: Path) -> Non
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["family_entry_count"] == 1
     entry = payload["statutes"][0]
-    assert entry["schema"] == "statute-family-graph.v1"
+    assert entry["schema"] == "statute-family-graph.v2"
     assert entry["family_db"] == "db/fi-family-test.db"
     assert {row["work_id"] for row in entry["segments"]} == {"1/2000", "2/2020"}
+
+
+def test_legacy_family_v1_is_retained_as_a_read_only_manifest_entry(tmp_path: Path) -> None:
+    out_dir = tmp_path / "db"
+    out_dir.mkdir()
+    family_path = out_dir / "fi-family-legacy.db"
+    make_synthetic_family_db(
+        family_path,
+        schema_version="statute-family-graph.v1",
+    )
+    work_list = tmp_path / "empty.txt"
+    work_list.write_text("", encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=manifest,
+        languages=("fi",),
+        work_list=work_list,
+        family_dbs=(family_path,),
+        workers=1,
+    )
+    assert result.family_failures == ()
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["statutes"][0]["schema"] == "statute-family-graph.v1"
+
+
+def test_legacy_family_v1_paired_projection_does_not_mutate_artifact(tmp_path: Path) -> None:
+    family_path = tmp_path / "fi-family-legacy.db"
+    make_synthetic_family_db(
+        family_path,
+        schema_version="statute-family-graph.v1",
+    )
+    expression_path = tmp_path / "sv.db"
+    _write_parallel_expression_db(expression_path, "A ≠ B", "sv")
+    manifest_path = tmp_path / "manifest.json"
+    before = family_path.read_bytes()
+    with sqlite3.connect(family_path) as conn:
+        before_tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall()
+
+    written = exporter._attach_parallel_findings_to_families(
+        [
+            {
+                "schema": "statute-family-graph.v1",
+                "family_db": family_path.name,
+                "lang": "fi",
+                "segments": [
+                    {"work_id": "1/2000", "segment_id": "segment:1/2000"},
+                ],
+            },
+        ],
+        [
+            {"work_id": "1/2000", "lang": "sv", "db": expression_path.name},
+        ],
+        manifest_path=manifest_path,
+    )
+
+    assert written == 0
+    assert family_path.read_bytes() == before
+    with sqlite3.connect(family_path) as conn:
+        after_tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall()
+    assert after_tables == before_tables
 
 
 def test_family_auto_discovery_can_be_disabled_for_segment_rebuild(tmp_path: Path, monkeypatch) -> None:
@@ -836,7 +901,7 @@ def test_family_segments_replace_duplicate_standalone_manifest_entries(
     assert result.failures == ()
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["manifest_entry_count"] == 1
-    assert [row["schema"] for row in payload["statutes"]] == ["statute-family-graph.v1"]
+    assert [row["schema"] for row in payload["statutes"]] == ["statute-family-graph.v2"]
 
 
 def test_promoted_successor_edges_auto_build_family_manifest_owner(
@@ -905,7 +970,7 @@ def test_promoted_successor_edges_auto_build_family_manifest_owner(
     )
     assert payload["family_bundled_work_count"] == 2
     assert len(payload["statutes"]) == 1
-    assert payload["statutes"][0]["schema"] == "statute-family-graph.v1"
+    assert payload["statutes"][0]["schema"] == "statute-family-graph.v2"
     assert {segment["work_id"] for segment in payload["statutes"][0]["segments"]} == {
         "1/2000",
         "2/2020",

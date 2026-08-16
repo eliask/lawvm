@@ -6,7 +6,7 @@ Two zero-build, vanilla-JS browser viewers ship here:
   that reads a LawVM **substrate pack** (the latest plain-JSONL format) directly
   and renders the proof-graded relation graph + cross-work transclusion. See
   [Pack-native relation-graph viewer](#pack-native-relation-graph-viewer) below.
-* **`statute-timeline.html`** — the engine-verified transition-graph timeline
+* **`statute-timeline.html`** — the replay-derived, hash-checked transition-graph timeline
   viewer (SQLite export), documented in the rest of this file.
 
 ---
@@ -137,8 +137,9 @@ script first. Not wired into `ci.sh` (needs Playwright).
 
 # LawVM statute-timeline viewer
 
-Zero-build, vanilla-JS browser viewer for a LawVM **engine-verified transition
-graph** export (SQLite, schema `transition-graph.v1`), at the export's declared
+Zero-build, vanilla-JS browser viewer for a LawVM **replay-derived, hash-checked
+transition graph** export (SQLite, schema `transition-graph.v1` or
+`transition-graph.v2`), at the export's declared
 checker level and for any jurisdiction. Reconstructs
 the point-in-time text of a statute at any change-date, shows what each
 amending act did and why each provision reads the way it does, and self-verifies
@@ -215,7 +216,7 @@ the manifest with a named diagnostic; array order never selects an owner.
 
 ### Statute families and legislative transitions
 
-The viewer places independently certified acts on one main chronological
+The viewer places independently replay-derived, hash-checked acts on one main chronological
 scrubber. A compact work rail labels the segments, while a narrow amber marker
 means “a separately enacted successor act begins.” This is navigation and
 comparison metadata, not a merged replay: switching a segment opens that act's
@@ -272,7 +273,7 @@ act. Cross-work correspondence remains a neutral evidence projection in the
 artifact, but is not exposed as a reading mode in the demo viewer; the
 **Transition** dossier is the single public boundary view. Equal address
 plus
-equal certified content hash is labelled “same content at the same address”; it
+equal hash-checked content is labelled “same content at the same address”; it
 is not called unchanged and does not establish provision identity. Equal
 content at a different address remains a possible-counterpart candidate,
 duplicate matches remain ambiguous, and directional unmatched rows say only
@@ -287,8 +288,9 @@ witnessed correspondence on an accepted boundary may produce a tracked
 cross-work diff. The **Transition** mode shows the boundary witness and any
 independently evidenced legal effects before the successor origin is opened.
 
-A storage-efficient family may instead use one `statute-family-graph.v1`
-SQLite artifact. The manifest declares its exact segment identities; the
+A storage-efficient family may instead use one current
+`statute-family-graph.v2` SQLite artifact (legacy `v1` artifacts remain
+read-only compatible). The manifest declares its exact segment identities; the
 viewer projects them as normal statute choices that share the same artifact:
 
 ```sh
@@ -303,7 +305,7 @@ uv run lawvm export-statute-family-db \
 ```json
 {
   "statutes": [{
-    "schema": "statute-family-graph.v1",
+    "schema": "statute-family-graph.v2",
     "statute_id": "fi:example-family",
     "default_segment_id": "old",
     "family_db": "data/example-family.db",
@@ -339,7 +341,7 @@ Legacy JSON sidecars and separate per-act databases remain supported.
 
 ### Export a viewer corpus
 
-The reproducible corpus command exports one certified SQLite graph per work and
+The reproducible corpus command exports one replay-derived, hash-checked SQLite graph per work and
 expression and writes a complete searchable manifest. The manifest exposes one
 canonical selector row per work (the registered default language); other
 expressions are nested under that row's `expressions` array. Their internal
@@ -406,7 +408,7 @@ uv run lawvm export-viewer-corpus \
   --family-db viewer/data/sv-family-592-1991-859-2018.db \
   --skip-existing
 
-# Rebuild the independently certified segments used by the witnessed
+# Rebuild the independently hash-checked segments used by the witnessed
 # 592/1991 → 859/2018 successor-chain containers before composing those DBs.
 uv run lawvm export-viewer-corpus \
   --out-dir viewer/data \
@@ -451,7 +453,8 @@ single process's cache without bound. Lower the per-worker reservation or use
 requested and effective settings under `parallelism`.
 
 Locale aliases `fi-FI` and `fi-SE` normalize to the Finnish and Swedish
-expressions (`fi` and `sv`). A reviewed `statute-family-graph.v1` artifact can
+expressions (`fi` and `sv`). A reviewed `statute-family-graph.v2` artifact (or
+legacy `v1` artifact) can
 be composed into the same manifest without duplicating its segment databases:
 
 ```sh
@@ -493,7 +496,7 @@ do not warn; the browser renders these Python-produced observations and does
 not run its own semantic linter.
 The checked-in sample has paired FI and SV successor-chain containers
 (`592/1991 → 859/2018`) composed under one manifest entry. Each language still
-has independently certified segment state and checkpoint hashes; the shared
+has independently hash-checked segment state and checkpoint hashes; the shared
 family row is a navigation/projection surface, not a cross-language identity
 claim. Other sample SV exports remain standalone bilingual counterparts. When
 an amendment's Swedish source XML is absent, the corresponding graph carries a
@@ -552,7 +555,7 @@ clicked unit**.
   the act that scheduled them ("määräaikainen voimassaolo päättyi" + säädös),
   never shown as unexplained deletions. "Kopioi viittaus" / "Kopioi pysyvä
   linkki" produce a footnote-ready citation and a hash-anchored permalink.
-- **Muutokset** — amendment-as-ops changelog; each certified transition is
+- **Muutokset** — amendment-as-ops changelog; each hash-checked transition is
   decomposed into localized per-provision before/after diffs.
 - **Diakroninen haku** — exact-substring search across all historical content;
   reports in-force intervals and which amendment introduced/removed the phrase.
@@ -577,14 +580,15 @@ silently.
 ## Checker level vs derived localization
 
 Transitions are checked at the export's covering-frontier granularity
-(`meta.certification_granularity`; the bundled 301/2004 export is
+(`meta.coverage_granularity`; the bundled 301/2004 export is
 chapter-grained — finer tilings lose chapter/section heading scaffolding from
 the covering blobs, so chapter-level checking plus derived localization is the
 current sweet spot). Everything finer-grained the viewer shows — per-§/momentti
 version trails, change badges, lifecycle strips, ghost tombstones, localized
-diffs — is **derived in the browser by comparing the engine-verified folds**, and
-the history panel says so in plain language. The engine remains the only authority;
-the browser never resolves legal targets or interprets amendment language.
+diffs — is **derived in the browser by comparing the replay-derived folds**, and
+the history panel says so in plain language. The browser reports hash-checked
+replay evidence; it does not establish legal authority, and it never resolves
+legal targets or interprets amendment language.
 `expires_date` rows are unsupported and trigger a loud visible error rather
 than a silent (and legally wrong) deletion — reversion must arrive as explicit
 transitions.
@@ -609,13 +613,13 @@ and a strings table — no structural changes.
 
 ## Data contract
 
-SQLite tables used: `meta` (incl. `certification_granularity`,
+SQLite tables used: `meta` (incl. `coverage_granularity`,
 `localization_status`, `jurisdiction`, `lang`, and the explicit original-state
 metadata), `content_blobs` (BLOB node JSON, UTF-8), `initial_state`,
 `transitions`, `checkpoints`, `source_artifacts`, `active_at`, `display_nodes`,
 `evidence_events`, and `lawvm_interlinks`. `initial_state` is the engine's
 unamended replay baseline (sentinel `0000-00-00`), not an additional in-force
-date. The v1 certified fold remains empty-seeded; the viewer uses this table
+date. The v1 hash-checked fold remains empty-seeded; the viewer uses this table
 only for first-date before/after localization and version history, so a
 commencement/first-amendment date collision cannot turn the amended text into
 the original-act baseline. The viewer never

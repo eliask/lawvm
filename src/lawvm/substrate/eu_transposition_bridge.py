@@ -119,8 +119,13 @@ def claimed_transposition_edge(
         edge_status=edge_status,
         effective_scope={
             "branch_id": branch_id,
-            "claim_surface": claim.claim_surface,
+            "derivation_kind": "conformance",
+            "claim": "act_declares_transposition",
+            "directive_binding_status": claim.transposition_status.value,
             "directive_surface": claim.directive_surface,
+            "means": "act_asserts_it_transposes_directive",
+            "does_not_imply": ["verified_conformance", "verified_textual_derivation"],
+            "claim_surface": claim.claim_surface,
             "binding_status": claim.transposition_status.value,
         },
         corpus_version=corpus_version,
@@ -210,6 +215,12 @@ def conformance_not_assessed_edge(
         edge_status=EdgeStatus.OPEN,
         effective_scope={
             "branch_id": branch_id,
+            "derivation_kind": "conformance",
+            "assessment_present": False,
+            "directive_binding_status": claim.transposition_status.value,
+            "directive_surface": claim.directive_surface,
+            "means": "conformance_not_assessed",
+            "does_not_imply": ["verified_conformance", "verified_textual_derivation"],
             "conformance": "not_assessed",
             "note": (
                 "conformance not assessed — the substrate exposes the "

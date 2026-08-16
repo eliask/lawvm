@@ -4,7 +4,7 @@ This is the proof for the FI-layer transclusion / typed-derivation-edge frontier
 capability. It demonstrates, on REAL Finnish witnesses, that the four
 categorically-different ways one provision relates to another are emitted as
 DISTINCT, separately-typed ``lawvm.legal_relation_edge.v0`` edges — textual ≠
-citation ≠ conformance ≠ model-code — honouring the Pro relation-edge rule:
+citation ≠ conformance ≠ model-code — honouring the relation-edge rule:
 
     "deduplication is not authority; shared bytes do not prove shared legal
     origin."
@@ -28,7 +28,9 @@ Witnesses:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import cast
+import importlib
+from pathlib import Path
+from typing import Callable, cast
 
 import pytest
 
@@ -48,6 +50,8 @@ from lawvm.finland.references.eu_transposition import (
 )
 from lawvm.substrate.relation_edge import (
     AuthorityPlane,
+    DeltaVerificationAssessment,
+    DerivationEvidenceRelation,
     RelationKind,
     edge_authority_violation,
     recompute_edge_id,
@@ -167,29 +171,74 @@ def test_four_distinct_kinds_from_real_witnesses() -> None:
     }, kinds
 
 
-def test_textual_is_legal_state_and_byte_reproducible() -> None:
+def test_textual_relation_is_evidence_plane_and_byte_reproducible() -> None:
     edges = classify_relationships(
         textual_candidates=[(_act_a_voimaantulo(), _act_b_voimaantulo())],
         corpus_version=CV,
     )
     (edge,) = edges.textual
     assert edge["relation_kind"] == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value
-    assert edge["authority_plane"] == AuthorityPlane.LEGAL_STATE.value
-    assert edge["effect_execution_authorization"] is True
+    assert edge["authority_plane"] == AuthorityPlane.EVIDENCE.value
+    assert edge["verification_level"] == "delta_verified"
+    assert edge["effect_execution_authorization"] is False
     scope = _scope(edge)
     assert scope["derivation_kind"] == DerivationKind.TEXTUAL.value
-    assert scope["replay_reproduces_target"] is True
-    # THE HONESTY RULE, encoded in the edge: shared wording, NOT lineage etc.
-    assert scope["means"] == "shared_wording_byte_reproducible"
-    assert scope["does_not_imply"] == [
-        "model_code_lineage",
-        "eu_conformance",
-        "citation",
-    ]
+    assert scope["assessment_id"]
+    assert scope["relation_id"]
+    assert scope["basis_value_root"]
+    assert scope["derived_value_root"]
+    assert scope["means"] == "independently_checked_derivation_relation"
+    assert "mutation_permission" in _str_list(scope["does_not_imply"])
+    assert len(edges.assessments) == 1
+    assert edges.assessments[0].is_verified
+    assert len(edges.relations) == 1
+
+
+def test_textual_positive_rejects_replay_equivalent_noncanonical_script() -> None:
+    """A positive delta is tied to the deterministic producer lowering."""
+    import lawvm.finland.references.derivation_edges as module
+    from lawvm.substrate.roots import leaf_hash
+
+    source = FiProvision(work_id="canonical:source", address="1 §", text="abc")
+    target = FiProvision(work_id="canonical:target", address="1 §", text="abc")
+    canonical = compute_edit_script(source.normalized_text, target.normalized_text)
+    candidate = EditScript(
+        ops=(EditOp("copy", 0, 1), EditOp("copy", 1, 3)),
+        source_text_hash=canonical.source_text_hash,
+        target_text_hash=canonical.target_text_hash,
+        copy_coverage=canonical.copy_coverage,
+        edit_script_id="",
+    )
+    candidate = EditScript(
+        ops=candidate.ops,
+        source_text_hash=candidate.source_text_hash,
+        target_text_hash=candidate.target_text_hash,
+        copy_coverage=candidate.copy_coverage,
+        edit_script_id=leaf_hash(module._DOMAIN_EDIT_SCRIPT, module._edit_script_body(candidate)),
+    )
+    with pytest.raises(ValueError, match="DERIVATION_SCRIPT_NONCANONICAL"):
+        build_textual_edge(
+            source=source,
+            target=target,
+            source_text=source.normalized_text,
+            target_text=target.normalized_text,
+            script=candidate,
+            corpus_version=CV,
+        )
+
+
+def test_relation_projection_rejects_stale_nested_assessment() -> None:
+    result = classify_textual(
+        source=_act_a_voimaantulo(), target=_act_b_voimaantulo(), corpus_version=CV
+    )
+    (relation,) = result.relations
+    object.__setattr__(relation.assessment, "checker_id", "tampered-checker")
+    with pytest.raises(TypeError, match="producer seam"):
+        relation.to_edge_body(corpus_version=CV)
 
 
 def test_direct_textual_edge_builder_rejects_unverified_script() -> None:
-    """The legal-state builder must verify a caller-supplied script itself."""
+    """The verified-relation builder must verify a caller-supplied script itself."""
     source = _act_a_voimaantulo()
     target = _act_b_voimaantulo()
     source_text = source.normalized_text
@@ -221,7 +270,91 @@ def test_direct_textual_edge_builder_rejects_unverified_script() -> None:
         )
 
 
-def test_citation_is_surface_plane_never_legal_state() -> None:
+def test_copy_coverage_uses_utf8_bytes_not_code_points() -> None:
+    script = compute_edit_script("åå", "åå§§")
+    assert script.copy_coverage == pytest.approx(4 / 8)
+
+
+def test_checked_replay_witness_does_not_accept_raw_commitments() -> None:
+    from lawvm.finland.references import derivation_edges as module
+
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        cast(Callable[..., object], module._checked_replay_witness)(basis_ref="fake")
+
+
+def test_direct_textual_builder_rejects_text_not_bound_to_endpoint() -> None:
+    source = _act_a_voimaantulo()
+    target = _act_b_voimaantulo()
+    forged_source = "forged source"
+    forged_target = "forged target"
+    script = compute_edit_script(forged_source, forged_target)
+    with pytest.raises(ValueError, match="DERIVATION_ENDPOINT_TEXT_MISMATCH"):
+        build_textual_edge(
+            source=source,
+            target=target,
+            source_text=forged_source,
+            target_text=forged_target,
+            script=script,
+            corpus_version=CV,
+        )
+
+
+def test_provision_ref_components_cannot_collide_or_be_blank() -> None:
+    with pytest.raises(ValueError, match="WORK_ID_INVALID"):
+        FiProvision(work_id="work#split", address="1 §", text="text")
+    with pytest.raises(ValueError, match="ADDRESS_INVALID"):
+        FiProvision(work_id="work", address="", text="text")
+
+
+def test_malformed_textual_candidate_is_retained_as_assessment_residual(monkeypatch) -> None:
+    """An unknown candidate op cannot escape the classifier without accounting."""
+    from lawvm.finland.references import derivation_edges as module
+
+    source = _act_a_scope()
+    target = _act_b_scope()
+    candidate = EditScript(
+        ops=(EditOp(op="evil"),),
+        source_text_hash=module._text_hash(source.normalized_text),
+        target_text_hash=module._text_hash(target.normalized_text),
+        copy_coverage=0.0,
+        edit_script_id="",
+    )
+    bogus = EditScript(
+        ops=candidate.ops,
+        source_text_hash=candidate.source_text_hash,
+        target_text_hash=candidate.target_text_hash,
+        copy_coverage=candidate.copy_coverage,
+        edit_script_id=module.leaf_hash(
+            module._DOMAIN_EDIT_SCRIPT, module._edit_script_body(candidate)
+        ),
+    )
+    monkeypatch.setattr(module, "compute_edit_script", lambda _source, _target: bogus)
+    result = classify_textual(source=source, target=target, corpus_version=CV)
+    assert len(result.assessments) == 1
+    assert not result.assessments[0].is_verified
+    assert result.assessments[0].residual_code == "DERIVATION_EDIT_OP_UNKNOWN"
+
+
+def test_stale_script_id_keeps_script_residual_not_coverage_residual(monkeypatch) -> None:
+    from dataclasses import replace
+    from lawvm.finland.references import derivation_edges as module
+
+    source = _act_a_scope()
+    target = _act_b_scope()
+    real_compute = module.compute_edit_script
+    script = real_compute(source.normalized_text, target.normalized_text)
+    monkeypatch.setattr(
+        module,
+        "compute_edit_script",
+        lambda _source, _target: replace(script, edit_script_id="stale-script-id"),
+    )
+    result = classify_textual(source=source, target=target, corpus_version=CV)
+    assert result.assessments[0].residual_code == "DERIVATION_SCRIPT_ID_MISMATCH"
+    assert result.residuals[0].kind == "fi_derivation_textual_assessment_residual"
+    assert "coverage" not in result.residuals[0].detail
+
+
+def test_citation_is_surface_plane_never_verified_derivation() -> None:
     citing = _act_a_voimaantulo()
     edges = classify_relationships(
         citations=[(citing, "fi-provision:2014/527#5 §", True)],
@@ -286,7 +419,7 @@ def test_same_titled_diverging_body_is_typed_unknown_resemblance_plus_residual()
         target=_act_b_scope(),
         corpus_version=CV,
     )
-    # No legal-state textual edge — bodies are not a verbatim copy.
+    # No verified textual edge — bodies are not a verbatim copy.
     assert result.textual == []
     # Exactly one resemblance edge, typed-UNKNOWN as to lineage.
     (edge,) = result.model_code
@@ -298,6 +431,10 @@ def test_same_titled_diverging_body_is_typed_unknown_resemblance_plus_residual()
     assert scope["lineage_basis"] == "bytes_only_not_lineage"
     # And a self-evidencing residual was recorded — nothing dropped silently.
     assert len(result.residuals) == 1
+    assert len(result.assessments) == 1
+    assert not result.assessments[0].is_verified
+    assert result.assessments[0].residual_code
+    assert result.relations == []
 
 
 def test_model_code_resemblance_never_claims_verified_derivation() -> None:
@@ -308,6 +445,38 @@ def test_model_code_resemblance_never_claims_verified_derivation() -> None:
     )
     (edge,) = result.model_code
     assert "verified_textual_derivation" in _str_list(_scope(edge)["does_not_imply"])
+
+
+def test_derivation_relation_is_not_reachable_from_structural_admission() -> None:
+    """The structural apply owner has no relation/verdict import or branch."""
+    apply_source = Path("src/lawvm/finland/apply_resolved_op.py").read_text(
+        encoding="utf-8"
+    )
+    assert "DeltaVerificationAssessment" not in apply_source
+    assert "DerivationEvidenceRelation" not in apply_source
+    apply_module = importlib.import_module("lawvm.finland.apply_resolved_op")
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.statute import ReplayState, StatuteContext
+    # Drive the production module's live namespace, not only source text: a
+    # renamed import/alias must not smuggle either evidence carrier into the
+    # structural admission owner.
+    assert all(
+        value is not DeltaVerificationAssessment
+        and value is not DerivationEvidenceRelation
+        for value in vars(apply_module).values()
+    )
+    relation = classify_relationships(
+        textual_candidates=[(_act_a_voimaantulo(), _act_b_voimaantulo())],
+        corpus_version=CV,
+    ).relations[0]
+    with pytest.raises(TypeError, match="OP_CARRIER_INVALID"):
+        apply_module.ApplyResolvedOpRequest(
+            state=cast(ReplayState, object()),
+            ctx=cast(StatuteContext, object()),
+            rop=cast(ResolvedOp, relation),
+            amendment_id="test",
+            replay_mode="legal_pit",
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -337,9 +506,9 @@ def test_every_edge_id_recomputes() -> None:
         assert edge["edge_id"] == recompute_edge_id(edge), edge
 
 
-def test_a_kinship_edge_can_never_pose_as_legal_state() -> None:
+def test_a_kinship_edge_can_never_pose_as_verified_derivation() -> None:
     """The matrix guard physically forbids a model-code resemblance from being
-    minted on the legal_state plane — the non-conflation has teeth."""
+    minted as a verified derivation — the non-conflation has teeth."""
     result = classify_textual(
         source=_act_a_scope(),
         target=_act_b_scope(),
@@ -348,5 +517,5 @@ def test_a_kinship_edge_can_never_pose_as_legal_state() -> None:
     (edge,) = result.model_code
     forged = dict(edge)
     forged["authority_plane"] = AuthorityPlane.LEGAL_STATE.value
-    # Forging a resemblance onto the legal_state plane is a matrix violation.
+    # Forging a resemblance into the verified relation class is a matrix violation.
     assert edge_authority_violation(forged) is not None
