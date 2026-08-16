@@ -98,6 +98,7 @@ from lawvm.substrate.verification_identity import ExecutionEnvironmentIdentity
 from lawvm.tools.editorial_hygiene import (  # via shim (pulls registration)
     count_kumottu_bytes,
     finlex_oracle_presentation_witness_rules,
+    finlex_oracle_relayout_text_key,
     normalize_finlex_oracle_comparison_text,
     strip_editorial_annotations,
 )
@@ -1174,8 +1175,8 @@ def _clean_oracle_section_text(t: str, *, lang: str = "fi") -> str:
     # ``lang`` selects the authentic expression, not a different jurisdiction
     # frontend.  FI and SV therefore share Finland's canonical oracle cleanup;
     # the language-specific source/oracle bytes are selected at the call site.
-    norm = get_oracle_text_normalizer("fi")
-    return _CLEAN_RE.sub("", strip_editorial_annotations(norm(t)).lower())
+    del lang  # FI and SV share Finland's canonical comparison normalizer.
+    return finlex_oracle_relayout_text_key(t)
 
 
 def _bench_oracle_tree(
@@ -3342,7 +3343,12 @@ def _semantic_section_score(
         ):
             replay_text = " ".join(irnode_to_text(replay_node).split())
             oracle_text = " ".join(xml_element_to_text(oracle_node).split())
-            if replay_text and replay_text == oracle_text:
+            if (
+                replay_text
+                and oracle_text
+                and finlex_oracle_relayout_text_key(replay_text)
+                == finlex_oracle_relayout_text_key(oracle_text)
+            ):
                 # Comparison evidence only: sibling segmentation/relayout is
                 # not a legal-state mutation and must never authorize replay.
                 sd["exact_text_relayout"] = True

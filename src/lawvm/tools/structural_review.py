@@ -1077,7 +1077,12 @@ def compute_statute_section_comparisons(
 
                 replay_text = " ".join(irnode_to_text(replay_node).split())
                 oracle_text = " ".join(xml_element_to_text(oracle_node).split())
-                if replay_text and replay_text == oracle_text:
+                if (
+                    replay_text
+                    and oracle_text
+                    and _clean_oracle_section_text(replay_text, lang=lang)
+                    == _clean_oracle_section_text(oracle_text, lang=lang)
+                ):
                     sd_for_relayout["exact_text_relayout"] = True
             # amb verdict: replay matched a genuine-but-not-chosen oracle version
             # of this exact slot -> stash so _structural_sim /

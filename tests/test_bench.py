@@ -1696,6 +1696,120 @@ def test_section_diff_exact_text_relayout_is_comparison_neutral() -> None:
     ) is True
 
 
+def test_finlex_relayout_key_is_shared_across_fi_sv_and_rejects_word_change() -> None:
+    replay = "8 §. Denna lag träder i kraft. Före lagens ikraftträdande."
+    oracle = "8 § Denna lag träder i kraft. Före lagens ikraftträdande."
+    changed = "8 § Denna lag träder i kraft. Före lagens ikraftträdande skall."
+
+    assert bench._clean_oracle_section_text(replay, lang="sv") == bench._clean_oracle_section_text(
+        oracle,
+        lang="fi",
+    )
+    assert bench._clean_oracle_section_text(replay, lang="sv") != bench._clean_oracle_section_text(
+        changed,
+        lang="sv",
+    )
+
+
+def test_semantic_section_score_neutralizes_canonical_whole_section_relayout(
+    monkeypatch,
+) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="8",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="8 §."),
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="first sentence."),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="second sentence."),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_8">
+            <num>8 §</num>
+            <subsection><content><p>first sentence. second sentence.</p></content></subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+
+    score = bench._semantic_section_score(
+        "1974/970",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+
+    assert score.structural_similarity == 1.0
+    assert score.event_rows
+    assert all(row.comparison_disposition == "neutralized" for row in score.event_rows)
+
+
+def test_semantic_section_score_keeps_real_word_change_penalized(monkeypatch) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="8",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="8 §."),
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="first sentence."),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="second sentence."),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_8">
+            <num>8 §</num>
+            <subsection><content><p>first sentence. changed sentence.</p></content></subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+
+    score = bench._semantic_section_score(
+        "1974/970",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+
+    assert score.structural_similarity < 1.0
+    assert any(row.comparison_disposition == "penalized" for row in score.event_rows)
+
+
 def test_clean_strips_generic_temporary_residue_without_valiaikaisesti() -> None:
     replay = "3 b §"
     oracle = "3 b § 3 b § oli voimassa 1.10.2021–30.4.2022 L:lla 18.6.2021/540."

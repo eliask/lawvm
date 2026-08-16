@@ -19,6 +19,7 @@ import lawvm.finland.oracle_comparison  # noqa: F401  (side-effect registration)
 from lawvm.finland.oracle_comparison import (
     count_kumottu_bytes,
     finlex_oracle_presentation_witness_rules,
+    finlex_oracle_relayout_text_key,
     is_presentation_structural_diff,
     normalize_finlex_oracle_comparison_text,
     normalize_kumottu_stubs,
@@ -36,6 +37,7 @@ from lawvm.finland.oracle_comparison import (
 __all__ = [
     "count_kumottu_bytes",
     "finlex_oracle_presentation_witness_rules",
+    "finlex_oracle_relayout_text_key",
     "is_presentation_structural_diff",
     "normalize_finlex_oracle_comparison_text",
     "normalize_kumottu_stubs",

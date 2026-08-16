@@ -312,6 +312,26 @@ _FINLEX_PRESENTATION_RULE_IDS = frozenset(
     if rule.rule_class == "presentation_cleanup"
 )
 
+_FINLEX_ORACLE_RELAYOUT_KEY_RE = re.compile(r"[^a-z0-9äöå]")
+
+
+def finlex_oracle_relayout_text_key(text: str) -> str:
+    """Return a comparison-only key for an exact whole-section relayout.
+
+    A section can carry the same source-owned prose while its structural
+    children are partitioned differently by the FI operation lane and the
+    language payload (for example, one side keeps two sentences in one
+    subsection). Finlex also varies structural-label punctuation such as
+    ``8 §.`` versus ``8 §``. This key is evidence only: it never edits replay
+    state, authorizes an operation, or hides a source residual.
+    """
+
+    normalized = normalize_finlex_oracle_comparison_text(
+        text,
+        strip_editorial=True,
+    )
+    return _FINLEX_ORACLE_RELAYOUT_KEY_RE.sub("", normalized.lower())
+
 # Byte patterns for heuristic kumottu-fraction counting in raw oracle XML bytes.
 _KUMOTTU_BYTE_PATTERNS = (b"kumottu L:lla", b"kumottu A:lla")
 
