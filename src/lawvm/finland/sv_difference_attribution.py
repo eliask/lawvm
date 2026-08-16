@@ -1451,17 +1451,27 @@ def _oracle_suspect_candidates(
 
     The source effect and checkpoint are passed in by the benchmark's typed
     join.  Raw Swedish wording, edit distance, and a terminal string are not
-    enough to enter this lane.  Requiring an otherwise-unclassified wording
-    event also keeps known payload/target/source failures on their owning
-    cause axis instead of allowing a candidate to mask them.
+    enough to enter this lane.  Ordinary wording candidates remain restricted
+    to otherwise-unclassified events so known payload/target/source failures
+    stay on their owning cause axis.  One structural exception is admitted:
+    an exact, source-backed payload that replay applied while the oracle lacks
+    the corresponding right-side unit is recorded as an oracle-omission
+    candidate.  That candidate is still comparison evidence only; it neither
+    changes the shape-divergence cause nor forgives the score.
     """
 
-    if cause is not SvDifferenceCause.UNCLASSIFIED:
+    event_kind = event.kind.strip().lower()
+    exact_payload_omission = (
+        cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        and event_kind == "unit_missing_right"
+    )
+    if cause is not SvDifferenceCause.UNCLASSIFIED and not exact_payload_omission:
         return ()
-    if event.kind.strip().lower() not in {
+    if event_kind not in {
         "heading_text_changed",
         "intro_text_changed",
         "wording_text_changed",
+        "unit_missing_right",
     }:
         return ()
     if account.raw_edit_mass <= 0:

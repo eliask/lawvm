@@ -663,6 +663,75 @@ def test_exact_sv_payload_yields_evidence_only_oracle_candidate() -> None:
     assert candidate_row["replay_authorized"] is False
 
 
+def test_exact_sv_payload_missing_right_yields_omission_candidate() -> None:
+    """An applied, scoped payload may explain an oracle-only omission.
+
+    The structural cause remains ``SV_PAYLOAD_SHAPE_DIVERGENCE``.  The
+    generic oracle candidate is an evidence row only and must not neutralize
+    the missing-right event or authorize replay.
+    """
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            sv_source_manifestation_id="2011/250",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-04-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "1. Swedish payload applied by the typed effect.",
+                "right_text": "",
+            },
+        ),
+    )
+
+    row = rows[0]
+    assert row.cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    assert row.candidate_rule_ids == (SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,)
+    assert len(row.oracle_suspect_candidates) == 1
+    candidate = row.oracle_suspect_candidates[0]
+    assert candidate.effect_id == "effect-2011-250-section-1"
+    assert candidate.replay_authorized is False
+
+
+def test_shape_omission_without_exact_applied_payload_stays_unqualified() -> None:
+    """A structural omission without a terminal proof is not a candidate."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            sv_source_manifestation_id="2011/250",
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-04-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "1. Swedish payload unavailable to replay.",
+                "right_text": "",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
+    assert rows[0].oracle_suspect_candidates == ()
+    assert rows[0].candidate_rule_ids == ()
+
+
 def test_oracle_candidate_rejects_misjoined_effect_scope() -> None:
     """A witness for another section cannot explain this event."""
 
