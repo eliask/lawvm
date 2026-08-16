@@ -1483,6 +1483,42 @@ def _section_diff_is_bench_neutralized(
     )
 
 
+def _sv_oracle_duplicate_projection_rule_ids(
+    *,
+    language: str,
+    section_diff: Mapping[str, object],
+    events: list[object],
+    event_rule_ids: Mapping[int, tuple[str, ...]],
+) -> tuple[str, ...]:
+    """Return duplicate-projection rules covering an entire SV section.
+
+    The event-level attribution helper proves one candidate.  This section
+    seam adds the second proof boundary: every producer event must carry that
+    proof, and no wording/label flag may remain.  A mixed section therefore
+    stays penalized instead of letting one oracle duplicate mask an unrelated
+    divergence.
+    """
+
+    if language != "sv" or not events:
+        return ()
+    if section_diff.get("label") or section_diff.get("text"):
+        return ()
+    if not all(
+        bool(event_rule_ids.get(id(event)))
+        for event in events
+    ):
+        return ()
+    return tuple(
+        sorted(
+            {
+                rule_id
+                for event in events
+                for rule_id in event_rule_ids.get(id(event), ())
+            }
+        )
+    )
+
+
 def _seg_text_witness(normalized_text: str) -> str:
     """Auditable pointer for a neutralized segmentation-displacement pair.
 
@@ -3594,32 +3630,14 @@ def _semantic_section_score(
             or bool(sd.get("label", 0))
             or bool(sd.get("text", 0))
         )
-        duplicate_projection = (
-            lang == "sv"
-            and bool(events)
-            # The duplicate candidate accounts for a structural extra oracle
-            # unit only.  A wording/label flag alongside it makes this a mixed
-            # section and must remain penalized.
-            and not bool(sd.get("label"))
-            and not bool(sd.get("text"))
-            and all(
-                isinstance(event, Mapping)
-                and bool(event_duplicate_projection_rule_ids.get(id(event)))
-                for event in events
-            )
+        projection_rule_ids = _sv_oracle_duplicate_projection_rule_ids(
+            language=lang,
+            section_diff=sd,
+            events=events,
+            event_rule_ids=event_duplicate_projection_rule_ids,
         )
+        duplicate_projection = bool(projection_rule_ids)
         if duplicate_projection:
-            projection_rule_ids = tuple(
-                sorted(
-                    {
-                        rule_id
-                        for event in events
-                        for rule_id in event_duplicate_projection_rule_ids.get(
-                            id(event), ()
-                        )
-                    }
-                )
-            )
             for rule_id in projection_rule_ids:
                 sv_attribution_projection_rule_counts[rule_id] += len(events)
         neutralized = has_diff and (

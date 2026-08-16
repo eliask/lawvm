@@ -2190,6 +2190,32 @@ def test_merge_sv_attribution_diagnostics_counts_candidate_rules() -> None:
     assert merged["sv_attribution_candidate_rule:fi.sv.oracle_suspect_candidate.v1"] == 3
 
 
+def test_sv_duplicate_projection_requires_every_section_event() -> None:
+    duplicate_rule = "fi.sv.base_source_oracle_duplicate_projection.v1"
+    duplicate_event = {"kind": "unit_missing_left"}
+    unrelated_event = {"kind": "wording_text_changed"}
+    duplicate_ids = {id(duplicate_event): (duplicate_rule,)}
+
+    assert bench._sv_oracle_duplicate_projection_rule_ids(
+        language="sv",
+        section_diff={"structural": 1},
+        events=[duplicate_event],
+        event_rule_ids=duplicate_ids,
+    ) == (duplicate_rule,)
+    assert bench._sv_oracle_duplicate_projection_rule_ids(
+        language="sv",
+        section_diff={"structural": 1},
+        events=[duplicate_event, unrelated_event],
+        event_rule_ids=duplicate_ids,
+    ) == ()
+    assert bench._sv_oracle_duplicate_projection_rule_ids(
+        language="sv",
+        section_diff={"structural": 1, "text": 1},
+        events=[duplicate_event],
+        event_rule_ids=duplicate_ids,
+    ) == ()
+
+
 def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path) -> None:
     row = BenchSemanticDiffEventRow(
         work_id="2009/1182",
