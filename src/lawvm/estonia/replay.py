@@ -63,6 +63,10 @@ from lawvm.estonia.snapshot_identity import (
     EESnapshotIdentityAccount,
     build_ee_snapshot_identity_account as _build_ee_snapshot_identity_account,
 )
+from lawvm.estonia.repeal_state_pilot import (
+    EERepealStatePilot,
+    build_ee_repeal_state_pilot_from_account as _build_ee_repeal_state_pilot_from_account,
+)
 from lawvm.estonia.source_binding_observation import (
     EERepealSourceBindingInput,
     EERepealSourceBindingReport,
@@ -1601,6 +1605,21 @@ def build_ee_snapshot_identity_account(
         base_statute=base_statute,
         compiled_ops=compiled_ops,
         observed_at=observed_at,
+    )
+
+
+def build_ee_repeal_state_pilot(
+    *,
+    account: EESnapshotIdentityAccount,
+    base_statute: IRStatute,
+    compiled_ops: tuple[LegalOperation, ...],
+) -> EERepealStatePilot:
+    """Run the bounded structural-repeal state/root pilot on the EE seam."""
+
+    return _build_ee_repeal_state_pilot_from_account(
+        account=account,
+        base_statute=base_statute,
+        compiled_ops=compiled_ops,
     )
 
 
