@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -233,6 +234,16 @@ def classify_oracle_commensurability(
             "selected source account contains an effective date after the "
             "replay legal_as_of cutoff"
         )
+    elif (
+        checkpoint_proof is not None
+        and OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED
+        in checkpoint_proof.gap_reasons
+    ):
+        status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+        reason = (
+            "selected source account contains an unresolved typed effective-date "
+            "qualification"
+        )
     elif checkpoint_proof is None:
         status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
         reason = "selected checkpoint has no typed commensurability proof"
@@ -303,6 +314,37 @@ def _parse_checkpoint_date(value: str) -> dt.date | None:
         return dt.date.fromisoformat(value)
     except ValueError:
         return None
+
+
+def _selected_effect_qualification_gap(
+    row: Mapping[str, Any],
+) -> OracleCheckpointGap | None:
+    """Return a gap when a selected effect's typed qualification is unresolved.
+
+    ``effective_date`` is only the amendment-wide fallback date.  A selected
+    amendment can also carry a parser-owned phased/legacy qualification whose
+    descendant effects are not represented by that scalar date.  The
+    checkpoint proof must retain that typed status instead of treating the
+    fallback as proof that every descendant is effective at the same instant.
+
+    This consumes the selection projection emitted by the temporal authority;
+    it deliberately does not inspect ``clause_snippet`` or re-parse source
+    prose at the adjudication seam.
+    """
+
+    if "effective_date_qualification" not in row:
+        return None
+    qualification = row.get("effective_date_qualification")
+    if qualification is None:
+        return None
+    if not isinstance(qualification, Mapping):
+        return OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED
+    status = qualification.get("qualification_status")
+    if type(status) is not str:
+        return OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED
+    if status in {"deferred_to_legacy_compatibility", "unresolved"}:
+        return OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED
+    return None
 
 
 def build_oracle_checkpoint_proof(
@@ -423,6 +465,14 @@ def build_oracle_checkpoint_proof(
         effective_date_text = (
             raw_effective_date.strip() if type(raw_effective_date) is str else ""
         )
+        qualification_gap = _selected_effect_qualification_gap(row)
+        if qualification_gap is not None:
+            # The scalar amendment date remains part of the account, but the
+            # typed qualification proves that descendant timing was not
+            # reduced to that scalar.  Preserve the row and withhold exact
+            # commensurability rather than guessing its nested state.
+            valid = False
+            gap_reasons.add(qualification_gap)
         if effective_date_text:
             effective_date = _parse_checkpoint_date(effective_date_text)
             if effective_date is None:

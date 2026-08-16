@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
+
+import pytest
 
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.source_adjudication import (
@@ -14,6 +17,11 @@ from lawvm.replay_adjudication import (
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
 )
+
+
+_FINLEX_CORPUS_AVAILABLE = (
+    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
+).exists()
 
 
 def _proof(fields: dict[str, str]) -> OracleCheckpointProof:
@@ -287,6 +295,68 @@ def test_checkpoint_proof_rejects_lineage_effect_after_legal_cutoff() -> None:
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
     assert proof.gap_reasons == (OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,)
     assert "checkpoint-gap:selected_effect_after_cutoff" in proof.evidence_refs
+
+
+def test_checkpoint_proof_rejects_unresolved_typed_effect_qualification() -> None:
+    fields = _checkpoint_fields()
+    deferred = list(_valid_lineage())
+    deferred[1] = {
+        **deferred[1],
+        "effective_date_qualification": {
+            "qualification_status": "deferred_to_legacy_compatibility",
+            "reason_code": "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+        },
+    }
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(deferred),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+    assert proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
+    assert (
+        "checkpoint-gap:selected_effect_qualification_unresolved"
+        in proof.evidence_refs
+    )
+    row = classify_oracle_commensurability(
+        **{key: fields[key] for key in fields if key != "observed_manifestation_digest"},
+        checkpoint_proof=proof,
+    )
+    assert row.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert "unresolved typed effective-date qualification" in row.reason
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not _FINLEX_CORPUS_AVAILABLE,
+    reason="Finland corpus not available",
+)
+def test_real_2020_566_nested_commencement_is_not_exact_checkpoint() -> None:
+    """A phased legacy qualification must remain visible at the real seam."""
+
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    result = replay_xml_for_test("2020/566", mode="legal_pit", quiet=True)
+    adjudication = result.source_adjudication
+    assert adjudication is not None
+    commensurability = adjudication.commensurability
+    assert commensurability is not None
+    assert commensurability.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+    assert "unresolved typed effective-date qualification" in commensurability.reason
+    proof = commensurability.checkpoint_proof
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+    assert proof.gap_reasons == (
+        OracleCheckpointGap.SELECTED_EFFECT_QUALIFICATION_UNRESOLVED,
+    )
+    assert {row["statute_id"] for row in adjudication.lineage} >= {
+        "2026/35",
+        "2026/575",
+    }
 
 
 def test_checkpoint_gap_classifies_known_newer_source_account() -> None:

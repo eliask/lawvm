@@ -41,6 +41,9 @@ class OracleCheckpointGap(StrEnum):
     """
 
     SELECTED_EFFECT_AFTER_CUTOFF = "selected_effect_after_cutoff"
+    SELECTED_EFFECT_QUALIFICATION_UNRESOLVED = (
+        "selected_effect_qualification_unresolved"
+    )
 
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
