@@ -1,0 +1,213 @@
+"""Bounded snapshot-genesis identity and checker witnesses for Estonia."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+import os
+from pathlib import Path
+
+import pytest
+
+from lawvm.core.ir import LegalAddress
+from lawvm.core.provision_identity import (
+    AddressAssignmentId,
+    CreationAnchorKind,
+    ProvisionEntityId,
+    ProvisionIncarnationId,
+)
+from lawvm.estonia.fetch import open_rt_archive
+from lawvm.estonia.grafter_parse import parse_ee_statute
+from lawvm.estonia.replay import (
+    build_ee_snapshot_identity_account,
+    replay_ee_to_pit,
+)
+from lawvm.estonia.snapshot_identity import (
+    EESnapshotGenesisPresence,
+    EESnapshotIdentityError,
+    EESnapshotIdentityStatus,
+    EESnapshotOperationRow,
+    EESnapshotIdentityRow,
+    EESourceInstructionLocator,
+    EESnapshotInstructionFanout,
+    EESourceNodeLocator,
+    check_ee_snapshot_identity_account,
+    verify_ee_snapshot_identity_account,
+)
+from lawvm.substrate.roots import leaf_hash
+
+
+def _manual_row() -> EESnapshotIdentityRow:
+    manifestation = leaf_hash("test.ee.manifestation", {"id": "base"})
+    source_unit = leaf_hash("test.ee.coordinate", {"path": "section:1"})
+    revision = leaf_hash("test.ee.revision", {"path": "section:1"})
+    occurrence = leaf_hash("test.ee.occurrence", {"text": "A"})
+    locator = EESourceNodeLocator(
+        manifestation_id=manifestation,
+        revision_id=revision,
+        source_unit_id=source_unit,
+        path=(("section", "1"),),
+        node_kind="section",
+        occurrence_commitment=occurrence,
+    )
+    initial = leaf_hash("test.ee.initial", {"base": True})
+    presence = EESnapshotGenesisPresence(
+        source_node_id=locator.locator_id,
+        initial_state_event_id=initial,
+        work_id="ee:rt-group:fixture",
+        modeled_scope="base_snapshot_nodes_only",
+        evidence_refs=("fixture:source",),
+    )
+    entity = ProvisionEntityId(
+        work_id=presence.work_id,
+        source_manifestation_id=manifestation,
+        source_unit_id=source_unit,
+        creation_anchor_id=presence.claim_id,
+        creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS,
+        construction_family="ee_snapshot_node_v1",
+        semantic_discriminator=occurrence,
+    )
+    incarnation = ProvisionIncarnationId(
+        entity=entity,
+        creation_event_id=initial,
+        lineage_basis="snapshot_genesis_prior_history_unmodeled",
+    )
+    assignment = AddressAssignmentId(
+        incarnation=incarnation,
+        address=LegalAddress(path=(("section", "1"),)),
+        valid_from="2025-01-01",
+        valid_to="",
+        branch_id="actual",
+        assignment_event_id=initial,
+    )
+    return EESnapshotIdentityRow(locator, presence, entity, incarnation, assignment)
+
+
+def test_snapshot_genesis_is_not_an_original_enactment_claim() -> None:
+    row = _manual_row()
+    assert row.entity.creation_anchor_kind is CreationAnchorKind.SNAPSHOT_GENESIS
+    assert row.entity.creation_anchor_id == row.presence_claim.claim_id
+    assert row.entity.replay_authorized is False
+    assert row.assignment.replay_authorized is False
+
+
+def test_address_assignment_can_change_without_rekeying_entity() -> None:
+    row = _manual_row()
+    moved = replace(
+        row.assignment,
+        address=LegalAddress(path=(("section", "2"),)),
+        assignment_event_id=leaf_hash("test.ee.move", {"to": "2"}),
+    )
+    assert moved.assignment_id != row.assignment.assignment_id
+    assert moved.incarnation.incarnation_id == row.incarnation.incarnation_id
+    assert moved.incarnation.entity.entity_id == row.entity.entity_id
+
+
+def test_operation_fanout_and_unresolved_target_are_typed() -> None:
+    locator = EESourceInstructionLocator(
+        manifestation_id=leaf_hash("test.ee.manifestation", {"id": "amendment"}),
+        revision_id=leaf_hash("test.ee.revision", {"id": "amendment"}),
+        source_instruction_id="ee:instruction:fixture",
+        byte_span=(0, 4),
+        quote_hash=leaf_hash("test.ee.bytes", {"bytes": "amendment"}),
+    )
+    fanout = EESnapshotInstructionFanout(
+        source_instruction_id="ee:instruction:fixture",
+        source_locator=locator,
+        operation_ids=("op:1", "op:2"),
+    )
+    row = EESnapshotOperationRow(
+        operation_id="op:1",
+        sequence=1,
+        action="insert",
+        target=LegalAddress(path=(("section", "9"),)),
+        source_instruction_id=fanout.source_instruction_id,
+        fanout_index=0,
+        identity_status=EESnapshotIdentityStatus.PRESTATE_UNRESOLVED,
+        residual_code="ee_snapshot_target_not_present",
+        residual_detail="target is not occupied in snapshot genesis",
+    )
+    assert fanout.operation_ids == ("op:1", "op:2")
+    assert row.entity_id is None
+    assert row.replay_authorized is False
+
+
+def _archive_path() -> Path | None:
+    candidates = []
+    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if root:
+        candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
+    return next((candidate for candidate in candidates if candidate.exists()), None)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(_archive_path() is None, reason="EE archive unavailable")
+def test_real_pair_builds_total_snapshot_account_and_checker_passes() -> None:
+    archive_path = _archive_path()
+    assert archive_path is not None
+    archive = open_rt_archive(archive_path, readonly=True)
+    result = replay_ee_to_pit("112062025015", "2026-01-01", archive, oracle_id="112062025016")
+    assert result.error is None
+    assert result.pair_plan is not None
+    assert result.amendments_applied == ["103062025001"]
+    assert len(result.compiled_ops) == 23
+    assert result.divergences == []
+    base_xml = archive.get("https://www.riigiteataja.ee/akt/112062025015.xml")
+    oracle_xml = archive.get("https://www.riigiteataja.ee/akt/112062025016.xml")
+    amendment_xml = archive.get("https://www.riigiteataja.ee/akt/103062025001.xml")
+    assert isinstance(base_xml, bytes)
+    assert isinstance(oracle_xml, bytes)
+    assert isinstance(amendment_xml, bytes)
+    base = parse_ee_statute(base_xml, "ee/112062025015")
+    account = build_ee_snapshot_identity_account(
+        pair_plan=result.pair_plan,
+        base_xml=base_xml,
+        oracle_xml=oracle_xml,
+        amendment_xml=amendment_xml,
+        base_statute=base,
+        compiled_ops=result.compiled_ops,
+    )
+    assert account.work_id == "ee:rt-group:1056097"
+    assert len(account.source_nodes) == 322
+    assert len(account.operation_rows) == 23
+    assert account.identity_crosswalk.old_population_ids
+    assert len(account.identity_crosswalk.old_population_ids) == len(account.source_nodes)
+    assert account.instruction_fanout.operation_ids == tuple(sorted(row.operation_id for row in account.operation_rows))
+    assert account.source_release.disposition.value == "serving"
+    assert account.source_release.rule_id == "ee_source_exact_pair_release.v1"
+    assert account.source_release.binding_residual_count == 0
+    assert account.source_release.use_residual_count == 0
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+    assert check_ee_snapshot_identity_account(account, base, result.compiled_ops) == ()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(_archive_path() is None, reason="EE archive unavailable")
+def test_real_checker_catches_tampered_identity_and_fanout() -> None:
+    archive_path = _archive_path()
+    assert archive_path is not None
+    archive = open_rt_archive(archive_path, readonly=True)
+    result = replay_ee_to_pit("112062025015", "2026-01-01", archive, oracle_id="112062025016")
+    assert result.pair_plan is not None and result.oracle_id == "112062025016"
+    base_xml = archive.get("https://www.riigiteataja.ee/akt/112062025015.xml")
+    oracle_xml = archive.get("https://www.riigiteataja.ee/akt/112062025016.xml")
+    amendment_xml = archive.get("https://www.riigiteataja.ee/akt/103062025001.xml")
+    assert isinstance(base_xml, bytes) and isinstance(oracle_xml, bytes) and isinstance(amendment_xml, bytes)
+    base = parse_ee_statute(base_xml, "ee/112062025015")
+    account = build_ee_snapshot_identity_account(pair_plan=result.pair_plan, base_xml=base_xml, oracle_xml=oracle_xml, amendment_xml=amendment_xml, base_statute=base, compiled_ops=result.compiled_ops)
+    original_entity = account.source_nodes[0].entity
+    altered_entity = replace(original_entity, semantic_discriminator=leaf_hash("test.ee.tamper", {"node": 0}))
+    altered_row = account.source_nodes[0]
+    object.__setattr__(altered_row, "entity", altered_entity)
+    altered_account = replace(account, source_nodes=(altered_row, *account.source_nodes[1:]))
+    residuals = check_ee_snapshot_identity_account(altered_account, base, result.compiled_ops)
+    assert any(item.code == "snapshot_identity_mismatch" for item in residuals)
+    with pytest.raises(EESnapshotIdentityError, match="mismatch"):
+        verify_ee_snapshot_identity_account(altered_account, base, result.compiled_ops)
+    object.__setattr__(altered_row, "entity", original_entity)
+    shortened = replace(account.instruction_fanout, operation_ids=account.instruction_fanout.operation_ids[:-1])
+    original_fanout = account.instruction_fanout
+    object.__setattr__(account, "instruction_fanout", shortened)
+    fanout_residuals = check_ee_snapshot_identity_account(account, base, result.compiled_ops)
+    assert any(item.code == "instruction_fanout_incomplete" for item in fanout_residuals)
+    object.__setattr__(account, "instruction_fanout", original_fanout)

@@ -59,6 +59,15 @@ from lawvm.estonia.grafter import (
 from lawvm.estonia.peg import _attribute_generic_structural_ops, parse_html_op_items
 from lawvm.estonia.pair_planning import EEOraclePairPlan, plan_ee_oracle_pair
 from lawvm.estonia.compare import irnode_to_ee_comparison_text, normalize_ee_comparison_text
+from lawvm.estonia.snapshot_identity import (
+    EESnapshotIdentityAccount,
+    build_ee_snapshot_identity_account as _build_ee_snapshot_identity_account,
+)
+from lawvm.estonia.source_binding_observation import (
+    EERepealSourceBindingInput,
+    EERepealSourceBindingReport,
+    build_ee_source_binding_observation as _build_ee_source_binding_observation,
+)
 from lawvm.estonia.fetch import (
     AmendmentRef,
     fetch_rt_xml,
@@ -1565,6 +1574,47 @@ class EEPitResult:
                 "adjudication_count": len(self.adjudications),
             },
         )
+
+
+def build_ee_snapshot_identity_account(
+    *,
+    pair_plan: EEOraclePairPlan,
+    base_xml: bytes,
+    oracle_xml: bytes,
+    amendment_xml: bytes,
+    base_statute: IRStatute,
+    compiled_ops: tuple[LegalOperation, ...],
+    observed_at: str = "2026-08-16T00:00:00Z",
+) -> EESnapshotIdentityAccount:
+    """Expose the bounded snapshot-identity producer on the EE production seam.
+
+    The wrapper is an evidence-plane constructor only.  It does not alter the
+    replay fold or grant any operation authority; callers explicitly choose to
+    retain the resulting account and checker evidence.
+    """
+
+    return _build_ee_snapshot_identity_account(
+        pair_plan=pair_plan,
+        base_xml=base_xml,
+        oracle_xml=oracle_xml,
+        amendment_xml=amendment_xml,
+        base_statute=base_statute,
+        compiled_ops=compiled_ops,
+        observed_at=observed_at,
+    )
+
+
+def observe_ee_source_bindings(
+    observations: tuple[EERepealSourceBindingInput, ...],
+    *,
+    source_witnesses: tuple[str, ...],
+) -> EERepealSourceBindingReport:
+    """Expose total source-binding accounting on the EE production seam."""
+
+    return _build_ee_source_binding_observation(
+        observations,
+        source_witnesses=source_witnesses,
+    )
 
 
 # ---------------------------------------------------------------------------

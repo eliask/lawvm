@@ -14,6 +14,7 @@ from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.provision_identity import (
     AddressAssignmentId,
+    CreationAnchorKind,
     IdentityCrosswalk,
     IdentityCrosswalkError,
     IdentityComputationStatus,
@@ -47,7 +48,8 @@ def _entity(*, source_unit_id: str = "unit:1") -> ProvisionEntityId:
         work_id="fi:act:1/1900",
         source_manifestation_id="manifest:base",
         source_unit_id=source_unit_id,
-        creation_claim_id="claim:create:1",
+        creation_anchor_id="claim:create:1",
+        creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
         construction_family="enacted_section",
         semantic_discriminator="section:1",
     )
