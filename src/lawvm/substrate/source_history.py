@@ -265,6 +265,15 @@ class SourceResidualCode(str, Enum):
     WORK_BINDING_ACCOUNT_ROOT_MISMATCH = "source_work_binding_account_root_mismatch"
     WORK_BINDING_SUPERSESSION_INVALID = "source_work_binding_supersession_invalid"
     WORK_BINDING_VERDICT_INVALID = "source_work_binding_verdict_invalid"
+    SOURCE_USE_DECLARATION_MISMATCH = "source_use_declaration_mismatch"
+    SOURCE_USE_ACCOUNT_HEAD_MISMATCH = "source_use_account_head_mismatch"
+    SOURCE_USE_ACCOUNT_ROOT_MISMATCH = "source_use_account_root_mismatch"
+    SOURCE_USE_REVISION_UNKNOWN = "source_use_revision_unknown"
+    SOURCE_USE_COORDINATE_MISMATCH = "source_use_coordinate_mismatch"
+    SOURCE_USE_MANIFESTATION_MISMATCH = "source_use_manifestation_mismatch"
+    SOURCE_USE_OCCURRENCE_MISMATCH = "source_use_occurrence_mismatch"
+    SOURCE_USE_OCCURRENCE_NOT_FIT = "source_use_occurrence_not_fit"
+    SOURCE_USE_OCCURRENCE_STATUS_INVALID = "source_use_occurrence_status_invalid"
 
 
 @dataclass(frozen=True, slots=True)
