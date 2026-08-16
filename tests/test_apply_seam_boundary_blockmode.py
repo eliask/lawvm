@@ -1449,3 +1449,44 @@ def test_e3_text_patch_multiple_match_is_not_common_exact_one_semantics() -> Non
     assert observed["ee"].after_value_root == observed["se"].after_value_root
     assert observed["ee"].terminal_disposition == "admitted"
     assert observed["se"].terminal_disposition == "admitted"
+
+
+def test_e3_text_patch_outside_footprint_is_noninterfering() -> None:
+    """E3-4: unrelated text changes do not alter a fixed target decision."""
+
+    case = _E3TextPatchCase(
+        case_id="text_outside_footprint",
+        target_text="needle here.",
+        selector_text="needle",
+        replacement="replacement",
+        occurrence_mode="First",
+    )
+    for frontend in ("ee", "se"):
+        typed_frontend: Literal["ee", "se"] = frontend
+        base_statute = _e3_text_statute(typed_frontend, case.target_text)
+        changed_statute = _e3_text_statute(
+            typed_frontend,
+            case.target_text,
+            outside_text="unrelated text changed outside the exact target.",
+        )
+        operation = _e3_text_patch_operation(typed_frontend, case)
+        base_candidate = replace(
+            _e3_candidate(typed_frontend, case.case_id, operation),
+            exact_work_id=base_statute.statute_id,
+        )
+        changed_candidate = replace(
+            base_candidate,
+            exact_work_id=changed_statute.statute_id,
+        )
+        base = _e3_run(base_candidate, base_statute, enforce_exact_state=False)
+        changed = _e3_run(
+            changed_candidate,
+            changed_statute,
+            enforce_exact_state=False,
+        )
+        assert base.decision == changed.decision == "admitted"
+        assert base.terminal_disposition == changed.terminal_disposition == "admitted"
+        assert base.declared_read_region == changed.declared_read_region
+        assert base.declared_write_region == changed.declared_write_region
+        assert base.receipt_footprint_root == changed.receipt_footprint_root
+        assert base.before_value_root != changed.before_value_root
