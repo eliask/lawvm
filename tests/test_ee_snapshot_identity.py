@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 import os
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -265,6 +266,47 @@ def test_operation_fanout_and_unresolved_target_are_typed() -> None:
     assert fanout.operation_ids == ("op:1", "op:2")
     assert row.entity_id is None
     assert row.replay_authorized is False
+
+
+def test_identity_accounting_carriers_reject_untyped_or_blank_fields() -> None:
+    row = _manual_row()
+    with pytest.raises(EESnapshotIdentityError, match="byte_span"):
+        EESourceInstructionLocator(
+            manifestation_id=row.source_locator.manifestation_id,
+            revision_id=row.source_locator.revision_id,
+            source_instruction_id="ee:instruction:fixture",
+            byte_span=cast(tuple[int, int], (0, "4")),
+            quote_hash=row.source_locator.occurrence_commitment,
+        )
+
+    locator = EESourceInstructionLocator(
+        manifestation_id=row.source_locator.manifestation_id,
+        revision_id=row.source_locator.revision_id,
+        source_instruction_id="ee:instruction:fixture",
+        byte_span=(0, 4),
+        quote_hash=row.source_locator.occurrence_commitment,
+    )
+    fanout = EESnapshotInstructionFanout(
+        source_instruction_id=locator.source_instruction_id,
+        source_locator=locator,
+        operation_ids=("op:1", "op:2"),
+    )
+    with pytest.raises(EESnapshotIdentityError, match="typed token text"):
+        replace(fanout, operation_ids=cast(tuple[str, ...], (1, 2)))
+
+    unresolved = EESnapshotOperationRow(
+        operation_id="op:1",
+        sequence=1,
+        action="insert",
+        target=LegalAddress(path=(("section", "9"),)),
+        source_instruction_id=fanout.source_instruction_id,
+        fanout_index=0,
+        identity_status=EESnapshotIdentityStatus.PRESTATE_UNRESOLVED,
+        residual_code="ee_snapshot_target_not_present",
+        residual_detail="target is not occupied in snapshot genesis",
+    )
+    with pytest.raises(EESnapshotIdentityError, match="residual_detail"):
+        replace(unresolved, residual_detail=" ")
 
 
 def _archive_path() -> Path | None:

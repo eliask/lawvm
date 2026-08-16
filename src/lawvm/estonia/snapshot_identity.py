@@ -104,10 +104,19 @@ def _token(value: str, field_name: str) -> str:
     return value
 
 
-def _refs(values: Iterable[str], field_name: str) -> tuple[str, ...]:
-    result = tuple(sorted(values))
-    if not result or any(type(value) is not str or not value.strip() for value in result):
+def _text(value: str, field_name: str) -> str:
+    """Require canonical non-empty text without changing its witness value."""
+
+    if type(value) is not str or not value or value != value.strip():
         raise EESnapshotIdentityError(f"{field_name} must be non-empty text")
+    return value
+
+
+def _refs(values: Iterable[str], field_name: str) -> tuple[str, ...]:
+    raw = tuple(values)
+    if not raw or any(type(value) is not str or not value or value != value.strip() for value in raw):
+        raise EESnapshotIdentityError(f"{field_name} must be non-empty text")
+    result = tuple(sorted(raw))
     if len(result) != len(set(result)):
         raise EESnapshotIdentityError(f"{field_name} must be unique")
     return result
@@ -161,11 +170,19 @@ class EESourceNodeLocator:
             (self.occurrence_commitment, "occurrence_commitment"),
         ):
             _hash_id(value, name)
-        if not self.path:
+        if type(self.path) is not tuple or not self.path:
             raise EESnapshotIdentityError("path must be non-empty for a snapshot node")
-        if any(type(kind) is not str or not kind or type(label) is not str for kind, label in self.path):
-            raise EESnapshotIdentityError("path must contain typed kind/label pairs")
+        for pair in self.path:
+            if type(pair) is not tuple or len(pair) != 2:
+                raise EESnapshotIdentityError("path must contain typed kind/label pairs")
+            kind, label = pair
+            if type(kind) is not str or not kind or kind != kind.strip() or any(char.isspace() for char in kind):
+                raise EESnapshotIdentityError("path kinds must be non-empty token text")
+            if type(label) is not str:
+                raise EESnapshotIdentityError("path labels must be text")
         _token(self.node_kind, "node_kind")
+        if self.node_kind != self.path[-1][0]:
+            raise EESnapshotIdentityError("node_kind must match the path leaf kind")
         if self.publisher_token is not None:
             _token(self.publisher_token, "publisher_token")
         object.__setattr__(
@@ -315,7 +332,13 @@ class EESourceInstructionLocator:
         for value, name in ((self.manifestation_id, "manifestation_id"), (self.revision_id, "revision_id"), (self.quote_hash, "quote_hash")):
             _hash_id(value, name)
         _token(self.source_instruction_id, "source_instruction_id")
-        if type(self.byte_span) is not tuple or len(self.byte_span) != 2 or self.byte_span[0] < 0 or self.byte_span[1] <= self.byte_span[0]:
+        if (
+            type(self.byte_span) is not tuple
+            or len(self.byte_span) != 2
+            or any(type(value) is not int for value in self.byte_span)
+            or self.byte_span[0] < 0
+            or self.byte_span[1] <= self.byte_span[0]
+        ):
             raise EESnapshotIdentityError("byte_span must be a positive half-open span")
         object.__setattr__(self, "locator_id", leaf_hash("ee_source_instruction_locator", self.to_canonical_dict(False)))
 
@@ -345,11 +368,17 @@ class EESnapshotInstructionFanout:
 
     def __post_init__(self) -> None:
         _token(self.source_instruction_id, "source_instruction_id")
+        if type(self.source_locator) is not EESourceInstructionLocator:
+            raise TypeError("source_locator must be exactly EESourceInstructionLocator")
         if self.source_locator.source_instruction_id != self.source_instruction_id:
             raise EESnapshotIdentityError("fanout locator has a different instruction id")
+        if type(self.operation_ids) is not tuple or any(type(value) is not str for value in self.operation_ids):
+            raise EESnapshotIdentityError("fanout operation ids must be typed token text")
         ids = tuple(self.operation_ids)
         if not ids or ids != tuple(sorted(set(ids))):
             raise EESnapshotIdentityError("fanout operation ids must be sorted and unique")
+        for value in ids:
+            _token(value, "operation_id")
         object.__setattr__(self, "operation_ids", ids)
         _token(self.fanout_rule_id, "fanout_rule_id")
 
@@ -400,7 +429,7 @@ class EESnapshotOperationRow:
         _token(self.source_instruction_id, "source_instruction_id")
         if type(self.fanout_index) is not int or self.fanout_index < 0:
             raise EESnapshotIdentityError("fanout_index must be non-negative")
-        if not isinstance(self.identity_status, EESnapshotIdentityStatus):
+        if type(self.identity_status) is not EESnapshotIdentityStatus:
             raise TypeError("identity_status must be EESnapshotIdentityStatus")
         ids = (self.entity_id, self.incarnation_id, self.assignment_id)
         if self.identity_status is EESnapshotIdentityStatus.BOUND:
@@ -412,11 +441,24 @@ class EESnapshotOperationRow:
                         "bound operation row requires all identity ids"
                     )
                 _hash_id(value, name)
+            if type(self.residual_code) is not str or type(self.residual_detail) is not str:
+                raise EESnapshotIdentityError("bound operation row residual fields must be text")
             if self.residual_code or self.residual_detail:
                 raise EESnapshotIdentityError("bound operation row cannot carry a residual")
         else:
-            if any(value is not None for value in ids) or not self.residual_code or not self.residual_detail:
+            if any(value is not None for value in ids):
                 raise EESnapshotIdentityError("unresolved operation row requires one typed residual")
+            if (
+                type(self.residual_code) is not str
+                or type(self.residual_detail) is not str
+                or not self.residual_code.strip()
+                or not self.residual_detail.strip()
+            ):
+                raise EESnapshotIdentityError(
+                    "unresolved operation row residual_code and residual_detail must be non-empty text"
+                )
+            _token(self.residual_code, "residual_code")
+            _text(self.residual_detail, "residual_detail")
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -445,6 +487,11 @@ class EESnapshotIdentityResidual:
 
     replay_authorized: ClassVar[bool] = False
     authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _token(self.code, "code")
+        _text(self.subject, "subject")
+        _text(self.detail, "detail")
 
 
 @dataclass(frozen=True, slots=True)
