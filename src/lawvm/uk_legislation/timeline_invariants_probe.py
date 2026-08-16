@@ -21,7 +21,10 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline import Timelines, compile_timelines
-from lawvm.core.timeline_addresses import _iter_nodes_with_address
+from lawvm.core.timeline_addresses import (
+    _iter_nodes_with_address,
+    legal_address_identity_token,
+)
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.timeline_invariants import (
     TimelineInvariantViolation,
@@ -51,6 +54,16 @@ from lawvm.uk_legislation.replay_table_geometry import (
 )
 from lawvm.uk_legislation.table_selectors import UK_TABLE_COLUMN_INSERT_RULE_ID
 from lawvm.uk_legislation.text_selectors import US
+from lawvm.uk_legislation.normative_table_geometry import (
+    UKTableGeometryIssue,
+    UKTableIncarnationId,
+    UKTableGeometryUnavailable,
+    build_uk_fine_scale_table_geometry,
+)
+from lawvm.uk_legislation.normative_table_geometry_checker import (
+    UKNormativeTableGeometryTransition,
+    observe_uk_normative_table_transition,
+)
 
 UK_TIMELINE_INVARIANTS_KIND = "uk_replay_timeline_invariants_observed"
 UK_TIMELINE_SNAPSHOT_COMPOSITION_KIND = (
@@ -85,6 +98,12 @@ UK_TIMELINE_TABLE_COLUMN_SNAPSHOT_BINDING_KIND = (
 )
 UK_TIMELINE_TABLE_COLUMN_SNAPSHOT_BINDING_RULE_ID = (
     "uk_replay_timeline_table_column_snapshot_bound"
+)
+UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_KIND = (
+    "uk_replay_timeline_normative_table_geometry_observed"
+)
+UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID = (
+    "uk_replay_timeline_normative_table_geometry.v1"
 )
 UK_TIMELINE_COMPLETE_PARENT_SNAPSHOT_BINDING_KIND = (
     "uk_replay_timeline_complete_parent_snapshot_bound"
@@ -556,6 +575,379 @@ def _path_suffix_matches(
         for (candidate_kind, candidate_label), (suffix_kind, suffix_label)
         in zip(candidate.path[-len(suffix) :], suffix, strict=True)
     )
+
+
+def _uk_normative_table_geometry_statute_nodes(
+    statute: IRStatute,
+) -> Iterator[tuple[LegalAddress, IRNode]]:
+    """Yield geometry candidates with the statute compartment preserved."""
+
+    yield from _iter_nodes_with_address(statute.body)
+    for supplement in statute.supplements:
+        for address, node in _iter_nodes_with_address(supplement):
+            yield dc_replace(address, root=STATUTE_SUPPLEMENTS_ROOT_LABEL), node
+
+
+def _uk_normative_table_geometry_address_matches(
+    candidate: LegalAddress,
+    target: LegalAddress,
+) -> bool:
+    """Match a target suffix without dropping its root or sparse ordinals."""
+
+    if candidate.root != target.root or candidate.special != target.special:
+        return False
+    if not target.path or len(candidate.path) < len(target.path):
+        return False
+    offset = len(candidate.path) - len(target.path)
+    for candidate_part, target_part in zip(
+        candidate.path[offset:], target.path, strict=True
+    ):
+        if tuple(part.casefold() for part in candidate_part) != tuple(
+            part.casefold() for part in target_part
+        ):
+            return False
+    expected_ordinals = tuple(
+        (offset + index, ordinal) for index, ordinal in target.ordinals
+    )
+    return candidate.ordinals == expected_ordinals
+
+
+def _uk_normative_table_geometry_unavailable(
+    table_id: UKTableIncarnationId,
+    reason_code: str,
+    detail: str,
+) -> UKTableGeometryUnavailable:
+    return UKTableGeometryUnavailable(
+        subject=table_id.value,
+        reason_code=reason_code,
+        issues=(UKTableGeometryIssue(reason_code, detail),),
+    )
+
+
+def _uk_normative_table_geometry_snapshot_for_operation(
+    operation: LegalOperation,
+    replay_snapshots: Sequence[LegalOperation],
+) -> tuple[LegalOperation, ...]:
+    """Return only replay-owned physical snapshots for one exact source op."""
+
+    source_id = operation.source.statute_id if operation.source is not None else ""
+    return tuple(
+        snapshot
+        for snapshot in replay_snapshots
+        if snapshot.witness_rule_id == UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+        and snapshot.sequence == operation.sequence
+        and str(snapshot.group_id or "") == str(operation.group_id or "")
+        and (
+            snapshot.source.statute_id if snapshot.source is not None else ""
+        )
+        == source_id
+        and (
+            snapshot.op_id == operation.op_id
+            or snapshot.op_id.endswith("_" + operation.op_id)
+        )
+    )
+
+
+def _uk_normative_table_geometry_target_table(
+    statute: IRStatute,
+    operation: LegalOperation,
+    *,
+    table_id: UKTableIncarnationId,
+    binding: UKTimelineTableColumnSnapshotBinding,
+) -> IRNode | UKTableGeometryUnavailable:
+    """Resolve one table from an earlier typed replay-owned binding."""
+
+    if (
+        binding.source_op_id != operation.op_id
+        or binding.operation_sequence != operation.sequence
+        or binding.logical_target != operation.target
+        or binding.source_statute_id
+        != (operation.source.statute_id if operation.source is not None else "")
+    ):
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "typed_table_binding_mismatch",
+            "table-column snapshot binding does not name the exact source operation",
+        )
+    target_matches = tuple(
+        node
+        for address, node in _uk_normative_table_geometry_statute_nodes(statute)
+        if _uk_normative_table_geometry_address_matches(
+            address, binding.physical_target
+        )
+    )
+    if len(target_matches) != 1:
+        return UKTableGeometryUnavailable(
+            subject=table_id.value,
+            reason_code="target_scope_unresolved",
+            issues=(
+                UKTableGeometryIssue(
+                    "target_scope_unresolved",
+                    f"typed table target resolved to {len(target_matches)} nodes",
+                ),
+            ),
+        )
+    target_node = target_matches[0]
+    direct_tables = tuple(
+        child for child in target_node.children if child.kind is IRNodeKind.TABLE
+    )
+    subsection_ones = tuple(
+        child
+        for child in target_node.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and (child.label or "").strip() == "1"
+    )
+    implicit_tables = tuple(
+        table
+        for subsection in subsection_ones
+        for table in subsection.children
+        if table.kind is IRNodeKind.TABLE
+    )
+    candidate_tables = (*direct_tables, *implicit_tables)
+    if len(candidate_tables) != 1:
+        return UKTableGeometryUnavailable(
+            subject=table_id.value,
+            reason_code="table_identity_unresolved",
+            issues=(
+                UKTableGeometryIssue(
+                    "table_identity_unresolved",
+                    f"typed table binding resolved to {len(candidate_tables)} tables",
+                ),
+            ),
+        )
+    return candidate_tables[0]
+
+
+def _uk_normative_table_geometry_snapshot_table(
+    snapshot: LegalOperation,
+    operation: LegalOperation,
+    *,
+    table_id: UKTableIncarnationId,
+    binding: UKTimelineTableColumnSnapshotBinding,
+) -> IRNode | UKTableGeometryUnavailable:
+    """Resolve the post-state table from the matched physical snapshot payload."""
+
+    if snapshot.payload is None:
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "snapshot_payload_unavailable",
+            f"replay-owned snapshot {snapshot.op_id!r} has no physical payload",
+        )
+    if (
+        binding.snapshot_op_id != snapshot.op_id
+        or binding.source_op_id != operation.op_id
+        or binding.logical_target != operation.target
+    ):
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "typed_table_binding_mismatch",
+            "table-column snapshot binding does not name the matched physical snapshot",
+        )
+    if snapshot.payload.kind is IRNodeKind.TABLE:
+        if (
+            binding.physical_target.path
+            and binding.physical_target.path[-1][0].casefold() == "table"
+        ):
+            return snapshot.payload
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "snapshot_table_identity_unresolved",
+            "table payload does not match the typed physical target",
+        )
+    target_matches = tuple(
+        node
+        for address, node in _iter_nodes_with_address(snapshot.payload)
+        if _uk_normative_table_geometry_address_matches(
+            dc_replace(address, root=binding.physical_target.root),
+            binding.physical_target,
+        )
+    )
+    if len(target_matches) != 1:
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "snapshot_table_identity_unresolved",
+            f"physical snapshot payload resolved to {len(target_matches)} target nodes",
+        )
+    target_node = target_matches[0]
+    direct_tables = tuple(
+        child for child in target_node.children if child.kind is IRNodeKind.TABLE
+    )
+    subsection_ones = tuple(
+        child
+        for child in target_node.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and (child.label or "").strip() == "1"
+    )
+    implicit_tables = tuple(
+        table
+        for subsection in subsection_ones
+        for table in subsection.children
+        if table.kind is IRNodeKind.TABLE
+    )
+    candidate_tables = (*direct_tables, *implicit_tables)
+    if len(candidate_tables) != 1:
+        return _uk_normative_table_geometry_unavailable(
+            table_id,
+            "snapshot_table_identity_unresolved",
+            f"physical snapshot target resolved to {len(candidate_tables)} tables",
+        )
+    return candidate_tables[0]
+
+
+def _uk_normative_table_geometry_table_id(
+    base_ir: IRStatute,
+    operation: LegalOperation,
+) -> UKTableIncarnationId:
+    """Derive the one bounded observation id for every residual branch."""
+
+    return UKTableIncarnationId(
+        f"{base_ir.statute_id}:{legal_address_identity_token(operation.target)}:fine_scale_table"
+    )
+
+
+def _uk_normative_table_geometry_observations(
+    base_ir: IRStatute,
+    materialized_ir: IRStatute,
+    operations: Sequence[LegalOperation],
+    replay_snapshots: Sequence[LegalOperation],
+    table_column_bindings: Sequence[UKTimelineTableColumnSnapshotBinding],
+) -> tuple[UKNormativeTableGeometryTransition, ...]:
+    """Observe one landed fine-scale column insert without replay authority."""
+
+    matching_operations = tuple(
+        operation
+        for operation in operations
+        if operation.witness_rule_id == UK_TABLE_COLUMN_INSERT_RULE_ID
+    )
+    observations: list[UKNormativeTableGeometryTransition] = []
+    if not matching_operations:
+        return ()
+    # A final materialized tree is not a per-op snapshot.  Refuse to attribute
+    # it when a source effect fanned out to multiple exact table operations.
+    if len(matching_operations) != 1:
+        for operation in matching_operations:
+            table_id = _uk_normative_table_geometry_table_id(base_ir, operation)
+            unavailable = _uk_normative_table_geometry_unavailable(
+                table_id,
+                "multiple_operations_unresolved",
+                "more than one exact table-column operation is present; a final tree cannot attribute a per-operation transition",
+            )
+            observations.append(
+                observe_uk_normative_table_transition(
+                    table_id.value,
+                    unavailable,
+                    unavailable,
+                    rule_id=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID,
+                    operation_id=operation.op_id,
+                    operation_sequence=operation.sequence,
+                    effective=(operation.source.effective if operation.source is not None else "") or "",
+                )
+            )
+        return tuple(observations)
+
+    # The supplied input base is a trustworthy per-operation pre-state only for
+    # the bounded pilot's one-operation stream.  Ancestor/descendant writes can
+    # touch the same physical table without sharing an address token, so token
+    # equality is not an isolation proof.
+    if len(operations) != 1:
+        for operation in matching_operations:
+            table_id = _uk_normative_table_geometry_table_id(base_ir, operation)
+            unavailable = _uk_normative_table_geometry_unavailable(
+                table_id,
+                "operation_stream_unisolated",
+                "the bounded geometry pilot requires exactly one operation to prove the supplied input base is its pre-state",
+            )
+            observations.append(
+                observe_uk_normative_table_transition(
+                    table_id.value,
+                    unavailable,
+                    unavailable,
+                    rule_id=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID,
+                    operation_id=operation.op_id,
+                    operation_sequence=operation.sequence,
+                    effective=(operation.source.effective if operation.source is not None else "") or "",
+                )
+            )
+        return tuple(observations)
+
+    operation = matching_operations[0]
+    table_id = _uk_normative_table_geometry_table_id(base_ir, operation)
+    snapshots = _uk_normative_table_geometry_snapshot_for_operation(
+        operation, replay_snapshots
+    )
+    if len(snapshots) != 1:
+        unavailable = _uk_normative_table_geometry_unavailable(
+            table_id,
+            "landed_snapshot_unavailable",
+            f"expected exactly one replay-owned physical snapshot for operation {operation.op_id!r}, found {len(snapshots)}",
+        )
+        return (
+            observe_uk_normative_table_transition(
+                table_id.value,
+                unavailable,
+                unavailable,
+                rule_id=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID,
+                operation_id=operation.op_id,
+                operation_sequence=operation.sequence,
+                effective=(operation.source.effective if operation.source is not None else "") or "",
+            ),
+        )
+    snapshot = snapshots[0]
+    bindings = tuple(
+        binding
+        for binding in table_column_bindings
+        if binding.source_op_id == operation.op_id
+        and binding.snapshot_op_id == snapshot.op_id
+    )
+    if len(bindings) != 1:
+        unavailable = _uk_normative_table_geometry_unavailable(
+            table_id,
+            "typed_table_binding_unavailable",
+            f"expected exactly one typed table-column snapshot binding, found {len(bindings)}",
+        )
+        return (
+            observe_uk_normative_table_transition(
+                table_id.value,
+                unavailable,
+                unavailable,
+                rule_id=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID,
+                operation_id=operation.op_id,
+                operation_sequence=operation.sequence,
+                effective=(operation.source.effective if operation.source is not None else "") or "",
+                snapshot_id=snapshot.op_id,
+            ),
+        )
+    binding = bindings[0]
+    before_table = _uk_normative_table_geometry_target_table(
+        base_ir, operation, table_id=table_id, binding=binding
+    )
+    after_table = _uk_normative_table_geometry_snapshot_table(
+        snapshot, operation, table_id=table_id, binding=binding
+    )
+    before_result = (
+        build_uk_fine_scale_table_geometry(before_table, table_id=table_id)
+        if isinstance(before_table, IRNode)
+        else before_table
+    )
+    after_result = (
+        build_uk_fine_scale_table_geometry(after_table, table_id=table_id)
+        if isinstance(after_table, IRNode)
+        else after_table
+    )
+    observations.append(
+        observe_uk_normative_table_transition(
+            table_id.value,
+            before_result,
+            after_result,
+            rule_id=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID,
+            operation_id=operation.op_id,
+            operation_sequence=operation.sequence,
+            effective=(operation.source.effective if operation.source is not None else "") or "",
+            snapshot_id=snapshot.op_id,
+            before_state_witness="single_operation_input_base_prestate.v1",
+        )
+    )
+    return tuple(observations)
 
 
 def _anonymous_container_snapshot_projection(
@@ -1992,6 +2384,68 @@ def probe_uk_timeline_invariants(
             ),
             schedule_root_alias_bindings_out=schedule_root_alias_bindings,
         )
+        normative_table_geometry_observations = (
+            _uk_normative_table_geometry_observations(
+                base_ir,
+                materialized,
+                ops,
+                tuple(replay_snapshots or ()),
+                tuple(table_column_snapshot_bindings),
+            )
+            if materialized_ir is not None
+            else ()
+        )
+        if adjudications_out is not None:
+            for observation in normative_table_geometry_observations:
+                before_complete = observation.before_check.complete
+                after_complete = observation.after_check.complete
+                adjudications_out.append(
+                    CompileAdjudication(
+                        kind=UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_KIND,
+                        message=(
+                            "UK timeline probe independently checked the bounded "
+                            "normative-table geometry before and after a typed "
+                            "table-column insertion; the result is observation-only."
+                        ),
+                        source_statute=statute_id,
+                        blocking=False,
+                        phase="replay_products",
+                        detail={
+                            "rule_id": observation.rule_id,
+                            "family": "normative_table_geometry",
+                            "reason_code": (
+                                "geometry_checked"
+                                if before_complete and after_complete
+                                else "geometry_unavailable"
+                            ),
+                            "probe_mode": "observation_only",
+                            "strict_disposition": "record",
+                            "owner_phase": "replay_invariants",
+                            "table_id": observation.subject,
+                            "operation_id": observation.operation_id,
+                            "operation_sequence": observation.operation_sequence,
+                            "effective": observation.effective,
+                            "snapshot_id": observation.snapshot_id,
+                            "before_state_witness": observation.before_state_witness,
+                            "before_root": observation.before_root,
+                            "after_root": observation.after_root,
+                            "before_coordinate_count": observation.before_coordinate_count,
+                            "after_coordinate_count": observation.after_coordinate_count,
+                            "before_complete": before_complete,
+                            "after_complete": after_complete,
+                            "before_issues": tuple(
+                                f"{item.reason_code}:{item.detail}"
+                                for item in observation.before_check.issues
+                            ),
+                            "after_issues": tuple(
+                                f"{item.reason_code}:{item.detail}"
+                                for item in observation.after_check.issues
+                            ),
+                            "replay_authorized": False,
+                            "authorizes_mutation": False,
+                        },
+                    )
+                )
         if adjudications_out is not None:
             for composition in composition_observations:
                 adjudications_out.append(
@@ -2386,6 +2840,8 @@ __all__ = [
     "UK_TIMELINE_ANONYMOUS_CONTAINER_SNAPSHOT_BINDING_RULE_ID",
     "UK_TIMELINE_TABLE_COLUMN_SNAPSHOT_BINDING_KIND",
     "UK_TIMELINE_TABLE_COLUMN_SNAPSHOT_BINDING_RULE_ID",
+    "UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_KIND",
+    "UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_RULE_ID",
     "UK_TIMELINE_COMPLETE_PARENT_SNAPSHOT_BINDING_KIND",
     "UK_TIMELINE_COMPLETE_PARENT_SNAPSHOT_BINDING_RULE_ID",
     "UK_TIMELINE_DEFINITION_PARENT_SNAPSHOT_BINDING_KIND",
@@ -2398,6 +2854,8 @@ __all__ = [
     "UKTimelineParentSnapshotLeafBinding",
     "UKTimelineAnonymousContainerSnapshotBinding",
     "UKTimelineTableColumnSnapshotBinding",
+    "UKNormativeTableGeometryTransition",
+    "_uk_normative_table_geometry_observations",
     "UKTimelineCompleteParentSnapshotBinding",
     "UKTimelineDefinitionParentSnapshotBinding",
     "UKTimelineSchedulePartitionTextPatchBinding",

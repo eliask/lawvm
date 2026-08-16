@@ -1504,6 +1504,126 @@ def test_table_column_payload_binds_through_typed_geometry_witness() -> None:
     assert projected[0].payload is section
 
 
+def test_table_column_snapshot_binding_preserves_supplement_schedule_scope() -> None:
+    """The production projection carries the schedule path into physical_target."""
+
+    selector = {
+        "rule_id": "uk_effect_table_column_insert",
+        "selector_mode": "between_columns",
+        "after_column_index": 2,
+        "before_column_index": 3,
+        "source_payload_mode": "single_column_table",
+        "payload_row_count": 2,
+        "allow_implicit_subsection_one_table": True,
+    }
+    source = OperationSource(statute_id="ukpga/2022/32", effective="2022-06-28")
+    payload = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(IRNode(kind=IRNodeKind.HEADER_CELL, text="inserted"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(IRNode(kind=IRNodeKind.CELL, text="B"),),
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="insert-supplement-column",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            root="supplements",
+            path=(("section", "122"),),
+        ),
+        payload=payload,
+        source=source,
+        group_id="supplement-column-group",
+        provenance_tags=(f"table_column_insert_selector:{json.dumps(selector)}",),
+        witness_rule_id="uk_effect_table_column_insert",
+    )
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="122",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.TABLE,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.ROW,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.HEADER_CELL,
+                                        text="Amount of fine",
+                                        attrs={"colspan": "3"},
+                                    ),
+                                ),
+                            ),
+                            IRNode(
+                                kind=IRNodeKind.ROW,
+                                children=(
+                                    IRNode(kind=IRNodeKind.HEADER_CELL, text="old"),
+                                    IRNode(kind=IRNodeKind.HEADER_CELL, text="old-2"),
+                                    IRNode(kind=IRNodeKind.HEADER_CELL, text="inserted"),
+                                    IRNode(kind=IRNodeKind.HEADER_CELL, text="after"),
+                                ),
+                            ),
+                            IRNode(
+                                kind=IRNodeKind.ROW,
+                                children=(
+                                    IRNode(kind=IRNodeKind.CELL, text="A"),
+                                    IRNode(kind=IRNodeKind.CELL, text="A-2"),
+                                    IRNode(kind=IRNodeKind.CELL, text="B"),
+                                    IRNode(kind=IRNodeKind.CELL, text="C"),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    snapshot = LegalOperation(
+        op_id="uk_snapshot_schedule_1_insert-supplement-column",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            root="supplements",
+            path=(("schedule", "SCHEDULE 1"),),
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SCHEDULE,
+            label="SCHEDULE 1",
+            children=(section,),
+        ),
+        source=source,
+        group_id=operation.group_id,
+        witness_rule_id=UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID,
+    )
+    bindings: list[UKTimelineTableColumnSnapshotBinding] = []
+
+    projected = _timeline_ops_with_physical_snapshots(
+        (operation,),
+        (snapshot,),
+        table_column_snapshot_bindings_out=bindings,
+    )
+
+    assert len(bindings) == 1
+    assert bindings[0].physical_target == LegalAddress(
+        root="supplements",
+        path=(
+            ("schedule", "SCHEDULE 1"),
+            ("section", "122"),
+        ),
+    )
+
+
 def test_table_column_payload_rejects_mismatched_post_replay_cell() -> None:
     """A typed selector cannot widen to a merely similar physical table."""
 

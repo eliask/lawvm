@@ -630,6 +630,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         # Probe observations that account for coverage/shape but do not, by
         # themselves, prove that replay chose the wrong legal state.
         "uk_replay_commencement_effect_totality_observed",
+        "uk_replay_timeline_normative_table_geometry_observed",
         "flattened_sublist_family_warning",
         "text_duplication_warning",
         "uk_replay_after_definition_child_flat_ordinal_insert_applied",
