@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Sequence
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectLifecycleEventKind,
@@ -28,7 +27,6 @@ from lawvm.core.mutation_events import (
     build_mutation_event_path_set_report,
 )
 from lawvm.core.phase_result import Finding
-from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import is_text_patch_delete
 from lawvm.core.stage_result import StageResult
 from lawvm.core.temporal import TemporalEvent
@@ -39,9 +37,6 @@ from lawvm.finland.effect_lifecycle_signals import (
     CrossActCommencementProofFacts,
     EffectLifecycleOverride,
     EffectRelationSignal,
-)
-from lawvm.finland.effective_date_authority import (
-    FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import OpType, ResolvedOp, ScopeConfidence
@@ -1043,7 +1038,7 @@ def _mutation_event_has_action_footprint(
     return False
 
 
-def authorize_cross_act_commencement_candidate(
+def check_cross_act_commencement_candidate(
     candidate: CrossActCommencementCandidate,
     *,
     target_statute: str,
@@ -1061,7 +1056,7 @@ def authorize_cross_act_commencement_candidate(
       temporal rows it inspected. The complete stage, operations, findings,
       receipts, and temporal events remain at their owning pipeline seams; this
       disposition does not persist or certify those full rows.
-    * **Stop:** keep execution authorization false if the producer-owned typed
+    * **Stop:** keep the disposition rejected if the producer-owned typed
       stage-to-final operation crosswalk is absent, the independent
       source-to-candidate population account is absent, complete lifecycle and
       candidate-set conflict accounts are absent, target scope is untrusted,
@@ -1071,7 +1066,7 @@ def authorize_cross_act_commencement_candidate(
       payload bytes; neither payload evidence nor a stage-to-final crosswalk is
       persisted here. Generated IDs must not be reverse-engineered here. A new
       ontology/schema or another shadow compiler requires review first.
-    * **Promote:** only a producer-owned stage-to-final crosswalk plus an
+    * **Resolve:** only a producer-owned stage-to-final crosswalk plus an
       independent, total source-to-candidate population proof and exact
       one-to-one operation/mutation/effect parity, complete target lifecycle
       reconciliation, trusted scope evidence, and a total cross-candidate
@@ -1079,14 +1074,14 @@ def authorize_cross_act_commencement_candidate(
       and real-corpus negatives must remain fail-closed.
     * **Replace/delete:** when the canonical compilation waist emits that
       population proof and payload-bound identities directly, delete this
-      candidate-only validator and route the retained fixtures through the
-      real owner. It remains only by an explicit decision that this is the
-      maintained authorization seam.
+      candidate-only checker and route the retained fixtures through the real
+      owner. It remains only by an explicit decision that this is the maintained
+      checked-disposition seam.
     """
 
     if type(candidate) is not CrossActCommencementCandidate:
         raise TypeError(
-            "cross-act commencement authorization requires exact candidate"
+            "cross-act commencement checker requires exact candidate"
         )
     canonical_ops = _typed_legal_operations(canonical_ops)
     canonical_op_stages = _typed_canonical_op_stages(
@@ -1467,7 +1462,6 @@ def authorize_cross_act_commencement_candidate(
         reason_code: CrossActCommencementDispositionReason = (
             "target_stage_absent"
         )
-        required_proofs = ("unique_target_canonical_operation_stage",)
     elif (
         len(target_stages) != 1
         or target_stage_source_statutes
@@ -1476,17 +1470,10 @@ def authorize_cross_act_commencement_candidate(
         != len(target_stage_candidates)
     ):
         reason_code = "target_stage_ambiguous"
-        required_proofs = (
-            "unique_source_pure_target_canonical_operation_stage",
-        )
     elif not target_stage_account_complete:
         reason_code = "target_stage_account_incomplete"
-        required_proofs = (
-            "complete_target_candidate_operation_partition",
-        )
     elif target_stage_blocking_findings:
         reason_code = "target_stage_blocking_finding"
-        required_proofs = ("blocking_target_stage_findings_resolved",)
     elif (
         matched_stage_candidate_count
         != len(target_stage_candidates)
@@ -1494,9 +1481,6 @@ def authorize_cross_act_commencement_candidate(
         != proof_facts.target_stage_candidate_ids
     ):
         reason_code = "target_stage_candidate_unmatched"
-        required_proofs = (
-            "injective_target_candidate_to_final_operation_match",
-        )
     elif (
         failed_mutation_event_ids
         or unmatched_mutation_event_ids
@@ -1505,9 +1489,6 @@ def authorize_cross_act_commencement_candidate(
         != len(target_mutation_event_ids)
     ):
         reason_code = "target_mutation_account_incomplete"
-        required_proofs = (
-            "unique_applied_mutation_event_per_target_candidate",
-        )
     elif (
         required_renumber_effect_count
         != len(proof_facts.required_renumber_effect_keys)
@@ -1517,73 +1498,22 @@ def authorize_cross_act_commencement_candidate(
         != proof_facts.required_renumber_effect_keys
     ):
         reason_code = "target_generated_effect_unmatched"
-        required_proofs = (
-            "complete_generated_renumber_effect_projection",
-        )
     elif unexplained_target_operation_keys:
         reason_code = "target_effect_stream_unexplained"
-        required_proofs = (
-            "every_target_operation_explained",
-        )
     elif not target_effects:
         reason_code = "target_act_effects_absent"
-        required_proofs = ("complete_target_act_effect_stream",)
     elif deviating_effects:
         reason_code = "target_act_default_date_deviation"
-        required_proofs = (
-            "all_target_act_effects_restate_expected_default",
-        )
     elif not exact_target_effects:
         reason_code = "target_effect_absent"
-        required_proofs = ("unique_exact_target_effect",)
     elif len(exact_target_effects) > 1:
         reason_code = "target_effect_ambiguous"
-        required_proofs = ("unique_exact_target_effect",)
     else:
         reason_code = "promotion_proofs_unproved"
-        required_proofs = (
-            "producer_owned_stage_to_final_payload_crosswalk",
-            "independent_source_to_target_candidate_population_account",
-            "complete_target_lifecycle_event_population_and_semantics",
-            "trusted_target_scope_resolution_for_each_operation",
-            "total_cross_act_candidate_set_conflict_precedence_account",
-        )
-    accepted = reason_code == "accepted"
-    authorization = ExecutionAuthorization(
-        executable=accepted,
-        effect_execution_authorization=accepted,
-        authorization_status=(
-            "authorized" if accepted else "rejected"
-        ),
-        authorization_rule_id=FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
-        owner_phase="finland.replay_product_assembly.cross_act_commencement",
-        strict_disposition="record" if accepted else "block",
-        quirks_disposition=(
-            QuirksDisposition.APPLY
-            if accepted
-            else QuirksDisposition.BLOCK
-        ),
-        validator_status=reason_code,
-        required_proofs=required_proofs,
-        safe_default="preserve_original_effect_commencement",
-        forbidden_shortcuts=(
-            "treat_candidate_as_execution_authority",
-            "treat_emitted_legal_operations_as_complete_inventory",
-            "validate_only_selected_effect_default",
-            "derive_temporal_semantics_from_source_instrument_effective",
-            "authorize_candidates_independently_without_conflict_account",
-            "select_effect_by_iteration_order",
-        ),
-        detail={
-            "candidate": candidate.to_meta_row(),
-            "proof_facts": proof_facts.to_meta_row(),
-        },
-    )
     return CrossActCommencementDisposition(
         candidate=candidate,
         reason_code=reason_code,
         proof_facts=proof_facts,
-        authorization=authorization,
     )
 
 
@@ -1611,7 +1541,7 @@ def _validate_cross_act_disposition_receipts(
         disposition = row.cross_act_disposition
         if disposition is None:
             continue
-        recomputed = authorize_cross_act_commencement_candidate(
+        recomputed = check_cross_act_commencement_candidate(
             disposition.candidate,
             target_statute=target_statute,
             canonical_ops=canonical_ops,
@@ -1772,11 +1702,11 @@ def _relations_from_lifecycle_overrides(
                     ),
                     detail={
                         **row.to_meta_row(),
-                        "unresolved_reason": (
-                            (
-                                "cross-act commencement candidate has not "
-                                "received final execution authorization"
-                            )
+                            "unresolved_reason": (
+                                (
+                                    "cross-act commencement candidate has not "
+                                    "received a final checked disposition"
+                                )
                             if row.cross_act_candidate is not None
                             else (
                                 "cross-act commencement candidate was rejected "

@@ -24,7 +24,6 @@ from lawvm.core.compile_result import (
     strict_fail_reasons_from_finding_ledger,
 )
 from lawvm.core.phase_result import Finding, PhaseResult
-from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
@@ -44,7 +43,7 @@ from lawvm.finland import effect_lifecycle_projection as elp
 from lawvm.finland.effect_lifecycle_projection import (
     FinlandEffectLifecycleProjection,
     _lifecycle_events_from_resolved_signal_relations,
-    authorize_cross_act_commencement_candidate,
+    check_cross_act_commencement_candidate,
     build_finland_effect_lifecycle as _build_finland_effect_lifecycle,
 )
 from lawvm.finland.effective_date_authority import (
@@ -1433,7 +1432,7 @@ def test_cross_act_override_stays_unresolved_without_candidate_population_proof(
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence((item_22, item_23))
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2011/1207",
         canonical_ops=(item_22, item_23),
@@ -1456,11 +1455,8 @@ def test_cross_act_override_stays_unresolved_without_candidate_population_proof(
     assert disposition.proof_facts.target_scope_confidence_proved is False
     assert disposition.proof_facts.untrusted_scope_operation_keys
     assert disposition.proof_facts.target_lifecycle_stream_proved is False
-    assert {
-        "complete_target_lifecycle_event_population_and_semantics",
-        "trusted_target_scope_resolution_for_each_operation",
-        "total_cross_act_candidate_set_conflict_precedence_account",
-    } <= set(disposition.authorization.required_proofs)
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
     source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
         target_statute="2011/1207",
         canonical_ops=(item_22, item_23),
@@ -1515,10 +1511,9 @@ def test_cross_act_override_stays_unresolved_without_candidate_population_proof(
         and not event.executable
         for event in lifecycle_events
     )
-    authorization = lifecycle.detail[
+    assert "execution_authorization" not in lifecycle.detail[
         "cross_act_disposition"
-    ]["execution_authorization"]
-    assert authorization["effect_execution_authorization"] is False
+    ]
     operative_proof = lifecycle.detail["cross_act_disposition"][
         "candidate"
     ]["operative_proof"]
@@ -1555,31 +1550,16 @@ def test_cross_act_rejected_disposition_cannot_carry_authorized_status() -> None
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence((exact_op,))
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
         canonical_op_stages=canonical_op_stages,
         mutation_events=mutation_events,
     )
-    authorization = disposition.authorization
-    forged_authorizations = (
-        replace(authorization, executable=True),
-        replace(authorization, authorization_status="authorized"),
-        replace(authorization, strict_disposition="record"),
-        replace(
-            authorization,
-            quirks_disposition=QuirksDisposition.APPLY,
-        ),
-        replace(authorization, validator_status="accepted"),
-    )
-
-    for forged in forged_authorizations:
-        with pytest.raises(
-            ValueError,
-            match="status disagrees with execution authorization",
-        ):
-            replace(disposition, authorization=forged)
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
+    assert "execution_authorization" not in disposition.to_meta_row()
 
 
 def test_exact_commencement_override_with_multiple_effects_stays_unresolved() -> None:
@@ -1608,7 +1588,7 @@ def test_exact_commencement_override_with_multiple_effects_stays_unresolved() ->
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence(operations)
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=operations,
@@ -1676,7 +1656,7 @@ def test_cross_act_commencement_default_date_mismatch_stays_unresolved() -> None
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence((op,))
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(op,),
@@ -1792,7 +1772,7 @@ def test_cross_act_default_proof_covers_non_target_sibling_effects() -> None:
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence(operations)
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=operations,
@@ -1804,7 +1784,8 @@ def test_cross_act_default_proof_covers_non_target_sibling_effects() -> None:
         disposition.reason_code
         == "target_act_default_date_deviation"
     )
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
     assert disposition.proof_facts.deviating_effect_ids == (
         "fi-effect:2018/414:item-23",
     )
@@ -1843,7 +1824,7 @@ def test_cross_act_default_proof_includes_wrong_date_repeal_effect() -> None:
         _cross_act_authority_evidence(operations)
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=operations,
@@ -1859,10 +1840,11 @@ def test_cross_act_default_proof_includes_wrong_date_repeal_effect() -> None:
     assert disposition.proof_facts.deviating_effect_ids == (
         "fi-effect:2018/414:repeal-item-24",
     )
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
-def test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycle() -> None:
+def test_cross_act_checker_banks_temporal_inventory_but_cannot_prove_lifecycle() -> None:
     candidate = _cross_act_candidate()
     exact_op = LegalOperation(
         op_id="item-22",
@@ -1891,7 +1873,7 @@ def test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycl
         ),
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -1909,10 +1891,11 @@ def test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycl
     assert disposition.proof_facts.target_temporal_event_kinds == (
         "commence",
     )
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
-def test_cross_act_authorizer_rejects_blocking_target_stage_finding() -> None:
+def test_cross_act_checker_rejects_blocking_target_stage_finding() -> None:
     candidate = _cross_act_candidate()
     exact_op = LegalOperation(
         op_id="item-22",
@@ -1940,7 +1923,7 @@ def test_cross_act_authorizer_rejects_blocking_target_stage_finding() -> None:
         findings=(blocking_finding,),
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -1954,10 +1937,11 @@ def test_cross_act_authorizer_rejects_blocking_target_stage_finding() -> None:
         "2018/414:APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED:"
         "obligation:test.cross_act_target_stage",
     )
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
-def test_cross_act_authorizer_rejects_out_of_target_mutation_path() -> None:
+def test_cross_act_checker_rejects_out_of_target_mutation_path() -> None:
     candidate = _cross_act_candidate()
     exact_op = LegalOperation(
         op_id="item-22",
@@ -1985,7 +1969,7 @@ def test_cross_act_authorizer_rejects_out_of_target_mutation_path() -> None:
         ),
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -1996,7 +1980,8 @@ def test_cross_act_authorizer_rejects_out_of_target_mutation_path() -> None:
     assert disposition.reason_code == "target_mutation_account_incomplete"
     assert disposition.proof_facts.unmatched_mutation_event_ids
     assert disposition.proof_facts.missing_mutation_candidate_ids
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
 def test_stale_cross_act_disposition_is_rejected_against_final_operations() -> None:
@@ -2020,7 +2005,7 @@ def test_stale_cross_act_disposition_is_rejected_against_final_operations() -> N
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence((accepted_op,))
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(accepted_op,),
@@ -2074,7 +2059,7 @@ def test_stale_cross_act_disposition_is_rejected_against_temporal_stream() -> No
     canonical_op_stages, mutation_events = (
         _cross_act_authority_evidence((exact_op,))
     )
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -2144,7 +2129,7 @@ def test_cross_act_stage_match_requires_intrinsic_operation_and_payload_identity
     )
 
     for final_op in final_variants:
-        disposition = authorize_cross_act_commencement_candidate(
+        disposition = check_cross_act_commencement_candidate(
             candidate,
             target_statute="2010/1207",
             canonical_ops=(final_op,),
@@ -2157,13 +2142,11 @@ def test_cross_act_stage_match_requires_intrinsic_operation_and_payload_identity
             == "target_stage_candidate_unmatched"
         )
         assert disposition.proof_facts.matched_stage_candidate_ids == ()
-        assert (
-            disposition.authorization.effect_execution_authorization
-            is False
-        )
+        assert disposition.replay_authorized is False
+        assert disposition.authorizes_mutation is False
 
 
-def test_cross_act_authorizer_rejects_residual_only_target_stage() -> None:
+def test_cross_act_checker_rejects_residual_only_target_stage() -> None:
     candidate = _cross_act_candidate()
     exact_op = LegalOperation(
         op_id="item-22",
@@ -2195,7 +2178,7 @@ def test_cross_act_authorizer_rejects_residual_only_target_stage() -> None:
         ),
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -2205,10 +2188,11 @@ def test_cross_act_authorizer_rejects_residual_only_target_stage() -> None:
 
     assert disposition.reason_code == "target_stage_ambiguous"
     assert disposition.proof_facts.target_stage_count == 2
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
-def test_cross_act_authorizer_accounts_for_emitted_repeal_candidate() -> None:
+def test_cross_act_checker_accounts_for_emitted_repeal_candidate() -> None:
     candidate = _cross_act_candidate()
     exact_op = LegalOperation(
         op_id="item-22",
@@ -2240,7 +2224,7 @@ def test_cross_act_authorizer_accounts_for_emitted_repeal_candidate() -> None:
         _cross_act_authority_evidence((exact_op, repeal_op))
     )
 
-    disposition = authorize_cross_act_commencement_candidate(
+    disposition = check_cross_act_commencement_candidate(
         candidate,
         target_statute="2010/1207",
         canonical_ops=(exact_op,),
@@ -2254,7 +2238,8 @@ def test_cross_act_authorizer_accounts_for_emitted_repeal_candidate() -> None:
     )
     assert disposition.proof_facts.target_stage_candidate_count == 2
     assert len(disposition.proof_facts.matched_stage_candidate_ids) == 1
-    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.replay_authorized is False
+    assert disposition.authorizes_mutation is False
 
 
 def test_failed_mutation_blocks_cross_act_at_production_assembly_seam() -> None:
@@ -2422,9 +2407,7 @@ def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> Non
     assert disposition["disposition_reason"] == (
         "target_stage_candidate_unmatched"
     )
-    assert disposition["execution_authorization"][
-        "effect_execution_authorization"
-    ] is False
+    assert "execution_authorization" not in disposition
     unresolved_finding = next(
         finding
         for finding in result.findings
@@ -2488,9 +2471,9 @@ def test_real_2018_826_unresolved_receipt_survives_light_products() -> None:
     lifecycle = lifecycle_events[0]
     assert lifecycle.kind == "unresolved_effect_target"
     assert lifecycle.executable is False
-    assert lifecycle.detail["cross_act_disposition"][
-        "execution_authorization"
-    ]["authorization_status"] == "rejected"
+    assert "execution_authorization" not in lifecycle.detail[
+        "cross_act_disposition"
+    ]
     assert lifecycle.detail["cross_act_disposition"][
         "disposition_reason"
     ] == "target_stage_candidate_unmatched"
