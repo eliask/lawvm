@@ -492,6 +492,10 @@ def _sv_terminal_coverage(
         count = len(getattr(coverage, field_name))
         if count:
             merged[f"fi_sv_terminal_coverage_gap:{field_name}"] += count
+    if coverage.duplicate_audit_count:
+        merged["fi_sv_terminal_coverage_gap:duplicate_audit_count"] += (
+            coverage.duplicate_audit_count
+        )
     return "NO_TRUTH", merged
 
 

@@ -159,6 +159,7 @@ def enrich_bench_finding_counts(master: Any) -> Counter[str]:
                         counts[f"fi_sv_terminal_coverage_gap:{field_name}"] += count
                 for field_name in (
                     "orphan_audit_count",
+                    "duplicate_audit_count",
                     "rejected_terminal_count",
                     "orphan_terminal_count",
                 ):

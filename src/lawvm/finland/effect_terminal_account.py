@@ -272,6 +272,11 @@ class FiSvEffectTerminalCoverage:
     unaccounted_source_effect_count: int = 0
     duplicate_source_effect_ids: tuple[str, ...] = ()
     missing_source_effect_ids: tuple[str, ...] = ()
+    # Extra apply-audit observations that match an expected occurrence.  The
+    # terminal row is deliberately one-per-occurrence; repeated matching
+    # audits therefore need their own conservation count rather than being
+    # mistaken for a closed account.
+    duplicate_audit_count: int = 0
 
     def __post_init__(self) -> None:
         for name in (
@@ -285,6 +290,7 @@ class FiSvEffectTerminalCoverage:
             "closed_status_count",
             "source_effect_count",
             "unaccounted_source_effect_count",
+            "duplicate_audit_count",
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
@@ -353,6 +359,7 @@ class FiSvEffectTerminalCoverage:
                     "unaccounted_source_effect_count": self.unaccounted_source_effect_count,
                     "duplicate_source_effect_ids": self.duplicate_source_effect_ids,
                     "missing_source_effect_ids": self.missing_source_effect_ids,
+                    "duplicate_audit_count": self.duplicate_audit_count,
                     "complete": self.complete,
                     "status_counts": {
                         status.value: count for status, count in self.status_counts
@@ -1698,6 +1705,16 @@ def assess_fi_sv_effect_terminal_coverage(
         if "\x1f".join((source, op_id, _audit_target_identity(detail)))
         not in expected_source_keys
     )
+    audit_identity_counts = Counter(
+        "\x1f".join((source, op_id, _audit_target_identity(detail)))
+        for (source, op_id), details in audits.items()
+        for detail in details
+    )
+    duplicate_audit_count = sum(
+        count - 1
+        for identity, count in audit_identity_counts.items()
+        if identity in expected_source_keys and count > 1
+    )
     residual_count, unpartitioned_strict_count = _strict_rejection_partition_counts(
         canonical_op_residuals=canonical_op_residuals,
         findings=findings,
@@ -1775,6 +1792,7 @@ def assess_fi_sv_effect_terminal_coverage(
         len(source_keys)
         + rejected_occurrence_count
         + orphan_audit_count
+        + duplicate_audit_count
         + unaccounted_source_effect_count
     )
     complete = (
@@ -1782,6 +1800,7 @@ def assess_fi_sv_effect_terminal_coverage(
         and len(operation_terminal_rows) - orphan_terminal_count == len(source_keys)
         and rejected_terminal_count == rejected_occurrence_count
         and orphan_terminal_count == orphan_audit_count
+        and duplicate_audit_count == 0
         and unaccounted_source_effect_count
         == len(
             [
@@ -1818,6 +1837,7 @@ def assess_fi_sv_effect_terminal_coverage(
         unaccounted_source_effect_count=unaccounted_source_effect_count,
         duplicate_source_effect_ids=duplicate_source_effect_ids,
         missing_source_effect_ids=missing_source_effect_ids,
+        duplicate_audit_count=duplicate_audit_count,
     )
 
 

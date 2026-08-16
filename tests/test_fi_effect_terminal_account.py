@@ -335,6 +335,32 @@ def test_fi_sv_effect_terminal_account_closes_each_orphan_audit() -> None:
     assert coverage.orphan_terminal_count == 2
 
 
+def test_fi_sv_effect_terminal_coverage_rejects_duplicate_matching_audits() -> None:
+    """An extra matching apply audit cannot make one terminal row complete."""
+
+    operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
+    audit = _audit("replace-1", "replace", "APPLIED")
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(audit, audit),
+        findings=(),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].disposition == "DUPLICATE_AUDIT"
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(operation,),
+        observations=(audit, audit),
+        findings=(),
+        terminals=rows,
+    )
+
+    assert coverage.duplicate_audit_count == 1
+    assert coverage.expected_occurrence_count == 2
+    assert coverage.terminal_row_count == 1
+    assert not coverage.complete
+
+
 def test_fi_sv_effect_terminal_account_owns_missing_apply_audit() -> None:
     rows = build_fi_sv_effect_terminal_account(
         legal_operations=(_operation("replace-1", StructuralAction.REPLACE, payload=True),),

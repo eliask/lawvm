@@ -2393,6 +2393,7 @@ def test_save_bench_terminal_coverage_sidecar_preserves_typed_partition(tmp_path
     assert payload["detail"]["status_counts"] == {
         "APPLIED_PAYLOAD_FREE": 1,
     }
+    assert payload["detail"]["duplicate_audit_count"] == 0
 
 
 def test_fi_sv_terminal_stratum_tally_rolls_up_typed_cells() -> None:
@@ -2552,6 +2553,7 @@ def test_enrich_bench_finding_counts_surfaces_sv_terminal_coverage() -> None:
         source_occurrence_count=2,
         rejected_occurrence_count=0,
         orphan_audit_count=1,
+        duplicate_audit_count=1,
         rejected_terminal_count=0,
         orphan_terminal_count=1,
         closed_status_count=1,
@@ -2573,6 +2575,7 @@ def test_enrich_bench_finding_counts_surfaces_sv_terminal_coverage() -> None:
 
     assert counts["fi_sv_terminal_coverage:incomplete"] == 1
     assert counts["fi_sv_terminal_coverage_gap:orphan_audit_count"] == 1
+    assert counts["fi_sv_terminal_coverage_gap:duplicate_audit_count"] == 1
     assert counts["fi_sv_terminal_coverage_gap:orphan_terminal_count"] == 1
 
 
