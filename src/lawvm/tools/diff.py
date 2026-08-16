@@ -46,6 +46,7 @@ from lawvm.finland.corpus import (
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
 
@@ -558,7 +559,7 @@ def _diff_sync(
             replay_mode=mode,
             strict_profile=strict_profile,
             compiled_ops=compiled_ops,
-            replay_meta=replay_meta,
+            replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
             canonical_ops=canonical_ops,
             failed_ops=failed_ops,
         )

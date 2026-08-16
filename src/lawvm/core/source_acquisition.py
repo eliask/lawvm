@@ -9,18 +9,22 @@ mutation.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_typed_sequence,
 )
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue
 
 
 _SOURCE_BUNDLE_REQUIRED_PROOFS: tuple[str, ...] = (
@@ -53,7 +57,7 @@ class SourceAcquisitionAssertion:
     assertion_kind: str
     acquisition_status: str
     witness: SourceWitness | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assertion_id", _required_string("assertion_id", self.assertion_id))
@@ -70,7 +74,14 @@ class SourceAcquisitionAssertion:
             field_name="detail",
             rule_id=SOURCE_ACQUISITION_ASSERTION_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceAcquisitionAssertion.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         payload: dict[str, WireValue] = {
@@ -97,7 +108,7 @@ class SourceAcquisitionAttestation:
     producer_id: str
     attestation_status: str
     witness: SourceWitness | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "attestation_id", _required_string("attestation_id", self.attestation_id))
@@ -113,7 +124,14 @@ class SourceAcquisitionAttestation:
             field_name="detail",
             rule_id=SOURCE_ACQUISITION_ATTESTATION_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceAcquisitionAttestation.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         payload: dict[str, WireValue] = {
@@ -142,7 +160,7 @@ class SourceBundleAdmission:
     blocking_attestation_ids: tuple[str, ...] = ()
     safe_default: str = "exclude_source_from_bundle_until_policy_is_satisfied"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_BUNDLE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assertion_id", _required_string("assertion_id", self.assertion_id))
@@ -160,7 +178,14 @@ class SourceBundleAdmission:
             field_name="detail",
             rule_id=SOURCE_BUNDLE_ADMISSION_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceBundleAdmission.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
@@ -199,15 +224,20 @@ class SourceBundleAdmission:
                 else self.safe_default
             ),
             forbidden_shortcuts=self.forbidden_shortcuts,
-            detail={
-                **dict(self.detail),
-                "assertion_id": self.assertion_id,
-                "policy_id": self.policy_id,
-                "source_lane": self.source_lane,
-                "admitted": self.admitted,
-                "missing_attestation_kinds": self.missing_attestation_kinds,
-                "blocking_attestation_ids": self.blocking_attestation_ids,
-            },
+            # ExecutionAuthorization owns the stricter canonical-JSON detail
+            # waist; its constructor validates this adapter's witness again.
+            detail=cast(
+                Mapping[str, JsonValue],
+                {
+                    **dict(self.detail),
+                    "assertion_id": self.assertion_id,
+                    "policy_id": self.policy_id,
+                    "source_lane": self.source_lane,
+                    "admitted": self.admitted,
+                    "missing_attestation_kinds": self.missing_attestation_kinds,
+                    "blocking_attestation_ids": self.blocking_attestation_ids,
+                },
+            ),
         )
 
 
@@ -222,7 +252,7 @@ class SourceBundlePolicy:
     required_attestation_kinds: tuple[str, ...] = ()
     safe_default: str = "exclude_source_from_bundle_until_policy_is_satisfied"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_BUNDLE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "policy_id", _required_string("policy_id", self.policy_id))
@@ -241,7 +271,14 @@ class SourceBundlePolicy:
             field_name="detail",
             rule_id=SOURCE_BUNDLE_POLICY_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceBundlePolicy.detail",
+            ),
+        )
 
     def evaluate(
         self,

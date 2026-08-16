@@ -78,7 +78,7 @@ def pathology_row(
             "source_statute": pathology.source_statute,
             "target_unit_kind": str(pathology.target_unit_kind or ""),
             "target_label": pathology.target_label,
-            "detail": cast(dict[str, FrozenDiagnosticValue], dict(pathology.detail)),
+            "detail": dict(pathology.detail),
         }
     detail = pathology.get("detail", {})
     return {

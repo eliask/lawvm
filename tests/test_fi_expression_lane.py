@@ -2186,7 +2186,7 @@ def test_real_1987_320_sv_lane_preserves_missing_declared_relabel_body() -> None
         assert {
             finding.detail.get("wave_id") for finding in blocked
         } == {
-            "fi.atomic_subsection_relabel_wave.v1:2000/722:2000-06-20:section:34:3->4,4->5"
+            "fi.atomic_subsection_relabel_wave.v1:2000/722:2001-01-01:section:34:3->4,4->5"
         }
 
         authority_gaps = [
@@ -5953,7 +5953,7 @@ def test_real_fi_sv_replay_preserves_lettered_subsection_insert_target() -> None
             for failure in failed_ops
         )
         assert not any(
-            failure.source_statute == "1994/773"
+            failure.target_statute_id == "1994/773"
             and failure.target_section == "25"
             and failure.target_subsection == "3a"
             for failure in failed_ops

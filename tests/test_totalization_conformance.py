@@ -971,6 +971,18 @@ def test_recover_requires_non_empty_rule_id() -> None:
         Recover(rule_id="", rewritten_action=StructuralAction.REPLACE)
 
 
+def test_recover_rejects_positional_semantics() -> None:
+    recovery = Recover(
+        rule_id="recovery.v1",
+        rewritten_action=StructuralAction.REPLACE,
+    )
+
+    assert not hasattr(Recover, "__match_args__")
+    assert not hasattr(recovery, "__dict__")
+    with pytest.raises(TypeError):
+        cast(Any, Recover)("recovery.v1", StructuralAction.REPLACE)
+
+
 def test_totalization_carriers_reject_untyped_direct_metadata() -> None:
     with pytest.raises(TypeError, match="Reject.code.*string"):
         Reject(cast(Any, 1))
@@ -990,6 +1002,15 @@ def test_totalization_carriers_reject_untyped_direct_metadata() -> None:
     table = TotalizationTable(jurisdiction="x", rows={})
     with pytest.raises(TypeError, match="cell action.*StructuralAction"):
         table.lookup(cast(Any, "replace"), FailureClass.TARGET_ABSENT)
+
+
+def test_totalization_table_rejects_positional_semantics() -> None:
+    table = TotalizationTable(jurisdiction="x", rows={})
+
+    assert not hasattr(TotalizationTable, "__match_args__")
+    assert not hasattr(table, "__dict__")
+    with pytest.raises(TypeError):
+        cast(Any, TotalizationTable)("x", {})
 
 
 def test_table_construction_rejects_empty_recovery_rule_id() -> None:

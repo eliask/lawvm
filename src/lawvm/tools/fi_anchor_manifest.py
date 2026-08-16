@@ -51,6 +51,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
     AgreementResidualStatus,
+    freeze_agreement_residual_detail,
 )
 
 
@@ -1055,12 +1056,12 @@ def observation_to_residual(obs: TouchObservation) -> AgreementResidual:
             "touch_observation_as_replay_authorization",
             "oracle_conviction_as_source_truth",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "section_key": obs.section_key,
             "window": obs.window,
             "touching_amendments": list(obs.touching_amendments),
             "evidence": obs.evidence,
-        },
+        }),
     )
 
 

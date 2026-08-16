@@ -172,6 +172,40 @@ def test_coverage_carriers_reject_blank_witness_values() -> None:
         CoverageRejectedClaim(reason=" \t", target=_ADDR)
 
 
+def test_coverage_carriers_reject_positional_semantics() -> None:
+    unit = _unit("section_1")
+    claim = _claim("section_1")
+    gap = CoverageGap(
+        unit=unit,
+        disposition="ambiguous_uncovered",
+        suggested_target=None,
+    )
+    ignored = CoverageIgnoredUnit(unit_kind="section", reason="context")
+    rejected = CoverageRejectedClaim(reason="unsupported", target=_op())
+    report = CoverageReport(
+        units=(unit,),
+        claims=(claim,),
+        gaps=(gap,),
+        ignored_units=(ignored,),
+        rejected_claims=(rejected,),
+    )
+
+    for carrier in (
+        CoverageUnit,
+        CoverageClaim,
+        CoverageGap,
+        CoverageIgnoredUnit,
+        CoverageRejectedClaim,
+        CoverageReport,
+    ):
+        assert not hasattr(carrier, "__match_args__")
+    for value in (unit, claim, gap, ignored, rejected, report):
+        assert not hasattr(value, "__dict__")
+
+    with pytest.raises(TypeError):
+        cast(Any, CoverageUnit)("section_1", "section", "1", None, None)
+
+
 def test_coverage_gap_and_rejected_claim_reject_string_evidence() -> None:
     """All coverage evidence carriers share the same sequence contract."""
     unit = _unit("section_1")

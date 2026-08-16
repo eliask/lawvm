@@ -405,10 +405,17 @@ class TestTypedCarrierBoundaryRatchet:
         assert sum(current.values()) <= total
 
     def test_scan_is_not_blind(self) -> None:
-        """Liveness: the scan must observe real offenders; zero would mean the
-        visitor stopped seeing signatures (vacuously green)."""
-        current = scan_carrier_boundary(_REPO_ROOT)
-        assert sum(current.values()) > 0
+        """Liveness: the visitor must observe an injected offender.
+
+        The production tree is allowed to reach zero as the ratchet closes;
+        requiring a real offender would make a fully repaired tree fail for
+        the wrong reason.  The synthetic witness keeps the guard live without
+        preserving an obsolete baseline row.
+        """
+        result = scan_carrier_source(
+            "def injected_public(x: dict[str, object]) -> None:\n    return None\n"
+        )
+        assert sum(result["counts"].values()) > 0
 
 
 class TestCarrierRatchetTripProof:

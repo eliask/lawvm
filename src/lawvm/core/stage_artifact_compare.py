@@ -28,7 +28,7 @@ ComparisonField = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageArtifactMismatch:
     """One complete-envelope difference, with bounded values for triage."""
 
@@ -43,7 +43,7 @@ class StageArtifactMismatch:
             raise TypeError("StageArtifactMismatch values must be strings")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageArtifactComparison:
     """The typed result of comparing two complete stage artifacts."""
 
@@ -74,21 +74,25 @@ def compare_stage_artifacts(
     if expected.identity != actual.identity:
         mismatches.append(
             StageArtifactMismatch(
-                "identity", expected.identity.digest, actual.identity.digest
+                field="identity",
+                expected=expected.identity.digest,
+                actual=actual.identity.digest,
             )
         )
     if expected.payload_schema != actual.payload_schema:
         mismatches.append(
             StageArtifactMismatch(
-                "payload_schema", expected.payload_schema, actual.payload_schema
+                field="payload_schema",
+                expected=expected.payload_schema,
+                actual=actual.payload_schema,
             )
         )
     if expected.payload != actual.payload:
         mismatches.append(
             StageArtifactMismatch(
-                "payload",
-                f"sha256:{expected.payload_digest}/len:{len(expected.payload)}",
-                f"sha256:{actual.payload_digest}/len:{len(actual.payload)}",
+                field="payload",
+                expected=f"sha256:{expected.payload_digest}/len:{len(expected.payload)}",
+                actual=f"sha256:{actual.payload_digest}/len:{len(actual.payload)}",
             )
         )
 
@@ -104,12 +108,16 @@ def compare_stage_artifacts(
     ):
         if expected_value != actual_value:
             mismatches.append(
-                StageArtifactMismatch(field, expected_value, actual_value)
+                StageArtifactMismatch(
+                    field=field,
+                    expected=expected_value,
+                    actual=actual_value,
+                )
             )
 
     if mismatches:
-        return StageArtifactComparison(False, tuple(mismatches))
-    return StageArtifactComparison(True)
+        return StageArtifactComparison(equivalent=False, mismatches=tuple(mismatches))
+    return StageArtifactComparison(equivalent=True)
 
 
 __all__ = [

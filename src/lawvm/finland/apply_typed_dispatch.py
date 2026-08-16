@@ -673,6 +673,11 @@ def _new_pathologies_include_recovery_kind(
         raw = pathology.detail.get("recovery_kind") or pathology.detail.get("rebound_kind")
         if raw is None or raw == "":
             continue
+        if not isinstance(raw, str):
+            raise TypeError(
+                "FI recovery-kind authorization detail must be a string; "
+                "rule_id=fi_recovery_kind_detail_type"
+            )
         # Fail loud (UnregisteredRecoveryKind) rather than silently no-matching a
         # typoed/unregistered kind: the allowance authorization keys on this value.
         if coerce_recovery_kind(raw) == recovery_kind:

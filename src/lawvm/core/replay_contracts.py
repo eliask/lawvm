@@ -8,10 +8,13 @@ step records.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Protocol, TypedDict
+from typing import Callable, Mapping, Protocol, TypedDict
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.ir import IRNode
 from lawvm.core.projection_rows import require_string_key_mapping
 
@@ -64,7 +67,7 @@ class ReplayAmendmentStep:
     amendment_status: str = ""
     effective_date: str = ""
     op_count: int = 0
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_non_empty(self.source_id, "ReplayAmendmentStep.source_id")
@@ -84,7 +87,14 @@ class ReplayAmendmentStep:
             field_name="detail",
             rule_id=REPLAY_AMENDMENT_STEP_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="ReplayAmendmentStep.detail",
+            ),
+        )
 
     def to_dict(self) -> ReplayAmendmentStepWire:
         return {
@@ -133,7 +143,7 @@ class ReplaySummary:
     divergence_count: int | None = None
     steps: tuple[ReplayAmendmentStep, ...] = ()
     text_view: ReplayTextView | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_non_empty(self.jurisdiction, "ReplaySummary.jurisdiction")
@@ -188,7 +198,14 @@ class ReplaySummary:
             field_name="detail",
             rule_id=REPLAY_SUMMARY_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="ReplaySummary.detail",
+            ),
+        )
 
     def to_dict(self) -> ReplaySummaryWire:
         return {

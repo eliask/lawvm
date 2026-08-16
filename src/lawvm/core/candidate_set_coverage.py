@@ -7,7 +7,11 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+    freeze_mapping,
+)
 from lawvm.core.projection_rows import (
     require_string_sequence,
     require_string_tuple,
@@ -87,7 +91,7 @@ class CandidateSetCoverage:
     blocker_families: tuple[str, ...] = ()
     next_promotion_allowed: bool = False
     next_promotion_requires: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         scope_id = _required_string("scope_id", self.scope_id)
@@ -136,7 +140,11 @@ class CandidateSetCoverage:
         object.__setattr__(self, "blocker_counts", blocker_counts)
         object.__setattr__(self, "blocker_families", blocker_families)
         object.__setattr__(self, "next_promotion_requires", next_requires)
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(self.detail, path="CandidateSetCoverage.detail"),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         payload: dict[str, WireValue] = {

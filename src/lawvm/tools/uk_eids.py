@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, NamedTuple
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.uk_legislation.source_state import (
     uk_source_parse_observations_from_ir,
     uk_source_xml_parse_rejection,
@@ -209,7 +212,7 @@ def uk_eids_report_jsonable(
         filtered_summary=summary,
         rows=tuple(reports),
         rows_truncated=any(bool(report["truncated"]) for report in reports),
-        detail={
+        detail=freeze_evidence_surface_detail({
             **legacy_payload,
             "safe_default": "use_only_as_source_eid_inspection_evidence",
             "forbidden_shortcuts": (
@@ -223,7 +226,7 @@ def uk_eids_report_jsonable(
                 "payload_identity",
                 "mutation_boundary_proof",
             ),
-        },
+        }),
     ).to_dict()
 
 

@@ -224,7 +224,7 @@ def _receipt_hashes(
     """Validate one receipt hash map at the evidence-bearing write boundary."""
 
     hashes = require_string_key_mapping(
-        value,
+        cast(Mapping[str, object], value),
         owner="WriteReceipt",
         field_name=field_name,
         rule_id=rule_id,

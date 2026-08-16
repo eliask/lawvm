@@ -927,6 +927,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
         "test_fi_source_history_adapter.py",
+        # Real commencement qualification exercises the same source/effective-
+        # date owner and must not remain an unassigned affected-gate residual.
+        "test_fi_qualified_commencement_real.py",
         "test_fi_r4a_selection_owner_audit.py",
         "test_fi_r6b_archive_history_census.py",
         # FI-C0 creation-witness census: real replay occurrence population plus
@@ -1159,11 +1162,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_qualified_jolloin_renumber.py",
         "test_fi_totality_predicate.py",
         "test_fi_f1_whole_section_mutation_matrix.py",
+        "test_fi_lettered_subsection_targets.py",
     ),
     "finland_replay_compile": (
         "test_fi_compile.py",
         "test_fi_cited_scope_artifact.py",
         "test_fi_cited_scope_stage.py",
+        "test_fi_replay_metadata.py",
     ),
     "finland_replay_grafter": (
         "test_fi_grafter_fallback.py",
@@ -2767,6 +2772,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # the archive-backed acquisition path; route its production changes through
     # the UK shard instead of leaving ``--affected`` unable to classify them.
     "scripts/uk_fetch_effects.py": ("uk",),
+    # UK oracle/effective-effect review scripts are read-only projection
+    # producers exercised by their explicit UK review tests.
+    "scripts/uk_applied_effect_current_review.py": ("uk",),
+    "scripts/uk_effective_oracle_review.py": ("uk",),
+    "scripts/uk_oracle_extra_review.py": ("uk",),
     # The remaining UK acquisition/replay command wrappers consume the same
     # jurisdiction support surface and need the bounded UK shard as well.
     "scripts/uk_fetch_affecting_acts.py": ("uk",),

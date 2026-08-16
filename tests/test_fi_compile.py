@@ -74,6 +74,7 @@ from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifec
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.source_pathology import SourcePathology
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
@@ -220,6 +221,10 @@ def compile_fi_facade(*args: Any, **kwargs: Any) -> Any:
 
 def compile_fi_facade_from_replay(*args: Any, **kwargs: Any) -> Any:
     from lawvm.finland.compile import compile_fi_facade_from_replay as _real_compile_fi_facade_from_replay
+
+    legacy_meta = kwargs.get("replay_meta")
+    if isinstance(legacy_meta, dict):
+        kwargs["replay_meta"] = FiReplayCompileMetadata.from_legacy(legacy_meta)
 
     return _real_compile_fi_facade_from_replay(*args, **kwargs)
 
@@ -592,6 +597,10 @@ def replay_xml(*args: Any, **kwargs: Any) -> Any:
 
 def _compile_artifacts_from_replay(*args: Any, **kwargs: Any) -> Any:
     from lawvm.finland._compile import _compile_artifacts_from_replay as _real_compile_artifacts_from_replay
+
+    legacy_meta = kwargs.get("replay_meta")
+    if isinstance(legacy_meta, dict):
+        kwargs["replay_meta"] = FiReplayCompileMetadata.from_legacy(legacy_meta)
 
     return _real_compile_artifacts_from_replay(*args, **kwargs)
 
@@ -4354,8 +4363,8 @@ def test_replay_xml_projects_proved_1987_990_section_73_omission_merge_history(
         and finding.detail.get("target_label") == "73 § 2 mom"
     ]
     assert len(recovery_findings) == 1
-    assert recovery_findings[0].detail.get("recovery_kind") is (
-        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK
+    assert recovery_findings[0].detail.get("recovery_kind") == (
+        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value
     )
     assert recovery_findings[0].detail.get("mutation_executed") is True
 

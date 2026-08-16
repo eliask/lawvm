@@ -200,6 +200,17 @@ def test_source_pathology_rejects_non_string_detail_keys_at_construction() -> No
         )
 
 
+def test_source_pathology_rejects_unsupported_detail_values_at_construction() -> None:
+    """The semantic pathology waist must not defer arbitrary objects to projection."""
+
+    with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):
+        SourcePathology(
+            code="SOURCE_PATHOLOGY",
+            message="preserve the source witness",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+
 def test_source_pathology_internal_detail_rejects_string_smuggling() -> None:
     base = {
         "code": "SOURCE_PATHOLOGY",

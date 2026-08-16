@@ -8,6 +8,7 @@ matching post-state bytes into permission to serve the candidate.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import final
 from typing import Literal
 
 from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
@@ -37,7 +38,8 @@ TransitionComparisonField = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TransitionArtifactMismatch:
     """One bounded field difference between two complete transition accounts."""
 
@@ -52,7 +54,8 @@ class TransitionArtifactMismatch:
             raise TypeError("TransitionArtifactMismatch values must be strings")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TransitionArtifactComparison:
     """All-field comparison result for two immutable transition artifacts."""
 
@@ -120,8 +123,11 @@ def compare_transition_artifacts(
                 )
             )
     if mismatches:
-        return TransitionArtifactComparison(False, tuple(mismatches))
-    return TransitionArtifactComparison(True)
+        return TransitionArtifactComparison(
+            equivalent=False,
+            mismatches=tuple(mismatches),
+        )
+    return TransitionArtifactComparison(equivalent=True)
 
 
 def _display_value(value: str | tuple[str, ...]) -> str:

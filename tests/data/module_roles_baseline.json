@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 263,
-    "in_scope": 501
+    "cold": 264,
+    "in_scope": 502
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -920,6 +920,7 @@
     "lawvm.finland.replay_fold_timeline_audit": true,
     "lawvm.finland.replay_history_emission": true,
     "lawvm.finland.replay_horizon": true,
+    "lawvm.finland.replay_metadata": false,
     "lawvm.finland.replay_notices": true,
     "lawvm.finland.replay_pipeline": true,
     "lawvm.finland.replay_product_assembly": true,

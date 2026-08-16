@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Mapping, TypedDict
+from typing import Any, Mapping, TypedDict, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
+from lawvm.core.projection_rows import require_string_key_mapping
+
+
+TOKEN_LEXEME_DETAIL_RULE_ID = "token_tape.lexeme_detail_mapping"
+TOKEN_ANNOTATION_DETAIL_RULE_ID = "token_tape.annotation_detail_mapping"
 
 
 class TokenLexemeWire(TypedDict):
@@ -60,7 +68,7 @@ class TokenLexeme:
     semantic_code: str = ""
     char_start: int = -1
     char_end: int = -1
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "text", str(self.text or ""))
@@ -72,9 +80,17 @@ class TokenLexeme:
         _require_int("TokenLexeme.char_end", self.char_end)
         if self.char_start >= 0 and self.char_end >= 0 and self.char_end < self.char_start:
             raise ValueError("TokenLexeme.char_end must be >= char_start when offsets are present")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("TokenLexeme.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="TokenLexeme",
+            field_name="detail",
+            rule_id=TOKEN_LEXEME_DETAIL_RULE_ID,
+        )
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="TokenLexeme.detail"),
+        )
 
     def to_dict(self) -> TokenLexemeWire:
         return {
@@ -131,7 +147,7 @@ class TokenAnnotation:
     start: int
     end: int
     sentinel_kind: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -147,9 +163,17 @@ class TokenAnnotation:
         if self.end < self.start:
             raise ValueError("TokenAnnotation.end must be >= start")
         object.__setattr__(self, "sentinel_kind", str(self.sentinel_kind or ""))
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("TokenAnnotation.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="TokenAnnotation",
+            field_name="detail",
+            rule_id=TOKEN_ANNOTATION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="TokenAnnotation.detail"),
+        )
 
     def to_dict(self) -> TokenAnnotationWire:
         return {
@@ -266,7 +290,10 @@ def _sentinel_lexeme(annotation: TokenAnnotation) -> TokenLexeme:
         detail={
             "annotation_id": annotation.annotation_id,
             "annotation_kind": annotation.kind,
-            "annotation_detail": annotation.detail,
+            # ``TokenAnnotation`` validates and stores this as a FrozenDict;
+            # keep the public field Mapping-shaped while carrying the frozen
+            # diagnostic value into the nested lexeme detail waist.
+            "annotation_detail": cast(FrozenDiagnosticValue, annotation.detail),
             "source_preserving_sentinel": True,
         },
     )

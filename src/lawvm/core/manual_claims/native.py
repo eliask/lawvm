@@ -21,7 +21,7 @@ Design
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
@@ -350,12 +350,15 @@ def manual_claim_authorization_evidence_report(
     stringly authorization envelope.
     """
 
-    result_rows = require_typed_sequence(
-        results,
-        owner="manual_claim_authorization_evidence_report",
-        field_name="results",
-        row_type=AuthorizationResult,
-        row_description="valid authorization result",
+    result_rows = cast(
+        tuple[AuthorizationResult, ...],
+        require_typed_sequence(
+            results,
+            owner="manual_claim_authorization_evidence_report",
+            field_name="results",
+            row_type=AuthorizationResult,
+            row_description="valid authorization result",
+        ),
     )
     authorizations = tuple(
         manual_claim_authorization_projection(

@@ -11240,6 +11240,11 @@ _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
         "lawvm_source_normalization_rule",
         "lawvm_source_normalization_original_label",
         "lawvm_source_normalization_merged_label",
+        # Formula-continuation folding carries displaced parser-slot labels as
+        # source evidence alongside its registered normalization rule. The
+        # complete-payload proof admits both together; this key never grants
+        # timeline authority by itself.
+        "lawvm_formula_continuation_source_labels",
         # Typed payload-normalizer markers are source/evidence metadata.  The
         # marker value is validated by ``_payload_normalization_markers_are_proved``
         # at projection seams before this key is admitted to the semantic

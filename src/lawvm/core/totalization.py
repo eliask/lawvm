@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Mapping, Union, cast
+from typing import Any, Mapping, Union, cast, final
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction
@@ -201,7 +201,8 @@ class NoopIdempotent:
             raise ValueError("NoopIdempotent requires a non-empty code")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Recover:
     """θ disposition: rewrite the failed op into another kernel action (§2.3).
 
@@ -235,7 +236,8 @@ class Recover:
 Disposition = Union[Reject, NoopIdempotent, Recover]
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TotalizationTable:
     """A frozen θ totalization: ``(StructuralAction, FailureClass) → Disposition``.
 

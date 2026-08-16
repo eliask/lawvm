@@ -69,7 +69,7 @@ RESOLVER_BINDING_DETAIL_RULE_ID = "resolver_binding.detail_mapping"
 
 def _binding_detail(value: object) -> Mapping[str, str]:
     detail = require_string_key_mapping(
-        value,
+        cast(Mapping[str, object], value),
         owner="ResolverBinding",
         field_name="detail",
         rule_id=RESOLVER_BINDING_DETAIL_RULE_ID,

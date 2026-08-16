@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, TypedDict
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows
 
@@ -423,7 +426,7 @@ def payload_elaboration_evidence_report(
         filtered_summary=summary,
         rows=rows,
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             "safe_default": "treat_payload_elaboration_report_as_projection_not_replay_authority",
             "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
             "included_surfaces": (
@@ -436,7 +439,7 @@ def payload_elaboration_evidence_report(
                 "PayloadElaboration.detail",
                 data.get("detail"),
             ),
-        },
+        }),
     )
 
 

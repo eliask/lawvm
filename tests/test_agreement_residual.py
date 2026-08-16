@@ -193,8 +193,15 @@ def test_agreement_residual_wire_projection_is_exact() -> None:
     assert json.dumps(payload, sort_keys=True)
 
 
-def test_agreement_residual_wire_projection_rejects_unsupported_detail() -> None:
-    residual = replace(_residual(), detail={"unsupported": object()})
-
+def test_agreement_residual_rejects_unsupported_detail_at_construction() -> None:
     with pytest.raises(TypeError, match="AgreementResidual.detail.unsupported"):
-        residual.to_dict()
+        replace(_residual(), detail=cast(Any, {"unsupported": object()}))
+
+
+def test_agreement_residual_freezes_nested_detail_at_construction() -> None:
+    detail: dict[str, Any] = {"nested": {"labels": ["oracle", "replay"]}}
+    residual = replace(_residual(), detail=cast(Any, detail))
+
+    detail["nested"]["labels"].append("mutated")
+    residual_detail = cast(Any, residual.detail)
+    assert residual_detail["nested"]["labels"] == ("oracle", "replay")

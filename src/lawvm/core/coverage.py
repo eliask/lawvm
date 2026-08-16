@@ -25,7 +25,7 @@ shared carrier and the common partition helpers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import FrozenSet, Literal, Optional, Protocol, Tuple
+from typing import FrozenSet, Literal, Optional, Protocol, Tuple, final
 
 
 CoverageClaimKind = Literal[
@@ -105,7 +105,8 @@ def _string_tuple(values: Tuple[str, ...], *, field_name: str) -> tuple[str, ...
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageUnit:
     """One operative unit observed in the amendment body XML.
 
@@ -160,7 +161,8 @@ class CoverageUnit:
         object.__setattr__(self, "tags", tags)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageClaim:
     """A claim that an amendment operation covers one or more body units.
 
@@ -207,7 +209,8 @@ class CoverageClaim:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageGap:
     """An amendment body unit not covered by any operation claim.
 
@@ -241,7 +244,8 @@ class CoverageGap:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageIgnoredUnit:
     """A body unit candidate that extraction intentionally ignored.
 
@@ -275,7 +279,8 @@ class CoverageIgnoredUnit:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageRejectedClaim:
     """A compiled op that coverage claim collection intentionally skipped."""
 
@@ -296,7 +301,8 @@ class CoverageRejectedClaim:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageReport:
     """Full coverage analysis for one amendment's body.
 

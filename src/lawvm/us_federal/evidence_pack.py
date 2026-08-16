@@ -58,6 +58,7 @@ from lawvm.core.evidence_contracts import (
     evidence_row_kind,
     evidence_rule_ids,
 )
+from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
@@ -107,6 +108,15 @@ def _window_dict(report: USDryRunReport) -> dict[str, Any]:
     }
 
 
+def _finding_evidence(values: Mapping[str, Any]) -> Mapping[str, FrozenDiagnosticValue]:
+    """Validate a finding projection before it crosses the shared row waist."""
+
+    return require_frozen_diagnostic_mapping(
+        values,
+        path="CorpusFindingEvidenceRow.evidence",
+    )
+
+
 def _address_tuple(section_key: str) -> list[list[str]]:
     """The pinned USC ``[[title, T], [section, S]]`` address for a section key."""
     title, _, section = section_key.partition(":")
@@ -144,12 +154,12 @@ def _observation_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "op_id": observation.op_id,
             "source_unit_id": source_unit_id,
             "detail": detail,
-        },
+        }),
     )
 
 
@@ -307,13 +317,13 @@ def _missing_source_finding(report: USDryRunReport, section_key: str) -> CorpusF
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "address": _address_tuple(section_key),
             "section_key": section_key,
             "disposition": DISPOSITION_MISSING_SOURCE,
             "oracle_changed": True,
-        },
+        }),
     )
 
 
@@ -351,7 +361,7 @@ def _boundary_proof_finding(
         blocking=blocking,
         strict_disposition="block" if blocking else _STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "status": status,
             "path_set_invariant_holds": proof.path_set_invariant_holds,
@@ -361,7 +371,7 @@ def _boundary_proof_finding(
             "unexplained_changed_path_count": len(proof.unexplained_changed_paths),
             "detail": proof.to_dict(),
             "replay_claims": False,
-        },
+        }),
     )
 
 
@@ -387,7 +397,7 @@ def _sunset_finding(report: USDryRunReport, classification: SunsetClassification
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "address": _address_tuple(section_key),
             "section_key": section_key,
@@ -395,7 +405,7 @@ def _sunset_finding(report: USDryRunReport, classification: SunsetClassification
             "sunset_date": witness.sunset_date,
             "reverts_to_edition_year": witness.reverts_to_edition_year,
             "note_head": witness.note_head,
-        },
+        }),
     )
 
 
@@ -417,7 +427,7 @@ def _sunset_ambiguous_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "address": _address_tuple(section_key),
             "section_key": section_key,
@@ -426,7 +436,7 @@ def _sunset_ambiguous_finding(
             "note_head": finding.note_head,
             "note_text": finding.note_text,
             "detail": dict(finding.detail),
-        },
+        }),
     )
 
 
@@ -522,14 +532,14 @@ def _lowering_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "statute_id": finding.statute_id,
             "instruction_id": finding.instruction_id,
             "target_phrase": finding.target_phrase,
             "target_href": finding.target_href,
             "raw_text": finding.raw_text,
-        },
+        }),
     )
 
 
@@ -561,7 +571,7 @@ def _oracle_editorial_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "section_key": section_key,
             "operation_ids": list(finding.operation_ids),
@@ -569,7 +579,7 @@ def _oracle_editorial_finding(
             "note_text": finding.note_text,
             "rule_id": finding.rule_id,
             "detail": finding.to_jsonable(),
-        },
+        }),
     )
 
 
@@ -601,7 +611,7 @@ def _heading_projection_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "section_key": projection.section_key,
             "source_instruction_id": projection.source_instruction_id,
@@ -610,7 +620,7 @@ def _heading_projection_finding(
             "new_text": projection.new_text,
             "raw_text": projection.raw_text,
             "detail": projection.to_jsonable(),
-        },
+        }),
     )
 
 
@@ -644,7 +654,7 @@ def _duplicate_section_finding(
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "section_key": witness.section_key,
             "edition_year": witness.edition_year,
@@ -652,7 +662,7 @@ def _duplicate_section_finding(
             "candidate_text_lengths": list(witness.candidate_text_lengths),
             "rule_id": witness.rule_id,
             "detail": witness.to_jsonable(),
-        },
+        }),
     )
 
 
@@ -698,12 +708,12 @@ def _same_moment_finding(
         blocking=finding.blocking,
         strict_disposition="block" if finding.blocking else _STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
+        evidence=_finding_evidence({
             "window": window,
             "kind": finding.kind,
             "op_id": finding.op_id,
             "detail": dict(record),
-        },
+        }),
     )
 
 

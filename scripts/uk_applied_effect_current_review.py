@@ -24,7 +24,10 @@ from lawvm.core.agreement_residual import (
     AgreementResidualFamily,
     AgreementResidualStatus,
 )
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.uk_legislation.effect_source_selection import (
     extracted_tag_and_text,
     select_source_for_effect,
@@ -949,7 +952,7 @@ def _agreement_residual(
         ),
         safe_default="review_without_replay_or_official_error_promotion",
         forbidden_shortcuts=_FORBIDDEN_SHORTCUTS,
-        detail={
+        detail=freeze_evidence_surface_detail({
             "effect_id": effect.effect_id,
             "effect_type": effect.effect_type,
             "affected_provisions": effect.affected_provisions,
@@ -970,7 +973,7 @@ def _agreement_residual(
             "target_phrase_surface_status": target_phrase_surface_status,
             "verification_matrix": dict(verification_matrix),
             "public_review_gate_status": public_review_gate_status,
-        },
+        }),
     )
 
 
@@ -1306,11 +1309,11 @@ def _emit_json(rows: Sequence[AppliedEffectCurrentReviewRow]) -> str:
         summary=summary,
         filtered_summary=summary,
         rows=tuple(asdict(row) for row in rows),
-        detail={
+        detail=freeze_evidence_surface_detail({
             "source_truth_claims": False,
             "official_error_claims": False,
             "forbidden_shortcuts": list(_FORBIDDEN_SHORTCUTS),
-        },
+        }),
     )
     return json.dumps(report.to_dict(), indent=2, sort_keys=True)
 

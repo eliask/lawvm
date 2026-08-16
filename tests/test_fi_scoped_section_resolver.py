@@ -79,6 +79,15 @@ def test_unique_part_path_normalizes_letter_suffixed_roman_alias() -> None:
     ) == (("hcontainer", ""), ("part", "iia"))
 
 
+def test_part_scope_matches_swedish_del_prefix_against_canonical_address() -> None:
+    ir = _body(_part("deliv", _chapter("1", _sec("8"))))
+    index = _tops.build_label_index(ir)
+
+    assert section_paths_for_label(index, "8", target_part="4") == (
+        (("part", "deliv"), ("chapter", "1"), ("section", "8")),
+    )
+
+
 def test_unique_part_path_preserves_canonical_alias_ambiguity() -> None:
     ir = _body(_part("IIa"), _part("2a"))
     index = _tops.build_provision_label_index(ir)

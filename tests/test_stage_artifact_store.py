@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from multiprocessing import get_context
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol, cast
 
 import pytest
 
@@ -16,7 +16,11 @@ from lawvm.core.stage_artifact_store import (
     StageArtifactIdentity,
     StagePlaneRoots,
 )
-from lawvm.core.stage_artifact_compare import compare_stage_artifacts
+from lawvm.core.stage_artifact_compare import (
+    StageArtifactComparison,
+    StageArtifactMismatch,
+    compare_stage_artifacts,
+)
 
 
 class _ProcessEvent(Protocol):
@@ -119,6 +123,17 @@ def test_complete_artifact_comparator_reports_plane_and_payload_differences() ->
         "payload",
         "plane.value",
     ]
+
+
+def test_stage_artifact_comparison_carriers_use_non_positional_semantic_waist() -> None:
+    assert not hasattr(StageArtifactMismatch, "__match_args__")
+    assert not hasattr(StageArtifactComparison, "__match_args__")
+    mismatch_ctor = cast(Callable[..., object], StageArtifactMismatch)
+    comparison_ctor = cast(Callable[..., object], StageArtifactComparison)
+    with pytest.raises(TypeError):
+        mismatch_ctor("identity", "expected", "actual")
+    with pytest.raises(TypeError):
+        comparison_ctor(False, ())
 
 
 def test_local_store_reports_miss_write_and_verified_hit(tmp_path: Path) -> None:

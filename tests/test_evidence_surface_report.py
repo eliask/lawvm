@@ -111,13 +111,20 @@ def test_report_rejects_explicit_null_mapping_fields() -> None:
 
 
 def test_report_rejects_unsupported_wire_values() -> None:
-    report = replace(
-        _report(),
-        detail={"unsupported": object()},
-    )
-
     with pytest.raises(
         TypeError,
-        match=r"wire value rejected at EvidenceSurfaceReport\.detail\.unsupported",
+        match=r"EvidenceSurfaceReport\.detail\.unsupported.*frozen_values\.diagnostic_value",
     ):
-        report.to_dict()
+        replace(
+            _report(),
+            detail={"unsupported": object()},
+        )
+
+
+def test_report_freezes_supported_detail_at_construction() -> None:
+    detail = {"nested": ["witness", {"count": 2}]}
+    report = replace(_report(), detail=detail)
+
+    detail["nested"].append("late mutation")
+
+    assert report.detail["nested"] == ("witness", {"count": 2})

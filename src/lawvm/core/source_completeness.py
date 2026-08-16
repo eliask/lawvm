@@ -8,17 +8,21 @@ source identity proof, commencement proof, or replay authorization.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_typed_sequence,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue
 
 
 _SOURCE_COMPLETENESS_REQUIRED_PROOFS: tuple[str, ...] = (
@@ -97,7 +101,7 @@ class SourceCompletenessStatus:
     owner_phase: str = "source_chain_elaboration"
     safe_default: str = _SOURCE_COMPLETENESS_SAFE_DEFAULT
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_COMPLETENESS_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -138,7 +142,14 @@ class SourceCompletenessStatus:
             field_name="detail",
             rule_id=SOURCE_COMPLETENESS_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceCompletenessStatus.detail",
+            ),
+        )
 
     @property
     def missing_sources(self) -> int:
@@ -167,6 +178,13 @@ class SourceCompletenessStatus:
         }
 
     def to_execution_authorization(self) -> ExecutionAuthorization:
+        detail_payload = {
+            **dict(self.detail),
+            "jurisdiction": self.jurisdiction,
+            "statute_id": self.statute_id,
+            "counts": self.counts,
+            "row_status": self.status,
+        }
         return ExecutionAuthorization(
             executable=False,
             effect_execution_authorization=False,
@@ -183,13 +201,7 @@ class SourceCompletenessStatus:
             required_proofs=_SOURCE_COMPLETENESS_REQUIRED_PROOFS,
             safe_default=self.safe_default,
             forbidden_shortcuts=self.forbidden_shortcuts,
-            detail={
-                **dict(self.detail),
-                "jurisdiction": self.jurisdiction,
-                "statute_id": self.statute_id,
-                "counts": self.counts,
-                "row_status": self.status,
-            },
+            detail=cast(Mapping[str, JsonValue], detail_payload),
         )
 
     def to_dict(self) -> dict[str, WireValue]:
@@ -297,9 +309,10 @@ def source_completeness_status_from_mapping(
         source_available=source_available,
         dates_available=dates_available,
         owner_phase=owner_phase,
-        detail={
-            "source_completeness_input": dict(source_completeness),
-        },
+        detail=require_frozen_diagnostic_mapping(
+            {"source_completeness_input": source_completeness},
+            path="SourceCompletenessStatus.detail",
+        ),
     )
 
 
@@ -311,12 +324,15 @@ def source_completeness_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project source-completeness statuses into a shared evidence report."""
 
-    status_rows = require_typed_sequence(
-        statuses,
-        owner="SourceCompletenessStatus",
-        field_name="statuses",
-        row_type=SourceCompletenessStatus,
-        row_description="source completeness status",
+    status_rows = cast(
+        tuple[SourceCompletenessStatus, ...],
+        require_typed_sequence(
+            statuses,
+            owner="SourceCompletenessStatus",
+            field_name="statuses",
+            row_type=SourceCompletenessStatus,
+            row_description="source completeness status",
+        ),
     )
     rows = tuple(
         {"surface": "source_completeness_status", **status.to_dict()}

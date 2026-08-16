@@ -27,7 +27,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Mapping, Optional, Set, Tuple, cast
 
 from lawvm.core.compile_result import AdmissibleBindingCoverage, SourcePathology
-from lawvm.core.recovery_kind import RecoveryKind
+from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
 from lawvm.core.ir import IRNode, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -916,12 +916,17 @@ def _paired_expression_sparse_recovery_proof(
                 status="unresolved",
                 residual="paired sparse recovery did not execute a named merge",
             )
-        recovery_kind = detail.get("recovery_kind")
-        if type(recovery_kind) is not RecoveryKind:
+        raw_recovery_kind = detail.get("recovery_kind")
+        if not isinstance(raw_recovery_kind, (str, RecoveryKind)):
             return PairedExpressionSparseRecoveryProof(
                 status="unresolved",
                 residual="paired sparse recovery recovery kind is not typed",
             )
+        # SourcePathology freezes diagnostic detail at the evidence waist and
+        # serializes ``RecoveryKind`` as its stable string value.  Re-enter the
+        # closed enum here; a typo is a registration error, not an implicit
+        # non-match that would quietly withhold a proved recovery.
+        recovery_kind = coerce_recovery_kind(raw_recovery_kind)
         if recovery_kind not in _PAIRED_EXPRESSION_SPARSE_RECOVERY_KINDS:
             return PairedExpressionSparseRecoveryProof(
                 status="unresolved",

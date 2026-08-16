@@ -9,7 +9,7 @@ temporal fact.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
@@ -193,7 +193,7 @@ def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
 
 def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
     detail = require_string_key_mapping(
-        values,
+        cast(Mapping[str, Any], values),
         owner="TemporalResolutionEvidence",
         field_name="detail",
         rule_id=TEMPORAL_RESOLUTION_DETAIL_RULE_ID,

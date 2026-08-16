@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from collections.abc import Mapping
 from typing import Any, cast
 
 import pytest
@@ -7,6 +8,7 @@ from lawvm.core.frontend_contract import (
     frontend_capability_evidence_report,
     frontend_capability_matrix_evidence_report,
 )
+from lawvm.core.clause_ast import LabelAmend, RefAmend, TextAmend
 from lawvm.core.frontend_phase_surface import frontend_phase_surface_evidence_report
 from lawvm.core.proof_surfaces import proof_surface_from_evidence_report
 from lawvm.finland.johtolause import api, parse_clause
@@ -50,7 +52,9 @@ def test_parse_clause_preserves_lettered_momentti_target_suffix() -> None:
 
     assert [op.code() for op in result.parsed_ops] == ["L P 99 1a"]
     assert result.clause_ast is not None
-    assert result.clause_ast.verb_groups[0].nodes[0].target.path == (
+    node = result.clause_ast.verb_groups[0].nodes[0]
+    assert isinstance(node, (RefAmend, LabelAmend, TextAmend))
+    assert node.target.path == (
         ("section", "99"),
         ("subsection", "1a"),
     )
@@ -919,9 +923,11 @@ def test_legacy_reference_fallback_is_a_governed_finding() -> None:
     assert diag.rule_id == "fi.johtolause.legacy_reference_fallback_used.v1"
     assert diag.phase == "surface_parse"
     assert diag.detail["grammar_decline_reason"] == result.grammar_decline_reason
+    diag_evidence = cast(
+        Mapping[str, Any], diag.detail["grammar_decline_evidence"]
+    )
     assert (
-        diag.detail["grammar_decline_evidence"]["source_snippet"]
-        == text
+        diag_evidence["source_snippet"] == text
     )
     assert result.grammar_decline_reason in diag.message
 
@@ -936,15 +942,18 @@ def test_legacy_reference_fallback_is_a_governed_finding() -> None:
     assert finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
     assert finding.role == "observation"
     assert finding.blocking is False
-    assert (
-        finding.detail["diagnostic_detail"]["grammar_decline_reason"]
-        == result.grammar_decline_reason
+    finding_diagnostic_detail = cast(
+        Mapping[str, Any], finding.detail["diagnostic_detail"]
     )
     assert (
-        finding.detail["diagnostic_detail"]["grammar_decline_evidence"][
-            "source_snippet"
-        ]
-        == text
+        finding_diagnostic_detail["grammar_decline_reason"]
+        == result.grammar_decline_reason
+    )
+    finding_evidence = cast(
+        Mapping[str, Any], finding_diagnostic_detail["grammar_decline_evidence"]
+    )
+    assert (
+        finding_evidence["source_snippet"] == text
     )
 
     # The diagnostic id attaches to the surface_parse phase row.

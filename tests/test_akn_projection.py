@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 import httpx
 import lxml.etree as etree
@@ -25,6 +25,8 @@ from lawvm.core.akn_projection import (
     LAWVM_AKN_NS,
     AknDocumentMetadata,
     AknLifecycleEvent,
+    AknProjectionDiagnostic,
+    AknProjectionResult,
     project_akn_statute,
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -64,6 +66,29 @@ def _body(text: str, *, eid: str = "sec_1") -> IRNode:
             ),
         ),
     )
+
+
+def test_akn_projection_account_carriers_use_non_positional_semantic_waist() -> None:
+    """Projection/evidence carriers cannot silently acquire positional slots."""
+    assert not hasattr(AknProjectionDiagnostic, "__match_args__")
+    assert not hasattr(AknProjectionResult, "__match_args__")
+    diagnostic_ctor = cast(Callable[..., object], AknProjectionDiagnostic)
+    result_ctor = cast(Callable[..., object], AknProjectionResult)
+    with pytest.raises(TypeError):
+        diagnostic_ctor("AKN.TEST", "meta", "detail")
+    with pytest.raises(TypeError):
+        result_ctor(
+            b"<xml />",
+            AKN_CANONICAL_PROFILE,
+            AKN_CANONICAL_PROFILE_URI,
+            "source",
+            "9/2023",
+            "fi",
+            None,
+            "complete",
+            (),
+            "digest",
+        )
 
 
 def test_core_source_and_pit_projection_have_distinct_akn_versions() -> None:

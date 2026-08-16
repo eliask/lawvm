@@ -17,9 +17,9 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import ClassVar, cast
+from typing import Any, ClassVar, cast
 
-from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.frozen_values import FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue, content_address, is_content_hash
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
@@ -659,11 +659,15 @@ def _fresh_lane_attempt(value: object) -> SourceLaneAttempt:
     detail = _fresh_json_value(value.detail, "lane_attempt.detail")
     if type(detail) is not dict:
         raise TextInstructionScopeError("lane attempt detail must be a JSON object")
+    frozen_detail = require_frozen_diagnostic_mapping(
+        cast(dict[str, Any], detail),
+        path="lane_attempt.detail",
+    )
     return SourceLaneAttempt(
         lane=_exact_string(value.lane, "lane_attempt.lane"),
         locator=_exact_string(value.locator, "lane_attempt.locator", allow_empty=True),
         lane_attempt_status=_exact_string(value.lane_attempt_status, "lane_attempt.lane_attempt_status"),
-        detail=cast(dict[str, JsonValue], detail),
+        detail=frozen_detail,
     )
 
 
@@ -679,6 +683,10 @@ def _fresh_lane_selection(value: object) -> SourceLaneSelectionEvidence:
     detail = _fresh_json_value(value.detail, "lane_selection.detail")
     if type(detail) is not dict:
         raise TextInstructionScopeError("lane selection detail must be a JSON object")
+    frozen_detail = require_frozen_diagnostic_mapping(
+        cast(dict[str, Any], detail),
+        path="lane_selection.detail",
+    )
     if type(value.blocking) is not bool:
         raise TextInstructionScopeError("lane_selection.blocking must be exactly bool")
     if type(value.quirks_disposition) is not QuirksDisposition:
@@ -697,7 +705,7 @@ def _fresh_lane_selection(value: object) -> SourceLaneSelectionEvidence:
             value.strict_disposition, "lane_selection.strict_disposition"
         ),
         quirks_disposition=value.quirks_disposition,
-        detail=cast(dict[str, JsonValue], detail),
+        detail=frozen_detail,
     )
 
 

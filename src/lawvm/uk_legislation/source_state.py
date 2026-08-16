@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from lxml import etree as ET
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.target_resolution import (
@@ -2172,11 +2173,14 @@ def uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected(
             selected_target="",
             candidate_count=len(candidate_element_ids),
             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
-            detail={
-                "candidate_element_ids": candidate_element_ids,
-                "candidate_length": int(candidate_length),
-                "authority_layer": authority_layer,
-            },
+            detail=require_frozen_diagnostic_mapping(
+                {
+                    "candidate_element_ids": tuple(candidate_element_ids),
+                    "candidate_length": int(candidate_length),
+                    "authority_layer": authority_layer,
+                },
+                path="TargetResolutionCoverage.detail",
+            ),
         ).to_diagnostic_detail(),
     )
 
@@ -2302,12 +2306,15 @@ def uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected(
             selected_target=normalized_affecting_provisions,
             candidate_count=len(candidate_element_ids),
             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail={
-                "candidate_element_ids": candidate_element_ids,
-                "non_substantive_candidate_ids": non_substantive_candidate_ids,
-                "effect_action": effect_action,
-                "authority_layer": authority_layer,
-            },
+            detail=require_frozen_diagnostic_mapping(
+                {
+                    "candidate_element_ids": tuple(candidate_element_ids),
+                    "non_substantive_candidate_ids": tuple(non_substantive_candidate_ids),
+                    "effect_action": effect_action,
+                    "authority_layer": authority_layer,
+                },
+                path="TargetResolutionCoverage.detail",
+            ),
         ).to_diagnostic_detail(),
     )
 
@@ -2435,16 +2442,19 @@ def uk_affecting_act_duplicate_structural_label_sibling_selected(
             selected_target=affecting_provisions,
             candidate_count=len(candidate_element_ids),
             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail={
-                "parent_element_id": parent_element_id,
-                "requested_label": requested_label,
-                "candidate_element_ids": candidate_element_ids,
-                "selected_element_id": selected_element_id,
-                "payload_labels": payload_labels,
-                "target_suffix_labels": target_suffix_labels,
-                "effect_action": effect_action,
-                "replay_authorized": False,
-            },
+            detail=require_frozen_diagnostic_mapping(
+                {
+                    "parent_element_id": parent_element_id,
+                    "requested_label": requested_label,
+                    "candidate_element_ids": tuple(candidate_element_ids),
+                    "selected_element_id": selected_element_id,
+                    "payload_labels": tuple(payload_labels),
+                    "target_suffix_labels": tuple(target_suffix_labels),
+                    "effect_action": effect_action,
+                    "replay_authorized": False,
+                },
+                path="TargetResolutionCoverage.detail",
+            ),
         ).to_diagnostic_detail(),
     )
 
@@ -2521,16 +2531,19 @@ def uk_affecting_act_shared_block_amendment_payload_for_placement_selected(
             selected_target=affected_provisions,
             candidate_count=len(candidate_source_ids),
             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail={
-                "placement_instruction_id": placement_instruction_id,
-                "payload_source_id": payload_source_id,
-                "payload_container_id": payload_container_id,
-                "candidate_source_ids": candidate_source_ids,
-                "target_section_label": target_section_label,
-                "target_anchor_subsection_label": target_anchor_subsection_label,
-                "target_inserted_subsection_label": target_inserted_subsection_label,
-                "replay_authorized": False,
-            },
+            detail=require_frozen_diagnostic_mapping(
+                {
+                    "placement_instruction_id": placement_instruction_id,
+                    "payload_source_id": payload_source_id,
+                    "payload_container_id": payload_container_id,
+                    "candidate_source_ids": tuple(candidate_source_ids),
+                    "target_section_label": target_section_label,
+                    "target_anchor_subsection_label": target_anchor_subsection_label,
+                    "target_inserted_subsection_label": target_inserted_subsection_label,
+                    "replay_authorized": False,
+                },
+                path="TargetResolutionCoverage.detail",
+            ),
         ).to_diagnostic_detail(),
     )
 

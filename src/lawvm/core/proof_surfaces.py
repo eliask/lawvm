@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -198,6 +199,10 @@ def proof_surface_from_evidence_report(
     jurisdiction = _required_report_string(data, "jurisdiction")
     filters = _report_mapping(data, "filters")
     summary = _report_mapping(data, "summary")
+    rows_value = cast(
+        Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+        data.get("rows"),
+    )
     rows = tuple(
         _proof_surface_row_from_mapping(
             row,
@@ -206,7 +211,7 @@ def proof_surface_from_evidence_report(
         )
         for index, row in enumerate(
             require_mapping_rows(
-                data.get("rows"),
+                rows_value,
                 owner="ProofSurface",
                 field_name="rows",
                 allow_single_mapping=False,

@@ -37,7 +37,7 @@ PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID = "proof_gate_summary.count_mapping"
 PROOF_GATE_SUMMARY_STRING_TUPLE_RULE_ID = "proof_gate_summary.string_tuple"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProofGateSummary:
     """Aggregate open proof/frontier signals without promoting them."""
 
@@ -674,10 +674,14 @@ def _count_values(values: Any) -> dict[str, int]:
 def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
     """Normalize one projection row collection without dropping input."""
 
+    rows_value = cast(
+        Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+        value,
+    )
     return tuple(
         dict(row)
         for row in require_mapping_rows(
-            value,
+            rows_value,
             owner="ProofGateSummary",
             field_name=field_name,
             allow_single_mapping=True,

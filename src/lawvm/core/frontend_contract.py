@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict
+from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -932,12 +932,15 @@ def frontend_capability_matrix_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project multiple frontend declarations into one passive status matrix."""
 
-    capability_rows = require_typed_rows(
-        capabilities,
-        owner="frontend_capability_matrix_evidence_report",
-        field_name="capabilities",
-        row_types=(FrontendCapability,),
-        row_description="frontend capability",
+    capability_rows = cast(
+        tuple[FrontendCapability | Mapping[str, Any], ...],
+        require_typed_rows(
+            capabilities,
+            owner="frontend_capability_matrix_evidence_report",
+            field_name="capabilities",
+            row_types=(FrontendCapability,),
+            row_description="frontend capability",
+        ),
     )
     rows = tuple(
         _frontend_capability_row(_frontend_capability_mapping(capability))

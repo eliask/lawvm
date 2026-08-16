@@ -35,6 +35,7 @@ from lawvm.finland.source_witness_proof_projector import (
 )
 from lawvm.finland.corpus import get_consolidated_oracle_suspect_cache_only
 from lawvm.finland.compile import compile_fi_facade_from_replay
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.corpus import get_ground_truth_tree
@@ -3459,7 +3460,7 @@ def build_evidence_bundle(
         compile_mode="strict",
         strict_profile=None,
         compiled_ops=replay_compiled_ops,
-        replay_meta=replay_meta,
+        replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
         canonical_ops=replay_canonical_ops,
         failed_ops=replay_failed_ops,
         extra_findings=[],

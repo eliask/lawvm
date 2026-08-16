@@ -9,7 +9,10 @@ from lawvm.core.agreement_residual import (
     AgreementResidualStatus,
 )
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.core.adjudication_evidence import (
     adjudication_finding_evidence_rows,
     adjudication_kind_counts,
@@ -206,12 +209,12 @@ def _uk_replay_adjudication_agreement_residual(
             "oracle_backed_mutation",
             "residual_over_promotion",
         ),
-        detail={
+        detail=freeze_evidence_surface_detail({
             "kind": kind,
             "bucket": bucket,
             "op_id": op_id,
             "authorization_status": authorization.get("authorization_status"),
-        },
+        }),
     )
 
 
@@ -846,7 +849,7 @@ def build_uk_replay_payload(
         filtered_summary=summary,
         rows=(),
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             **legacy_payload,
             "safe_default": "use_replay_payload_as_materialization_diagnostics_not_source_truth",
             "forbidden_shortcuts": (
@@ -862,7 +865,7 @@ def build_uk_replay_payload(
                 "temporal_extent_applicability",
                 "mutation_boundary_proof",
             ),
-        },
+        }),
     ).to_dict()
 
 

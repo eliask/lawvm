@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    freeze_mapping,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import require_typed_sequence
 
 OWNERSHIP_CLOSURE_SCHEMA = "lawvm.ownership_closure_coverage.v1"
@@ -38,7 +42,7 @@ class OwnershipClosureCoverage:
     failed_gates: tuple[str, ...] = ()
     unowned_counts: Mapping[str, int] = field(default_factory=dict)
     owned_counts: Mapping[str, int] = field(default_factory=dict)
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -60,8 +64,6 @@ class OwnershipClosureCoverage:
         phase_report_ids = _string_mapping("phase_report_ids", self.phase_report_ids)
         unowned_counts = _int_mapping("unowned_counts", self.unowned_counts)
         owned_counts = _int_mapping("owned_counts", self.owned_counts)
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("OwnershipClosureCoverage.detail must be a mapping")
         if self.closed and failed_gates:
             raise ValueError("OwnershipClosureCoverage.closed requires no failed_gates")
         if self.closed and any(count != 0 for count in unowned_counts.values()):
@@ -74,7 +76,14 @@ class OwnershipClosureCoverage:
         object.__setattr__(self, "phase_report_ids", phase_report_ids)
         object.__setattr__(self, "unowned_counts", unowned_counts)
         object.__setattr__(self, "owned_counts", owned_counts)
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                self.detail,
+                path="OwnershipClosureCoverage.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
@@ -103,12 +112,15 @@ def ownership_closure_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project closure certificates into the shared passive report envelope."""
 
-    rows = require_typed_sequence(
-        certificates,
-        owner="OwnershipClosureCoverage",
-        field_name="certificates",
-        row_type=OwnershipClosureCoverage,
-        row_description="ownership closure certificate",
+    rows = cast(
+        tuple[OwnershipClosureCoverage, ...],
+        require_typed_sequence(
+            certificates,
+            owner="OwnershipClosureCoverage",
+            field_name="certificates",
+            row_type=OwnershipClosureCoverage,
+            row_description="ownership closure certificate",
+        ),
     )
     closed_count = sum(1 for row in rows if row.closed)
     open_count = len(rows) - closed_count

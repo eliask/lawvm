@@ -78,6 +78,7 @@ from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 PRE_BLAME_IMPROVEMENT_EPS = 0.01
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
@@ -864,7 +865,7 @@ def _explain_sync(
             replay_mode=mode,
             strict_profile=strict_profile,
             compiled_ops=compiled_ops,
-            replay_meta=replay_meta,
+            replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
             canonical_ops=_dossier_canonical_ops,
             failed_ops=failed_ops,
         )

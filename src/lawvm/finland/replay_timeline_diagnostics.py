@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import MutableMapping
 from datetime import date
 from typing import TYPE_CHECKING, Callable, Optional, Union
 
@@ -57,7 +58,7 @@ def project_timeline_invariant_findings(
     pit_date: PitDateInput,
     profile: ReplayInvariantProfile,
     replay_findings: list[Finding],
-    replay_meta_out: dict[str, object] | None,
+    replay_meta_out: MutableMapping[str, object] | None,
     replay_print: Callable[[str], None],
     source_statute: str = "",
 ) -> None:

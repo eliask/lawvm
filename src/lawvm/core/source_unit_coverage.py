@@ -7,7 +7,10 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -66,7 +69,7 @@ class SourceUnitCoverage:
     required_proofs: tuple[str, ...] = ()
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -116,16 +119,18 @@ class SourceUnitCoverage:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourceUnitCoverage.forbidden_shortcuts is required")
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceUnitCoverage",
+            field_name="detail",
+            rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+        )
         object.__setattr__(
             self,
             "detail",
-            freeze_mapping(
-                require_string_key_mapping(
-                    self.detail,
-                    owner="SourceUnitCoverage",
-                    field_name="detail",
-                    rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
-                )
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceUnitCoverage.detail",
             ),
         )
 
@@ -282,11 +287,14 @@ def _source_unit_coverage_mapping(
             owner="SourceUnitCoverage",
             field_name="forbidden_shortcuts",
         ),
-        detail=require_string_key_mapping(
-            value["detail"] if "detail" in value else {},
-            owner="SourceUnitCoverage",
-            field_name="detail",
-            rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+        detail=require_frozen_diagnostic_mapping(
+            require_string_key_mapping(
+                value["detail"] if "detail" in value else {},
+                owner="SourceUnitCoverage",
+                field_name="detail",
+                rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+            ),
+            path="SourceUnitCoverage.detail",
         ),
     ).to_dict()
 

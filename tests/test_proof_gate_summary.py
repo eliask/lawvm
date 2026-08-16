@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 import pytest
 
@@ -20,6 +20,14 @@ def _summary() -> ProofGateSummary:
         open_gate_signal_count=0,
         ownership_failed_gate_count=0,
     )
+
+
+def test_proof_gate_summary_uses_non_positional_semantic_waist() -> None:
+    """The evidence account cannot regress into a positional tuple shape."""
+    assert not hasattr(ProofGateSummary, "__match_args__")
+    constructor = cast(Callable[..., object], ProofGateSummary)
+    with pytest.raises(TypeError):
+        constructor("lawvm.test.proof_gate_summary.v1", "unit-test", False, 0, 0)
 
 
 def test_proof_gate_summary_rejects_untyped_direct_metadata() -> None:

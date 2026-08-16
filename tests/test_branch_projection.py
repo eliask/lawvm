@@ -198,12 +198,12 @@ def test_branch_impact_wire_projection_rejects_unsupported_detail() -> None:
         TypeError,
         match=r"BranchImpactRow\.detail\.unsupported",
     ):
-        replace(row, detail={"unsupported": object()}).to_dict()
+        replace(row, detail=cast(Any, {"unsupported": object()}))
     with pytest.raises(
         TypeError,
         match=r"BranchImpactProjection\.detail\.unsupported",
     ):
-        replace(projection, detail={"unsupported": object()}).to_dict()
+        replace(projection, detail=cast(Any, {"unsupported": object()}))
 
     with pytest.raises(
         TypeError,
@@ -334,14 +334,14 @@ def test_branch_impact_projection_normalizes_rows_and_freezes_detail() -> None:
         branch_id=branch.branch_id,
         edge_kind="would_amend",
         target_statute_id="base/1",
-        detail=row_detail,
+        detail=cast(Any, row_detail),
     )
     rows = [row]
 
     projection = BranchImpactProjection(
         branch=branch,
         rows=cast(Any, rows),
-        detail={"projection": {"ids": ["row-1"]}},
+        detail=cast(Any, {"projection": {"ids": ["row-1"]}}),
     )
 
     rows.clear()
@@ -349,8 +349,10 @@ def test_branch_impact_projection_normalizes_rows_and_freezes_detail() -> None:
 
     assert projection.rows == (row,)
     assert isinstance(row.detail, FrozenDict)
-    assert row.detail["witnesses"] == ("source",)
-    assert projection.detail["projection"]["ids"] == ("row-1",)
+    row_detail_frozen = cast(Any, row.detail)
+    projection_detail_frozen = cast(Any, projection.detail)
+    assert row_detail_frozen["witnesses"] == ("source",)
+    assert projection_detail_frozen["projection"]["ids"] == ("row-1",)
 
 
 def test_branch_impact_projection_from_operations_uses_branch_edge_mapping() -> None:

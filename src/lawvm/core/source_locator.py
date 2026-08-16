@@ -11,7 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping, final
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.provenance_graph import SourceRef
 from lawvm.core.projection_rows import (
     require_mapping_string,
@@ -44,7 +47,7 @@ class SourceLocator:
     statute_id: str = ""
     proposal_id: str = ""
     version_id: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
@@ -75,7 +78,11 @@ class SourceLocator:
             field_name="detail",
             rule_id=SOURCE_LOCATOR_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="SourceLocator.detail"),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         detail_wire = _wire_mapping(self.detail, path="SourceLocator.detail")
@@ -150,6 +157,10 @@ def source_locator_from_legacy_manual_locator(
         proposal_id=proposal_id,
         document_uri=document_uri,
     )
+    legacy_detail = require_frozen_diagnostic_mapping(
+        {"legacy_manual_claim_locator": dict(legacy_mapping)},
+        path="SourceLocator.detail",
+    )
     return SourceLocator(
         jurisdiction=jurisdiction,
         artifact_kind=artifact_kind,
@@ -164,7 +175,7 @@ def source_locator_from_legacy_manual_locator(
         statute_id=statute_id,
         proposal_id=proposal_id,
         version_id=version_id,
-        detail={"legacy_manual_claim_locator": dict(legacy_mapping)},
+        detail=legacy_detail,
     )
 
 

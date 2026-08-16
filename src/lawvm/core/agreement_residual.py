@@ -6,8 +6,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -56,6 +62,23 @@ AGREEMENT_RESIDUAL_DETAIL_RULE_ID = "agreement_residual.typed_detail_mapping"
 AGREEMENT_RESIDUAL_STRING_TUPLE_RULE_ID = "agreement_residual.string_tuple"
 
 
+def freeze_agreement_residual_detail(
+    detail: Mapping[str, Any],
+) -> Mapping[str, FrozenDiagnosticValue]:
+    """Validate and freeze a producer detail map at the residual waist."""
+
+    detail_mapping = require_string_key_mapping(
+        detail,
+        owner="AgreementResidual",
+        field_name="detail",
+        rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
+    )
+    return require_frozen_diagnostic_mapping(
+        detail_mapping,
+        path="AgreementResidual.detail",
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AgreementResidual:
     """Classify replay/materialization disagreement with an agreement surface.
@@ -77,7 +100,7 @@ class AgreementResidual:
     missing_proofs: tuple[str, ...] = ()
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -139,13 +162,7 @@ class AgreementResidual:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("AgreementResidual.forbidden_shortcuts is required")
-        detail = require_string_key_mapping(
-            self.detail,
-            owner="AgreementResidual",
-            field_name="detail",
-            rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
-        )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(self, "detail", freeze_agreement_residual_detail(self.detail))
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
@@ -363,7 +380,7 @@ def agreement_surface_evidence_report(
         filtered_summary=summary,
         rows=rows,
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             "safe_default": "classify_agreement_without_rewriting_materialization_or_oracle",
             "forbidden_shortcuts": (
                 "agreement_surface_as_replay_authorization",
@@ -371,7 +388,7 @@ def agreement_surface_evidence_report(
                 "oracle_score_as_source_truth",
             ),
             "agreement_surface": typed_surface.to_dict(),
-        },
+        }),
     )
 
 

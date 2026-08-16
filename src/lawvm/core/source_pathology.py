@@ -10,7 +10,10 @@ from typing import Any, Mapping, final
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -52,7 +55,7 @@ class SourcePathologyProjection:
     evidence_refs: tuple[str, ...] = ()
     safe_default: str = "preserve_uncertainty_and_do_not_promote_pathology_to_replay"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -107,7 +110,14 @@ class SourcePathologyProjection:
             field_name="detail",
             rule_id=SOURCE_PATHOLOGY_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="SourcePathologyProjection.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
@@ -153,9 +163,10 @@ def source_pathology_projection(
         target_unit_kind=str(row.get("target_unit_kind") or ""),
         target_label=str(row.get("target_label") or ""),
         evidence_refs=evidence_refs,
-        detail={
-            "source_pathology": row,
-        },
+        detail=require_frozen_diagnostic_mapping(
+            {"source_pathology": row},
+            path="SourcePathologyProjection.detail",
+        ),
     )
 
 

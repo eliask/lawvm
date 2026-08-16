@@ -1457,6 +1457,17 @@ def exact_expired_subsection_proof_matches_live_destination(
     )
 
 
+def _snapshot_path_tuple_for_dedup(value: object) -> tuple[object, ...]:
+    """Return tuple-shaped pathology evidence for a conservative dedup key.
+
+    This key is evidence-only.  A malformed or absent detail value returns an
+    empty tuple, which can only retain an extra pathology; it never authorizes
+    or suppresses a legal mutation.
+    """
+
+    return value if isinstance(value, tuple) else ()
+
+
 def _append_snapshot_child_origin_unresolved_pathology(
     *,
     source_pathologies_out: Optional[list["SourcePathology"]],
@@ -1503,7 +1514,9 @@ def _append_snapshot_child_origin_unresolved_pathology(
             str(pathology.detail.get("snapshot_source_statute") or ""),
             tuple(
                 (str(step[0]), str(step[1]))
-                for step in pathology.detail.get("target_path", ())
+                for step in _snapshot_path_tuple_for_dedup(
+                    pathology.detail.get("target_path", ())
+                )
                 if isinstance(step, (list, tuple)) and len(step) == 2
             ),
             str(pathology.detail.get("child_kind") or ""),
@@ -1511,7 +1524,12 @@ def _append_snapshot_child_origin_unresolved_pathology(
             str(pathology.detail.get("child_discriminator") or ""),
             str(pathology.detail.get("reason_code") or ""),
             str(pathology.detail.get("consumer_rule_id") or ""),
-            tuple(str(value) for value in pathology.detail.get("consumer_op_ids", ())),
+            tuple(
+                str(value)
+                for value in _snapshot_path_tuple_for_dedup(
+                    pathology.detail.get("consumer_op_ids", ())
+                )
+            ),
         )
         == snapshot_key
         for pathology in source_pathologies_out

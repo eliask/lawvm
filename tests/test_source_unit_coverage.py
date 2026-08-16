@@ -216,8 +216,6 @@ def test_source_unit_coverage_to_dict_is_an_exact_wire_projection() -> None:
     assert json.dumps(payload, sort_keys=True)
 
 
-def test_source_unit_coverage_to_dict_rejects_unsupported_detail() -> None:
-    coverage = replace(_coverage(), detail={"unsupported": object()})
-
-    with pytest.raises(TypeError, match="SourceUnitCoverage.detail.unsupported"):
-        coverage.to_dict()
+def test_source_unit_coverage_rejects_unsupported_detail_at_construction() -> None:
+    with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):
+        replace(_coverage(), detail=cast(Any, {"unsupported": object()}))

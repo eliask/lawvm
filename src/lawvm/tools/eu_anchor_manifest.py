@@ -4,7 +4,7 @@ replay-attribution engine (#183/#204 → #221, FOURTH jurisdiction).
 This is the EU analogue of :mod:`lawvm.tools.uk_anchor_manifest` (United Kingdom),
 :mod:`lawvm.tools.ee_anchor_manifest` (Estonia), and
 :mod:`lawvm.tools.fi_anchor_manifest` (Finland), extending the drift-robust #183
-CTSF metric (``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4) to a fourth
+CTSF metric to a fourth
 jurisdiction. It is ADDITIVE: it never mutates the EU corpus, the EU replay
 pipeline, or the existing ``eu_bench_unit_result`` scoring path; the EU frontend
 stays byte-identical.
@@ -105,6 +105,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
     AgreementResidualStatus,
+    freeze_agreement_residual_detail,
 )
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir import LegalOperation
@@ -579,12 +580,12 @@ def observation_to_residual(obs: EUReplayObservation) -> AgreementResidual:
             "conservation_observation_as_replay_authorization",
             "apply_raise_as_source_truth",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "section_key": obs.section_key,
             "window": obs.window,
             "touching_amendments": list(obs.touching_amendments),
             "evidence": obs.evidence,
-        },
+        }),
     )
 
 

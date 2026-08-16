@@ -13,7 +13,7 @@ from lawvm.core.diagnostic_records import (
     diagnostic_detail,
 )
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
-from lawvm.core.frozen_values import FrozenDiagnosticValue
+from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 from lawvm.core.typed_carrier_protocols import (
     CompileAdjudicationProtocol,
@@ -481,14 +481,17 @@ def adjudication_finding_evidence_rows(
                 blocking=bool(detail["blocking"]),
                 strict_disposition=str(detail["strict_disposition"]),
                 quirks_disposition=coerce_quirks_disposition(detail["quirks_disposition"]),
-                evidence={
-                    "base_id": base_id,
-                    "as_of": as_of,
-                    "kind": record.kind,
-                    "op_id": record.op_id,
-                    "detail": wire_detail,
-                    "diagnostic_detail": wire_diagnostic_detail,
-                },
+                evidence=require_frozen_diagnostic_mapping(
+                    {
+                        "base_id": base_id,
+                        "as_of": as_of,
+                        "kind": record.kind,
+                        "op_id": record.op_id,
+                        "detail": wire_detail,
+                        "diagnostic_detail": wire_diagnostic_detail,
+                    },
+                    path="CorpusFindingEvidenceRow.evidence",
+                ),
             )
         )
     return tuple(rows)

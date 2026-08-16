@@ -8,14 +8,14 @@ authority or fallback policy.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     FrozenDict,
-    freeze_mapping,
+    require_frozen_diagnostic_mapping,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -48,7 +48,7 @@ class SourceLaneAttempt:
     lane: str
     locator: str = ""
     lane_attempt_status: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_non_empty_string("SourceLaneAttempt.lane", self.lane)
@@ -95,7 +95,7 @@ class SourceLaneAttempt:
         }
         if self.locator:
             row["locator"] = str(self.locator)
-        row.update(cast(dict[str, FrozenDiagnosticValue], dict(self.detail)))
+        row.update(dict(self.detail))
         return row
 
 
@@ -110,7 +110,7 @@ class SourceLaneSelectionEvidence:
     blocking: bool = False
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -227,7 +227,7 @@ def _reject_source_lane_overrides(source: str, values: Mapping[str, Any], reserv
 def _frozen_source_lane_detail(source: str, values: Mapping[str, Any]) -> FrozenDict:
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
-    return freeze_mapping(values)
+    return require_frozen_diagnostic_mapping(values, path=source)
 
 
 def _require_non_empty_string(field_name: str, value: Any) -> None:

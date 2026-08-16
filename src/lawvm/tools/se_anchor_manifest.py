@@ -4,7 +4,7 @@ attribution engine (#183/#205, the SWEDEN jurisdiction).
 This is the Sweden analogue of :mod:`lawvm.tools.uk_anchor_manifest` (United Kingdom),
 :mod:`lawvm.tools.ee_anchor_manifest` (Estonia) and :mod:`lawvm.tools.fi_anchor_manifest`
 (Finland), extending the drift-robust #183 metric
-(``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4) to Sweden. It is ADDITIVE:
+ to Sweden. It is ADDITIVE:
 it never mutates the SE corpus, replay, or the existing ``se-bench`` scoring; the
 default SE bench stays byte-identical.
 
@@ -101,7 +101,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from lawvm.core.agreement_residual import AgreementResidual
+from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
 
 # The touch relation is jurisdiction-neutral: reuse Finland's engine wholesale.
@@ -651,12 +651,12 @@ def observation_to_residual(obs: TouchObservation) -> AgreementResidual:
             "touch_observation_as_replay_authorization",
             "oracle_conviction_as_source_truth",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "section_key": obs.section_key,
             "window": obs.window,
             "touching_amendments": list(obs.touching_amendments),
             "evidence": obs.evidence,
-        },
+        }),
     )
 
 

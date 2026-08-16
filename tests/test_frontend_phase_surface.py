@@ -95,17 +95,27 @@ def test_frontend_phase_row_rejects_untyped_sequences() -> None:
         replace(_phase_row(), detail=cast(Any, {1: "malformed witness"}))
 
 
-def test_frontend_phase_wire_projection_rejects_unsupported_detail_values() -> None:
-    diagnostic = replace(_diagnostic(), detail={"unsupported": object()})
-    row = replace(_phase_row(), detail={"unsupported": object()})
-    surface = replace(_surface(), detail={"unsupported": object()})
-
+def test_frontend_phase_detail_rejects_unsupported_values_at_construction() -> None:
     with pytest.raises(TypeError, match=r"FrontendDiagnostic\.detail\.unsupported"):
-        diagnostic.to_dict()
+        replace(_diagnostic(), detail={"unsupported": object()})
     with pytest.raises(TypeError, match=r"FrontendPhaseRow\.detail\.unsupported"):
-        row.to_dict()
+        replace(_phase_row(), detail={"unsupported": object()})
     with pytest.raises(TypeError, match=r"FrontendPhaseSurface\.detail\.unsupported"):
-        surface.to_dict()
+        replace(_surface(), detail={"unsupported": object()})
+
+
+def test_frontend_phase_detail_freezes_nested_evidence_at_construction() -> None:
+    diagnostic = replace(
+        _diagnostic(),
+        detail={"nested": [{"marker": "observation"}, "tail"]},
+    )
+
+    assert diagnostic.detail["nested"] == (
+        {"marker": "observation"},
+        "tail",
+    )
+    with pytest.raises(TypeError):
+        cast(Any, diagnostic.detail)["nested"] = ()
 
 
 def test_frontend_phase_surface_rejects_blank_native_sequence_entries() -> None:

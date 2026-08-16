@@ -67,6 +67,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
     AgreementResidualStatus,
+    freeze_agreement_residual_detail,
 )
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frontier_work_item import FrontierWorkItem
@@ -2003,7 +2004,7 @@ def _agreement_residual_for_row(row: dict[str, Any]) -> AgreementResidual:
             "agreement_as_execution_authorization",
             "source_or_target_over_promotion",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "triage_bucket": bucket,
             "score_status": str(row.get("score_status") or ""),
             "aligned": row.get("aligned"),
@@ -2024,7 +2025,7 @@ def _agreement_residual_for_row(row: dict[str, Any]) -> AgreementResidual:
             or {},
             "compile_rejection_rule_counts": row.get("compile_rejection_rule_counts")
             or {},
-        },
+        }),
     )
 
 

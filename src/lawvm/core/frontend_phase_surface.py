@@ -13,8 +13,14 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, TypedDict
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.phase_result import Finding
 from lawvm.core.projection_rows import (
     require_mapping_rows,
@@ -103,7 +109,7 @@ class FrontendDiagnostic:
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
     safe_default: str = "record_without_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -157,7 +163,11 @@ class FrontendDiagnostic:
             field_name="detail",
             rule_id=FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="FrontendDiagnostic.detail"),
+        )
 
     def to_dict(self) -> FrontendDiagnosticWire:
         return {
@@ -189,7 +199,7 @@ class FrontendPhaseRow:
     input_artifacts: tuple[str, ...] = ()
     output_artifacts: tuple[str, ...] = ()
     diagnostic_ids: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase", _required_string("FrontendPhaseRow.phase", self.phase))
@@ -227,7 +237,11 @@ class FrontendPhaseRow:
             field_name="detail",
             rule_id=FRONTEND_PHASE_ROW_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="FrontendPhaseRow.detail"),
+        )
 
     def to_dict(self) -> FrontendPhaseRowWire:
         return {
@@ -267,7 +281,7 @@ class FrontendPhaseSurface:
     canonical_effect_claims: bool = False
     dry_run_claims: bool = False
     agreement_claims: bool = False
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -327,7 +341,11 @@ class FrontendPhaseSurface:
             field_name="detail",
             rule_id=FRONTEND_SURFACE_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="FrontendPhaseSurface.detail"),
+        )
 
     def to_dict(self) -> FrontendPhaseSurfaceWire:
         return {
@@ -473,7 +491,7 @@ def frontend_phase_surface_evidence_report(
         filtered_summary=summary,
         rows=rows,
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             "safe_default": "treat_frontend_phase_surface_as_parse_diagnostics_not_replay_authority",
             "forbidden_shortcuts": _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS,
             "included_surfaces": ("frontend_phase_row", "frontend_diagnostic"),
@@ -482,7 +500,7 @@ def frontend_phase_surface_evidence_report(
                 owner="FrontendPhaseSurface",
                 rule_id=FRONTEND_SURFACE_DETAIL_RULE_ID,
             ),
-        },
+        }),
     )
 
 
@@ -792,13 +810,19 @@ def _mapping_nonnegative_int(row: Mapping[str, Any], field_name: str) -> int:
     return value
 
 
-def _mapping(value: Any, *, owner: str, rule_id: str) -> Mapping[str, Any]:
-    return require_string_key_mapping(
+def _mapping(
+    value: Any,
+    *,
+    owner: str,
+    rule_id: str,
+) -> Mapping[str, FrozenDiagnosticValue]:
+    detail = require_string_key_mapping(
         value,
         owner=owner,
         field_name="detail",
         rule_id=rule_id,
     )
+    return require_frozen_diagnostic_mapping(detail, path=f"{owner}.detail")
 
 
 def _required_string(field_name: str, value: Any) -> str:

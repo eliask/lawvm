@@ -18,6 +18,7 @@ from lawvm.core.source_acquisition import (
     source_bundle_evidence_report,
 )
 from lawvm.core.source_completeness import SourceCompletenessStatus
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.source_pathology import source_pathology_evidence_report
 from lawvm.core.source_witness import source_witness_digest_coverage_counts
 from lawvm.finland.pathology_failed_op_projector import (
@@ -950,9 +951,12 @@ def _corrigendum_sources_completeness_status(
         source_available=pdf_count,
         dates_available=dates_available,
         owner_phase="source_acquisition",
-        detail={
-            "manifest_kind": manifest_kind,
-            "mode": mode,
-            "date_status_counts": dict(date_status_counts),
-        },
+        detail=require_frozen_diagnostic_mapping(
+            {
+                "manifest_kind": manifest_kind,
+                "mode": mode,
+                "date_status_counts": date_status_counts,
+            },
+            path="SourceCompletenessStatus.detail",
+        ),
     )

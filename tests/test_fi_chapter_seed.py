@@ -4,7 +4,6 @@ from typing import Any, Dict, Optional, Tuple, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.chapter_seed import (
     ChapterSeedDiagnostic,
     _chapters_in_gap,
@@ -20,6 +19,7 @@ from lawvm.finland.chapter_seed import (
 )
 from lawvm.finland.chapter_seed_targets import ChapterSeedSkip
 from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 
 # ---------------------------------------------------------------------------
 # IRNode fixture helpers
@@ -289,24 +289,24 @@ def test_rebuild_at_path_leaves_siblings_unchanged() -> None:
 
 
 def test_op_targets_chapter_true_for_chapter_level_op() -> None:
-    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, target_kind=TargetKind.CHAPTER, target_section="3")
+    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, **fi_chapter_target("3"))
     assert _op_targets_chapter(op, {"3", "4"}) is True
 
 
 def test_op_targets_chapter_true_for_section_scoped_to_chapter() -> None:
     op = AmendmentOp(
-        op_id="", op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="12", target_chapter="3"
+        op_id="", op_type=OpType.REPLACE, **fi_section_target("12", chapter="3")
     )
     assert _op_targets_chapter(op, {"3", "4"}) is True
 
 
 def test_op_targets_chapter_false_when_chapter_not_in_set() -> None:
-    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, target_kind=TargetKind.CHAPTER, target_section="9")
+    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, **fi_chapter_target("9"))
     assert _op_targets_chapter(op, {"3", "4"}) is False
 
 
 def test_op_targets_chapter_false_for_unscoped_section_op() -> None:
-    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="5")
+    op = AmendmentOp(op_id="", op_type=OpType.REPLACE, **fi_section_target("5"))
     assert _op_targets_chapter(op, {"3", "4", "5"}) is False
 
 
@@ -314,9 +314,7 @@ def test_op_targets_chapter_uses_typed_selector_without_legacy_projection(monkey
     op = AmendmentOp(
         op_id="",
         op_type=OpType.REPLACE,
-        target_kind=TargetKind.SECTION,
-        target_section="12",
-        target_chapter="3",
+        **fi_section_target("12", chapter="3"),
     )
 
     def _forbidden_projection(_selector: Any) -> Any:

@@ -9,8 +9,10 @@ from lawvm.finland._compile import (
     compile_fi_facade,
     compile_fi_facade_from_replay,
 )
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 __all__ = [
     "compile_fi_facade",
     "compile_fi_facade_from_replay",
+    "FiReplayCompileMetadata",
 ]

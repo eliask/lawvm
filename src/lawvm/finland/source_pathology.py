@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from lawvm.core.compile_result import SourcePathology
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.recovery_kind import RecoveryKind
@@ -327,10 +328,13 @@ def build_empty_operative_body_pathology(
         ),
         source_statute=source_statute,
         target_label=source_title.strip() or source_statute,
-        detail={
-            "has_sec1_fallback_text": has_sec1_fallback_text,
-            "operative_tags_detected": list(operative_tags_detected or []),
-        },
+        detail=require_frozen_diagnostic_mapping(
+            {
+                "has_sec1_fallback_text": has_sec1_fallback_text,
+                "operative_tags_detected": tuple(operative_tags_detected or ()),
+            },
+            path="SourcePathology.detail",
+        ),
     )
 
 

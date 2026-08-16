@@ -500,9 +500,27 @@ def test_ownership_closure_coverage_rejects_untyped_metadata_instead_of_stringif
         )
 
 
-def test_ownership_closure_coverage_rejects_unsupported_wire_detail() -> None:
+def test_ownership_closure_coverage_rejects_unsupported_detail_at_construction() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"OwnershipClosureCoverage\.detail\.unsupported",
+    ):
+        OwnershipClosureCoverage(
+            certificate_id="closure-fi-wire",
+            corpus_slice_id="fi-demo-slice",
+            source_bundle_hash="sha256:source",
+            profile_id="strict",
+            interpretation_policy_id="fi-policy",
+            graph_snapshot_hash="sha256:graph",
+            phase_report_ids={"source": "report-source"},
+            closed=False,
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+
+def test_ownership_closure_coverage_freezes_nested_detail_at_construction() -> None:
     certificate = OwnershipClosureCoverage(
-        certificate_id="closure-fi-wire",
+        certificate_id="closure-fi-frozen",
         corpus_slice_id="fi-demo-slice",
         source_bundle_hash="sha256:source",
         profile_id="strict",
@@ -510,14 +528,13 @@ def test_ownership_closure_coverage_rejects_unsupported_wire_detail() -> None:
         graph_snapshot_hash="sha256:graph",
         phase_report_ids={"source": "report-source"},
         closed=False,
-        detail={"unsupported": object()},
+        detail=cast(Any, {"nested": {"labels": ["1", "2"]}}),
     )
 
-    with pytest.raises(
-        TypeError,
-        match=r"wire value rejected at OwnershipClosureCoverage\.detail\.unsupported",
-    ):
-        certificate.to_dict()
+    detail = cast(Any, certificate.detail)
+    assert detail["nested"]["labels"] == ("1", "2")
+    with pytest.raises(TypeError):
+        detail["nested"]["labels"] = ("3",)
 
 
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
@@ -1173,47 +1190,53 @@ def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
 
 
 def test_source_acquisition_wire_projection_rejects_unsupported_detail_values() -> None:
-    assertion = SourceAcquisitionAssertion(
-        assertion_id="assertion-wire",
-        jurisdiction="fi",
-        artifact_id="2024/1",
-        source_lane="official_xml",
-        assertion_kind="source_artifact_available",
-        acquisition_status="observed",
-        detail={"unsupported": object()},
-    )
-    attestation = SourceAcquisitionAttestation(
-        attestation_id="attestation-wire",
-        assertion_id="assertion-wire",
-        attestation_kind="artifact_digest_verified",
-        producer_id="lawvm-test",
-        attestation_status="verified",
-        detail={"unsupported": object()},
-    )
-    admission = SourceBundleAdmission(
-        assertion_id="assertion-wire",
-        admitted=False,
-        admission_status="source_lane_blocked",
-        policy_id="fi.source_bundle.v1",
-        source_lane="official_xml",
-        detail={"unsupported": object()},
-    )
-
     with pytest.raises(
         TypeError,
         match=r"SourceAcquisitionAssertion\.detail\.unsupported",
     ):
-        assertion.to_dict()
+        SourceAcquisitionAssertion(
+            assertion_id="assertion-wire",
+            jurisdiction="fi",
+            artifact_id="2024/1",
+            source_lane="official_xml",
+            assertion_kind="source_artifact_available",
+            acquisition_status="observed",
+            detail=cast(Any, {"unsupported": object()}),
+        )
     with pytest.raises(
         TypeError,
         match=r"SourceAcquisitionAttestation\.detail\.unsupported",
     ):
-        attestation.to_dict()
+        SourceAcquisitionAttestation(
+            attestation_id="attestation-wire",
+            assertion_id="assertion-wire",
+            attestation_kind="artifact_digest_verified",
+            producer_id="lawvm-test",
+            attestation_status="verified",
+            detail=cast(Any, {"unsupported": object()}),
+        )
     with pytest.raises(
         TypeError,
         match=r"SourceBundleAdmission\.detail\.unsupported",
     ):
-        admission.to_dict()
+        SourceBundleAdmission(
+            assertion_id="assertion-wire",
+            admitted=False,
+            admission_status="source_lane_blocked",
+            policy_id="fi.source_bundle.v1",
+            source_lane="official_xml",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+
+def test_source_acquisition_policy_rejects_unsupported_detail_at_construction() -> None:
+    with pytest.raises(TypeError, match=r"SourceBundlePolicy\.detail\.unsupported"):
+        SourceBundlePolicy(
+            policy_id="fi.source_bundle.v1",
+            jurisdiction="fi",
+            admitted_source_lanes=("official_xml",),
+            detail=cast(Any, {"unsupported": object()}),
+        )
 
 
 def test_source_acquisition_contracts_reject_untyped_or_blank_identifiers() -> None:
@@ -1832,16 +1855,41 @@ def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
     assert view_to_raw == ((0, 1), (1, 2))
 
 
-def test_token_tape_wire_projection_rejects_unsupported_detail_values() -> None:
-    lexeme = TokenLexeme(
-        "5",
-        "5",
-        "NUM",
-        detail=cast(Any, {"unsupported": object()}),
+def test_token_tape_rejects_unsupported_detail_values_at_construction() -> None:
+    with pytest.raises(TypeError, match=r"TokenLexeme\.detail\.unsupported"):
+        TokenLexeme(
+            "5",
+            "5",
+            "NUM",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+    with pytest.raises(TypeError, match=r"TokenAnnotation\.detail\.unsupported"):
+        TokenAnnotation(
+            "annotation",
+            "citation",
+            0,
+            1,
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+
+def test_token_tape_freezes_nested_detail_at_construction() -> None:
+    detail: dict[str, Any] = {"nested": {"labels": ["5", "6"]}}
+    lexeme = TokenLexeme("5", "5", "NUM", detail=cast(Any, detail))
+    annotation = TokenAnnotation(
+        "annotation",
+        "citation",
+        0,
+        1,
+        detail=cast(Any, detail),
     )
 
-    with pytest.raises(TypeError, match=r"TokenLexeme\.detail\.unsupported"):
-        lexeme.to_dict()
+    detail["nested"]["labels"].append("7")
+    assert isinstance(lexeme.detail, FrozenDict)
+    assert lexeme.detail["nested"]["labels"] == ("5", "6")
+    annotation_detail = cast(Any, annotation.detail)
+    assert annotation_detail["nested"]["labels"] == ("5", "6")
 
 
 def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> None:
@@ -4800,21 +4848,18 @@ def test_replay_contracts_reject_untyped_detail_keys() -> None:
 
 
 def test_replay_contracts_reject_unsupported_wire_detail_values() -> None:
-    step = ReplayAmendmentStep(
-        source_id="source",
-        detail=cast(Any, {"unsupported": object()}),
-    )
-    summary = ReplaySummary(
-        jurisdiction="no",
-        base_id="base",
-        as_of="2026-01-01",
-        detail=cast(Any, {"unsupported": object()}),
-    )
-
     with pytest.raises(TypeError, match=r"ReplayAmendmentStep\.detail\.unsupported"):
-        step.to_dict()
+        ReplayAmendmentStep(
+            source_id="source",
+            detail=cast(Any, {"unsupported": object()}),
+        )
     with pytest.raises(TypeError, match=r"ReplaySummary\.detail\.unsupported"):
-        summary.to_dict()
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            detail=cast(Any, {"unsupported": object()}),
+        )
 
 
 def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
@@ -4873,7 +4918,7 @@ def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
 
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
     step_detail = {"events": ["applied"]}
-    step = ReplayAmendmentStep(source_id="source", detail=step_detail)
+    step = ReplayAmendmentStep(source_id="source", detail=cast(Any, step_detail))
     steps = [step]
 
     summary = ReplaySummary(
@@ -4881,7 +4926,7 @@ def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
         base_id="base",
         as_of="2026-01-01",
         steps=cast(Any, steps),
-        detail={"nested": {"ids": ["source"]}},
+        detail=cast(Any, {"nested": {"ids": ["source"]}}),
     )
 
     steps.clear()
@@ -4890,7 +4935,8 @@ def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
     assert summary.steps == (step,)
     assert isinstance(step.detail, FrozenDict)
     assert step.detail["events"] == ("applied",)
-    assert summary.detail["nested"]["ids"] == ("source",)
+    summary_detail = cast(Any, summary.detail)
+    assert summary_detail["nested"]["ids"] == ("source",)
 
 
 def test_verify_summary_to_dict_embeds_nested_records() -> None:
@@ -5113,11 +5159,6 @@ def test_corpus_finding_evidence_row_to_dict_is_json_friendly() -> None:
 
 
 def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -> None:
-    summary = EvidenceSummary(
-        jurisdiction="fi",
-        base_id="1991/1707",
-        detail={"unsupported": object()},
-    )
     operation = CorpusOperationEvidenceRow(
         row_id="row-1",
         frontend_id="starter",
@@ -5139,7 +5180,11 @@ def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -
     )
 
     with pytest.raises(TypeError, match=r"EvidenceSummary\.detail\.unsupported"):
-        summary.to_dict()
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            detail=cast(Any, {"unsupported": object()}),
+        )
     with pytest.raises(TypeError, match=r"CorpusOperationEvidenceRow\.detail\.unsupported"):
         CorpusOperationEvidenceRow(
             row_id=operation.row_id,
@@ -5147,7 +5192,7 @@ def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -
             source_artifact_id=operation.source_artifact_id,
             strict_disposition=operation.strict_disposition,
             quirks_disposition=operation.quirks_disposition,
-            detail={"unsupported": object()},
+            detail=cast(Any, {"unsupported": object()}),
         )
     with pytest.raises(TypeError, match=r"CorpusFindingEvidenceRow\.evidence\.unsupported"):
         CorpusFindingEvidenceRow(
@@ -5159,7 +5204,7 @@ def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -
             message=finding.message,
             strict_disposition=finding.strict_disposition,
             quirks_disposition=finding.quirks_disposition,
-            evidence={"unsupported": object()},
+            evidence=cast(Any, {"unsupported": object()}),
         )
 
 
@@ -5168,7 +5213,7 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
         jurisdiction="fi",
         base_id="1991/1707",
         tiers=cast(Any, ["oracle_ready"]),
-        detail={"nested": {"ids": ["summary"]}},
+        detail=cast(Any, {"nested": {"ids": ["summary"]}}),
     )
     op_detail = {"reason": "unsupported", "ids": ["row-1"]}
     op_row = CorpusOperationEvidenceRow(
@@ -5179,7 +5224,7 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
         blocking=True,
         strict_disposition="block",
         quirks_disposition=QuirksDisposition.RECORD,
-        detail=op_detail,
+        detail=cast(Any, op_detail),
     )
     finding_evidence = {"path": ["a", "b"]}
     finding_row = CorpusFindingEvidenceRow(
@@ -5191,14 +5236,15 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
         message="recorded",
         strict_disposition="record",
         quirks_disposition=QuirksDisposition.RECORD,
-        evidence=finding_evidence,
+        evidence=cast(Any, finding_evidence),
     )
 
     op_detail["ids"].append("mutated")
     finding_evidence["path"].append("mutated")
 
     assert summary.tiers == ("oracle_ready",)
-    assert summary.detail["nested"]["ids"] == ("summary",)
+    summary_detail = cast(Any, summary.detail)
+    assert summary_detail["nested"]["ids"] == ("summary",)
     assert isinstance(op_row.detail, FrozenDict)
     assert op_row.detail["ids"] == ("row-1",)
     assert finding_row.evidence["path"] == ("a", "b")
@@ -5429,7 +5475,7 @@ def test_evidence_rule_ids_extracts_stable_detail_rule_ids() -> None:
         strict_disposition="candidate_only",
         quirks_disposition=QuirksDisposition.CANDIDATE_ONLY,
         finding_ids=("nz_existing_finding",),
-        detail={
+        detail=cast(Any, {
             "reason": "candidate canonical effect emitted but not replayed",
             "blocking_rule_id": "nz_effect_readiness_amendment_semantics_not_extracted",
             "operation_target_blocking_rule_id": "nz_target_address_duplicate_source_path",
@@ -5439,7 +5485,7 @@ def test_evidence_rule_ids_extracts_stable_detail_rule_ids() -> None:
             "declared_recovery_rule_ids": ["section_move_replace_destination_rebind"],
             "declared_migration_rule_ids": (),
             "matched_allowance_rule_ids": ("section_materialization_root_move_destination_rebind",),
-        },
+        }),
     )
 
     assert evidence_rule_ids(row.to_dict()) == {

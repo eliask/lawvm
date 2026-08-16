@@ -64,6 +64,7 @@ from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.ops import FailedOp
 from lawvm.replay_adjudication import SourceAdjudication
 from lawvm.tools._compile_report_record import report_record_from_facade
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 _SOURCE_COMPLETENESS_ISSUE_KINDS: frozenset[str] = frozenset({
     "ELAB.SOURCE_PATHOLOGY",
@@ -933,7 +934,7 @@ def _compile_one(args: tuple[int, str]) -> dict[str, Any]:
             replay_result=master,
             replay_mode="official_consolidation",
             compiled_ops=compiled_ops,
-            replay_meta=replay_meta,
+            replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
             canonical_ops=canonical_ops,
             failed_ops=failed_ops,
             strict_profile=strict_profile,
@@ -2413,7 +2414,7 @@ def main(args: Any) -> None:
         replay_result=master,
         replay_mode=mode,
         compiled_ops=compiled_ops,
-        replay_meta=replay_meta,
+        replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
         canonical_ops=canonical_ops,
         failed_ops=failed_ops,
         strict_profile=strict_profile,

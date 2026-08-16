@@ -8,7 +8,10 @@ from __future__ import annotations
 from typing import Any, Mapping, cast
 
 from lawvm.contracts import WireValue
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.core.source_pathology import source_pathology_evidence_report
 from lawvm.core.source_witness import source_witness_digest_coverage_counts
 from lawvm.finland.pathology_failed_op_projector import (
@@ -154,7 +157,7 @@ def finland_bench_run_evidence_surface(
             )
             if path
         ),
-        detail=detail,
+        detail=freeze_evidence_surface_detail(detail),
     ).to_dict()
 
 

@@ -6,7 +6,11 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    freeze_mapping,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_string_sequence,
@@ -21,6 +25,29 @@ EVIDENCE_SURFACE_FILTERED_SUMMARY_RULE_ID = (
 EVIDENCE_SURFACE_JSONL_RULE_ID = "evidence_surface_report.evidence_jsonl_mapping"
 EVIDENCE_SURFACE_ROW_RULE_ID = "evidence_surface_report.row_mapping"
 EVIDENCE_SURFACE_DETAIL_RULE_ID = "evidence_surface_report.detail_mapping"
+
+
+def freeze_evidence_surface_detail(
+    value: Mapping[str, Any],
+) -> Mapping[str, FrozenDiagnosticValue]:
+    """Admit a legacy report-detail mapping at the frozen evidence waist.
+
+    Producers may still assemble JSON/projection-shaped dictionaries locally;
+    this named adapter owns their conversion before the report carrier is
+    constructed.  Unsupported nested values remain rejectable and never
+    become a late wire-projection surprise.
+    """
+
+    detail_mapping = require_string_key_mapping(
+        value,
+        owner="EvidenceSurfaceReport",
+        field_name="detail",
+        rule_id=EVIDENCE_SURFACE_DETAIL_RULE_ID,
+    )
+    return require_frozen_diagnostic_mapping(
+        detail_mapping,
+        path="EvidenceSurfaceReport.detail",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +70,7 @@ class EvidenceSurfaceReport:
     rows_truncated: bool = False
     evidence_jsonl: Mapping[str, Any] = field(default_factory=dict)
     written_paths: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         jurisdiction = _required_string("jurisdiction", self.jurisdiction)
@@ -84,12 +111,7 @@ class EvidenceSurfaceReport:
             field_name="evidence_jsonl",
             rule_id=EVIDENCE_SURFACE_JSONL_RULE_ID,
         )
-        detail = require_string_key_mapping(
-            self.detail,
-            owner="EvidenceSurfaceReport",
-            field_name="detail",
-            rule_id=EVIDENCE_SURFACE_DETAIL_RULE_ID,
-        )
+        detail = freeze_evidence_surface_detail(self.detail)
         rows = tuple(self.rows)
         if not all(isinstance(row, Mapping) for row in rows):
             raise ValueError("EvidenceSurfaceReport.rows must contain mappings")
@@ -116,7 +138,7 @@ class EvidenceSurfaceReport:
             freeze_mapping(filtered_summary),
         )
         object.__setattr__(self, "evidence_jsonl", freeze_mapping(evidence_jsonl))
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(self, "detail", detail)
         object.__setattr__(
             self,
             "written_paths",

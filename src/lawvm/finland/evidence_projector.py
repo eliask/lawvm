@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast, final
 
@@ -26,7 +26,7 @@ class EvidenceProjectionRequest:
     findings: tuple[Finding, ...] = ()
     meta_projections: tuple[MetaProjection, ...] = ()
     proof_rows: tuple[Mapping[str, Any], ...] = ()
-    replay_meta_out: dict[str, object] | None = None
+    replay_meta_out: MutableMapping[str, object] | None = None
     finding_meta_key: str = "replay_finding_details"
     finding_detail_keys: tuple[str, ...] = ("kind", "rule_id", "phase")
 
@@ -45,7 +45,7 @@ def project_meta_rows(
     rows: Sequence[Mapping[str, Any]],
     *,
     meta_key: str,
-    replay_meta_out: dict[str, object] | None,
+    replay_meta_out: MutableMapping[str, object] | None,
     dedup_keys: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     """Project rows into replay_meta_out, deduplicating by *dedup_keys*."""
@@ -78,7 +78,7 @@ def project_finding_details(
     findings: Sequence[Finding],
     *,
     meta_key: str,
-    replay_meta_out: dict[str, object] | None,
+    replay_meta_out: MutableMapping[str, object] | None,
     detail_keys: tuple[str, ...] = ("kind", "rule_id", "phase"),
 ) -> list[dict[str, object]]:
     """Project finding details into replay_meta_out without message duplication."""

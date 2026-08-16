@@ -112,6 +112,34 @@ def test_source_pathology_rows_from_findings_prefers_native_apply_row_over_elab_
     assert rows[0]["message"] == "native apply message"
 
 
+def test_source_pathology_rows_preserve_flattened_source_pathology_detail() -> None:
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role=OBSERVATION_ROLE,
+        stage="replay",
+        source_statute="2013/264",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "message": "timeline export withheld",
+            "target_unit_kind": "section",
+            "target_label": "chapter:7/section:2",
+            "rule_id": "fi.timeline_export_authority_unresolved.v1",
+            "op_id": "op_0",
+            "reason_code": "landed_exact_unowned_migration_events",
+            "source_clause": "lisätään uusi 2 §",
+        },
+    )
+
+    rows = source_pathology_rows_from_findings((finding,))
+
+    assert rows[0]["detail"] == {
+        "rule_id": "fi.timeline_export_authority_unresolved.v1",
+        "op_id": "op_0",
+        "reason_code": "landed_exact_unowned_migration_events",
+        "source_clause": "lisätään uusi 2 §",
+    }
+
+
 def test_source_pathology_projection_rejects_untyped_selected_detail() -> None:
     finding = Finding(
         kind="ELAB.SOURCE_PATHOLOGY",

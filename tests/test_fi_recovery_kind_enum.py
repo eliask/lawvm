@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import (
     InvalidRecoveryKindType,
     RecoveryKind,
@@ -23,6 +24,7 @@ from lawvm.core.recovery_kind import (
     coerce_recovery_kind,
 )
 from lawvm.finland import apply_typed_dispatch
+from lawvm.finland import apply_resolved_op
 from lawvm.finland.source_pathology import (
     build_destructive_shape_loss_risk_pathology,
 )
@@ -149,6 +151,34 @@ def test_known_recovery_path_still_allowed_by_consumer() -> None:
     assert not apply_typed_dispatch._new_pathologies_include_recovery_kind(
         (pathology,), RecoveryKind.SUBSECTION_REPLACE_APPEND
     )
+
+
+def test_receipt_recovery_projection_reenters_frozen_string_kind() -> None:
+    """Frozen pathology detail still reaches the typed receipt allowance."""
+
+    pathology = build_destructive_shape_loss_risk_pathology(
+        source_statute="2000/1",
+        target_unit_kind="section",
+        target_label="1 §",
+        recovery_kind=RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH,
+    )
+
+    assert apply_resolved_op._recovery_rule_ids_from_pathologies([pathology]) == (
+        RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH.value,
+    )
+
+
+def test_recovery_kind_consumer_rejects_non_string_pathology_detail() -> None:
+    pathology = SourcePathology(
+        code="RECOVERY_KIND_DETAIL_INVALID",
+        message="synthetic malformed recovery-kind witness",
+        detail={"recovery_kind": cast(Any, 1)},
+    )
+
+    with pytest.raises(TypeError, match="fi_recovery_kind_detail_type"):
+        apply_typed_dispatch._new_pathologies_include_recovery_kind(
+            (pathology,), RecoveryKind.SPARSE_ITEM_TAIL_SUBSECTION_PRUNE
+        )
 
 
 def test_recovery_kind_values_are_lowercase_slugs() -> None:

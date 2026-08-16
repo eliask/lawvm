@@ -18,8 +18,12 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
     AgreementResidualStatus,
+    freeze_agreement_residual_detail,
 )
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.roman import arabic_to_roman
 
 
@@ -224,7 +228,7 @@ def _agreement_residual(
         missing_proofs=_missing_proofs(review_status),
         safe_default="manual_review_without_replay_promotion",
         forbidden_shortcuts=_FORBIDDEN_SHORTCUTS,
-        detail={
+        detail=freeze_agreement_residual_detail({
             "target": target,
             "review_status": review_status,
             "base_target_present": base_present,
@@ -232,7 +236,7 @@ def _agreement_residual(
             "oracle_target_present": oracle_present,
             "oracle_markup_kinds": list(markup_kinds),
             "oracle_commentary_count": len(commentaries),
-        },
+        }),
     )
 
 
@@ -317,7 +321,9 @@ def _emit_json(rows: Sequence[UKOracleExtraReviewRow]) -> str:
         summary=summary,
         filtered_summary=summary,
         rows=tuple(asdict(row) for row in rows),
-        detail={"forbidden_shortcuts": list(_FORBIDDEN_SHORTCUTS)},
+        detail=freeze_evidence_surface_detail(
+            {"forbidden_shortcuts": list(_FORBIDDEN_SHORTCUTS)}
+        ),
     )
     return json.dumps(report.to_dict(), indent=2, sort_keys=True)
 

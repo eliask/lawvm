@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
-from typing import Any, Iterable, Mapping, Sequence, final
+from typing import Any, Iterable, Mapping, Sequence, cast, final
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -487,7 +487,7 @@ def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
 
 def _freeze_metadata(value: object) -> FrozenDict:
     metadata = require_string_key_mapping(
-        value,
+        cast(Mapping[str, Any], value),
         owner="SourceWitness",
         field_name="metadata",
         rule_id=SOURCE_WITNESS_METADATA_RULE_ID,

@@ -92,6 +92,13 @@ def test_source_locator_rejects_nonstring_detail_keys() -> None:
         )
 
 
+def test_source_locator_rejects_unsupported_detail_values_at_construction() -> None:
+    locator = _locator()
+
+    with pytest.raises(TypeError, match=r"frozen_values\.diagnostic_value"):
+        replace(locator, detail=cast(Any, {"unsupported": object()}))
+
+
 @pytest.mark.parametrize(
     ("field_name", "field_value", "diagnostic_field"),
     (

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Literal, cast
+from typing import ClassVar, Literal, cast, final
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import path_has_prefix, paths_related
@@ -115,7 +115,8 @@ class ObservationPathFrameKind(StrEnum):
     IR_STATUTE_ROOTED = "ir_statute_rooted"
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservationPathFrame:
     """Typed path-frame adapter for the checker-owned footprint projection.
 
@@ -170,7 +171,8 @@ class ObservationPathFrame:
         return rooted_operation_for_statute_audit(operation)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationObservationSnapshot:
     """Primitive actual-transition observations for the narrow checker.
 
@@ -244,7 +246,8 @@ class OperationObservationSnapshot:
             raise ValueError("observation snapshot protocol is not caller-selectable")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationObservationCheckInput:
     """Operation plus independent observations and an optional comparison root."""
 
@@ -270,7 +273,8 @@ class OperationObservationCheckInput:
             raise ValueError("observation checker protocol is not caller-selectable")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationAccountCheckResidual:
     code: OperationAccountCheckCode
     detail: str
@@ -287,7 +291,8 @@ class OperationAccountCheckResidual:
             raise TypeError("operation-account residual blocking must be bool")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationAccountCheckInput:
     """Exact typed subject supplied to the independent checker."""
 
@@ -308,7 +313,8 @@ class OperationAccountCheckInput:
             raise ValueError("operation-account checker protocol is not caller-selectable")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationAccountCheckResult:
     status: OperationAccountCheckStatus
     effect_id: str
@@ -646,15 +652,15 @@ def _check_footprint(account: NeutralTransitionAccount) -> tuple[OperationAccoun
     ):
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.FOOTPRINT_RECONSTRUCTION_MISMATCH,
-                "stored footprint comparison differs from independently reconstructed paths",
+                code=OperationAccountCheckCode.FOOTPRINT_RECONSTRUCTION_MISMATCH,
+                detail="stored footprint comparison differs from independently reconstructed paths",
             )
         )
     if recomputed_status is FootprintComparisonStatus.UNCHECKABLE:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.FOOTPRINT_UNCHECKABLE,
-                "declared or observed footprint population is incomplete",
+                code=OperationAccountCheckCode.FOOTPRINT_UNCHECKABLE,
+                detail="declared or observed footprint population is incomplete",
             )
         )
     return tuple(residuals)
@@ -683,8 +689,8 @@ def check_operation_observations(
         family_label = family.value if family is not None else operation.action.value
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.ACTION_UNSUPPORTED,
-                f"operation family {family_label!r} is outside the qualified whole-node profile",
+                code=OperationAccountCheckCode.ACTION_UNSUPPORTED,
+                detail=f"operation family {family_label!r} is outside the qualified whole-node profile",
             )
         )
     if (
@@ -696,22 +702,22 @@ def check_operation_observations(
         # occupancy, and receipt relation has a single canonical owner.
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.TARGET_FACET_UNSUPPORTED,
-                "concrete typed facet is outside the qualified whole-node observation profile",
+                code=OperationAccountCheckCode.TARGET_FACET_UNSUPPORTED,
+                detail="concrete typed facet is outside the qualified whole-node observation profile",
             )
         )
     if observation.source != "tree_diff":
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_SOURCE_UNINDEPENDENT,
-                "only an independent tree-diff observation qualifies this whole-node profile",
+                code=OperationAccountCheckCode.OBSERVATION_SOURCE_UNINDEPENDENT,
+                detail="only an independent tree-diff observation qualifies this whole-node profile",
             )
         )
     if not observation.complete:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_SNAPSHOT_INCOMPLETE,
-                "the independently supplied changed-path population is incomplete",
+                code=OperationAccountCheckCode.OBSERVATION_SNAPSHOT_INCOMPLETE,
+                detail="the independently supplied changed-path population is incomplete",
             )
         )
     for field_name, state_head in (
@@ -721,16 +727,16 @@ def check_operation_observations(
         if not _is_canonical_state_head(state_head):
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.OBSERVATION_STATE_HEAD_INVALID,
-                    f"{field_name} is not a canonical semantic state head",
+                    code=OperationAccountCheckCode.OBSERVATION_STATE_HEAD_INVALID,
+                    detail=f"{field_name} is not a canonical semantic state head",
                 )
             )
     identity = project_operation_identity(operation)
     if identity.residuals:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.IDENTITY_UNRESOLVED,
-                "operation identity contains unresolved source/effect residuals",
+                code=OperationAccountCheckCode.IDENTITY_UNRESOLVED,
+                detail="operation identity contains unresolved source/effect residuals",
             )
         )
 
@@ -738,8 +744,8 @@ def check_operation_observations(
     if footprint_operation is None:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_PATH_FRAME_MISMATCH,
-                "observation path frame does not match the operation compartment root",
+                code=OperationAccountCheckCode.OBSERVATION_PATH_FRAME_MISMATCH,
+                detail="observation path frame does not match the operation compartment root",
             )
         )
         # Keep the account reconstruction deterministic even for a mismatched
@@ -770,15 +776,15 @@ def check_operation_observations(
     if comparison.status is FootprintComparisonStatus.UNCHECKABLE:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.FOOTPRINT_UNCHECKABLE,
-                "declared or observed footprint population is incomplete",
+                code=OperationAccountCheckCode.FOOTPRINT_UNCHECKABLE,
+                detail="declared or observed footprint population is incomplete",
             )
         )
     if comparison.status is FootprintComparisonStatus.VIOLATED:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.FOOTPRINT_RECONSTRUCTION_MISMATCH,
-                "independent changed paths do not satisfy the declared footprint",
+                code=OperationAccountCheckCode.FOOTPRINT_RECONSTRUCTION_MISMATCH,
+                detail="independent changed paths do not satisfy the declared footprint",
             )
         )
 
@@ -786,8 +792,8 @@ def check_operation_observations(
     if disposition is None:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_DISPOSITION_UNRESOLVED,
-                "snapshot has neither changed paths, a typed no-op witness, nor a rejection residual",
+                code=OperationAccountCheckCode.OBSERVATION_DISPOSITION_UNRESOLVED,
+                detail="snapshot has neither changed paths, a typed no-op witness, nor a rejection residual",
             )
         )
         return OperationAccountCheckResult(
@@ -814,15 +820,15 @@ def check_operation_observations(
     if not _subtype_matches_disposition(disposition, subtype):
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_SUBTYPE_MISMATCH,
-                "observation subtype is incompatible with the disposition derived from actual paths",
+                code=OperationAccountCheckCode.OBSERVATION_SUBTYPE_MISMATCH,
+                detail="observation subtype is incompatible with the disposition derived from actual paths",
             )
         )
     if observation.observed_paths and observation.no_op_record is not None:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_NOOP_CONTRADICTION,
-                "actual changed paths cannot coexist with a declared no-op witness",
+                code=OperationAccountCheckCode.OBSERVATION_NOOP_CONTRADICTION,
+                detail="actual changed paths cannot coexist with a declared no-op witness",
             )
         )
     if (
@@ -835,24 +841,24 @@ def check_operation_observations(
     ):
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_STATE_HEAD_MISMATCH,
-                "a no-write disposition must preserve the independently observed state head",
+                code=OperationAccountCheckCode.OBSERVATION_STATE_HEAD_MISMATCH,
+                detail="a no-write disposition must preserve the independently observed state head",
             )
         )
     if observation.receipt_op_id is not None:
         if observation.receipt_op_id != operation.op_id:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_BINDING_MISMATCH,
-                    "receipt operation id is not bound to the operation subject",
+                    code=OperationAccountCheckCode.RECEIPT_BINDING_MISMATCH,
+                    detail="receipt operation id is not bound to the operation subject",
                 )
             )
     _audit_status, audit_coherent = _observation_audit_status(observation)
     if not audit_coherent:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.AUDIT_INCONSISTENT,
-                "supplied audit status does not agree with the independently observed and receipt paths",
+                code=OperationAccountCheckCode.AUDIT_INCONSISTENT,
+                detail="supplied audit status does not agree with the independently observed and receipt paths",
             )
         )
     elif observation.audit_status == "violation":
@@ -862,52 +868,52 @@ def check_operation_observations(
         # ``violation`` as proof of the write.
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.AUDIT_VIOLATION,
-                "independent receipt audit reports a path divergence",
+                code=OperationAccountCheckCode.AUDIT_VIOLATION,
+                detail="independent receipt audit reports a path divergence",
             )
         )
     if disposition is OperationOutcomeDisposition.APPLIED:
         if not observation.observed_paths:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
-                    "applied disposition has no independently observed changed paths",
+                    code=OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
+                    detail="applied disposition has no independently observed changed paths",
                 )
             )
         if observation.receipt_op_id is None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_REQUIRED,
-                    "qualified applied operations require a landed receipt claim",
+                    code=OperationAccountCheckCode.RECEIPT_REQUIRED,
+                    detail="qualified applied operations require a landed receipt claim",
                 )
             )
     elif disposition is OperationOutcomeDisposition.DECLARED_NOOP:
         if observation.receipt_op_id is not None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_FORBIDDEN,
-                    "declared no-op cannot carry a landed receipt claim",
+                    code=OperationAccountCheckCode.RECEIPT_FORBIDDEN,
+                    detail="declared no-op cannot carry a landed receipt claim",
                 )
             )
     elif observation.receipt_op_id is not None:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.RECEIPT_FORBIDDEN,
-                "rejected operation cannot carry a landed receipt claim",
+                code=OperationAccountCheckCode.RECEIPT_FORBIDDEN,
+                detail="rejected operation cannot carry a landed receipt claim",
             )
         )
     if observation.outcome_residuals and disposition is OperationOutcomeDisposition.APPLIED:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OUTCOME_RESIDUAL,
-                "applied observation carries residuals that prevent clean qualification",
+                code=OperationAccountCheckCode.OUTCOME_RESIDUAL,
+                detail="applied observation carries residuals that prevent clean qualification",
             )
         )
     if declared.migration_paths and not observation.lineage_event_ids:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.LINEAGE_UNACCOUNTED,
-                "declared migration paths lack independently supplied lineage ids",
+                code=OperationAccountCheckCode.LINEAGE_UNACCOUNTED,
+                detail="declared migration paths lack independently supplied lineage ids",
             )
         )
     outcome = _observation_outcome(operation, identity, observation, disposition)
@@ -937,8 +943,8 @@ def check_operation_observations(
     if value.supplied_account_root is not None and value.supplied_account_root != expected_root:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.ACCOUNT_ROOT_MISMATCH,
-                "supplied account root differs from the independently reconstructed account body",
+                code=OperationAccountCheckCode.ACCOUNT_ROOT_MISMATCH,
+                detail="supplied account root differs from the independently reconstructed account body",
             )
         )
     if residuals:
@@ -986,8 +992,8 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
         family_label = family.value if family is not None else operation.action.value
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.ACTION_UNSUPPORTED,
-                f"operation family {family_label!r} is outside the qualified whole-node profile",
+                code=OperationAccountCheckCode.ACTION_UNSUPPORTED,
+                detail=f"operation family {family_label!r} is outside the qualified whole-node profile",
             )
         )
 
@@ -995,22 +1001,22 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
     if identity.residuals:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.IDENTITY_UNRESOLVED,
-                "operation identity contains unresolved source/effect residuals",
+                code=OperationAccountCheckCode.IDENTITY_UNRESOLVED,
+                detail="operation identity contains unresolved source/effect residuals",
             )
         )
     if account.identity != identity:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.IDENTITY_MISMATCH,
-                "account identity is not the deterministic identity of the operation",
+                code=OperationAccountCheckCode.IDENTITY_MISMATCH,
+                detail="account identity is not the deterministic identity of the operation",
             )
         )
     if account.outcome.operation_identity != account.identity:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OUTCOME_IDENTITY_MISMATCH,
-                "outcome identity is not bound to the account identity",
+                code=OperationAccountCheckCode.OUTCOME_IDENTITY_MISMATCH,
+                detail="outcome identity is not bound to the account identity",
             )
         )
 
@@ -1018,8 +1024,8 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
     if account.observed_footprint.source not in {"tree_diff", "observed_audit", "char_span"}:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OBSERVATION_SOURCE_UNINDEPENDENT,
-                "receipt-only observations cannot qualify as independent actual state evidence",
+                code=OperationAccountCheckCode.OBSERVATION_SOURCE_UNINDEPENDENT,
+                detail="receipt-only observations cannot qualify as independent actual state evidence",
             )
         )
 
@@ -1028,88 +1034,88 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
         if not account.observed_footprint.changed_paths:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
-                    "applied outcome has no observed changed paths",
+                    code=OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
+                    detail="applied outcome has no observed changed paths",
                 )
             )
         if account.receipt is None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_REQUIRED,
-                    "qualified applied operations require a landed write receipt",
+                    code=OperationAccountCheckCode.RECEIPT_REQUIRED,
+                    detail="qualified applied operations require a landed write receipt",
                 )
             )
         elif account.receipt.op_id != operation.op_id:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_BINDING_MISMATCH,
-                    "receipt op_id is not bound to the operation subject",
+                    code=OperationAccountCheckCode.RECEIPT_BINDING_MISMATCH,
+                    detail="receipt op_id is not bound to the operation subject",
                 )
             )
         if account.observed_audit is None and account.observed_footprint.source != "tree_diff":
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.AUDIT_MISSING,
-                    "non-tree-diff applied observations require an observed-write audit",
+                    code=OperationAccountCheckCode.AUDIT_MISSING,
+                    detail="non-tree-diff applied observations require an observed-write audit",
                 )
             )
     elif outcome.disposition is OperationOutcomeDisposition.DECLARED_NOOP:
         if account.observed_footprint.changed_paths:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
-                    "declared no-op carries observed changed paths",
+                    code=OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
+                    detail="declared no-op carries observed changed paths",
                 )
             )
         if outcome.no_op_record is None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.NOOP_WITNESS_MISSING,
-                    "declared no-op lacks an explicit idempotence witness",
+                    code=OperationAccountCheckCode.NOOP_WITNESS_MISSING,
+                    detail="declared no-op lacks an explicit idempotence witness",
                 )
             )
         if account.receipt is not None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_FORBIDDEN,
-                    "declared no-op cannot carry a landed receipt",
+                    code=OperationAccountCheckCode.RECEIPT_FORBIDDEN,
+                    detail="declared no-op cannot carry a landed receipt",
                 )
             )
     else:
         if account.observed_footprint.changed_paths:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
-                    "rejected outcome carries observed changed paths",
+                    code=OperationAccountCheckCode.OUTCOME_ACCOUNTING_MISMATCH,
+                    detail="rejected outcome carries observed changed paths",
                 )
             )
         if account.receipt is not None:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.RECEIPT_FORBIDDEN,
-                    "rejected outcome cannot carry a landed receipt",
+                    code=OperationAccountCheckCode.RECEIPT_FORBIDDEN,
+                    detail="rejected outcome cannot carry a landed receipt",
                 )
             )
         if not outcome.residuals:
             residuals.append(
                 OperationAccountCheckResidual(
-                    OperationAccountCheckCode.REJECTED_RESIDUAL_MISSING,
-                    "rejected outcome lacks a conserved residual",
+                    code=OperationAccountCheckCode.REJECTED_RESIDUAL_MISSING,
+                    detail="rejected outcome lacks a conserved residual",
                 )
             )
 
     if outcome.residuals and outcome.disposition is OperationOutcomeDisposition.APPLIED:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.OUTCOME_RESIDUAL,
-                "applied outcome carries residuals that prevent clean account qualification",
+                code=OperationAccountCheckCode.OUTCOME_RESIDUAL,
+                detail="applied outcome carries residuals that prevent clean account qualification",
             )
         )
     if account.declared_footprint.migration_paths and not account.lineage_event_ids:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.LINEAGE_UNACCOUNTED,
-                "declared migration paths lack lineage event ids",
+                code=OperationAccountCheckCode.LINEAGE_UNACCOUNTED,
+                detail="declared migration paths lack lineage event ids",
             )
         )
 
@@ -1118,8 +1124,8 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
     if expected_root != supplied_root:
         residuals.append(
             OperationAccountCheckResidual(
-                OperationAccountCheckCode.ACCOUNT_ROOT_MISMATCH,
-                "account root differs from the independently reconstructed account body",
+                code=OperationAccountCheckCode.ACCOUNT_ROOT_MISMATCH,
+                detail="account root differs from the independently reconstructed account body",
             )
         )
 

@@ -51,6 +51,11 @@ from lawvm.finland.ops import (
     ResolvedOp,
     SectionPathResolution,
 )
+from lawvm.finland.target_selector_facades import (
+    fi_chapter_target,
+    fi_part_target,
+    fi_section_target,
+)
 from lawvm.tools.fi_scope_confidence_gap_census import (
     TOP_SHAPE_LIMIT,
     RecurrenceShape,
@@ -91,11 +96,15 @@ def _rop(
     target_unit_kind: TargetUnitKind = "section",
     scope_provenance_tags: tuple[str, ...] = (),
 ) -> ResolvedOp:
+    target = {
+        "chapter": fi_chapter_target,
+        "part": fi_part_target,
+        "section": fi_section_target,
+    }[target_unit_kind](target_norm)
     op = AmendmentOp(
         op_id="synthetic",
         op_type=op_type,
-        target_section=target_norm,
-        target_unit_kind=target_unit_kind,
+        **target,
         source_statute="1/1",
         scope_provenance_tags=scope_provenance_tags,
     )

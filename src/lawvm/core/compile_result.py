@@ -21,7 +21,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Mapping, Optional, cast
 
-from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -263,7 +266,7 @@ class SourcePathology:
     source_statute: str = ""
     target_unit_kind: TargetUnitKind | Literal[""] = ""
     target_label: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "code", _required_text("SourcePathology", "code", self.code))
@@ -284,7 +287,11 @@ class SourcePathology:
             field_name="detail",
             rule_id=SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(detail, path="SourcePathology.detail"),
+        )
         if not self.target_unit_kind:
             if any(
                 key in self.detail
@@ -309,15 +316,12 @@ class SourcePathology:
         return detail
 
     def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            {
-                "code": self.code,
-                "message": self.message,
-                **self.scope_detail(),
-                **dict(self.detail),
-            },
-        )
+        return {
+            "code": self.code,
+            "message": self.message,
+            **self.scope_detail(),
+            **dict(self.detail),
+        }
 
     @classmethod
     def from_internal_detail(

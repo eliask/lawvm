@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -66,7 +67,7 @@ def _operation() -> CorpusOperationEvidenceRow:
         evidence_status=CorpusRowStatus.MATCHED,
         strict_disposition="warn",
         quirks_disposition=QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE,
-        detail={
+        detail=cast(Any, {
             "window": {"key": "title10:2020->2022", "title": 10},
             "section_key": "10:1",
             "disposition": "agreement",
@@ -74,7 +75,7 @@ def _operation() -> CorpusOperationEvidenceRow:
             "match_text": "old text",
             "replacement": "new text",
             "source_span": "plaw:118-5#section-2/quote-1",
-        },
+        }),
     )
 
 
@@ -90,12 +91,12 @@ def _finding() -> CorpusFindingEvidenceRow:
         source_unit_id="10:2",
         strict_disposition="warn",
         quirks_disposition=QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE,
-        evidence={
+        evidence=cast(Any, {
             "window": {"key": "title10:2020->2022", "title": 10},
             "section_key": "10:2",
             "disposition": "missing_source",
             "oracle_changed": True,
-        },
+        }),
     )
 
 

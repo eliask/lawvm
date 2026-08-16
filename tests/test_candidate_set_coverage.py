@@ -267,7 +267,5 @@ def test_candidate_set_to_dict_is_an_exact_wire_projection() -> None:
 
 
 def test_candidate_set_to_dict_rejects_unsupported_detail_values() -> None:
-    coverage = replace(_coverage(), detail={"unsupported": object()})
-
-    with pytest.raises(TypeError, match="CandidateSetCoverage.detail.unsupported"):
-        coverage.to_dict()
+    with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):
+        replace(_coverage(), detail={"unsupported": object()})

@@ -1206,6 +1206,21 @@ def test_normalize_finlex_oracle_comparison_text_normalizes_embedded_five_ocr() 
     )
 
 
+def test_normalize_finlex_oracle_comparison_text_removes_entry_into_force_parenthetical() -> None:
+    text = (
+        "Pysyvä teksti. "
+        "(L 370/1995 trädde i kraft enligt F 61/1996 den 1.3.1996)"
+    )
+
+    assert normalize_finlex_oracle_comparison_text(text) == "Pysyvä teksti. "
+
+
+def test_entry_into_force_parenthetical_rule_does_not_remove_plain_prose() -> None:
+    text = "L 370/1995 trädde i kraft enligt F 61/1996 den 1.3.1996."
+
+    assert normalize_finlex_oracle_comparison_text(text) == text
+
+
 def test_presentation_structural_diff_treats_embedded_five_ocr_as_oracle_pathology() -> None:
     events = [
         {

@@ -48,6 +48,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualStatus,
     agreement_surface_from_residuals,
+    freeze_agreement_residual_detail,
 )
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.new_zealand.acquisition import open_farchive
@@ -1291,13 +1292,13 @@ def _refusal_residual(
         missing_proofs=(dry_run_refusal_rule_id,) if dry_run_refusal_rule_id else (),
         safe_default="materialize_only_dry_run_verified_ops_fail_closed_otherwise",
         forbidden_shortcuts=_FORBIDDEN_SHORTCUTS,
-        detail={
+        detail=freeze_agreement_residual_detail({
             "amendment_date_iso": refusal.amendment_date_iso,
             "op_ids": list(refusal.op_ids),
             "dry_run_refusal_rule_id": dry_run_refusal_rule_id,
             "message": refusal.message,
             **{key: value for key, value in refusal.detail.items() if key != "dry_run_refusal_rule_id"},
-        },
+        }),
     )
 
 

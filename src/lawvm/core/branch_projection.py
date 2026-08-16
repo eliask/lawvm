@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, LegalBranch, branch_graph_edges_from_operations
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
@@ -36,7 +39,7 @@ class BranchImpactRow:
     current_text: str = ""
     branch_text: str = ""
     projection_status: str = "projected"
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -63,7 +66,14 @@ class BranchImpactRow:
             field_name="detail",
             rule_id=BRANCH_IMPACT_ROW_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="BranchImpactRow.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
@@ -91,7 +101,7 @@ class BranchImpactProjection:
     rows: tuple[BranchImpactRow, ...] = ()
     projection_status: str = "ok"
     message: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.branch, LegalBranch):
@@ -130,7 +140,14 @@ class BranchImpactProjection:
             field_name="detail",
             rule_id=BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="BranchImpactProjection.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {

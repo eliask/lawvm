@@ -98,7 +98,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from lawvm.core.agreement_residual import AgreementResidual
+from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
 
 # The touch relation is jurisdiction-neutral: reuse Finland's engine wholesale.
@@ -938,12 +938,12 @@ def observation_to_residual(obs: TouchObservation) -> AgreementResidual:
             "touch_observation_as_replay_authorization",
             "oracle_conviction_as_source_truth",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "section_key": obs.section_key,
             "window": obs.window,
             "touching_amendments": list(obs.touching_amendments),
             "evidence": obs.evidence,
-        },
+        }),
     )
 
 

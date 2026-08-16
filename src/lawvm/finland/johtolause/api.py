@@ -29,6 +29,7 @@ from lawvm.core.frontend_phase_surface import (
     FrontendDiagnostic,
     FrontendPhaseRow,
     FrontendPhaseSurface,
+    freeze_evidence_surface_detail,
     frontend_diagnostic_findings,
 )
 from lawvm.core.ir import LegalAddress
@@ -1102,16 +1103,18 @@ def _build_finland_clause_phase_surface(
         canonical_effect_claims=False,
         dry_run_claims=False,
         agreement_claims=False,
-        detail={
-            "frontend_capability_id": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.frontend_id,
-            "frontend_capability_status": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.capability_status,
-            "frontend_capability_scope": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.scope,
-            "parsed_ops_are_compatibility_output": True,
-            "compatibility_artifacts": tuple(
-                artifact.to_dict() for artifact in compatibility_artifacts
-            ),
-            "clause_ast_is_primary_semantic_output": True,
-        },
+        detail=freeze_evidence_surface_detail(
+            {
+                "frontend_capability_id": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.frontend_id,
+                "frontend_capability_status": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.capability_status,
+                "frontend_capability_scope": FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.scope,
+                "parsed_ops_are_compatibility_output": True,
+                "compatibility_artifacts": tuple(
+                    artifact.to_dict() for artifact in compatibility_artifacts
+                ),
+                "clause_ast_is_primary_semantic_output": True,
+            },
+        ),
     )
 
 
@@ -1278,12 +1281,14 @@ def _build_finland_frontend_diagnostics(
                     "treat_sampled_coverage_as_full_corpus_totality",
                     "drop_parse_totality_residual_rows",
                 ),
-                detail={
-                    **parse_totality_coverage.to_detail(),
-                    "residual_rows": tuple(
-                        residual.to_detail() for residual in parse_totality_residuals
-                    ),
-                },
+                detail=freeze_evidence_surface_detail(
+                    {
+                        **parse_totality_coverage.to_detail(),
+                        "residual_rows": tuple(
+                            residual.to_detail() for residual in parse_totality_residuals
+                        ),
+                    },
+                ),
             )
         )
     # Parser-lane provenance: when the new grammar parser DECLINED and the old
@@ -1332,11 +1337,13 @@ def _build_finland_frontend_diagnostics(
                     "treat_legacy_reference_fallback_as_grammar_owned",
                     "claim_no_silent_drop_guarantee_for_legacy_fallback",
                 ),
-                detail={
-                    "parser_lane": parser_lane,
-                    "grammar_decline_reason": _decline,
-                    "grammar_decline_evidence": decline_detail,
-                },
+                detail=freeze_evidence_surface_detail(
+                    {
+                        "parser_lane": parser_lane,
+                        "grammar_decline_reason": _decline,
+                        "grammar_decline_evidence": decline_detail,
+                    },
+                ),
             )
         )
     if parse_error and internal_error_phase:

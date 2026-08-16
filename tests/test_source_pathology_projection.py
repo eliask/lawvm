@@ -56,17 +56,12 @@ def test_source_pathology_projection_rejects_untyped_direct_metadata() -> None:
         replace(projection, detail=cast(Any, {1: "malformed witness"}))
 
 
-def test_source_pathology_projection_rejects_unsupported_wire_detail() -> None:
-    projection = replace(
-        _projection(),
-        detail={"unsupported": object()},
-    )
-
-    with pytest.raises(
-        TypeError,
-        match=r"wire value rejected at SourcePathologyProjection\.detail\.unsupported",
-    ):
-        projection.to_dict()
+def test_source_pathology_projection_rejects_unsupported_detail_at_construction() -> None:
+    with pytest.raises(TypeError, match=r"frozen_values\.diagnostic_value"):
+        replace(
+            _projection(),
+            detail=cast(Any, {"unsupported": object()}),
+        )
 
 
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
 from typing import final
@@ -54,7 +54,7 @@ class ReplayEvidenceProjectionRequest:
     mutation_events: list[ApplyMutationEvent]
     restructure_plans: list[StructuralTransformPlan]
     source_pathologies_out: Optional[list[SourcePathology]]
-    replay_meta_out: Optional[Dict[str, object]]
+    replay_meta_out: Optional[MutableMapping[str, object]]
     strict_profile: Optional[StrictProfile]
     replay_print: Callable[[str], None]
     mutation_invariant_reports: list[ApplyMutationInvariantReport] | None = None
@@ -67,6 +67,14 @@ class ReplayEvidenceProjectionResult:
 
     mutation_invariant_reports: tuple[ApplyMutationInvariantReport, ...]
     apply_mutation_boundary_violations: tuple[str, ...]
+
+
+def _pathology_string_tuple_for_dedup(value: object) -> tuple[str, ...]:
+    """Read tuple-shaped pathology evidence without granting it authority."""
+
+    if not isinstance(value, tuple):
+        return ()
+    return tuple(str(item) for item in value)
 
 
 def project_replay_evidence(
@@ -394,10 +402,7 @@ def _append_strict_source_pathology_findings(
             str(pathology_detail.get("snapshot_source_statute") or ""),
             str(pathology_detail.get("reason_code") or ""),
             str(pathology_detail.get("consumer_rule_id") or ""),
-            ",".join(
-                str(value)
-                for value in pathology_detail.get("consumer_op_ids", ())
-            ),
+            ",".join(_pathology_string_tuple_for_dedup(pathology_detail.get("consumer_op_ids", ()))),
         )
 
     existing_rejections = {
@@ -419,10 +424,7 @@ def _append_strict_source_pathology_findings(
             str(pathology.detail.get("snapshot_source_statute") or ""),
             str(pathology.detail.get("reason_code") or ""),
             str(pathology.detail.get("consumer_rule_id") or ""),
-            ",".join(
-                str(value)
-                for value in pathology.detail.get("consumer_op_ids", ())
-            ),
+            ",".join(_pathology_string_tuple_for_dedup(pathology.detail.get("consumer_op_ids", ()))),
         )
         if key in existing_rejections:
             continue

@@ -23,7 +23,10 @@ from lawvm.core.candidate_set_coverage import (
     CandidateSetCoverage,
 )
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.uk_legislation.execution_authorization import (
     uk_execution_authorization_from_residual_claim,
@@ -404,13 +407,13 @@ def _residual_claim_candidate_set_coverage(
             "execution_authorization",
             "mutation_boundary_proof",
         ),
-        detail={
+        detail=freeze_evidence_surface_detail({
             "residual_status": status,
             "raw_candidate_effect_count": raw_candidate_count,
             "residual_candidate_op_count": int(
                 row.get("residual_candidate_op_count") or 0
             ),
-        },
+        }),
     ).to_dict()
 
 
@@ -2896,14 +2899,14 @@ def _uk_candidates_report_jsonable(
         filtered_summary=limited_summary,
         rows=report_rows,
         rows_truncated=bool(summary_payload.get("frontier_truncated")),
-        detail={
+        detail=freeze_evidence_surface_detail({
             "label": label,
             "candidate_claim_scope": "frontier_triage_only",
             "candidate_set_coverage": candidate_set_coverage.to_dict(),
             "next_promotion_requires": (
                 "candidate_set_completeness_and_execution_authorization"
             ),
-        },
+        }),
     ).to_dict()
 
 

@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import Iterable
 
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.us_federal.sources import UsArchiveReader, UscUslmReleaseIdentity
@@ -248,12 +249,15 @@ class ReleasePointStraddle:
             blocking=not self.comparable,
             strict_disposition="block" if not self.comparable else "warn",
             quirks_disposition=QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE,
-            evidence={
-                "status": self.status.value,
-                "required_laws": [law.label for law in self.required_laws],
-                "candidate_count": len(self.candidates),
-                "after": self.after.to_jsonable(),
-            },
+            evidence=require_frozen_diagnostic_mapping(
+                {
+                    "status": self.status.value,
+                    "required_laws": [law.label for law in self.required_laws],
+                    "candidate_count": len(self.candidates),
+                    "after": self.after.to_jsonable(),
+                },
+                path="CorpusFindingEvidenceRow.evidence",
+            ),
         )
 
 

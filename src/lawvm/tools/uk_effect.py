@@ -15,7 +15,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
-from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.evidence_surface_report import (
+    EvidenceSurfaceReport,
+    freeze_evidence_surface_detail,
+)
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.uk_legislation.compiled_effect_facts import uk_compiled_effect_facts
 from lawvm.uk_legislation.source_state import (
@@ -623,7 +626,7 @@ def uk_effect_report_jsonable(
         filtered_summary=summary,
         rows=(report_row,),
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             **legacy_payload,
             "safe_default": "classify_single_effect_without_authorizing_replay",
             "forbidden_shortcuts": (
@@ -639,7 +642,7 @@ def uk_effect_report_jsonable(
                 "temporal_extent_applicability",
                 "mutation_boundary_proof",
             ),
-        },
+        }),
     ).to_dict()
 
 
@@ -697,7 +700,7 @@ def uk_effect_not_found_report_jsonable(
         filtered_summary=summary,
         rows=(),
         rows_truncated=False,
-        detail={
+        detail=freeze_evidence_surface_detail({
             **legacy_payload,
             "safe_default": "classify_missing_effect_without_authorizing_replay",
             "forbidden_shortcuts": (
@@ -710,7 +713,7 @@ def uk_effect_not_found_report_jsonable(
                 "effect_id_identity",
                 "source_instruction_witness",
             ),
-        },
+        }),
     ).to_dict()
 
 

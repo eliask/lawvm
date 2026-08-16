@@ -126,7 +126,7 @@ from lawvm.finland.relabel_identity import (
 from lawvm.finland.apply_typed_dispatch import (
     apply_authorized_atomic_subsection_terminal_relabel,
 )
-from lawvm.core.recovery_kind import RecoveryKind
+from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
 from lawvm.finland.op_provenance import (
     AcceptanceMode,
     Recovered,
@@ -381,9 +381,18 @@ def _recovery_rule_ids_from_pathologies(
             continue
         if pathology.detail.get("mutation_executed") is False:
             continue
-        recovery_kind = pathology.detail.get("recovery_kind")
-        if type(recovery_kind) is RecoveryKind:
-            rule_ids.append(recovery_kind.value)
+        raw_recovery_kind = pathology.detail.get("recovery_kind")
+        if isinstance(raw_recovery_kind, (str, RecoveryKind)):
+            # SourcePathology freezes diagnostic detail at the evidence waist,
+            # normalizing StrEnum values to their stable string form.  Re-enter
+            # the closed vocabulary here; an unregistered value must fail loud
+            # rather than silently dropping the recovery allowance from the
+            # write receipt.
+            rule_ids.append(coerce_recovery_kind(raw_recovery_kind).value)
+        elif raw_recovery_kind is not None:
+            raise TypeError(
+                "FI recovery-kind pathology detail must be a string or RecoveryKind"
+            )
     return tuple(dict.fromkeys(rule_ids))
 
 

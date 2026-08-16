@@ -105,7 +105,12 @@ def source_pathology_rows_from_findings(
         # remain rejectable rather than being silently flattened.
         if not code and kind not in _SOURCE_PATHOLOGY_KINDS and projected_kind not in _SOURCE_PATHOLOGY_KINDS:
             continue
-        pathology_detail = _detail_mapping(nested_detail)
+        pathology_detail = _pathology_detail(
+            detail,
+            nested_detail,
+            kind=kind,
+            projected_kind=projected_kind,
+        )
         if not code:
             code = require_mapping_string(
                 pathology_detail.get("code"),
@@ -272,3 +277,43 @@ def _detail_mapping(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise TypeError("CompileViews.detail must be a mapping")
     return dict(value)
+
+
+_SOURCE_PATHOLOGY_HEADER_KEYS: frozenset[str] = frozenset(
+    {
+        "code",
+        "message",
+        "source_statute",
+        "target_unit_kind",
+        "target_label",
+        "barrier_code",
+    }
+)
+
+
+def _pathology_detail(
+    detail: Mapping[str, Any],
+    nested_detail: Any,
+    *,
+    kind: str,
+    projected_kind: str,
+) -> dict[str, Any]:
+    """Retain flattened ``SourcePathology.as_detail`` evidence in the view.
+
+    ``SourcePathology.as_detail`` is intentionally a flat typed carrier, while
+    strict/runtime findings use a nested ``detail`` mapping.  The old view
+    treated a missing nested mapping as empty and silently dropped the former's
+    rule id, target witness, and source clause.  Preserve those non-header
+    fields here; generic findings with scalar ``detail`` remain excluded by the
+    caller before this helper is reached.
+    """
+
+    if nested_detail is not None:
+        return _detail_mapping(nested_detail)
+    if kind not in _SOURCE_PATHOLOGY_KINDS and projected_kind not in _SOURCE_PATHOLOGY_KINDS:
+        return {}
+    return {
+        key: value
+        for key, value in detail.items()
+        if key not in _SOURCE_PATHOLOGY_HEADER_KEYS
+    }

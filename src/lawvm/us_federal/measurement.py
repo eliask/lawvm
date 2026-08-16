@@ -481,8 +481,9 @@ def _row_window(row: CorpusOperationEvidenceRow | CorpusFindingEvidenceRow) -> t
     detail = row.detail if isinstance(row, CorpusOperationEvidenceRow) else row.evidence
     window = detail.get("window")
     if isinstance(window, Mapping):
-        key = _nested_string(window, "key")
-        title_value = window.get("title")
+        window_mapping = cast(Mapping[str, object], window)
+        key = _nested_string(window_mapping, "key")
+        title_value = window_mapping.get("title")
         title = title_value if isinstance(title_value, int) else int(str(title_value or "0"))
         section = _nested_string(detail, "section_key", "source_unit_id")
         return key, title, section

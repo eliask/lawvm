@@ -23559,7 +23559,7 @@ def test_replay_xml_2009_1599_restores_section_8_after_2023_280_same_wave_shift_
     ]
     assert not any(
         pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
-        and tuple(pathology.detail.get("target_path") or ())[:3] == section_path
+        and tuple(cast(Any, pathology.detail.get("target_path") or ()))[:3] == section_path
         for pathology in source_pathologies
         if pathology.source_statute == "2023/280"
     )

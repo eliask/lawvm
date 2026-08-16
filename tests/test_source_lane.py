@@ -71,7 +71,11 @@ def test_source_lane_attempt_from_mapping_accepts_url_alias() -> None:
 
 def test_source_lane_selection_normalizes_attempts_and_detail() -> None:
     detail = {"nested": {"key": ["value"]}}
-    attempt = SourceLaneAttempt(lane="legacy", lane_attempt_status="valid", detail=detail)
+    attempt = SourceLaneAttempt(
+        lane="legacy",
+        lane_attempt_status="valid",
+        detail=cast(Any, detail),
+    )
     attempts = [attempt]
 
     evidence = SourceLaneSelectionEvidence(
@@ -99,14 +103,12 @@ def test_source_lane_selection_normalizes_attempts_and_detail() -> None:
 
 
 def test_source_lane_attempt_wire_projection_rejects_unsupported_detail_values() -> None:
-    attempt = SourceLaneAttempt(
-        lane="legacy",
-        lane_attempt_status="selected",
-        detail={"unsupported": object()},
-    )
-
-    with pytest.raises(TypeError, match=r"SourceLaneAttempt\.detail\.unsupported"):
-        attempt.to_dict()
+    with pytest.raises(TypeError, match=r"frozen_values\.diagnostic_value"):
+        SourceLaneAttempt(
+            lane="legacy",
+            lane_attempt_status="selected",
+            detail=cast(Any, {"unsupported": object()}),
+        )
 
 
 def test_source_lane_selection_rejects_unowned_selection_shape() -> None:

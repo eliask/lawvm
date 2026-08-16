@@ -262,7 +262,7 @@ def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     candidate = TargetResolutionCandidate(
         target="section:5",
         reason="exact",
-        detail=candidate_detail,
+        detail=cast(Any, candidate_detail),
     )
     candidates = [candidate]
 
@@ -294,12 +294,11 @@ def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
 
 
 def test_target_resolution_wire_projection_rejects_unsupported_detail_values() -> None:
-    candidate = TargetResolutionCandidate(
-        target="section:5",
-        detail={"unsupported": object()},
-    )
-    with pytest.raises(TypeError, match=r"TargetResolutionCandidate\.unsupported"):
-        candidate.to_dict()
+    with pytest.raises(TypeError, match=r"frozen_values\.diagnostic_value"):
+        TargetResolutionCandidate(
+            target="section:5",
+            detail=cast(Any, {"unsupported": object()}),
+        )
 
 
 

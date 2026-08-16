@@ -65,7 +65,7 @@ class AknDocumentMetadata:
     source_uri: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AknProjectionDiagnostic:
     """A self-evidencing projection residual/finding."""
 
@@ -104,7 +104,7 @@ class AknLifecycleEvent:
             raise ValueError("AknLifecycleEvent.event_type must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AknProjectionResult:
     """XML plus the account needed to interpret the XML honestly."""
 

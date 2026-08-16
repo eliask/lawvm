@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, final
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import (
@@ -71,7 +71,8 @@ RECEIPT_PARENT_CHILD_LIST_RULE_ID = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AccountResidual:
     """One neutral-account residual; it never grants mutation authority."""
 
@@ -126,7 +127,8 @@ class ReceiptObservationRule(StrEnum):
     PARENT_CHILD_LIST = RECEIPT_PARENT_CHILD_LIST_RULE_ID
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReceiptObservationRelation:
     """Named relation binding a receipt claim to observed tree paths.
 
@@ -170,7 +172,8 @@ class ReceiptObservationRelation:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DeclaredFootprint:
     """Typed regions an operation declares it may mutate.
 
@@ -294,7 +297,8 @@ class DeclaredFootprint:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedFootprint:
     """Independent changed paths observed from the state transition."""
 
@@ -333,7 +337,8 @@ class ObservedFootprint:
             raise TypeError("ObservedFootprint.complete must be bool")
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FootprintComparison:
     """Result of comparing independently observed paths with declarations."""
 
@@ -425,7 +430,8 @@ def compare_footprints(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NeutralTransitionAccount:
     """Composed, non-authorizing evidence for one operation transition."""
 

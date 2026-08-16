@@ -17,7 +17,10 @@ from typing import Any, Mapping, override
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import validate_blocking_disposition
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_string_sequence,
@@ -57,7 +60,7 @@ class EvidenceSummary:
     claim_kinds: tuple[str, ...] = ()
     trigger_sources: tuple[str, ...] = ()
     artifact_families: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_dataclass_string(self.jurisdiction, "EvidenceSummary.jurisdiction")
@@ -92,7 +95,14 @@ class EvidenceSummary:
             field_name="detail",
             rule_id=EVIDENCE_SUMMARY_DETAIL_RULE_ID,
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="EvidenceSummary.detail",
+            ),
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return _wire_mapping(asdict(self), path="EvidenceSummary")
@@ -132,7 +142,7 @@ class CorpusOperationEvidenceRow:
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.UNSET
     finding_ids: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.evidence_status, CorpusRowStatus):
@@ -153,7 +163,14 @@ class CorpusOperationEvidenceRow:
                 allow_none=False,
             ),
         )
-        object.__setattr__(self, "detail", freeze_mapping(detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(
+                detail,
+                path="CorpusOperationEvidenceRow.detail",
+            ),
+        )
         _raise_if_issues(
             validate_corpus_operation_evidence_row(self.to_dict()),
             subject="CorpusOperationEvidenceRow",
@@ -181,7 +198,7 @@ class CorpusFindingEvidenceRow:
     blocking: bool = False
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.UNSET
-    evidence: Mapping[str, Any] = field(default_factory=dict)
+    evidence: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         evidence = require_string_key_mapping(
@@ -200,7 +217,14 @@ class CorpusFindingEvidenceRow:
                 allow_none=False,
             ),
         )
-        object.__setattr__(self, "evidence", freeze_mapping(evidence))
+        object.__setattr__(
+            self,
+            "evidence",
+            require_frozen_diagnostic_mapping(
+                evidence,
+                path="CorpusFindingEvidenceRow.evidence",
+            ),
+        )
         _raise_if_issues(
             validate_corpus_finding_evidence_row(self.to_dict()),
             subject="CorpusFindingEvidenceRow",

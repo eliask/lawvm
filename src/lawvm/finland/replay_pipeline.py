@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, replace as dataclasses_replace
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 
@@ -46,6 +46,7 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_relations,
 )
 from lawvm.core.compile_result import SourcePathology
+from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
@@ -108,6 +109,12 @@ from lawvm.finland.expression_lane import (
     require_expression_source_reader,
 )
 from lawvm.finland.source_normalize import SourceNormalizationProfile
+
+
+def _source_pathology_detail(values: Mapping[str, Any]) -> Mapping[str, FrozenDiagnosticValue]:
+    """Validate replay-owned pathology detail before crossing the core waist."""
+
+    return require_frozen_diagnostic_mapping(values, path="SourcePathology.detail")
 from lawvm.finland.statute_id import (
     bind_fi_base_work_identity,
     engine_statute_id,
@@ -989,7 +996,10 @@ def prepare_replay_plan(
     )
 
 
-def populate_replay_meta(plan: ReplayPlan, replay_meta_out: Optional[Dict[str, object]]) -> None:
+def populate_replay_meta(
+    plan: ReplayPlan,
+    replay_meta_out: Optional[MutableMapping[str, object]],
+) -> None:
     """Emit backward-compatible replay metadata from a typed replay plan."""
     if replay_meta_out is None:
         return
@@ -1051,7 +1061,7 @@ def build_amendment_selection_source_pathologies(
                 code=residual.rule_id,
                 message=residual.reason,
                 source_statute=residual.amendment_id,
-                detail={
+                detail=_source_pathology_detail({
                     "family": residual.family,
                     "phase": residual.phase,
                     "amendment_id": residual.amendment_id,
@@ -1069,7 +1079,7 @@ def build_amendment_selection_source_pathologies(
                         if residual.rejected_source_correction_evidence is not None
                         else None
                     ),
-                },
+                }),
             )
         )
     return pathologies
@@ -1525,7 +1535,7 @@ def execute_replay_plan(
                             "is absent; no other language was substituted."
                         ),
                         source_statute=mid,
-                        detail={
+                        detail=_source_pathology_detail({
                             "rule_id": "fi.expression_lane.amendment_payload_source_gap.v1",
                             "family": "source_pathology",
                             "phase": "amendment_source_acquisition",
@@ -1539,7 +1549,7 @@ def execute_replay_plan(
                             "source_exception": str(preflight_gap),
                             "preflight": True,
                             **preflight_gap.as_detail(),
-                        },
+                        }),
                     )
                 )
                 # Keep the FI operation source available to the ordinary

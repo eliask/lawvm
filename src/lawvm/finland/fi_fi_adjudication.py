@@ -16,7 +16,11 @@ import hashlib
 import json
 from typing import Any, Iterable
 
-from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
+from lawvm.core.agreement_residual import (
+    AgreementResidual,
+    AgreementResidualFamily,
+    freeze_agreement_residual_detail,
+)
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.fi_fi_attribution import (
@@ -102,14 +106,14 @@ class FiFiAdjudication:
             else ("explicit_adjudication_witness",),
             safe_default=self.safe_default,
             forbidden_shortcuts=self.forbidden_shortcuts,
-            detail={
+            detail=freeze_agreement_residual_detail({
                 "statute_id": self.statute_id,
                 "event_ids": list(self.event_ids),
                 "detail": self.detail,
                 "witness_kind": self.witness_kind,
                 "witness_refs": list(self.witness_refs),
                 "status": self.status.value,
-            },
+            }),
         )
 
     def to_dict(self) -> dict[str, WireValue]:

@@ -14,6 +14,7 @@ from lawvm.core.candidate_set_coverage import (
     CandidateSetCoverage,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.ownership_closure import (
     OwnershipClosureCoverage,
@@ -508,7 +509,10 @@ def _append_source_unit_coverage_row(
                 "unclassified_source_unit_count_zero",
             ),
             safe_default=safe_default,
-            detail=detail,
+            detail=require_frozen_diagnostic_mapping(
+                detail,
+                path="SourceUnitCoverage.detail",
+            ),
         ).to_dict()
     )
 

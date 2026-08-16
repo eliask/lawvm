@@ -23,6 +23,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
     AgreementResidualStatus,
+    freeze_agreement_residual_detail,
 )
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.uk_legislation.phase_discipline import (
@@ -302,7 +303,7 @@ def _uk_misses_agreement_residual(
             "agreement_as_source_truth",
             "eid_bucket_as_target_authority",
         ),
-        detail={
+        detail=freeze_agreement_residual_detail({
             "similarity": similarity,
             "only_in_oracle_count": only_in_oracle_count,
             "only_in_replayed_count": only_in_replayed_count,
@@ -310,7 +311,7 @@ def _uk_misses_agreement_residual(
             "blocking_rejection_owner_phase_counts": (
                 blocking_rejection_owner_phase_counts
             ),
-        },
+        }),
     )
 
 

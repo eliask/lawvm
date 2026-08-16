@@ -14,7 +14,7 @@ from typing import Literal
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.tree_ops import Path, normalized_label_key
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 
 FindPath = Callable[[str, str, str | None, str | None], Path | None]
 FindPartPath = Callable[[str], Path | None]
@@ -359,7 +359,15 @@ def path_matches_part_scope(path: Path, target_part: str | None) -> bool:
     parts = [label for kind, label in path if kind == "part" and label]
     if not parts:
         return False
-    return _norm_num_token(parts[-1]) == _norm_num_token(target_part)
+    # The late typed address waist canonicalizes FI/SV structural part labels
+    # (for example ``deliv`` → ``4``), while a live source tree may still
+    # carry the source-shaped label.  Compare both sides through the same
+    # structural-label seam before applying numeric normalization; otherwise
+    # an explicit scoped target can miss its source and fall back to an
+    # unrelated root duplicate.
+    return _norm_num_token(canonical_structural_label("part", parts[-1])) == _norm_num_token(
+        canonical_structural_label("part", target_part)
+    )
 
 
 def _nearest_chapter_label(path: Path) -> str | None:

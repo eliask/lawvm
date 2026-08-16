@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional
+from typing import Callable, Optional
 
 from lawvm.core.invariant_profiles import structural_product_hierarchical_profile
 from lawvm.core.invariant_surface_matrix import (
@@ -42,7 +43,7 @@ class ReplayProductProjectionRequest:
     products: ReplayProducts
     parent_id: str
     replay_findings: list[Finding]
-    replay_meta_out: Optional[Dict[str, object]]
+    replay_meta_out: Optional[MutableMapping[str, object]]
     replay_print: Callable[[str], None]
     debug_enabled: bool
     debug_log: Callable[[str, object], None]

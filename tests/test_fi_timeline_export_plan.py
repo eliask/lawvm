@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -7511,6 +7511,42 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
     )
     assert source_normalized_rows[0].witness_rule_id == rule
 
+    formula_continuation_source = _section(
+        "43a",
+        IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="1",
+            attrs={
+                "lawvm_source_normalization_rule": (
+                    "fi_formula_continuation_subsection_fold_v1"
+                ),
+                "lawvm_formula_continuation_source_labels": ("2", "3"),
+            },
+            children=(_content("Formula host with folded continuation."),),
+        ),
+        IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="2",
+            attrs={
+                "lawvm_source_normalization_rule": (
+                    "fi_formula_continuation_subsection_fold_v1"
+                )
+            },
+            children=(_content("Formula terminal."),),
+        ),
+    )
+    formula_rows, formula_pathologies = emit(
+        formula_continuation_source,
+        dc_replace(formula_continuation_source, attrs=exact_markers),
+        source_payload=formula_continuation_source,
+    )
+    assert formula_pathologies == []
+    assert len(formula_rows) == 1
+    assert formula_rows[0].payload == dc_replace(
+        formula_continuation_source,
+        attrs=exact_markers,
+    )
+
     normalized_source = _section(
         "43a",
         IRNode(
@@ -8551,7 +8587,7 @@ def test_migration_destination_identity_pathology_preserves_full_address() -> No
     assert [item.detail["reason_code"] for item in pathologies] == [
         "timeline_export_address_identity_unsupported"
     ]
-    detail = pathologies[0].detail["destination_address"]
+    detail = cast(Any, pathologies[0].detail["destination_address"])
     assert detail is not None
     assert detail["path"] == destination_path
     assert detail["special"] == FacetKind.HEADING.value
@@ -12132,7 +12168,7 @@ def test_exact_descendant_rejects_address_identity_it_cannot_project() -> None:
         assert [
             row.detail["reason_code"] for row in pathologies
         ] == ["timeline_export_address_identity_unsupported"]
-        detail = pathologies[0].detail["target_address"]
+        detail = cast(Any, pathologies[0].detail["target_address"])
         assert detail is not None
         assert detail["path"] == fixture.target_path
         if case == "table_facet":

@@ -43,7 +43,10 @@ from enum import StrEnum
 from typing import Any, Literal, Mapping, Optional
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
 
@@ -166,13 +169,17 @@ class TriggerCoverage:
     source_scope: tuple[str, ...] = ()
     checked_sources: tuple[str, ...] = ()
     missing_sources: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source_scope", tuple(self.source_scope))
         object.__setattr__(self, "checked_sources", tuple(self.checked_sources))
         object.__setattr__(self, "missing_sources", tuple(self.missing_sources))
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            require_frozen_diagnostic_mapping(self.detail, path="TriggerCoverage.detail"),
+        )
         _validate_optional_iso_date(self.as_of, field="TriggerCoverage.as_of")
         if not self.certificate_id:
             raise ValueError("TriggerCoverage.certificate_id must be non-empty")

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
+import pytest
+
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
 from lawvm.core.ir import (
@@ -22,15 +24,24 @@ from lawvm.core.operation_calculus import (
     OperationOutcomeSubtype,
 )
 from lawvm.core.operation_account import (
+    AccountResidual,
+    AccountResidualCode,
     DeclaredFootprint,
+    FootprintComparison,
     NeutralTransitionAccount,
     ObservedFootprint,
+    ReceiptObservationRelation,
+    ReceiptObservationRule,
     build_neutral_transition_account,
 )
 from lawvm.core.operation_account_checker import (
     OperationAccountCheckCode,
     OperationAccountCheckInput,
+    OperationAccountCheckResidual,
+    OperationAccountCheckResult,
     OperationAccountCheckStatus,
+    ObservationPathFrame,
+    ObservationPathFrameKind,
     OperationObservationCheckInput,
     OperationObservationSnapshot,
     check_operation_account,
@@ -163,9 +174,126 @@ def _independent_snapshot(
     )
 
 
+def test_operation_account_carriers_reject_positional_semantics() -> None:
+    _operation_value, account = _account()
+    declared = account.declared_footprint
+    observed = account.observed_footprint
+    comparison = account.footprint_comparison
+    relation = ReceiptObservationRelation(
+        producer_paths=(),
+        effective_paths=(),
+        rule=ReceiptObservationRule.PARENT_CHILD_LIST,
+    )
+    residual = AccountResidual(
+        code=AccountResidualCode.NOOP_RECORD_MISSING,
+        detail="synthetic residual",
+        source="account",
+    )
+
+    carriers = (
+        AccountResidual,
+        ReceiptObservationRelation,
+        DeclaredFootprint,
+        ObservedFootprint,
+        FootprintComparison,
+        NeutralTransitionAccount,
+    )
+    for carrier in carriers:
+        assert not hasattr(carrier, "__match_args__")
+    for value in (residual, relation, declared, observed, comparison, account):
+        assert not hasattr(value, "__dict__")
+
+    with pytest.raises(TypeError):
+        AccountResidual(  # ty: ignore[missing-argument]
+            AccountResidualCode.NOOP_RECORD_MISSING,  # ty: ignore[too-many-positional-arguments]
+            "detail",
+            "account",
+        )
+    with pytest.raises(TypeError):
+        ReceiptObservationRelation(  # ty: ignore[missing-argument]
+            (),  # ty: ignore[too-many-positional-arguments]
+            (),
+            ReceiptObservationRule.PARENT_CHILD_LIST,
+        )
+
+
+def test_observation_checker_carriers_reject_positional_semantics() -> None:
+    _operation_value, account = _account()
+    snapshot = _independent_snapshot(_operation_value, account)
+    result = OperationAccountCheckResult(
+        status=OperationAccountCheckStatus.VERIFIED,
+        effect_id="effect-1",
+        occurrence_id=None,
+        expected_account_root=account.account_root,
+        supplied_account_root=account.account_root,
+        residuals=(),
+    )
+    checker_residual = OperationAccountCheckResidual(
+        code=OperationAccountCheckCode.ACTION_UNSUPPORTED,
+        detail="synthetic checker residual",
+    )
+
+    carriers = (
+        ObservationPathFrame,
+        OperationObservationSnapshot,
+        OperationObservationCheckInput,
+        OperationAccountCheckInput,
+        OperationAccountCheckResidual,
+        OperationAccountCheckResult,
+    )
+    for carrier in carriers:
+        assert not hasattr(carrier, "__match_args__")
+    for value in (
+        ObservationPathFrame.operation_relative(),
+        snapshot,
+        OperationObservationCheckInput(operation=_operation_value, observation=snapshot),
+        OperationAccountCheckInput(operation=_operation_value, account=account),
+        checker_residual,
+        result,
+    ):
+        assert not hasattr(value, "__dict__")
+
+    with pytest.raises(TypeError):
+        ObservationPathFrame(
+            ObservationPathFrameKind.OPERATION_RELATIVE,  # ty: ignore[too-many-positional-arguments]
+        )
+    with pytest.raises(TypeError):
+        OperationObservationSnapshot(  # ty: ignore[missing-argument]
+            (),  # ty: ignore[too-many-positional-arguments]
+            "sha256:" + "0" * 64,
+            "sha256:" + "1" * 64,
+        )
+    with pytest.raises(TypeError):
+        OperationObservationCheckInput(  # ty: ignore[missing-argument]
+            _operation_value,  # ty: ignore[too-many-positional-arguments]
+            snapshot,
+        )
+    with pytest.raises(TypeError):
+        OperationAccountCheckInput(  # ty: ignore[missing-argument]
+            _operation_value,  # ty: ignore[too-many-positional-arguments]
+            account,
+        )
+    with pytest.raises(TypeError):
+        OperationAccountCheckResult(  # ty: ignore[missing-argument]
+            OperationAccountCheckStatus.VERIFIED,  # ty: ignore[too-many-positional-arguments]
+            "effect-1",
+            None,
+            account.account_root,
+            account.account_root,
+            (),
+        )
+    with pytest.raises(TypeError):
+        OperationAccountCheckResidual(  # ty: ignore[missing-argument]
+            OperationAccountCheckCode.ACTION_UNSUPPORTED,  # ty: ignore[too-many-positional-arguments]
+            "synthetic checker residual",
+        )
+
+
 def test_independent_checker_reconstructs_clean_whole_node_account() -> None:
     operation, account = _account()
-    result = check_operation_account(OperationAccountCheckInput(operation, account))
+    result = check_operation_account(
+        OperationAccountCheckInput(operation=operation, account=account)
+    )
     assert result.status is OperationAccountCheckStatus.VERIFIED
     assert result.verified
     assert result.expected_account_root == account.account_root
@@ -175,7 +303,9 @@ def test_independent_checker_reconstructs_clean_whole_node_account() -> None:
 def test_checker_does_not_trust_producer_root_or_caller_shape() -> None:
     operation, account = _account()
     object.__setattr__(account, "account_root", "sha256:" + "0" * 64)
-    result = check_operation_account(OperationAccountCheckInput(operation, account))
+    result = check_operation_account(
+        OperationAccountCheckInput(operation=operation, account=account)
+    )
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
     assert any(
         item.code is OperationAccountCheckCode.ACCOUNT_ROOT_MISMATCH
@@ -199,7 +329,9 @@ def test_checker_rejects_outcome_identity_foreign_to_account_identity() -> None:
         "account_root",
         semantic_hash(cast(JsonValue, account._root_projection())),
     )
-    result = check_operation_account(OperationAccountCheckInput(operation, account))
+    result = check_operation_account(
+        OperationAccountCheckInput(operation=operation, account=account)
+    )
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
     assert any(
         item.code is OperationAccountCheckCode.OUTCOME_IDENTITY_MISMATCH
@@ -210,7 +342,9 @@ def test_checker_rejects_outcome_identity_foreign_to_account_identity() -> None:
 def test_unsupported_action_stays_unsupported_even_with_matching_typed_account() -> None:
     operation, account = _account()
     unsupported = replace(operation, action=StructuralAction.META)
-    result = check_operation_account(OperationAccountCheckInput(unsupported, account))
+    result = check_operation_account(
+        OperationAccountCheckInput(operation=unsupported, account=account)
+    )
     assert result.status is OperationAccountCheckStatus.UNSUPPORTED
     assert any(
         item.code is OperationAccountCheckCode.ACTION_UNSUPPORTED
@@ -251,7 +385,10 @@ def test_replace_with_text_patch_stays_unsupported_as_a_distinct_family() -> Non
     )
 
     account_result = check_operation_account(
-        OperationAccountCheckInput(operation, applied.transition_account)
+        OperationAccountCheckInput(
+            operation=operation,
+            account=applied.transition_account,
+        )
     )
     assert account_result.status is OperationAccountCheckStatus.UNSUPPORTED
     assert any(
@@ -343,7 +480,7 @@ def test_observation_checker_rejects_receipt_only_source() -> None:
     snapshot = _independent_snapshot(operation, account)
     receipt_only = replace(snapshot, source="char_span")
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, receipt_only)
+        OperationObservationCheckInput(operation=operation, observation=receipt_only)
     )
 
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
@@ -361,7 +498,7 @@ def test_observation_checker_requires_typed_disposition_witness() -> None:
         after_state_head="sha256:after",
     )
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
 
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
@@ -399,7 +536,7 @@ def test_observation_checker_rejects_noncanonical_state_heads() -> None:
     )
 
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, malformed)
+        OperationObservationCheckInput(operation=operation, observation=malformed)
     )
 
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
@@ -447,7 +584,7 @@ def test_independent_checker_qualifies_insert_at_parent_child_list_boundary() ->
     )
 
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
 
     assert result.status is OperationAccountCheckStatus.VERIFIED
@@ -487,7 +624,7 @@ def test_live_insert_receipt_granularity_mismatch_remains_typed_blocker() -> Non
         outcome_subtype=OperationOutcomeSubtype.LANDED,
     )
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
     assert result.status is OperationAccountCheckStatus.UNCHECKABLE
     assert any(
@@ -516,7 +653,7 @@ def test_independent_checker_qualifies_repeal_at_parent_child_list_boundary() ->
     )
 
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
 
     assert result.status is OperationAccountCheckStatus.VERIFIED
@@ -537,7 +674,7 @@ def test_independent_checker_requires_equal_heads_for_declared_noop() -> None:
         outcome_subtype=OperationOutcomeSubtype.DECLARED_NOOP,
     )
     clean = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
     assert clean.status is OperationAccountCheckStatus.VERIFIED
 
@@ -548,7 +685,7 @@ def test_independent_checker_requires_equal_heads_for_declared_noop() -> None:
         ),
     )
     rejected = check_operation_observations(
-        OperationObservationCheckInput(operation, changed_head)
+        OperationObservationCheckInput(operation=operation, observation=changed_head)
     )
     assert rejected.status is OperationAccountCheckStatus.UNCHECKABLE
     assert any(
@@ -575,7 +712,7 @@ def test_independent_checker_reconstructs_rejection_without_calling_replay() -> 
     )
 
     result = check_operation_observations(
-        OperationObservationCheckInput(operation, snapshot)
+        OperationObservationCheckInput(operation=operation, observation=snapshot)
     )
 
     assert result.status is OperationAccountCheckStatus.VERIFIED

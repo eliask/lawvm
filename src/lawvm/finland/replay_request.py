@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from inspect import Parameter, signature
-from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 
 if TYPE_CHECKING:
     from lawvm.core.replay_contracts import ReplayCheckpoint
@@ -74,6 +75,7 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.expression_lane import FinlandExpressionLane
+from lawvm.finland.replay_metadata import FiReplayMetadataSink
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +128,7 @@ class ReplayXmlSinks:
     """External artifact/evidence destinations for ``replay_xml``."""
 
     compiled_ops_out: Optional[list[dict[str, object]]] = None
-    replay_meta_out: Optional[Dict[str, object]] = None
+    replay_meta_out: Optional[MutableMapping[str, object] | FiReplayMetadataSink] = None
     lo_ops_out: Optional[list[LegalOperation]] = None
     failed_ops_out: Optional[list[FailedOp]] = None
     temporal_events_out: Optional[list[Any]] = None
@@ -237,7 +239,7 @@ class ResolvedReplayXmlCall:
         | None
     )
     compiled_ops_out: Optional[list[dict[str, object]]]
-    replay_meta_out: Optional[Dict[str, object]]
+    replay_meta_out: Optional[FiReplayMetadataSink]
     lo_ops_out: Optional[list[LegalOperation]]
     failed_ops_out: Optional[list[FailedOp]]
     temporal_events_out: Optional[list[Any]]
@@ -399,7 +401,11 @@ def _call_replay_xml_unsuppressed(
     if sinks.compiled_ops_out is not None:
         legacy_kwargs["compiled_ops_out"] = sinks.compiled_ops_out
     if sinks.replay_meta_out is not None:
-        legacy_kwargs["replay_meta_out"] = sinks.replay_meta_out
+        legacy_kwargs["replay_meta_out"] = (
+            sinks.replay_meta_out.legacy_mapping
+            if isinstance(sinks.replay_meta_out, FiReplayMetadataSink)
+            else sinks.replay_meta_out
+        )
     if sinks.lo_ops_out is not None:
         legacy_kwargs["lo_ops_out"] = sinks.lo_ops_out
     if sinks.failed_ops_out is not None:
@@ -471,6 +477,11 @@ def resolve_replay_xml_request(
     ):
         if sink is not None and type(sink) is not list:
             raise TypeError(f"{name} must be an exact list")
+    replay_meta_out = (
+        FiReplayMetadataSink.wrap(sinks.replay_meta_out)
+        if sinks.replay_meta_out is not None
+        else None
+    )
     return ResolvedReplayXmlCall(
         parent_id=request.parent_id,
         mode=request.mode,
@@ -490,7 +501,7 @@ def resolve_replay_xml_request(
             request.fi_transition_account_root_provider
         ),
         compiled_ops_out=sinks.compiled_ops_out,
-        replay_meta_out=sinks.replay_meta_out,
+        replay_meta_out=replay_meta_out,
         lo_ops_out=sinks.lo_ops_out,
         failed_ops_out=sinks.failed_ops_out,
         temporal_events_out=sinks.temporal_events_out,

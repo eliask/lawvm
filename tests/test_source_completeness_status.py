@@ -57,6 +57,18 @@ def test_source_completeness_rejects_untyped_mapping_keys() -> None:
             dates_available=2,
             detail=cast(Any, {1: "malformed witness"}),
         )
+
+
+def test_source_completeness_rejects_unsupported_detail_values_at_construction() -> None:
+    with pytest.raises(TypeError, match=r"frozen_values\.diagnostic_value"):
+        SourceCompletenessStatus(
+            jurisdiction="fi",
+            statute_id="2001/1234",
+            chain_length=2,
+            source_available=1,
+            dates_available=2,
+            detail=cast(Any, {"unsupported": object()}),
+        )
     with pytest.raises(TypeError, match=r"source_completeness\.typed_detail_mapping"):
         SourceCompletenessStatus(
             jurisdiction="fi",
