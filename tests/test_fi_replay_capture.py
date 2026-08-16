@@ -9,6 +9,7 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.source_read_result import SourceReadResult
 from lawvm.finland import apply_runtime_support as ars
 from lawvm.finland.apply_runtime_support import (
     SectionSnapshotIdentity,
@@ -29,6 +30,27 @@ from lawvm.finland.replay_request import (
     resolve_replay_xml_request,
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
+
+
+def test_replay_result_retains_exact_source_read_accounts() -> None:
+    """The returned replay owner keeps each validated acquisition account."""
+
+    replay = replay_xml_for_test(
+        "2009/617",
+        mode="legal_pit",
+        quiet=True,
+    )
+
+    assert replay.source_read_results
+    assert all(type(result) is SourceReadResult for result in replay.source_read_results)
+    assert len({result.claim.request_id for result in replay.source_read_results}) == len(
+        replay.source_read_results
+    )
+    assert all(
+        result.account.request_population_id == result.claim.request_population_id
+        and result.claim.source_role == "amendment_source_xml"
+        for result in replay.source_read_results
+    )
 
 
 def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:

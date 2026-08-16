@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 from lxml import etree
 
 if TYPE_CHECKING:
+    from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.replay_products import FiSourceCompilationStage
     from lawvm.finland.ops import ResolvedOp
@@ -235,6 +236,9 @@ class ReplaySignalBuffers:
     ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
     fi_s2_member_accounts: list["FiS2MemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
+    # Exact per-amendment source-read accounts returned by the acquisition
+    # waist.  This is immutable-result plumbing only; replay never consumes it.
+    source_read_results: list["SourceReadResult"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
     promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
@@ -274,6 +278,7 @@ class ReplaySignalBuffers:
             ordinary_candidate_dossiers=[],
             fi_s2_member_accounts=[],
             source_witness_projections=[],
+            source_read_results=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
             promotion_apply_occurrences=[],
@@ -370,6 +375,7 @@ class ReplaySignalBuffers:
                 if source_witness_projections_out is not None
                 else []
             ),
+            source_read_results=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
             promotion_apply_occurrences=(
@@ -490,6 +496,7 @@ class ReplaySignalBuffers:
             # the producer and manufacture an unowned account population.
             fi_s2_member_accounts_out=fi_s2_member_accounts_out,
             source_witness_projections_out=self.source_witness_projections,
+            source_read_results_out=self.source_read_results,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
             ),

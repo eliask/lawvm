@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -135,6 +136,8 @@ class ResolvedProcessAmendmentCall:
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
+    # Private returned-owner carrier for the exact staged source-read account.
+    source_read_results_out: Optional[list["SourceReadResult"]]
     pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
     pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
     pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]
@@ -239,6 +242,7 @@ def resolve_process_amendment_call(
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
+        source_read_results_out=sinks.source_read_results_out,
         pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
         pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,
         pilot_candidate_accounts_out=sinks.pilot_candidate_accounts_out,

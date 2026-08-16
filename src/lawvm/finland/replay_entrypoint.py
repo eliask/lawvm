@@ -581,6 +581,7 @@ def replay_xml(
             source_compilation=FiSourceCompilationProduct(
                 stages=tuple(signals.source_compilation_stages),
             ),
+            source_read_results=tuple(signals.source_read_results),
             base_expression_source_pair=plan.base_expression_source_pair,
             base_expression_payload_source_ir=(
                 plan.base_expression_payload_source_ir

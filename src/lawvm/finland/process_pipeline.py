@@ -548,6 +548,7 @@ def process_muutoslaki_resolved(
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
+    source_read_results_out = process_call.source_read_results_out
     pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
     pilot_closed_label_accounts_out = (
         process_call.pilot_closed_label_accounts_out
@@ -1132,6 +1133,8 @@ def process_muutoslaki_resolved(
             source_staged,
             amendment_id=amendment_id,
         )
+        if source_read_results_out is not None:
+            source_read_results_out.append(source_staged)
         source_unavailable = source_staged.value
         if type(source_unavailable) is SourceReadUnavailable:
             source_missing = (

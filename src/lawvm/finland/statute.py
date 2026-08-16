@@ -35,6 +35,7 @@ from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
 if TYPE_CHECKING:
+    from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.cnf_replay_dossier import CNFReplayDossier
     from lawvm.core.compile_facade import CompileFacade
     from lawvm.core.semantic_types import SourceNormalizationFact
@@ -873,6 +874,9 @@ class ReplayResult:
         Exact source-owned per-amendment canonical operation stages, bound to
         their amendment identities and kept separate from the aggregate
         compatibility product.
+    source_read_results : tuple[SourceReadResult, ...]
+        Exact per-amendment source-acquisition accounts returned by the staged
+        source owner.  These are evidence-only and cannot authorize replay.
     findings : tuple[Finding, ...]
         Replay-owned finding ledger for replay/process/materialization evidence.
     compile_facade : Optional[CompileFacade]
@@ -895,6 +899,11 @@ class ReplayResult:
     products: "ReplayProducts"
     source_compilation: "FiSourceCompilationProduct" = field(
         default_factory=FiSourceCompilationProduct.empty, repr=False
+    )
+    # Exact source-read accounts returned by the acquisition owner for each
+    # processed amendment.  They are evidence, not replay authority.
+    source_read_results: tuple["SourceReadResult", ...] = field(
+        default_factory=tuple, repr=False
     )
     # Paired-expression source artifacts and the pre-projection payload IR are
     # evidence carriers only.  Legal state continues to come from ``ctx``;
