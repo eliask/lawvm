@@ -9,6 +9,7 @@ circular import.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Sequence, Set, cast
 
@@ -43,6 +44,7 @@ from lawvm.finland.op_provenance import (
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import FailedOp
@@ -57,6 +59,21 @@ __all__ = [
 _FI_JOHTO_GROUP_PREFIX = "finland-johto:"
 
 
+def _coerce_replay_compile_metadata(
+    replay_meta: FiReplayCompileMetadata | Mapping[str, object],
+) -> FiReplayCompileMetadata:
+    """Admit the historical map only through the named snapshot adapter."""
+
+    if isinstance(replay_meta, FiReplayCompileMetadata):
+        return replay_meta
+    if isinstance(replay_meta, Mapping):
+        return FiReplayCompileMetadata.from_legacy(replay_meta)
+    raise TypeError(
+        "compile_fi_facade_from_replay.replay_meta must be "
+        "FiReplayCompileMetadata or a legacy mapping"
+    )
+
+
 @dataclass(frozen=True)
 class _ReplayCompileArtifacts:
     compiled_ops: tuple[dict[str, object], ...]
@@ -65,7 +82,7 @@ class _ReplayCompileArtifacts:
     findings: tuple[Finding, ...]
     source_adjudication: SourceAdjudication | None
     verdict: CompileVerdict | None
-    replay_meta: dict[str, object]
+    replay_meta: FiReplayCompileMetadata
 
 
 def _is_temporal_event_lifecycle_projection(event: EffectLifecycleEvent) -> bool:
@@ -272,23 +289,17 @@ def _effective_source_adjudication(
     parent_id: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
     replay_result: ReplayResult,
-    replay_meta: Dict[str, object],
+    replay_meta: FiReplayCompileMetadata,
 ) -> SourceAdjudication | None:
     source_adjudication = replay_result.source_adjudication
     if source_adjudication is not None:
         return source_adjudication
 
-    lineage_raw = replay_meta.get("lineage")
-    lineage: tuple[dict[str, object], ...] = ()
-    if isinstance(lineage_raw, list):
-        lineage = cast(
-            tuple[dict[str, object], ...],
-            tuple(row for row in lineage_raw if isinstance(row, dict)),
-        )
-    cutoff_date = str(replay_meta.get("cutoff_date") or "")
-    oracle_version_amendment_id = str(replay_meta.get("oracle_version_amendment_id") or "")
-    oracle_suspect = str(replay_meta.get("oracle_suspect") or "")
-    html_noncommensurable_reason = str(replay_meta.get("html_noncommensurable_reason") or "")
+    lineage = replay_meta.lineage
+    cutoff_date = replay_meta.cutoff_date
+    oracle_version_amendment_id = replay_meta.oracle_version_amendment_id
+    oracle_suspect = replay_meta.oracle_suspect
+    html_noncommensurable_reason = replay_meta.html_noncommensurable_reason
     if not any(
         (
             cutoff_date,
@@ -376,7 +387,7 @@ def _compile_findings(
     *,
     compiled_ops: List[Dict[str, object]],
     canonical_ops: List[_LegalOperation],
-    replay_meta: Dict[str, object],
+    replay_meta: FiReplayCompileMetadata,
     source_adjudication: SourceAdjudication | None = None,
     existing_findings: Sequence[Finding] = (),
 ) -> tuple[Finding, ...]:
@@ -517,7 +528,7 @@ def _compile_findings(
     oracle_suspect = (
         str(source_adjudication.oracle_suspect or "")
         if source_adjudication is not None
-        else str(replay_meta.get("oracle_suspect") or "")
+        else replay_meta.oracle_suspect
     )
     if oracle_suspect:
         _record_finding(
@@ -526,178 +537,157 @@ def _compile_findings(
             detail={"oracle_suspect": oracle_suspect},
         )
 
-    source_pathologies = replay_meta.get("source_pathologies")
-    if isinstance(source_pathologies, list):
-        for _p in source_pathologies:
-            if not isinstance(_p, dict):
-                continue
-            # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            p: dict[str, object] = cast(dict[str, object], _p)
-            if "target_kind" in p:
-                p = dict(p)
-                p.pop("target_kind", None)
-            pathology = SourcePathology.from_internal_detail(
-                source_statute=str(p.get("source_statute") or ""),
-                detail=p,
-            )
-            scope = _ReplayObservationScope(
-                target_unit_kind=pathology.target_unit_kind,
-                target_norm="",
-                target_chapter="",
-            )
+    for _p in replay_meta.source_pathologies:
+        p = dict(_p)
+        if "target_kind" in p:
+            p.pop("target_kind", None)
+        pathology = SourcePathology.from_internal_detail(
+            source_statute=str(p.get("source_statute") or ""),
+            detail=p,
+        )
+        scope = _ReplayObservationScope(
+            target_unit_kind=pathology.target_unit_kind,
+            target_norm="",
+            target_chapter="",
+        )
+        _record_finding(
+            kind="APPLY.SOURCE_PATHOLOGY_DETECTED",
+            message=pathology.message or "Replay encountered a source pathology.",
+            source_statute=pathology.source_statute,
+            detail=_detail_with_internal_replay_scope(
+                {
+                    "code": pathology.code,
+                    "target_label": pathology.target_label,
+                    "detail": dict(pathology.detail),
+                },
+                scope=scope,
+            ),
+        )
+
+    seen_elaboration: Set[tuple[str, str, str, str, str, str]] = set()
+    seen_payload_completeness: Set[tuple[str, str, str, str, str, str]] = set()
+    for _obs in replay_meta.elaboration_observations:
+        obs = _ReplayElaborationObservation._from_row(_obs)
+        obs_kind = obs.kind
+        stage = obs.stage
+        source_statute = obs.source_statute
+        scope = obs.scope
+        key = (
+            obs_kind,
+            stage,
+            source_statute,
+            scope.target_unit_kind,
+            scope.target_norm,
+            scope.target_chapter,
+        )
+        detail = dict(obs.detail)
+        reasons = obs.reasons
+        if obs_kind == "ELAB.PAYLOAD_COMPLETENESS" and key not in seen_payload_completeness:
             _record_finding(
-                kind="APPLY.SOURCE_PATHOLOGY_DETECTED",
-                message=pathology.message or "Replay encountered a source pathology.",
-                source_statute=pathology.source_statute,
+                kind="ELAB.PAYLOAD_COMPLETENESS",
+                message="Payload completeness witness emitted before apply.",
+                source_statute=source_statute,
                 detail=_detail_with_internal_replay_scope(
                     {
-                        "code": pathology.code,
-                        "target_label": pathology.target_label,
-                        "detail": dict(pathology.detail),
+                        "stage": stage,
+                        "target_norm": scope.target_norm,
+                        "target_chapter": scope.target_chapter,
+                        "payload_completeness_kind": obs.payload_completeness_kind,
+                        "reasons": list(reasons),
+                        "tail_policy": obs.tail_policy,
+                        "detail": detail,
                     },
                     scope=scope,
                 ),
             )
+            seen_payload_completeness.add(key)
+            # Payload completeness is now a first-class adjudication; do
+            # not also duplicate it through the generic frontend wrapper.
+            continue
+        if key in seen_elaboration:
+            continue
+        if not obs_kind:
+            continue
+        _record_finding(
+            kind=obs_kind,
+            message=f"Frontend elaboration recorded observation: {obs_kind or 'unknown'}",
+            source_statute=source_statute,
+            detail=_detail_with_internal_replay_scope(
+                {
+                    "stage": stage,
+                    "observation_kind": obs_kind,
+                    "target_norm": scope.target_norm,
+                    "target_chapter": scope.target_chapter,
+                    "detail": detail,
+                },
+                scope=scope,
+            ),
+        )
+        seen_elaboration.add(key)
 
-    elaboration_observations = replay_meta.get("elaboration_observations")
-    seen_elaboration: Set[tuple[str, str, str, str, str, str]] = set()
-    seen_payload_completeness: Set[tuple[str, str, str, str, str, str]] = set()
-    if isinstance(elaboration_observations, list):
-        for _obs in elaboration_observations:
-            if not isinstance(_obs, dict):
-                continue
-            # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            obs = _ReplayElaborationObservation._from_row(cast(dict[str, object], _obs))
-            obs_kind = obs.kind
-            stage = obs.stage
-            source_statute = obs.source_statute
-            scope = obs.scope
-            key = (
-                obs_kind,
-                stage,
-                source_statute,
-                scope.target_unit_kind,
-                scope.target_norm,
-                scope.target_chapter,
-            )
-            detail = dict(obs.detail)
-            reasons = obs.reasons
-            if obs_kind == "ELAB.PAYLOAD_COMPLETENESS" and key not in seen_payload_completeness:
-                _record_finding(
-                    kind="ELAB.PAYLOAD_COMPLETENESS",
-                    message="Payload completeness witness emitted before apply.",
-                    source_statute=source_statute,
-                    detail=_detail_with_internal_replay_scope(
-                            {
-                                "stage": stage,
-                                "target_norm": scope.target_norm,
-                                "target_chapter": scope.target_chapter,
-                                "payload_completeness_kind": obs.payload_completeness_kind,
-                                "reasons": list(reasons),
-                                "tail_policy": obs.tail_policy,
-                                "detail": detail,
-                            },
-                            scope=scope,
-                        ),
-                )
-                seen_payload_completeness.add(key)
-                # Payload completeness is now a first-class adjudication; do
-                # not also duplicate it through the generic frontend wrapper.
-                continue
-            if key in seen_elaboration:
-                continue
-            if not obs_kind:
-                continue
-            _record_finding(
-                kind=obs_kind,
-                message=f"Frontend elaboration recorded observation: {obs_kind or 'unknown'}",
-                source_statute=source_statute,
-                detail=_detail_with_internal_replay_scope(
-                        {
-                            "stage": stage,
-                            "observation_kind": obs_kind,
-                            "target_norm": scope.target_norm,
-                            "target_chapter": scope.target_chapter,
-                            "detail": detail,
-                        },
-                        scope=scope,
-                    ),
-            )
-            seen_elaboration.add(key)
-
-    sparse_leftovers = replay_meta.get("sparse_leftovers")
     seen_sparse_leftovers: Set[tuple[str, str, str, str, tuple[str, ...]]] = set()
-    if isinstance(sparse_leftovers, list):
-        for _lo in sparse_leftovers:
-            if not isinstance(_lo, dict):
-                continue
-            # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            leftover = _ReplaySparsePayloadLeftover._from_row(cast(dict[str, object], _lo))
-            source_statute = leftover.source_statute
-            scope = leftover.scope
-            slots = leftover.unassigned_slots
-            key = (source_statute, scope.target_unit_kind, scope.target_norm, scope.target_chapter, slots)
-            if key in seen_sparse_leftovers:
-                continue
-            _record_finding(
-                kind="ELAB.SPARSE_PAYLOAD_LEFTOVER",
-                message="Frontend elaboration preserved unassigned sparse payload slots.",
-                source_statute=source_statute,
-                detail=_detail_with_internal_replay_scope(
-                        {
-                            "target_norm": scope.target_norm,
-                            "target_chapter": scope.target_chapter,
-                            "unassigned_slots": list(slots),
-                        },
-                        scope=scope,
-                    ),
-            )
-            seen_sparse_leftovers.add(key)
+    for _lo in replay_meta.sparse_leftovers:
+        leftover = _ReplaySparsePayloadLeftover._from_row(_lo)
+        source_statute = leftover.source_statute
+        scope = leftover.scope
+        slots = leftover.unassigned_slots
+        key = (source_statute, scope.target_unit_kind, scope.target_norm, scope.target_chapter, slots)
+        if key in seen_sparse_leftovers:
+            continue
+        _record_finding(
+            kind="ELAB.SPARSE_PAYLOAD_LEFTOVER",
+            message="Frontend elaboration preserved unassigned sparse payload slots.",
+            source_statute=source_statute,
+            detail=_detail_with_internal_replay_scope(
+                {
+                    "target_norm": scope.target_norm,
+                    "target_chapter": scope.target_chapter,
+                    "unassigned_slots": list(slots),
+                },
+                scope=scope,
+            ),
+        )
+        seen_sparse_leftovers.add(key)
 
-    sparse_slot_bindings = replay_meta.get("sparse_slot_bindings")
     seen_sparse_bindings: Set[tuple[str, str, str, str, str, int, str]] = set()
-    if isinstance(sparse_slot_bindings, list):
-        for _bi in sparse_slot_bindings:
-            if not isinstance(_bi, dict):
-                continue
-            # Cast narrows dict[Never, Never] (ty's isinstance narrowing) to dict[str, object].
-            binding = _ReplaySparseSlotBinding._from_row(cast(dict[str, object], _bi))
-            source_statute = binding.source_statute
-            scope = binding.scope
-            op_description = binding.op_description
-            slot_index = binding.payload_slot_index
-            slot_label = binding.payload_slot_label
-            key = (
-                source_statute,
-                scope.target_unit_kind,
-                scope.target_norm,
-                scope.target_chapter,
-                op_description,
-                slot_index,
-                slot_label,
-            )
-            if key in seen_sparse_bindings:
-                continue
-            _record_finding(
-                kind="ELAB.SPARSE_SLOT_BINDING",
-                message="Frontend elaboration recorded sparse slot ownership.",
-                source_statute=source_statute,
-                detail=_detail_with_internal_replay_scope(
-                        {
-                            "target_norm": scope.target_norm,
-                            "target_chapter": scope.target_chapter,
-                            "op_description": op_description,
-                        "op_type": binding.op_type,
-                        "target_paragraph": binding.target_paragraph,
-                        "target_item": binding.target_item,
-                        "target_special": binding.target_special,
-                            "payload_slot_index": slot_index,
-                            "payload_slot_label": slot_label,
-                        },
-                        scope=scope,
-                    ),
-            )
-            seen_sparse_bindings.add(key)
+    for _bi in replay_meta.sparse_slot_bindings:
+        binding = _ReplaySparseSlotBinding._from_row(_bi)
+        source_statute = binding.source_statute
+        scope = binding.scope
+        op_description = binding.op_description
+        slot_index = binding.payload_slot_index
+        slot_label = binding.payload_slot_label
+        key = (
+            source_statute,
+            scope.target_unit_kind,
+            scope.target_norm,
+            scope.target_chapter,
+            op_description,
+            slot_index,
+            slot_label,
+        )
+        if key in seen_sparse_bindings:
+            continue
+        _record_finding(
+            kind="ELAB.SPARSE_SLOT_BINDING",
+            message="Frontend elaboration recorded sparse slot ownership.",
+            source_statute=source_statute,
+            detail=_detail_with_internal_replay_scope(
+                {
+                    "target_norm": scope.target_norm,
+                    "target_chapter": scope.target_chapter,
+                    "op_description": op_description,
+                    "op_type": binding.op_type,
+                    "target_paragraph": binding.target_paragraph,
+                    "target_item": binding.target_item,
+                    "target_special": binding.target_special,
+                    "payload_slot_index": slot_index,
+                    "payload_slot_label": slot_label,
+                },
+                scope=scope,
+            ),
+        )
+        seen_sparse_bindings.add(key)
 
     return tuple(findings)
 
@@ -757,7 +747,7 @@ def _compile_artifacts_from_replay(
     compile_mode: Literal["strict", "quirks"] = "strict",
     strict_profile: Optional[StrictProfile] = None,
     compiled_ops: Optional[List[Dict[str, object]]] = None,
-    replay_meta: Optional[Dict[str, object]] = None,
+    replay_meta: Optional[FiReplayCompileMetadata] = None,
     canonical_ops: Optional[Sequence[_LegalOperation]] = None,
     failed_ops: Optional[Sequence[FailedOp]] = None,
     extra_findings: Optional[Sequence[Finding]] = None,
@@ -765,7 +755,7 @@ def _compile_artifacts_from_replay(
     """Derive Finland compile dossier artifacts from replay-owned state."""
     profile = strict_profile or default_finland_strict_profile()
     compiled_ops = list(compiled_ops or [])
-    replay_meta = dict(replay_meta or {})
+    replay_meta = replay_meta or FiReplayCompileMetadata.empty()
     canonical_ops = list(canonical_ops or [])
     failed_ops = list(failed_ops or [])
     source_adjudication = _effective_source_adjudication(
@@ -880,7 +870,7 @@ def compile_fi_facade_from_replay(
     compile_mode: Literal["strict", "quirks"] = "strict",
     strict_profile: Optional[StrictProfile] = None,
     compiled_ops: List[Dict[str, object]],
-    replay_meta: Dict[str, object],
+    replay_meta: FiReplayCompileMetadata | Mapping[str, object],
     canonical_ops: List[_LegalOperation],
     failed_ops: List[FailedOp],
     extra_findings: Optional[List[Finding]] = None,
@@ -902,6 +892,7 @@ def compile_fi_facade_from_replay(
         )
 
     profile = strict_profile or default_finland_strict_profile()
+    replay_meta_snapshot = _coerce_replay_compile_metadata(replay_meta)
     artifacts = _compile_artifacts_from_replay(
         parent_id=parent_id,
         replay_result=replay_result,
@@ -909,7 +900,7 @@ def compile_fi_facade_from_replay(
         compile_mode=compile_mode,
         strict_profile=profile,
         compiled_ops=compiled_ops,
-        replay_meta=replay_meta,
+        replay_meta=replay_meta_snapshot,
         canonical_ops=canonical_ops,
         failed_ops=failed_ops,
         extra_findings=extra_findings,
@@ -979,7 +970,7 @@ def compile_fi_facade(
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 
     compiled_ops: List[Dict[str, object]] = []
-    replay_meta: Dict[str, object] = {}
+    replay_meta_sink: dict[str, object] = {}
     canonical_ops: List[_LegalOperation] = []
     failed_ops_list: List[FailedOp] = []
     master = call_replay_xml(
@@ -992,7 +983,7 @@ def compile_fi_facade(
         ),
         sinks=ReplayXmlSinks(
             compiled_ops_out=compiled_ops,
-            replay_meta_out=replay_meta,
+            replay_meta_out=replay_meta_sink,
             lo_ops_out=canonical_ops,
             failed_ops_out=failed_ops_list,
         ),
@@ -1005,7 +996,7 @@ def compile_fi_facade(
         compile_mode=compile_mode,
         strict_profile=strict_profile,
         compiled_ops=compiled_ops,
-        replay_meta=replay_meta,
+        replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta_sink),
         canonical_ops=canonical_ops,
         failed_ops=failed_ops_list,
     )
