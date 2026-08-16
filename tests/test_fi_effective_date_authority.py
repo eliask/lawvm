@@ -41,6 +41,10 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
 )
 from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause.meta_parse import (
+    ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
+    extract_meta_surface_clauses,
+)
 from lawvm.finland.process_temporal_authority import (
     ConflictingEffectiveDateAuthority,
     ProcessTemporalAuthorityContext,
@@ -183,6 +187,38 @@ def test_fixed_commencement_and_transition_in_separate_paragraphs_are_qualified(
     assert qualification.authority is not None
     assert qualification.authority.clause_text == commencement
     assert qualification.authority.effective_date == dt.date(2010, 1, 1)
+
+
+def test_fixed_commencement_and_repeal_notice_in_separate_paragraphs_are_qualified() -> None:
+    commencement = "Tämä asetus tulee voimaan 1 päivänä tammikuuta 2010."
+    repeal_notice = (
+        "Tällä asetuksella kumotaan 30 päivänä joulukuuta 1992 annettu "
+        "valtioneuvoston päätös (1672/1992)."
+    )
+    qualification = _qualify(
+        _xml(f"<p>{commencement}</p><p>{repeal_notice}</p>")
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.clause_text == commencement
+    assert qualification.authority.effective_date == dt.date(2010, 1, 1)
+
+
+def test_entry_into_force_repeal_tail_is_closed_to_the_repeal_construction() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Tällä asetuksella kumotaan 30 päivänä joulukuuta 1992 annettu "
+        "valtioneuvoston päätös (1672/1992)."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].kind.value == "other"
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
+    assert extract_meta_surface_clauses(
+        "Tällä asetuksella muutetaan 1 §:ää."
+    ) == []
 
 
 def test_separate_paragraph_with_unowned_tail_stays_deferred() -> None:
@@ -400,6 +436,30 @@ def test_real_2014_877_split_applicability_tail_is_qualified() -> None:
     assert qualification.authority.clause_text == (
         "Tämä laki tulee voimaan 21 päivänä marraskuuta 2014."
     )
+
+
+@pytest.mark.parametrize(
+    ("source_ref", "expected_date"),
+    (("2001/1485", dt.date(2002, 1, 1)), ("2001/360", dt.date(2001, 5, 1))),
+)
+def test_real_repeal_notice_tail_does_not_block_fixed_commencement(
+    source_ref: str,
+    expected_date: dt.date,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == expected_date
 
 
 def test_real_1984_404_target_formula_does_not_override_wrapper_authority() -> None:

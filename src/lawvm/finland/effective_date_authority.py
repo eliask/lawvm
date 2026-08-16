@@ -27,6 +27,7 @@ from lawvm.core.provenance import (
 from lawvm.core.temporal import ActivationKind, ActivationRule
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.johtolause.meta_parse import (
+    ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
     _SENTENCE_SPLIT as _META_SENTENCE_SPLIT,
     EnactingFormulaOpeningKind,
     extract_meta_surface_clauses,
@@ -972,10 +973,17 @@ def _typed_commencement_with_accounted_tail(
     if len(fixed_commencements) != 1 or len(clauses) < 2:
         return None
     selected = fixed_commencements[0]
-    if any(
-        clause is not selected and clause.kind is not MetaClauseKind.TRANSITION
-        for clause in clauses
-    ):
+    for clause in clauses:
+        if clause is selected:
+            continue
+        if clause.kind is MetaClauseKind.TRANSITION:
+            continue
+        if (
+            clause.kind is MetaClauseKind.OTHER
+            and clause.witness is not None
+            and clause.witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
+        ):
+            continue
         return None
     normalized_source = " ".join(paragraph_text.split())
     normalized_clauses = " ".join(
@@ -1030,16 +1038,18 @@ def _typed_commencement_across_paragraphs(
     if len(fixed_commencements) != 1:
         return None
     selected = fixed_commencements[0]
-    if any(
-        clause is not selected and clause.kind is not MetaClauseKind.TRANSITION
-        for clause in clauses
-    ):
-        return None
     for clause in clauses:
         if clause is selected:
             continue
         witness = clause.witness
         if witness is None:
+            return None
+        if (
+            clause.kind is MetaClauseKind.OTHER
+            and witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
+        ):
+            continue
+        if clause.kind is not MetaClauseKind.TRANSITION:
             return None
         if witness.rule_id in {
             "meta_parse:precommencement_implementation_transition",

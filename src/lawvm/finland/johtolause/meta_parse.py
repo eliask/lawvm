@@ -52,6 +52,16 @@ from lawvm.finland.johtolause.surface_model import (
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
 
+# This is an ancillary source-language production used when a fixed
+# entry-into-force sentence is followed by a separate repeal notice.  It is
+# deliberately not a repeal parser: the repeal target remains owned by the
+# effect/repeal recognizer.  The production only accounts for the complete
+# source sentence at the meta seam so the commencement authority cannot
+# silently discard a typed, non-temporal tail.
+ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID = (
+    "meta_parse:entry_into_force_repeal_tail"
+)
+
 # ---------------------------------------------------------------------------
 # Meta-clause sentence patterns
 # (parallel to effect_lowering._META_SENTENCE_PATTERNS, but producing
@@ -65,6 +75,20 @@ _META_PATTERNS: List[
         str,
     ]
 ] = [
+    (
+        MetaClauseKind.OTHER,
+        compile_classifier_regex(
+            r"^Tällä\s{1,8}"
+            r"(?:lailla|asetuksella|päätöksellä|työjärjestyksellä)"
+            r"\s{1,8}kumotaan\b[\s\S]{1,4000}\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "entry_into_force_repeal_tail"
+            ),
+        ),
+        ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
+    ),
     (
         MetaClauseKind.TRANSITION,
         compile_classifier_regex(
@@ -167,7 +191,9 @@ _META_PATTERNS: List[
     ),
 ]
 
-_LAW_WIDE_INSTRUMENT_NOUNS = frozenset({"laki", "asetus", "päätös"})
+_LAW_WIDE_INSTRUMENT_NOUNS = frozenset(
+    {"laki", "asetus", "päätös", "työjärjestys"}
+)
 _LAW_WIDE_CHANGE_NOUNS = frozenset({"muutos", "muutokset"})
 _TARGET_INSTRUMENT_TITLE_SUFFIXES = frozenset(
     {"laki", "asetus", "päätös", "kaari"}
