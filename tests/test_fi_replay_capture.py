@@ -82,6 +82,10 @@ def test_replay_result_exposes_non_authorizing_run_account() -> None:
     assert account.strict_assessment.status.value == "not_requested"
     assert account.strict_execution.status.value == "unavailable"
     assert account.account_root == account.recompute_account_root()
+    source_rows = account.to_canonical_dict()["source_read_results"]
+    assert isinstance(source_rows, list)
+    assert source_rows
+    assert "source_admission" in source_rows[0]
     assert {item.component.value for item in account.component_accounts} == {
         "source_read",
         "source_program",

@@ -20,7 +20,7 @@ from lawvm.core.compile_result import CompileVerdict, StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_read_result import SourceReadResult, SourceReadUnavailable
-from lawvm.core.stage_result import CoverageCertificate, StageResult
+from lawvm.core.stage_result import AuthoritySurface, CoverageCertificate, StageResult
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import LabelIndex, Path, build_label_index, normalized_label_key
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
@@ -1104,6 +1104,19 @@ def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
     value_reason = ""
     if type(result.value) is SourceReadUnavailable:
         value_reason = result.value.reason
+    authority = result.account.authority
+    if type(authority) is not AuthoritySurface:
+        raise TypeError("source-read account authority must be exact AuthoritySurface")
+    if authority.authorization is not None:
+        raise ValueError(
+            "source-read account cannot carry execution authorization into run account"
+        )
+    source_admission: JsonValue = None
+    if authority.source_admission is not None:
+        source_admission = cast(
+            JsonValue,
+            to_wire_jsonable(authority.source_admission.to_dict()),
+        )
     return {
         "request_id": result.claim.request_id,
         "request_population_id": result.claim.request_population_id,
@@ -1115,6 +1128,7 @@ def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
         "producer_revision": result.producer.producer_revision,
         "disposition": result.account.terminal_disposition.value,
         "value_reason": value_reason,
+        "source_admission": source_admission,
         "witnesses": [
             to_wire_jsonable(witness.to_dict())
             for witness in result.account.evidence.witnesses
