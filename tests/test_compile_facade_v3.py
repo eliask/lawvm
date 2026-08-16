@@ -10,11 +10,14 @@ from lawvm.core.compile_facade import CompileFacade
 from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.compile_result import CanonicalBundle, StrictProfile
 from lawvm.core.evidence_policy import EvidencePolicyRegistry
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.provenance_graph import (
     GraphBuilder,
     ProvenanceGraph,
     attestation_kind_registry_hash,
 )
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import IRNodeKind
 
 
 # ---------------------------------------------------------------------------
@@ -100,3 +103,36 @@ def test_compile_facade_with_metadata_replay_mode_preserved() -> None:
     )
 
     assert facade.replay_mode == "legal_pit"
+
+
+def test_compile_facade_forwards_bundle_migration_events_to_timeline_owner() -> None:
+    """The facade must not erase lineage inputs at the timeline boundary."""
+    base = IRStatute(
+        statute_id="base",
+        title="Base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),
+            ),
+        ),
+    )
+    migration = MigrationEvent(
+        event_id="move-1",
+        kind="renumber",
+        from_address=LegalAddress(path=(("section", "1"),)),
+        to_address=LegalAddress(path=(("section", "2"),)),
+        effective="2001-01-01",
+        source_statute="amendment",
+    )
+    facade = CompileFacade(
+        bundle=CanonicalBundle(migration_events=(migration,)),
+        finding_ledger=(),
+        replay_mode="official_consolidation",
+    )
+
+    result = facade.compile_timelines_ex(base, base_date="2000-01-01")
+
+    assert result.input_account is not None
+    assert result.input_account.migration_event_count == 1
+    assert result.input_account.migration_event_root != "sha256:" + "0" * 64

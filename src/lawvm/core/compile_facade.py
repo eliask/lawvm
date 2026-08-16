@@ -228,6 +228,7 @@ class CompileFacade:
             label_norm=label_norm,
             label_normalization_policy_id=label_normalization_policy_id,
             temporal_events=self.bundle.executable_temporal_events,
+            migration_events=self.bundle.migration_events,
             authority_context=authority_context or DEFAULT_ENACTED_CONTEXT,
         )
 
