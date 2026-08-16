@@ -9,10 +9,12 @@ The lower-level stages live in ``replay_pipeline``, ``replay_capture``,
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from typing import Optional, cast
 
 from lawvm.core.ir import LegalOperation
+from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
 from lawvm.core.ir_helpers import (
@@ -225,6 +227,9 @@ def replay_xml(
     ordinary_operation_accounts_exported = False
     replay_result_exported = False
     signals = ReplaySignalBuffers.empty()
+    checkpoint_capture: list[ReplayCheckpoint] | None = (
+        [] if checkpoint_callback is not None else None
+    )
     # Resolve the capture policy before any preparation can fail.  The sink
     # object owns private run-local buffers; caller destinations are exported
     # only at the terminal boundary below (or as typed partial evidence on an
@@ -317,12 +322,23 @@ def replay_xml(
                 checkpoint: ReplayCheckpoint,
             ) -> None:
                 transition_collector(checkpoint)
-                if checkpoint_callback is not None:
-                    checkpoint_callback(checkpoint)
+                if checkpoint_capture is not None:
+                    checkpoint_capture.append(checkpoint)
 
             effective_checkpoint_callback = (
                 observe_checkpoint_with_transition_artifact
             )
+        elif checkpoint_callback is not None:
+
+            def capture_checkpoint(checkpoint: ReplayCheckpoint) -> None:
+                if checkpoint_capture is None:
+                    raise RuntimeError(
+                        "checkpoint capture was not initialized for the "
+                        "requested replay observer"
+                    )
+                checkpoint_capture.append(checkpoint)
+
+            effective_checkpoint_callback = capture_checkpoint
         fi_creation_population_requested = (
             fi_creation_population_accounts_out is not None
             or fi_creation_c1_projections_out is not None
@@ -563,6 +579,34 @@ def replay_xml(
             ),
             write_receipts=tuple(signals.write_receipts),
         )
+        checkpoint_observer_findings: list[Finding] = []
+        if checkpoint_callback is not None:
+            for checkpoint in tuple(checkpoint_capture or ()):
+                try:
+                    checkpoint_callback(checkpoint)
+                except Exception as exc:
+                    checkpoint_observer_findings.append(
+                        Finding(
+                            kind="UNEXPECTED_PHASE_FAILURE",
+                            role=OBLIGATION_ROLE,
+                            stage="replay_checkpoint_observer",
+                            blocking=True,
+                            source_statute=parent_id,
+                            detail={
+                                "rule_id": "fi.replay.checkpoint_observer.v1",
+                                "failure_boundary": "post_result_checkpoint_observer",
+                                "exception_type": type(exc).__name__,
+                                "exception_message": str(exc)[:400],
+                                "amendment_id": checkpoint.amendment_id,
+                                "step_index": checkpoint.step_index,
+                            },
+                        )
+                    )
+        if checkpoint_observer_findings:
+            result = replace(
+                result,
+                findings=(*result.findings, *checkpoint_observer_findings),
+            )
         if fi_r4b_selection_accounts_capture is not None:
             # Build only after the complete replay result exists.  The R4b
             # adapter is an evidence-plane projection over owned timelines and

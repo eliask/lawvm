@@ -147,6 +147,33 @@ def test_replay_entrypoint_keeps_output_destinations_out_of_the_fold() -> None:
     assert replay_meta != {"sentinel": "before"}
 
 
+def test_replay_entrypoint_isolates_raising_checkpoint_observer() -> None:
+    """A post-result observer failure is retained as a typed finding."""
+
+    def raising_observer(_checkpoint: object) -> None:
+        raise RuntimeError("observer sentinel")
+
+    replay = replay_xml_for_test(
+        "2009/617",
+        mode="legal_pit",
+        quiet=True,
+        checkpoint_callback=raising_observer,
+    )
+
+    assert replay.serialize_text()
+    failures = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "UNEXPECTED_PHASE_FAILURE"
+        and finding.stage == "replay_checkpoint_observer"
+    )
+    assert failures
+    assert all(
+        finding.detail["exception_message"] == "observer sentinel"
+        for finding in failures
+    )
+
+
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:
     payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="one")
     op = LegalOperation(
