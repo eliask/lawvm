@@ -1855,10 +1855,8 @@ def _lifecycle_event_from_override_relation(
         effective=effective,
         expires=expires,
         expiry_convention=expiry_convention,
-        executable=True,
         detail={
             "projection": "source_lifecycle_override",
-            "executable_projection": True,
             **row.to_meta_row(),
         },
     )
@@ -1873,6 +1871,20 @@ def _lifecycle_events_from_lifecycle_overrides(
 ) -> tuple[EffectLifecycleEvent, ...]:
     events: list[EffectLifecycleEvent] = []
     for row in _typed_override_rows(lifecycle_overrides):
+        # Cross-act candidates and rejected dispositions are lifecycle
+        # dispositions, not lifecycle events. Keep their exact relation and
+        # finding rows in the evidence/account lanes, but do not mint a false
+        # ``unresolved_effect_target`` event that a later lowering pass would
+        # have to discard. A checked accepted disposition is the only
+        # cross-act row that may emit a resolved event.
+        if (
+            row.cross_act_candidate is not None
+            or (
+                row.cross_act_disposition is not None
+                and not row.cross_act_disposition.accepted
+            )
+        ):
+            continue
         relations = _relations_from_lifecycle_overrides(
             (row,),
             target_statute=target_statute,

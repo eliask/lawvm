@@ -1497,40 +1497,28 @@ def test_cross_act_override_stays_unresolved_without_candidate_population_proof(
     )
     assert generic_relation.target_effect is None
     assert generic_relation.detail["base_parent_id"] == "2011/1207"
-    assert len(lifecycle_events) == 2
-    lifecycle = next(
-        event
-        for event in lifecycle_events
-        if "cross_act_disposition" in event.detail
-    )
-    assert lifecycle.relation == relation
-    assert lifecycle.kind == "unresolved_effect_target"
-    assert lifecycle.executable is False
+    # The rejected cross-act disposition remains in the override/finding
+    # account and relation graph; it is not represented as a false lifecycle
+    # event that a later lowering pass would silently discard.
+    assert len(lifecycle_events) == 1
     assert all(
-        event.kind == "unresolved_effect_target"
-        and not event.executable
+        "cross_act_disposition" not in event.detail
         for event in lifecycle_events
     )
-    assert "execution_authorization" not in lifecycle.detail[
-        "cross_act_disposition"
-    ]
-    operative_proof = lifecycle.detail["cross_act_disposition"][
-        "candidate"
-    ]["operative_proof"]
-    assert operative_proof["operative_verb"] == "muuttaa"
-    assert operative_proof["affected_document_href"] == (
-        "/akn/fi/act/statute/2018/414"
-    )
-    assert operative_proof["source_anchor"]["byte_len"] == len(
-        "muutetaan".encode()
-    )
-    assert operative_proof["affected_document_source_anchor"][
-        "byte_len"
-    ] == len("/akn/fi/act/statute/2018/414".encode())
-    assert lifecycle.source_provision.text_excerpt == (
+    assert relation.source_provision.text_excerpt == (
         candidate.change.schedule_clause_text
     )
-    assert lifecycle.source_provision.path == (
+    assert candidate.change.operative_verb.value == "muuttaa"
+    assert candidate.change.affected_document_href == (
+        "/akn/fi/act/statute/2018/414"
+    )
+    assert candidate.change.operative_source_anchor.byte_len == len(
+        "muutetaan".encode()
+    )
+    assert candidate.change.affected_document_source_anchor.byte_len == len(
+        "/akn/fi/act/statute/2018/414".encode()
+    )
+    assert relation.source_provision.path == (
         candidate.change.source_locator,
     )
 
@@ -1620,10 +1608,7 @@ def test_exact_commencement_override_with_multiple_effects_stays_unresolved() ->
         == "ambiguous_multiple_effects"
     )
     assert relations[0].target_resolution.matched_effect_count == 2
-    assert len(lifecycle_events) == 1
-    assert lifecycle_events[0].kind == "unresolved_effect_target"
-    assert lifecycle_events[0].executable is False
-    assert lifecycle_events[0].effect is None
+    assert lifecycle_events == ()
     assert strict_fail_reasons_from_finding_ledger(
         StrictProfile(name="strict"),
         compiled_ops=(),
@@ -1631,7 +1616,7 @@ def test_exact_commencement_override_with_multiple_effects_stays_unresolved() ->
         failures=(),
         findings=(),
         effect_lifecycle_events=lifecycle_events,
-    ) == ["APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"]
+    ) == []
 
 
 def test_cross_act_commencement_default_date_mismatch_stays_unresolved() -> None:
@@ -1683,9 +1668,7 @@ def test_cross_act_commencement_default_date_mismatch_stays_unresolved() -> None
     assert len(relations) == 1
     assert relations[0].target_effect is None
     assert relations[0].detail["expected_effective"] == "2019-01-01"
-    assert len(lifecycle_events) == 1
-    assert lifecycle_events[0].kind == "unresolved_effect_target"
-    assert lifecycle_events[0].executable is False
+    assert lifecycle_events == ()
 
 
 def test_cross_act_candidate_alone_never_becomes_executable() -> None:
@@ -1718,18 +1701,9 @@ def test_cross_act_candidate_alone_never_becomes_executable() -> None:
 
     assert len(relations) == 1
     assert relations[0].target_effect is None
-    assert len(lifecycle_events) == 1
-    assert lifecycle_events[0].kind == "unresolved_effect_target"
-    assert lifecycle_events[0].executable is False
-    candidate_meta = lifecycle_events[0].detail[
-        "cross_act_candidate"
-    ]
-    assert candidate_meta["source_locator"] == (
-        candidate.change.source_locator
-    )
-    assert candidate_meta["source_anchor"]["quote_hash"] == (
-        candidate.change.source_anchor.quote_hash
-    )
+    assert lifecycle_events == ()
+    assert candidate.change.source_locator
+    assert candidate.change.source_anchor.quote_hash
 
 
 def test_cross_act_default_proof_covers_non_target_sibling_effects() -> None:
@@ -2333,14 +2307,10 @@ def test_failed_mutation_blocks_cross_act_at_production_assembly_seam() -> None:
     )
     assert finding.kind == "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"
     assert finding.blocking is True
-    lifecycle = next(
-        row
+    assert not any(
+        row.source_provision.instrument.instrument_id == "2018/826"
         for row in signals.effect_lifecycle_events
-        if row.source_provision.instrument.instrument_id == "2018/826"
     )
-    assert lifecycle.kind == "unresolved_effect_target"
-    assert lifecycle.executable is False
-    assert lower_lifecycle_event_to_temporal_event(lifecycle) is None
 
 
 def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> None:
@@ -2392,22 +2362,10 @@ def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> Non
     assert len(relations) == 1
     assert relations[0].kind == "changes_effect_commencement"
     assert relations[0].target_effect is None
-    lifecycle = next(
-        event
+    assert not any(
+        event.source_provision.instrument.instrument_id == "2018/826"
         for event in result.products.effect_lifecycle_events
-        if (
-            event.source_provision.instrument.instrument_id
-            == "2018/826"
-        )
     )
-    assert lifecycle.kind == "unresolved_effect_target"
-    assert lifecycle.executable is False
-    assert lower_lifecycle_event_to_temporal_event(lifecycle) is None
-    disposition = lifecycle.detail["cross_act_disposition"]
-    assert disposition["disposition_reason"] == (
-        "target_stage_candidate_unmatched"
-    )
-    assert "execution_authorization" not in disposition
     unresolved_finding = next(
         finding
         for finding in result.findings
@@ -2419,6 +2377,11 @@ def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> Non
             == "target_stage_candidate_unmatched"
         )
     )
+    disposition = unresolved_finding.detail
+    assert disposition["disposition_reason"] == (
+        "target_stage_candidate_unmatched"
+    )
+    assert "execution_authorization" not in disposition
     assert unresolved_finding.blocking is True
     assert unresolved_finding.detail["candidate"]["operative_proof"][
         "affected_document_href"
@@ -2462,21 +2425,23 @@ def test_real_2018_826_unresolved_receipt_survives_light_products() -> None:
     )
 
     assert result.products.timelines is None
-    lifecycle_events = tuple(
-        event
+    assert not any(
+        event.source_provision.instrument.instrument_id == "2018/826"
         for event in result.products.effect_lifecycle_events
-        if event.source_provision.instrument.instrument_id == "2018/826"
     )
-    assert len(lifecycle_events) == 1
-    lifecycle = lifecycle_events[0]
-    assert lifecycle.kind == "unresolved_effect_target"
-    assert lifecycle.executable is False
-    assert "execution_authorization" not in lifecycle.detail[
-        "cross_act_disposition"
-    ]
-    assert lifecycle.detail["cross_act_disposition"][
-        "disposition_reason"
-    ] == "target_stage_candidate_unmatched"
+    unresolved_finding = next(
+        finding
+        for finding in result.findings
+        if (
+            finding.kind
+            == "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"
+            and finding.source_statute == "2018/826"
+        )
+    )
+    assert "execution_authorization" not in unresolved_finding.detail
+    assert unresolved_finding.detail["disposition_reason"] == (
+        "target_stage_candidate_unmatched"
+    )
 
 
 def test_finland_commencement_override_does_not_revive_repeal_effect() -> None:
