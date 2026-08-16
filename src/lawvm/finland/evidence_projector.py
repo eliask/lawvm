@@ -85,7 +85,10 @@ def project_finding_details(
     rows: list[dict[str, object]] = []
     for finding in findings:
         detail = finding.detail
-        row = {key: detail.get(key) for key in detail_keys if key in detail}
+        row = cast(
+            dict[str, object],
+            {key: detail.get(key) for key in detail_keys if key in detail},
+        )
         row["kind"] = finding.kind
         row["source_statute"] = finding.source_statute
         rows.append(row)

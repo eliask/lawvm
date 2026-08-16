@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
 from typing import final
@@ -11,7 +11,10 @@ from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.mutation_accounting import MutationInvariantReport as ApplyMutationInvariantReport
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.observed_write_audit import ObservedWriteAudit
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import (
+    Finding,
+    phase_detail_mapping_or_none,
+)
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
@@ -391,8 +394,13 @@ def _append_strict_source_pathology_findings(
     def _finding_key(
         finding: Finding,
     ) -> tuple[str, str, str, str, str, str, str, str, str]:
-        nested = finding.detail.get("detail")
-        pathology_detail = nested if isinstance(nested, Mapping) else {}
+        pathology_detail = (
+            phase_detail_mapping_or_none(
+                finding.detail.get("detail"),
+                field_name="detail",
+            )
+            or {}
+        )
         return (
             finding.kind,
             str(finding.detail.get("code") or ""),

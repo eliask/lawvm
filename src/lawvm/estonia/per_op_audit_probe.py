@@ -61,7 +61,7 @@ from lawvm.core.mutation_boundary_proof import (
     audit_op_mutation_boundary,
     mutation_boundary_audit_enabled,
 )
-from lawvm.core.phase_result import Observation
+from lawvm.core.phase_result import Observation, phase_detail_string_tuple
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.temporal import TemporalEvent
 from lawvm.replay_adjudication import CompileAdjudication
@@ -211,9 +211,17 @@ def probe_ee_op_mutation_boundary(
             "op_id": str(op_id or ""),
             # Sourced from the core finding's detail (single producer) so the EE
             # record cannot diverge from core / UK / FI.
-            "changed_paths": list(core_detail.get("changed_paths", ())),
+            "changed_paths": list(
+                phase_detail_string_tuple(
+                    core_finding.detail.get("changed_paths"),
+                    field_name="changed_paths",
+                )
+            ),
             "out_of_boundary_paths": list(
-                core_detail.get("out_of_boundary_paths", ())
+                phase_detail_string_tuple(
+                    core_finding.detail.get("out_of_boundary_paths"),
+                    field_name="out_of_boundary_paths",
+                )
             ),
             "boundary_status": core_detail.get(
                 "boundary_status", verdict.boundary_status

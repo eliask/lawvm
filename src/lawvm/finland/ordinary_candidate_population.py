@@ -61,7 +61,7 @@ from lawvm.core.promotion_chain_carriers.types import (
     PayloadMaterialityKind,
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import Finding, phase_detail_mapping_or_none
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, StageResult
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
@@ -1953,8 +1953,11 @@ def _registered_payload_finding_key(
     ):
         return None
     detail = finding.detail
-    nested = detail.get("detail")
-    reasons = nested.get("reasons") if isinstance(nested, Mapping) else None
+    nested = phase_detail_mapping_or_none(
+        detail.get("detail"),
+        field_name="detail",
+    )
+    reasons = nested.get("reasons") if nested is not None else None
     if not isinstance(reasons, (tuple, list)) or any(
         type(reason) is not str for reason in reasons
     ):
@@ -1969,7 +1972,7 @@ def _registered_payload_finding_key(
             "target_norm",
             "target_chapter",
         }
-        or not isinstance(nested, Mapping)
+        or nested is None
         or set(nested)
         != {"payload_completeness_kind", "reasons", "tail_policy"}
         or detail.get("kind") != FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND
@@ -1984,10 +1987,10 @@ def _registered_payload_finding_key(
     ):
         return None
     return _RegisteredPayloadFindingKey(
-        target_norm=detail["target_norm"],
-        reasons=tuple(reasons),
-        tail_policy=nested["tail_policy"],
-        target_chapter=detail["target_chapter"],
+        target_norm=cast(str, detail["target_norm"]),
+        reasons=tuple(cast(str, reason) for reason in reasons),
+        tail_policy=cast(str, nested["tail_policy"]),
+        target_chapter=cast(str, detail["target_chapter"]),
     )
 
 

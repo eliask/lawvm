@@ -31,7 +31,7 @@ from lawvm.core.oracle_divergence import (
 from lawvm.core.mutation_accounting import build_mutation_invariant_reports
 from lawvm.core.mutation_boundary import tree_path_to_diagnostic_string
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
-from lawvm.core.phase_result import Observation
+from lawvm.core.phase_result import Observation, phase_detail_string_tuple
 from lawvm.uk_legislation.canonicalize import canonicalize_compare_eid
 from lawvm.uk_legislation.grounding_classification import (
     GROUNDING_CLASSIFICATIONS,
@@ -910,8 +910,18 @@ def oracle_check_uk_statute(
         )
         for finding in compare_eid_parity_findings:
             canonical_eid = finding.detail["canonical_eid"]
-            colliding = ", ".join(finding.detail["colliding_buckets"])
-            raw = ", ".join(finding.detail["raw_eids"])
+            colliding = ", ".join(
+                phase_detail_string_tuple(
+                    finding.detail.get("colliding_buckets"),
+                    field_name="colliding_buckets",
+                )
+            )
+            raw = ", ".join(
+                phase_detail_string_tuple(
+                    finding.detail.get("raw_eids"),
+                    field_name="raw_eids",
+                )
+            )
             lines.append(f"  {canonical_eid} -> {{{colliding}}}  raw=[{raw}]")
         lines.append("")
 

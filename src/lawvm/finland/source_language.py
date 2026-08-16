@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, TypedDict
+from typing import TypedDict, cast
 
 from lxml import etree
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import (
+    Finding,
+    phase_detail_address_path,
+    phase_detail_mapping_or_none,
+    phase_detail_string_or_none,
+)
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.language import finlex_language_to_tag
 
@@ -281,12 +286,21 @@ def language_admission_source_witness(
 
     if finding.kind != "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED":
         return None
-    language_row = finding.detail.get("source_language_witness")
+    language_row = phase_detail_mapping_or_none(
+        finding.detail.get("source_language_witness"),
+        field_name="source_language_witness",
+    )
     candidate_rows = finding.detail.get("candidate_bindings")
-    subject_path_row = finding.detail.get("subject_path")
-    selected_statute_id = finding.detail.get("selected_statute_id")
-    admission_rule_id = finding.detail.get("rule_id")
-    if not isinstance(language_row, Mapping):
+    subject_path_row = phase_detail_address_path(
+        finding.detail.get("subject_path"),
+        field_name="subject_path",
+    )
+    selected_statute_id = phase_detail_string_or_none(
+        finding.detail,
+        "selected_statute_id",
+    )
+    admission_rule_id = phase_detail_string_or_none(finding.detail, "rule_id")
+    if language_row is None:
         raise TypeError(
             "language-admission finding must carry its source language witness"
         )
@@ -308,8 +322,12 @@ def language_admission_source_witness(
             "language-admission finding must carry its complete candidate set"
         )
     candidates: list[TargetVersionLanguageCandidate] = []
-    for candidate_row in candidate_rows:
-        if not isinstance(candidate_row, Mapping):
+    for candidate_value in candidate_rows:
+        candidate_row = phase_detail_mapping_or_none(
+            candidate_value,
+            field_name="candidate_bindings",
+        )
+        if candidate_row is None:
             raise TypeError(
                 "language-admission candidate row must be a mapping"
             )
@@ -331,18 +349,11 @@ def language_admission_source_witness(
                 ),
                 language=resolved_candidate_language,
                 rule_id=str(candidate_row.get("rule_id") or ""),
-                source_span=(candidate_span[0], candidate_span[1]),
+                source_span=(cast(int, candidate_span[0]), cast(int, candidate_span[1])),
             )
         )
     if (
-        not isinstance(subject_path_row, tuple)
-        or any(
-            not isinstance(segment, tuple)
-            or len(segment) != 2
-            or any(type(value) is not str for value in segment)
-            for segment in subject_path_row
-        )
-        or finding.detail.get("subject_special") is not None
+        finding.detail.get("subject_special") is not None
         or finding.detail.get("subject_ordinals") != ()
         or finding.detail.get("subject_root") is not None
     ):
@@ -352,17 +363,9 @@ def language_admission_source_witness(
     proof = TargetVersionLanguageAdmissionProof(
         source_language_witness=language_witness,
         candidates=tuple(candidates),
-        selected_statute_id=(
-            selected_statute_id
-            if type(selected_statute_id) is str
-            else ""
-        ),
+        selected_statute_id=selected_statute_id or "",
         subject=LegalAddress(path=subject_path_row),
-        rule_id=(
-            admission_rule_id
-            if type(admission_rule_id) is str
-            else ""
-        ),
+        rule_id=admission_rule_id or "",
     )
     return SourceWitness(
         source_role="fi_source_expression_language",

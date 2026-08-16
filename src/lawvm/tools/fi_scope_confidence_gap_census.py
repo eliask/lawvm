@@ -65,9 +65,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from multiprocessing.context import BaseContext
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import Finding, phase_detail_mapping_or_none
 from lawvm.finland.apply_op_closure_sweeps import (
     SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
     SCOPE_CONFIDENCE_SELECTED_FIX_PATHS,
@@ -468,7 +468,12 @@ class ScopeConfidenceProducerRow:
                 "ScopeConfidenceProducerRow requires a scope-confidence "
                 f"evidence/gap finding, got {finding.kind!r}"
             )
-        typed_nested = nested if isinstance(nested, Mapping) else {}
+        typed_nested = phase_detail_mapping_or_none(
+            nested,
+            field_name="scope_evidence" if disposition == "evidence" else "scope_residual",
+        )
+        if typed_nested is None:
+            typed_nested = cast(Mapping[str, Any], {})
         return cls(
             disposition=disposition,
             source_statute=str(finding.source_statute or ""),

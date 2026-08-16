@@ -808,7 +808,7 @@ def _additive_fallback_rejection_finding(
     message: str,
     johto: str,
     retained_op: AmendmentOp | None = None,
-    detail: dict[str, object] | None = None,
+    detail: Mapping[str, object] | None = None,
 ) -> Finding:
     identity = _additive_fallback_target_identity(candidate)
     return Finding(
@@ -865,7 +865,7 @@ def _admit_additive_fallback_candidates(
         reason_code: str,
         message: str,
         retained_op: AmendmentOp | None = None,
-        detail: dict[str, object] | None = None,
+        detail: Mapping[str, object] | None = None,
     ) -> None:
         rejected.append(
             RejectedItem(

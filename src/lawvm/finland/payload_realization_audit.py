@@ -13,7 +13,11 @@ from lawvm.core.payload_realization import (
     audit_payload_realization,
     payload_realization_gap_findings,
 )
-from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.core.phase_result import (
+    Finding,
+    OBSERVATION_ROLE,
+    phase_detail_nested_mapping,
+)
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland._receipt_path_norm import _FI_KIND_ALIAS_TO_IR
 from lawvm.finland.ops import ResolvedOp
@@ -108,9 +112,7 @@ def attach_payload_gap_apply_dispositions(
     for finding in findings:
         if finding.kind != "APPLY.RESOLVED_OP_AUDIT":
             continue
-        detail = finding.detail.get("detail", finding.detail)
-        if not isinstance(detail, Mapping):
-            continue
+        detail = phase_detail_nested_mapping(finding.detail, "detail")
         op_id = str(detail.get("op_id") or "")
         disposition = str(detail.get("disposition") or "")
         if finding.source_statute and op_id and disposition:
@@ -245,9 +247,7 @@ def _ordered_apply_audit_observations(findings: tuple[Finding, ...]) -> tuple[_A
     for sequence, finding in enumerate(findings):
         if finding.kind != "APPLY.RESOLVED_OP_AUDIT":
             continue
-        detail = finding.detail.get("detail", finding.detail)
-        if not isinstance(detail, Mapping):
-            continue
+        detail = phase_detail_nested_mapping(finding.detail, "detail")
         source = finding.source_statute or ""
         if not source:
             continue
@@ -307,9 +307,7 @@ def _suppress_same_amendment_shadowed_payload_gaps(
     for finding in findings:
         if finding.kind != "APPLY.RESOLVED_OP_AUDIT":
             continue
-        detail = finding.detail.get("detail", finding.detail)
-        if not isinstance(detail, Mapping):
-            continue
+        detail = phase_detail_nested_mapping(finding.detail, "detail")
         source = finding.source_statute or ""
         if not source:
             continue

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, TypeVar
 
@@ -33,7 +33,11 @@ from lawvm.core.invariant_surface_matrix import (
     project_transition_detector_findings,
 )
 from lawvm.core.mutation_accounting import MutationAccountingResult
-from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.phase_result import (
+    Finding,
+    PhaseResult,
+    phase_detail_nested_mapping,
+)
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_delete
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_ir_projection,
@@ -339,9 +343,7 @@ def _apply_dispositions_by_op_id(
             continue
         if finding.source_statute and finding.source_statute != amendment_id:
             continue
-        detail = finding.detail.get("detail", finding.detail)
-        if not isinstance(detail, Mapping):
-            continue
+        detail = phase_detail_nested_mapping(finding.detail, "detail")
         op_id = str(detail.get("op_id") or "")
         disposition = str(detail.get("disposition") or "")
         if op_id and disposition:

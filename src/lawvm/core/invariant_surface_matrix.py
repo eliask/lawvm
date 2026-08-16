@@ -7,7 +7,7 @@ and provides shared projection helpers for replay_fold and audit scripts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Callable, Iterable, Optional, Protocol, cast
 
 from lawvm.core.invariant_detectors import (
@@ -25,7 +25,11 @@ from lawvm.core.invariant_profiles import (
     structural_tree_all_profile,
 )
 from lawvm.core.ir import IRNode, LegalOperation
-from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.core.phase_result import (
+    Finding,
+    OBSERVATION_ROLE,
+    phase_detail_string_or_none,
+)
 from lawvm.core.replay_lints import (
     build_flattened_sublist_findings,
     build_label_sequence_gap_findings,
@@ -76,7 +80,7 @@ def _format_missing_labels(raw: object) -> str:
     return ", ".join(str(item) for item in raw[:8])
 
 
-_WARNING_PRINTERS: dict[ReplayWarningFamily, Callable[[dict[str, object]], str]] = {
+_WARNING_PRINTERS: dict[ReplayWarningFamily, Callable[[Mapping[str, object]], str]] = {
     "text_duplication": lambda warning: (
         f"WARNING text duplication: {warning['kind']} {warning['left']} <-> {warning['right']}"
     ),
@@ -149,7 +153,10 @@ def record_replay_profile(
 
 def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, object]]:
     return [
-        {key: value for key, value in finding.detail.items() if key != "message"}
+        cast(
+            dict[str, object],
+            {key: value for key, value in finding.detail.items() if key != "message"},
+        )
         for finding in findings
     ]
 
@@ -157,7 +164,7 @@ def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, object]]
 def _warning_dedup_key(
     family: ReplayWarningFamily,
     phase: str,
-    warning: dict[str, object],
+    warning: Mapping[str, object],
 ) -> tuple[str, ...]:
     if family == "text_duplication":
         return (
@@ -227,12 +234,15 @@ def project_replay_warning_findings(
         seen = {
             _warning_dedup_key(
                 family,
-                str(finding.detail.get("phase") or ""),
-                {
+                phase_detail_string_or_none(finding.detail, "phase") or "",
+                cast(
+                    Mapping[str, object],
+                    {
                     key: value
                     for key, value in finding.detail.items()
                     if key != "message"
-                },
+                    },
+                ),
             )
             for finding in replay_findings
             if finding.kind
@@ -244,7 +254,10 @@ def project_replay_warning_findings(
         }
         printer = _WARNING_PRINTERS[family]
         for finding in lint_findings:
-            warning = {key: value for key, value in finding.detail.items() if key != "message"}
+            warning = cast(
+                Mapping[str, object],
+                {key: value for key, value in finding.detail.items() if key != "message"},
+            )
             replay_print(printer(warning))
             key = _warning_dedup_key(family, phase, warning)
             if key not in seen:

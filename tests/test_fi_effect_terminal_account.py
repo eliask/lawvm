@@ -132,6 +132,17 @@ def test_sv_terminal_account_keeps_non_temporal_effect_family_distinct() -> None
     assert rows[0].status is not FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
 
 
+def test_sv_terminal_account_accepts_legacy_scalar_observation_detail() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        source_effects=(),
+        observations=({"kind": "ELAB.SOURCE_PATHOLOGY", "detail": "meta_kind=other"},),
+        findings=(),
+    )
+
+    assert rows == ()
+
+
 def test_sv_terminal_account_joins_operation_backed_source_effect_once() -> None:
     operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
     effect = _source_effect(

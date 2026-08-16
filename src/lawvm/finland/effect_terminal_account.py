@@ -19,7 +19,10 @@ from typing import cast
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.effect_lifecycle import EffectRef
 from lawvm.core.ir import LegalAddress, LegalOperation
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import (
+    Finding,
+    phase_detail_nested_mapping,
+)
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp, ScopeResolutionSource
@@ -760,9 +763,7 @@ def _payload_binding_candidate_record(
     detail = finding.detail
     if not isinstance(detail, Mapping):
         return None
-    nested = detail.get("detail")
-    if isinstance(nested, Mapping):
-        detail = nested
+    detail = phase_detail_nested_mapping(detail, "detail")
     legal_target = _detail_address(detail.get("legal_target_path"))
     if legal_target is None:
         return None
@@ -1262,9 +1263,7 @@ class _TerminalFindingIndex:
             detail = finding.detail
             if not isinstance(detail, Mapping):
                 continue
-            nested = detail.get("detail")
-            if isinstance(nested, Mapping):
-                detail = nested
+            detail = phase_detail_nested_mapping(detail, "detail")
             op_id = str(detail.get("op_id") or detail.get("unit_id") or "")
             if op_id:
                 by_operation.setdefault((source, op_id), []).append(finding)
@@ -1302,9 +1301,7 @@ def _finding_mentions_op(finding: Finding, *, source_statute: str, op_id: str) -
     detail = finding.detail
     if not isinstance(detail, Mapping):
         return False
-    nested = detail.get("detail")
-    if isinstance(nested, Mapping):
-        detail = nested
+    detail = phase_detail_nested_mapping(detail, "detail")
     return str(detail.get("op_id") or detail.get("unit_id") or "") == op_id
 
 
@@ -1972,7 +1969,11 @@ def _finding_is_explicit_sv_source_missing(finding: Finding) -> bool:
     """Recognize only source-owned, Swedish-manifestation missing evidence."""
 
     detail = finding.detail
-    nested = detail.get("detail") if isinstance(detail, Mapping) else None
+    nested = (
+        phase_detail_nested_mapping(detail, "detail")
+        if isinstance(detail.get("detail"), Mapping)
+        else None
+    )
     candidates: list[str] = [finding.kind]
     for mapping in (detail, nested):
         if not isinstance(mapping, Mapping):

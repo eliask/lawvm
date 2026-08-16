@@ -16,6 +16,7 @@ from lawvm.core.phase_result import (
     OBSERVATION_ROLE,
     OBLIGATION_ROLE,
     VIOLATION_ROLE,
+    phase_detail_string_or_none,
 )
 from lawvm.core.projection_rows import require_mapping_string
 
@@ -77,7 +78,9 @@ def source_pathology_rows_from_findings(
     def _projected_kind(finding: Finding) -> str:
         if finding.kind == "RUNTIME.VIOLATION":
             barrier_code = require_mapping_string(
-                finding.detail.get("barrier_code"),
+                phase_detail_string_or_none(
+                    finding.detail, "barrier_code", owner="CompileViews"
+                ),
                 owner="CompileViews",
                 field_name="barrier_code",
                 required=False,
@@ -92,7 +95,7 @@ def source_pathology_rows_from_findings(
         detail = dict(finding.detail)
         nested_detail = detail.get("detail")
         code = require_mapping_string(
-            detail.get("code"),
+            phase_detail_string_or_none(finding.detail, "code", owner="CompileViews"),
             owner="CompileViews",
             field_name="code",
             required=False,
@@ -121,26 +124,34 @@ def source_pathology_rows_from_findings(
         if not code and kind not in _SOURCE_PATHOLOGY_KINDS:
             continue
         source_statute_detail = require_mapping_string(
-            detail.get("source_statute"),
+            phase_detail_string_or_none(
+                finding.detail, "source_statute", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="source_statute",
             required=False,
         ).strip()
         source_statute = (finding.source_statute or source_statute_detail).strip()
         message = require_mapping_string(
-            detail.get("message"),
+            phase_detail_string_or_none(
+                finding.detail, "message", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="message",
             required=False,
         ).strip()
         target_unit_kind = require_mapping_string(
-            detail.get("target_unit_kind"),
+            phase_detail_string_or_none(
+                finding.detail, "target_unit_kind", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="target_unit_kind",
             required=False,
         ).strip()
         target_label = require_mapping_string(
-            detail.get("target_label"),
+            phase_detail_string_or_none(
+                finding.detail, "target_label", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="target_label",
             required=False,
@@ -184,7 +195,9 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
     def _projected_kind(finding: Finding) -> str:
         if finding.kind == "RUNTIME.VIOLATION":
             barrier_code = require_mapping_string(
-                finding.detail.get("barrier_code"),
+                phase_detail_string_or_none(
+                    finding.detail, "barrier_code", owner="CompileViews"
+                ),
                 owner="CompileViews",
                 field_name="barrier_code",
                 required=False,
@@ -198,14 +211,18 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
     for finding in findings:
         detail = dict(finding.detail)
         source_detail = require_mapping_string(
-            detail.get("source_statute"),
+            phase_detail_string_or_none(
+                finding.detail, "source_statute", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="source_statute",
             required=False,
         ).strip()
         source = source_detail or finding.source_statute
         message = require_mapping_string(
-            detail.get("message"),
+            phase_detail_string_or_none(
+                finding.detail, "message", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="message",
             required=False,
@@ -250,7 +267,9 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
         if str(finding.kind or "") != "RUNTIME.VIOLATION":
             return ""
         barrier_code = require_mapping_string(
-            finding.detail.get("barrier_code"),
+            phase_detail_string_or_none(
+                finding.detail, "barrier_code", owner="CompileViews"
+            ),
             owner="CompileViews",
             field_name="barrier_code",
             required=False,

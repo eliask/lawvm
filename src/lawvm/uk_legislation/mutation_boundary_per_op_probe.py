@@ -59,7 +59,7 @@ from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     mutation_boundary_audit_enabled,
 )
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import Finding, phase_detail_string_tuple
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.probe_base import ProbeSpec, make_probe_observed_adjudication
 
@@ -152,8 +152,18 @@ def project_boundary_observation(
             "op_id": str(op_id or ""),
             # Sourced from the core finding's detail (single producer) so the
             # UK record cannot diverge from core / Finland.
-            "changed_paths": list(core_detail.get("changed_paths", ())),
-            "out_of_boundary_paths": list(core_detail.get("out_of_boundary_paths", ())),
+            "changed_paths": list(
+                phase_detail_string_tuple(
+                    finding.detail.get("changed_paths"),
+                    field_name="changed_paths",
+                )
+            ),
+            "out_of_boundary_paths": list(
+                phase_detail_string_tuple(
+                    finding.detail.get("out_of_boundary_paths"),
+                    field_name="out_of_boundary_paths",
+                )
+            ),
             "boundary_status": core_detail.get("boundary_status", "out_of_boundary"),
             "action": str(core_detail.get("action") or ""),
             "target": str(core_detail.get("target") or ""),
@@ -161,16 +171,28 @@ def project_boundary_observation(
                 core_detail.get("operation_source_statute") or ""
             ),
             "allowed_mutation_regions": list(
-                core_detail.get("allowed_mutation_regions", ())
+                phase_detail_string_tuple(
+                    finding.detail.get("allowed_mutation_regions"),
+                    field_name="allowed_mutation_regions",
+                )
             ),
             "declared_migration_paths": list(
-                core_detail.get("declared_migration_paths", ())
+                phase_detail_string_tuple(
+                    finding.detail.get("declared_migration_paths"),
+                    field_name="declared_migration_paths",
+                )
             ),
             "declared_recovery_paths": list(
-                core_detail.get("declared_recovery_paths", ())
+                phase_detail_string_tuple(
+                    finding.detail.get("declared_recovery_paths"),
+                    field_name="declared_recovery_paths",
+                )
             ),
             "declared_editorial_projection_paths": list(
-                core_detail.get("declared_editorial_projection_paths", ())
+                phase_detail_string_tuple(
+                    finding.detail.get("declared_editorial_projection_paths"),
+                    field_name="declared_editorial_projection_paths",
+                )
             ),
             "core_finding_kind": finding.kind,
         },

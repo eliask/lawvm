@@ -59,7 +59,7 @@ from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     mutation_boundary_audit_enabled,
 )
-from lawvm.core.phase_result import Finding
+from lawvm.core.phase_result import Finding, phase_detail_string_tuple
 from lawvm.core.probe_adjudication import ProbeSpec, make_probe_observed_adjudication
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -149,8 +149,18 @@ def project_boundary_observation(
             "op_id": str(op_id or ""),
             # Sourced from the core finding's detail (single producer) so the
             # NO record cannot diverge from core / Finland / UK.
-            "changed_paths": list(core_detail.get("changed_paths", ())),
-            "out_of_boundary_paths": list(core_detail.get("out_of_boundary_paths", ())),
+            "changed_paths": list(
+                phase_detail_string_tuple(
+                    finding.detail.get("changed_paths"),
+                    field_name="changed_paths",
+                )
+            ),
+            "out_of_boundary_paths": list(
+                phase_detail_string_tuple(
+                    finding.detail.get("out_of_boundary_paths"),
+                    field_name="out_of_boundary_paths",
+                )
+            ),
             "boundary_status": core_detail.get("boundary_status", "out_of_boundary"),
             "core_finding_kind": finding.kind,
         },

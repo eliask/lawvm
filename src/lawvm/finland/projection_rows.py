@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TypedDict, cast
+from typing import TypedDict
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.frozen_values import FrozenDiagnosticValue
@@ -28,7 +28,7 @@ class FindingProjectionRow(TypedDict):
 
 def projection_row_from_finding(finding: Finding) -> FindingProjectionRow:
     """Project a finding into the preferred compatibility read-model row."""
-    detail = cast(dict[str, FrozenDiagnosticValue], dict(finding.detail))
+    detail = dict(finding.detail)
     source = str(detail.get("source_statute") or finding.source_statute or "")
     return {
         "role": finding.role,

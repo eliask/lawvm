@@ -12,6 +12,7 @@ from lawvm.core.phase_result import (
     PhaseBuilder,
     PhaseResult,
     Violation,
+    phase_detail_nested_mapping,
 )
 
 
@@ -292,6 +293,7 @@ def test_phase_signal_details_reject_non_string_keys() -> None:
             stage="elab",
             detail=cast(Any, {1: "malformed witness"}),
         )
+
     with pytest.raises(TypeError, match=r"phase_result\.typed_detail_mapping"):
         Obligation(
             kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
@@ -311,6 +313,40 @@ def test_phase_signal_details_reject_non_string_keys() -> None:
             stage="elab",
             detail=cast(Any, {1: "malformed witness"}),
         )
+
+
+def test_phase_signal_details_reject_unsupported_values_at_construction() -> None:
+    with pytest.raises(TypeError, match=r"Observation\.detail\.unsupported"):
+        Observation(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            stage="elab",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+    with pytest.raises(TypeError, match=r"Obligation\.detail\.unsupported"):
+        Obligation(
+            kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+            stage="strict",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+    with pytest.raises(TypeError, match=r"Violation\.detail\.unsupported"):
+        Violation(
+            kind="RUNTIME.VIOLATION",
+            stage="apply",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+    with pytest.raises(TypeError, match=r"Finding\.detail\.unsupported"):
+        Finding(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            role="observation",
+            stage="elab",
+            detail=cast(Any, {"unsupported": object()}),
+        )
+
+
+def test_phase_detail_nested_mapping_preserves_legacy_scalar_detail() -> None:
+    detail = {"kind": "META", "detail": "meta_kind=other"}
+
+    assert phase_detail_nested_mapping(detail, "detail") == detail
 
 
 def test_phase_builder_violate_accepts_tree_invariant_violation_kind() -> None:

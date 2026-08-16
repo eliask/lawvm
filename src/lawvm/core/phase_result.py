@@ -72,7 +72,10 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal import TemporalEvent
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.observation_registry import (
     FindingRole,
     get_finding_spec,
@@ -91,6 +94,7 @@ OBLIGATION_ROLE: FindingRole = "obligation"
 VIOLATION_ROLE: FindingRole = "violation"
 PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
 PHASE_RESULT_STRING_FIELD_RULE_ID = "phase_result.string_field"
+PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
 
 
 def _phase_string(
@@ -120,7 +124,10 @@ def _phase_string(
     return value
 
 
-def _freeze_phase_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[str, Any]:
+def _freeze_phase_detail(
+    subject: str,
+    detail: Mapping[str, Any],
+) -> Mapping[str, FrozenDiagnosticValue]:
     if not isinstance(detail, MappingABC):
         raise TypeError(f"{subject}.detail must be a mapping")
     typed_detail = require_string_key_mapping(
@@ -129,7 +136,112 @@ def _freeze_phase_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[str
         field_name="detail",
         rule_id=PHASE_RESULT_DETAIL_RULE_ID,
     )
-    return freeze_mapping(typed_detail)
+    return require_frozen_diagnostic_mapping(
+        typed_detail,
+        path=f"{subject}.detail",
+    )
+
+
+def phase_detail_string_or_none(
+    detail: Mapping[str, FrozenDiagnosticValue],
+    key: str,
+    *,
+    owner: str = "PhaseResult",
+) -> str | None:
+    """Read one string-owned detail field at a projection seam."""
+
+    value = detail.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{owner}.{key} must be a string; "
+            f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+        )
+    return value
+
+
+def phase_detail_mapping_or_none(
+    value: FrozenDiagnosticValue | None,
+    *,
+    field_name: str,
+) -> Mapping[str, FrozenDiagnosticValue] | None:
+    """Admit a nested frozen mapping without reinterpreting raw detail."""
+
+    if value is None:
+        return None
+    if not isinstance(value, MappingABC):
+        raise TypeError(
+            f"PhaseResult.detail[{field_name!r}] must be a mapping; "
+            f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+        )
+    return cast(Mapping[str, FrozenDiagnosticValue], value)
+
+
+def phase_detail_nested_mapping(
+    detail: Mapping[str, FrozenDiagnosticValue],
+    key: str,
+) -> Mapping[str, FrozenDiagnosticValue]:
+    """Return a named nested detail mapping, or the owning detail itself.
+
+    Some legacy finding families use ``detail`` as a scalar witness rather
+    than a nested mapping.  That scalar remains owned by the outer finding;
+    it is not a malformed nested payload and must not make a passive
+    projection fail.  Consumers that require a nested mapping should use
+    :func:`phase_detail_mapping_or_none` directly.
+    """
+
+    value = detail.get(key)
+    if value is not None and not isinstance(value, MappingABC):
+        return detail
+    nested = phase_detail_mapping_or_none(value, field_name=key)
+    return detail if nested is None else nested
+
+
+def phase_detail_string_tuple(
+    value: FrozenDiagnosticValue | None,
+    *,
+    field_name: str,
+) -> tuple[str, ...]:
+    """Read a tuple-valued string witness from frozen finding detail."""
+
+    if value is None:
+        return ()
+    if not isinstance(value, tuple) or any(not isinstance(item, str) for item in value):
+        raise TypeError(
+            f"PhaseResult.detail[{field_name!r}] must be a string tuple; "
+            f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+        )
+    return cast(tuple[str, ...], value)
+
+
+def phase_detail_address_path(
+    value: FrozenDiagnosticValue | None,
+    *,
+    field_name: str,
+) -> tuple[tuple[str, str], ...]:
+    """Read a frozen legal-address path witness with exact segment shape."""
+
+    if value is None:
+        return ()
+    if not isinstance(value, tuple):
+        raise TypeError(
+            f"PhaseResult.detail[{field_name!r}] must be an address path tuple; "
+            f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+        )
+    path: list[tuple[str, str]] = []
+    for segment in value:
+        if (
+            not isinstance(segment, tuple)
+            or len(segment) != 2
+            or any(not isinstance(item, str) for item in segment)
+        ):
+            raise TypeError(
+                f"PhaseResult.detail[{field_name!r}] contains an invalid path segment; "
+                f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
+            )
+        path.append((cast(str, segment[0]), cast(str, segment[1])))
+    return tuple(path)
 
 
 def _checked_tuple[_C](subject: str, values: Iterable[object], item_type: type[_C]) -> tuple[_C, ...]:
@@ -160,8 +272,26 @@ class Observation:
 
     kind: str          # e.g. "duplicate_target", "semantic_collapse"
     stage: str         # which pipeline phase produced this
+    # Compatibility read surface: construction validates and stores the
+    # frozen diagnostic mapping; legacy evidence projections still consume
+    # heterogeneous values through this passive view.  Typed phase readers use
+    # the named ``phase_detail_*`` adapters below.
     detail: Mapping[str, Any]  # phase-specific payload
     source_statute: str = ""
+
+    def __init__(
+        self,
+        *,
+        kind: str,
+        stage: str,
+        detail: Mapping[str, Any],
+        source_statute: str = "",
+    ) -> None:
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "stage", stage)
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(self, "source_statute", source_statute)
+        self.__post_init__()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _phase_string("Observation.kind", self.kind))
@@ -198,6 +328,20 @@ class Obligation:
     detail: Mapping[str, Any]
     blocking: bool = True  # if True, output is invalid until resolved
 
+    def __init__(
+        self,
+        *,
+        kind: str,
+        stage: str,
+        detail: Mapping[str, Any],
+        blocking: bool = True,
+    ) -> None:
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "stage", stage)
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(self, "blocking", blocking)
+        self.__post_init__()
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _phase_string("Obligation.kind", self.kind))
         object.__setattr__(self, "stage", _phase_string("Obligation.stage", self.stage))
@@ -219,6 +363,20 @@ class Violation:
     stage: str
     detail: Mapping[str, Any]
     source_statute: str = ""
+
+    def __init__(
+        self,
+        *,
+        kind: str,
+        stage: str,
+        detail: Mapping[str, Any],
+        source_statute: str = "",
+    ) -> None:
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "stage", stage)
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(self, "source_statute", source_statute)
+        self.__post_init__()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _phase_string("Violation.kind", self.kind))
@@ -245,6 +403,24 @@ class Finding:
     detail: Mapping[str, Any]
     source_statute: str = ""
     blocking: bool = False
+
+    def __init__(
+        self,
+        *,
+        kind: str,
+        role: FindingRole,
+        stage: str,
+        detail: Mapping[str, Any],
+        source_statute: str = "",
+        blocking: bool = False,
+    ) -> None:
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "role", role)
+        object.__setattr__(self, "stage", stage)
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(self, "source_statute", source_statute)
+        object.__setattr__(self, "blocking", blocking)
+        self.__post_init__()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _phase_string("Finding.kind", self.kind))
@@ -503,7 +679,7 @@ class PhaseBuilder[T]:
                 kind=kind,
                 role=role,
                 stage=stage,
-                detail=detail,
+                detail=_freeze_phase_detail("Finding", detail),
                 source_statute=source_statute,
                 blocking=blocking,
             )

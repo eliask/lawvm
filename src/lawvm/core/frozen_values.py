@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from copy import deepcopy
-from enum import StrEnum
+from enum import Enum, StrEnum
 import json
 from math import isfinite
 from typing import Any, Dict, Mapping, Self, SupportsIndex, cast, override
@@ -79,18 +79,19 @@ def _require_frozen_diagnostic_value(value: object, *, path: str) -> FrozenDiagn
     """Validate one recursively frozen, tuple-preserving diagnostic value.
 
     String-enum values are normalized to their string representation because
-    diagnostic projections historically accept ``StrEnum`` members anywhere a
-    string status is accepted.  Other unsupported object values fail loudly.
+    diagnostic projections historically accept string-valued enum members
+    anywhere a string status is accepted.  Other unsupported object values
+    fail loudly.
     """
 
     if type(value) is str:
         return value
-    if isinstance(value, StrEnum):
+    if isinstance(value, Enum):
         enum_value = value.value
         if type(enum_value) is str:
             return enum_value
         raise TypeError(
-            f"{path} contains a non-string StrEnum value; "
+            f"{path} contains a non-string enum value; "
             f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
         )
     if type(value) in _SCALAR_VALUE_TYPES:
