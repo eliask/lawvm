@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -510,8 +510,9 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
         request: ProcessAmendmentRequest,
         sinks: ProcessAmendmentSinks,
     ) -> PhaseResult[ReplayState]:
-        assert sinks.temporal_events_out is temporal_events
-        temporal_events.append(
+        assert sinks.temporal_events_out is not temporal_events
+        assert sinks.temporal_events_out is not None
+        sinks.temporal_events_out.append(
             TemporalEvent(
                 event_id="test-temporal-event",
                 kind="commence",
@@ -536,7 +537,13 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
         assert checkpoint.signal_offsets is not None
         assert checkpoint.signal_offsets.temporal_events.length == 1
         assert checkpoint.signal_offsets.findings.length == 1
-        observed.append((checkpoint.step_index, len(temporal_events), len(findings)))
+        observed.append(
+            (
+                checkpoint.step_index,
+                checkpoint.signal_offsets.temporal_events.length,
+                checkpoint.signal_offsets.findings.length,
+            )
+        )
 
     execute_replay_plan(
         plan,
@@ -1121,8 +1128,11 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
         sinks: ProcessAmendmentSinks,
     ) -> PhaseResult[ReplayState]:
         assert request.amendment_id == "1991/1"
-        assert sinks.mutation_events_out is mutation_events
-        mutation_events.append({"mid": request.amendment_id, "kind": "fake"})
+        assert sinks.mutation_events_out is not mutation_events
+        assert sinks.mutation_events_out is not None
+        cast(Any, sinks.mutation_events_out).append(
+            {"mid": request.amendment_id, "kind": "fake"}
+        )
         return PhaseResult(output=request.state)
 
     final_state = execute_replay_plan(
@@ -1223,8 +1233,9 @@ def test_execute_replay_plan_passes_sparse_leftovers_sink_to_process_muutoslaki(
         sinks: ProcessAmendmentSinks,
     ) -> PhaseResult[ReplayState]:
         assert request.amendment_id == "1991/1"
-        assert sinks.sparse_leftovers_out is leftovers
-        leftovers.append({"mid": request.amendment_id, "kind": "fake_leftover"})
+        assert sinks.sparse_leftovers_out is not leftovers
+        assert sinks.sparse_leftovers_out is not None
+        sinks.sparse_leftovers_out.append({"mid": request.amendment_id, "kind": "fake_leftover"})
         return PhaseResult(output=request.state)
 
     final_state = execute_replay_plan(
@@ -1268,8 +1279,11 @@ def test_execute_replay_plan_passes_regex_coverage_sink_to_process_muutoslaki() 
         sinks: ProcessAmendmentSinks,
     ) -> PhaseResult[ReplayState]:
         assert request.amendment_id == "1991/1"
-        assert sinks.regex_recognition_coverage_out is coverage_rows
-        coverage_rows.append({"mid": request.amendment_id, "kind": "fake_regex_coverage"})
+        assert sinks.regex_recognition_coverage_out is not coverage_rows
+        assert sinks.regex_recognition_coverage_out is not None
+        cast(Any, sinks.regex_recognition_coverage_out).append(
+            {"mid": request.amendment_id, "kind": "fake_regex_coverage"}
+        )
         return PhaseResult(output=request.state)
 
     final_state = execute_replay_plan(
@@ -1313,8 +1327,11 @@ def test_execute_replay_plan_passes_sparse_slot_bindings_sink_to_process_muutosl
         sinks: ProcessAmendmentSinks,
     ) -> PhaseResult[ReplayState]:
         assert request.amendment_id == "1991/1"
-        assert sinks.sparse_slot_bindings_out is bindings
-        bindings.append({"mid": request.amendment_id, "kind": "fake_binding"})
+        assert sinks.sparse_slot_bindings_out is not bindings
+        assert sinks.sparse_slot_bindings_out is not None
+        sinks.sparse_slot_bindings_out.append(
+            {"mid": request.amendment_id, "kind": "fake_binding"}
+        )
         return PhaseResult(output=request.state)
 
     final_state = execute_replay_plan(

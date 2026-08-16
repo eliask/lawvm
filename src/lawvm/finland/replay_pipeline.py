@@ -90,6 +90,12 @@ from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+from lawvm.finland.replay_capture import (
+    ReplayCaptureRequest,
+    ReplayProjectionFailure,
+    project_replay_list,
+    resolve_replay_capture_sinks,
+)
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import SourceMetadataSeed
 from lawvm.finland.effective_date_authority import (
@@ -195,6 +201,102 @@ class StopBeforeReplayNotice:
         return f"--before {self.raw_stop_before}: replay truncated before {self.normalized_stop_before}"
 
 
+@dataclass(frozen=True, slots=True)
+class ReplayLegacySignalDestinations:
+    """Caller-owned projections kept outside replay-owned signal buffers.
+
+    The legacy ``execute_replay_plan`` surface predates the typed request
+    boundary and still accepts a collection of ``*_out`` lists.  Those lists
+    are destinations only: replay must never read or append to them while it
+    is compiling or applying amendments.  Keeping the references in this
+    explicit carrier makes the terminal projection auditable without allowing
+    them to become the working signal populations.
+    """
+
+    findings_out: Optional[List[Finding]] = None
+    source_pathologies_out: Optional[List[Any]] = None
+    elaboration_observations_out: Optional[List[Any]] = None
+    sparse_slot_bindings_out: Optional[List[Any]] = None
+    sparse_leftovers_out: Optional[List[Any]] = None
+    regex_recognition_coverage_out: Optional[List[Any]] = None
+    commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]] = None
+    mutation_events_out: Optional[List[Any]] = None
+    write_audits_out: Optional[List[Any]] = None
+    write_receipts_out: Optional[List[Any]] = None
+    migration_events_out: Optional[List[MigrationEvent]] = None
+    temporal_events_out: Optional[List[Any]] = None
+    restructure_plans_out: Optional[List[Any]] = None
+    source_witness_projections_out: Optional[
+        List["FiSourceWitnessProjection"]
+    ] = None
+    promotion_apply_occurrences_out: Optional[
+        List["FiPromotionApplyOccurrence"]
+    ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    promotion_apply_terminal_residuals_out: Optional[
+        List["FiPromotionApplyTerminalResidual"]
+    ] = None
+    fi_creation_observations_out: Optional[
+        List["FiCreationApplyObservation"]
+    ] = None
+    fi_creation_canonical_members_out: Optional[
+        List["FiCreationCanonicalMember"]
+    ] = None
+
+    def export(
+        self,
+        signals: "ReplaySignalBuffers",
+    ) -> tuple[ReplayProjectionFailure, ...]:
+        """Append private signal populations to terminal destinations."""
+
+        projections: tuple[tuple[Optional[List[Any]], list[Any], str], ...] = (
+            (self.findings_out, signals.findings, "findings_out"),
+            (self.source_pathologies_out, signals.source_pathologies, "source_pathologies_out"),
+            (self.elaboration_observations_out, signals.elaboration_observations, "elaboration_observations_out"),
+            (self.sparse_slot_bindings_out, signals.sparse_slot_bindings, "sparse_slot_bindings_out"),
+            (self.sparse_leftovers_out, signals.sparse_leftovers, "sparse_leftovers_out"),
+            (self.regex_recognition_coverage_out, signals.regex_recognition_coverages, "regex_recognition_coverage_out"),
+            (self.commencement_expiry_overrides_out, signals.commencement_expiry_overrides, "commencement_expiry_overrides_out"),
+            (self.mutation_events_out, signals.mutation_events, "mutation_events_out"),
+            (self.write_audits_out, signals.write_audits, "write_audits_out"),
+            (self.write_receipts_out, signals.write_receipts, "write_receipts_out"),
+            (self.migration_events_out, signals.migration_events, "migration_events_out"),
+            (self.temporal_events_out, signals.temporal_events, "temporal_events_out"),
+            (self.restructure_plans_out, signals.restructure_plans, "restructure_plans_out"),
+            (self.source_witness_projections_out, signals.source_witness_projections, "source_witness_projections_out"),
+            (self.promotion_apply_occurrences_out, signals.promotion_apply_occurrences, "promotion_apply_occurrences_out"),
+            (
+                self.ordinary_apply_subject_crosswalk_rejections_out,
+                signals.ordinary_apply_subject_crosswalk_rejections,
+                "ordinary_apply_subject_crosswalk_rejections_out",
+            ),
+            (
+                self.promotion_apply_terminal_residuals_out,
+                signals.promotion_apply_terminal_residuals,
+                "promotion_apply_terminal_residuals_out",
+            ),
+            (self.fi_creation_observations_out, signals.fi_creation_observations, "fi_creation_observations_out"),
+            (
+                self.fi_creation_canonical_members_out,
+                signals.fi_creation_canonical_members,
+                "fi_creation_canonical_members_out",
+            ),
+        )
+        failures: list[ReplayProjectionFailure] = []
+        for destination, values, destination_name in projections:
+            if destination is not None:
+                failure = project_replay_list(
+                    destination,
+                    values,
+                    destination_name=destination_name,
+                )
+                if failure is not None:
+                    failures.append(failure)
+        return tuple(failures)
+
+
 @dataclass(slots=True)
 class ReplaySignalBuffers:
     """Mutable replay-run signals accumulated before final evidence projection.
@@ -251,6 +353,7 @@ class ReplaySignalBuffers:
     fi_creation_observations: list["FiCreationApplyObservation"]
     fi_creation_canonical_members: list["FiCreationCanonicalMember"]
     fi_creation_capture_enabled: bool
+    legacy_destinations: ReplayLegacySignalDestinations | None = None
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -287,6 +390,7 @@ class ReplaySignalBuffers:
             fi_creation_observations=[],
             fi_creation_canonical_members=[],
             fi_creation_capture_enabled=False,
+            legacy_destinations=None,
         )
 
     @classmethod
@@ -325,44 +429,34 @@ class ReplaySignalBuffers:
             List["FiCreationCanonicalMember"]
         ] = None,
     ) -> "ReplaySignalBuffers":
-        """Build buffers backed by legacy out-parameter lists where provided."""
+        """Build private buffers and remember legacy destinations for export.
+
+        The old adapter used to return lists backed directly by every
+        ``*_out`` argument.  That made caller-owned evidence projections
+        semantic inputs: pre-existing findings, receipts, or operations could
+        contaminate replay and later amendments could mutate the caller's
+        objects.  The adapter now owns every working list and performs one
+        terminal append after the fold has returned (or failed).
+        """
 
         return cls(
-            findings=findings_out if findings_out is not None else [],
-            source_pathologies=source_pathologies_out if source_pathologies_out is not None else [],
-            elaboration_observations=(
-                elaboration_observations_out
-                if elaboration_observations_out is not None
-                else []
-            ),
-            sparse_slot_bindings=(
-                sparse_slot_bindings_out if sparse_slot_bindings_out is not None else []
-            ),
-            sparse_leftovers=sparse_leftovers_out if sparse_leftovers_out is not None else [],
-            regex_recognition_coverages=(
-                regex_recognition_coverage_out
-                if regex_recognition_coverage_out is not None
-                else []
-            ),
-            commencement_expiry_overrides=(
-                commencement_expiry_overrides_out
-                if commencement_expiry_overrides_out is not None
-                else []
-            ),
-            mutation_events=mutation_events_out if mutation_events_out is not None else [],
+            findings=[],
+            source_pathologies=[],
+            elaboration_observations=[],
+            sparse_slot_bindings=[],
+            sparse_leftovers=[],
+            regex_recognition_coverages=[],
+            commencement_expiry_overrides=[],
+            mutation_events=[],
             mutation_invariant_reports=[],
-            write_audits=write_audits_out if write_audits_out is not None else [],
-            write_receipts=write_receipts_out if write_receipts_out is not None else [],
-            migration_events=(
-                migration_events_out if migration_events_out is not None else []
-            ),
-            temporal_events=temporal_events_out if temporal_events_out is not None else [],
+            write_audits=[],
+            write_receipts=[],
+            migration_events=[],
+            temporal_events=[],
             source_effects=[],
             effect_relations=[],
             effect_lifecycle_events=[],
-            restructure_plans=(
-                restructure_plans_out if restructure_plans_out is not None else []
-            ),
+            restructure_plans=[],
             # Canonical stages are consumed by replay authorization and product
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
@@ -370,44 +464,51 @@ class ReplaySignalBuffers:
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
             fi_s2_member_accounts=[],
-            source_witness_projections=(
-                source_witness_projections_out
-                if source_witness_projections_out is not None
-                else []
-            ),
+            source_witness_projections=[],
             source_read_results=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
-            promotion_apply_occurrences=(
-                promotion_apply_occurrences_out
-                if promotion_apply_occurrences_out is not None
-                else []
-            ),
-            ordinary_apply_subject_crosswalk_rejections=(
-                ordinary_apply_subject_crosswalk_rejections_out
-                if ordinary_apply_subject_crosswalk_rejections_out is not None
-                else []
-            ),
-            promotion_apply_terminal_residuals=(
-                promotion_apply_terminal_residuals_out
-                if promotion_apply_terminal_residuals_out is not None
-                else []
-            ),
-            fi_creation_observations=(
-                fi_creation_observations_out
-                if fi_creation_observations_out is not None
-                else []
-            ),
-            fi_creation_canonical_members=(
-                fi_creation_canonical_members_out
-                if fi_creation_canonical_members_out is not None
-                else []
-            ),
-            fi_creation_capture_enabled=(
-                fi_creation_observations_out is not None
-                or fi_creation_canonical_members_out is not None
+            promotion_apply_occurrences=[],
+            ordinary_apply_subject_crosswalk_rejections=[],
+            promotion_apply_terminal_residuals=[],
+            fi_creation_observations=[],
+            fi_creation_canonical_members=[],
+            # Optional producers are selected by an explicit request policy,
+            # never by the presence of a legacy destination.
+            fi_creation_capture_enabled=False,
+            legacy_destinations=ReplayLegacySignalDestinations(
+                findings_out=findings_out,
+                source_pathologies_out=source_pathologies_out,
+                elaboration_observations_out=elaboration_observations_out,
+                sparse_slot_bindings_out=sparse_slot_bindings_out,
+                sparse_leftovers_out=sparse_leftovers_out,
+                regex_recognition_coverage_out=regex_recognition_coverage_out,
+                commencement_expiry_overrides_out=commencement_expiry_overrides_out,
+                mutation_events_out=mutation_events_out,
+                write_audits_out=write_audits_out,
+                write_receipts_out=write_receipts_out,
+                migration_events_out=migration_events_out,
+                temporal_events_out=temporal_events_out,
+                restructure_plans_out=restructure_plans_out,
+                source_witness_projections_out=source_witness_projections_out,
+                promotion_apply_occurrences_out=promotion_apply_occurrences_out,
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    ordinary_apply_subject_crosswalk_rejections_out
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    promotion_apply_terminal_residuals_out
+                ),
+                fi_creation_observations_out=fi_creation_observations_out,
+                fi_creation_canonical_members_out=fi_creation_canonical_members_out,
             ),
         )
+
+    def export_legacy_destinations(self) -> tuple[ReplayProjectionFailure, ...]:
+        """Project private signal populations after execution has finished."""
+
+        if self.legacy_destinations is not None:
+            return self.legacy_destinations.export(self)
+        return ()
 
     def process_sinks(
         self,
@@ -1315,6 +1416,20 @@ def execute_replay_plan(
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
+    capture_sinks = resolve_replay_capture_sinks(
+        ReplayCaptureRequest(
+            compiled_ops_out=compiled_ops_out,
+            lo_ops_out=lo_ops_out,
+            failed_ops_out=failed_ops_out,
+            build_full_products=False,
+        )
+    )
+    # Even the lower-level compatibility adapter gets private operation and
+    # failure populations.  The public entrypoint already supplies private
+    # buffers, so this also prevents a second alias when it delegates here.
+    compiled_ops_out = capture_sinks.compiled_ops
+    lo_ops_out = capture_sinks.legal_operations
+    failed_ops_out = capture_sinks.failed_ops
     signals = signal_buffers or ReplaySignalBuffers.from_legacy_sinks(
         findings_out=findings_out,
         source_pathologies_out=source_pathologies_out,
@@ -1841,6 +1956,9 @@ def execute_replay_plan(
         for violation in check_tree_invariants(state.ir):
             logger.debug("  INVARIANT: %s", violation)
 
+    capture_sinks.export_legacy_destinations()
+    if signal_buffers is None:
+        signals.export_legacy_destinations()
     return state
 
 

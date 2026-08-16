@@ -32,6 +32,7 @@ from lawvm.finland.replay_request import (
     ReplayXmlSinks,
     resolve_replay_xml_request,
 )
+from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.statute import FiReplayRunAccount
 from tests.corpus_pin_helpers import replay_xml_for_test
 
@@ -230,6 +231,56 @@ def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destination
     assert compiled_ops == [{"op": "private"}]
     assert legal_operations == ["private"]
     assert failed_ops == ["private"]
+
+
+def test_legacy_signal_adapter_owns_working_populations_until_terminal_export() -> None:
+    findings: list[object] = ["caller-prefix"]
+    mutations: list[object] = ["mutation-prefix"]
+
+    signals = ReplaySignalBuffers.from_legacy_sinks(
+        findings_out=cast(Any, findings),
+        mutation_events_out=mutations,
+    )
+
+    assert signals.findings is not findings
+    assert signals.mutation_events is not mutations
+    cast(Any, signals.findings).append("private-finding")
+    cast(Any, signals.mutation_events).append("private-mutation")
+    assert findings == ["caller-prefix"]
+    assert mutations == ["mutation-prefix"]
+
+    failures = signals.export_legacy_destinations()
+    assert failures == ()
+    assert findings == ["caller-prefix", "private-finding"]
+    assert mutations == ["mutation-prefix", "private-mutation"]
+
+
+def test_hostile_primary_destinations_cannot_mask_replay_result() -> None:
+    class RaisingExtendList(list[object]):
+        def extend(self, _values: object) -> None:
+            raise RuntimeError("hostile projection")
+
+    compiled_ops = RaisingExtendList(["compiled-prefix"])
+    legal_operations = RaisingExtendList(["legal-prefix"])
+    failed_ops = RaisingExtendList(["failed-prefix"])
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/617",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=cast(Any, compiled_ops),
+            lo_ops_out=cast(Any, legal_operations),
+            failed_ops_out=cast(Any, failed_ops),
+        ),
+    )
+
+    assert replay.serialize_text()
+    assert compiled_ops == ["compiled-prefix"]
+    assert legal_operations == ["legal-prefix"]
+    assert failed_ops == ["failed-prefix"]
 
 
 def test_lightweight_replay_captures_only_internal_legal_operation_history() -> None:
