@@ -103,6 +103,7 @@ from lawvm.estonia.peg import (
     _expand_ee_numeric_list,
     _instruction_preamble,
     _normalize_num,
+    _attribute_generic_structural_ops,
     extract_ee_ops,
     mint_ee_source_anchors,
     parse_html_op_items,
@@ -113,6 +114,10 @@ from lawvm.estonia.ee_instruction_waist import make_text_rewrite_witness
 from lawvm.estonia.ee_instruction_waist import read_item_selection_meta
 from lawvm.estonia.ee_instruction_waist import read_payload_rewrite_meta
 from lawvm.estonia.ee_instruction_waist import to_ee_parsed_instructions
+from lawvm.estonia.exact_replace import (
+    EEExactSectionBinding,
+    elaborate_ee_exact_section_replace,
+)
 from lawvm.estonia.target_resolution import (
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
@@ -809,7 +814,11 @@ def parse_ee_amendment_ops(
         )
         # Final uniform byte-span anchor pass over the WHOLE op stream (every
         # mint path), while the raw artifact is still published in context.
-        return mint_ee_source_anchors(ops)
+        # Final additive family attribution is the typed witness consumed by
+        # exact payload elaboration.  It never changes action, target, payload,
+        # order, or replay semantics; parser-specific witness ids remain owned
+        # and untouched by the back-fill.
+        return mint_ee_source_anchors(_attribute_generic_structural_ops(ops))
     finally:
         reset_ee_raw_source_context(_raw_source_token)
 
@@ -7887,6 +7896,28 @@ def _ee_apply_op(
                     )
                     return body
                 if target_node.kind == IRNodeKind.SECTION:
+                    # Bounded X11 family: an explicit source-owned whole-section
+                    # payload is elaborated once at the frontend waist and then
+                    # consumed as a typed SECTION node.  All non-matching shapes
+                    # deliberately fall through to the incumbent Estonia
+                    # section/sparse lanes; the exact helper emits a blocking
+                    # residual for its caller but never widens this branch.
+                    exact_section_result = elaborate_ee_exact_section_replace(
+                        op,
+                        EEExactSectionBinding(
+                            operation_target=op.target,
+                            resolved_path=full_path,
+                            target_node=target_node,
+                        ),
+                        parse_section_payload=_parse_section_payload,
+                    )
+                    exact_section_candidate = exact_section_result.value
+                    if exact_section_candidate is not None:
+                        return tree_ops.replace_at(
+                            body,
+                            full_path,
+                            exact_section_candidate.payload,
+                        )
                     lahter_label = str(payload.attrs.get("ee_replace_lahter_text") or "").strip()
                     if lahter_label:
                         new_section, changed = _ee_replace_lahter_text_in_section(
