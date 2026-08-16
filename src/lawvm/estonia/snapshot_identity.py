@@ -85,6 +85,19 @@ def _hash_bytes(value: bytes, field_name: str) -> str:
     return "sha256:" + hashlib.sha256(value).hexdigest()
 
 
+def _hash_id(value: str, field_name: str) -> str:
+    if (
+        type(value) is not str
+        or len(value) != len("sha256:") + 64
+        or not value.startswith("sha256:")
+        or any(character not in "0123456789abcdef" for character in value[7:])
+    ):
+        raise EESnapshotIdentityError(
+            f"{field_name} must be a canonical sha256 identifier"
+        )
+    return value
+
+
 def _token(value: str, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip() or any(char.isspace() for char in value):
         raise EESnapshotIdentityError(f"{field_name} must be non-empty token text")
@@ -147,8 +160,7 @@ class EESourceNodeLocator:
             (self.source_unit_id, "source_unit_id"),
             (self.occurrence_commitment, "occurrence_commitment"),
         ):
-            if not value.startswith("sha256:"):
-                raise EESnapshotIdentityError(f"{name} must be a sha256 identifier")
+            _hash_id(value, name)
         if not self.path:
             raise EESnapshotIdentityError("path must be non-empty for a snapshot node")
         if any(type(kind) is not str or not kind or type(label) is not str for kind, label in self.path):
@@ -198,8 +210,7 @@ class EESnapshotGenesisPresence:
             (self.source_node_id, "source_node_id"),
             (self.initial_state_event_id, "initial_state_event_id"),
         ):
-            if not value.startswith("sha256:"):
-                raise EESnapshotIdentityError(f"{name} must be a sha256 identifier")
+            _hash_id(value, name)
         _token(self.work_id, "work_id")
         _token(self.modeled_scope, "modeled_scope")
         object.__setattr__(self, "evidence_refs", _refs(self.evidence_refs, "evidence_refs"))
@@ -302,8 +313,7 @@ class EESourceInstructionLocator:
 
     def __post_init__(self) -> None:
         for value, name in ((self.manifestation_id, "manifestation_id"), (self.revision_id, "revision_id"), (self.quote_hash, "quote_hash")):
-            if not value.startswith("sha256:"):
-                raise EESnapshotIdentityError(f"{name} must be a sha256 identifier")
+            _hash_id(value, name)
         _token(self.source_instruction_id, "source_instruction_id")
         if type(self.byte_span) is not tuple or len(self.byte_span) != 2 or self.byte_span[0] < 0 or self.byte_span[1] <= self.byte_span[0]:
             raise EESnapshotIdentityError("byte_span must be a positive half-open span")
@@ -394,8 +404,14 @@ class EESnapshotOperationRow:
             raise TypeError("identity_status must be EESnapshotIdentityStatus")
         ids = (self.entity_id, self.incarnation_id, self.assignment_id)
         if self.identity_status is EESnapshotIdentityStatus.BOUND:
-            if any(value is None or not value.startswith("sha256:") for value in ids):
+            if any(value is None for value in ids):
                 raise EESnapshotIdentityError("bound operation row requires all identity ids")
+            for value, name in zip(ids, ("entity_id", "incarnation_id", "assignment_id"), strict=True):
+                if value is None:
+                    raise EESnapshotIdentityError(
+                        "bound operation row requires all identity ids"
+                    )
+                _hash_id(value, name)
             if self.residual_code or self.residual_detail:
                 raise EESnapshotIdentityError("bound operation row cannot carry a residual")
         else:
@@ -450,8 +466,7 @@ class EESourceReleaseConclusion:
             raise TypeError("disposition must be EESourceReleaseDisposition")
         _token(self.pair_id, "pair_id")
         _token(self.rule_id, "rule_id")
-        if not self.source_account_root.startswith("sha256:"):
-            raise EESnapshotIdentityError("source_account_root must be a sha256 identifier")
+        _hash_id(self.source_account_root, "source_account_root")
         for value, name in ((self.binding_residual_count, "binding_residual_count"), (self.use_residual_count, "use_residual_count"), (self.identity_residual_count, "identity_residual_count")):
             if type(value) is not int or value < 0:
                 raise EESnapshotIdentityError(f"{name} must be non-negative")
@@ -529,8 +544,7 @@ class EEIdentityReleaseConclusion:
             (self.crosswalk_root, "crosswalk_root"),
             (self.fanout_id, "fanout_id"),
         ):
-            if type(value) is not str or not value.startswith("sha256:"):
-                raise EESnapshotIdentityError(f"{name} must be a sha256 identifier")
+            _hash_id(value, name)
         _token(self.pair_id, "pair_id")
         _token(self.reviewer_id, "reviewer_id")
         _token(self.protocol_id, "protocol_id")
@@ -1122,7 +1136,11 @@ def build_ee_snapshot_identity_account(
                 new_ids=(row.entity_id,),
                 equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
                 proof_ids=(row.presence_claim.claim_id,),
-                affected_projection_ids=(row.assignment.assignment_id,),
+                # This bounded population has no publication/projection
+                # identity.  The address assignment is legal-state evidence
+                # carried by ``EESnapshotIdentityRow``; it must not be
+                # mislabeled as a projection identifier.
+                affected_projection_ids=(),
             )
             for row in identity_rows_tuple
         ),
@@ -1304,7 +1322,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
                 new_ids=(expected_entity.entity_id,),
                 equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
                 proof_ids=(presence.claim_id,),
-                affected_projection_ids=(expected_assignment.assignment_id,),
+                affected_projection_ids=(),
             )
         )
     extra = set(node_rows) - expected_paths

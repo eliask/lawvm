@@ -109,6 +109,34 @@ def test_address_assignment_can_change_without_rekeying_entity() -> None:
     assert moved.incarnation.entity.entity_id == row.entity.entity_id
 
 
+def test_address_assignment_is_not_a_projection_identity() -> None:
+    row = _manual_row()
+    crosswalk = IdentityCrosswalk(
+        old_schema="ee_source_locator.v1",
+        new_schema="ee_intrinsic_identity.v1",
+        old_population_ids=(row.source_node_id,),
+        new_population_ids=(row.entity_id,),
+        rows=(
+            IdentityCrosswalkRow(
+                old_id=row.source_node_id,
+                new_ids=(row.entity_id,),
+                equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
+                proof_ids=(row.presence_claim.claim_id,),
+                affected_projection_ids=(),
+            ),
+        ),
+    )
+
+    assert crosswalk.rows[0].affected_projection_ids == ()
+    assert row.assignment.assignment_id not in crosswalk.rows[0].affected_projection_ids
+
+
+def test_identity_locators_reject_noncanonical_hashes() -> None:
+    row = _manual_row()
+    with pytest.raises(EESnapshotIdentityError, match="canonical sha256"):
+        replace(row.source_locator, manifestation_id="sha256:bad")
+
+
 def test_revival_creates_a_new_incarnation_under_the_same_entity() -> None:
     row = _manual_row()
     closed = replace(row.incarnation, terminal_event_id="event:repeal:fixture")
@@ -279,6 +307,13 @@ def test_real_pair_builds_total_snapshot_account_and_checker_passes() -> None:
     assert len(account.operation_rows) == 23
     assert account.identity_crosswalk.old_population_ids
     assert len(account.identity_crosswalk.old_population_ids) == len(account.source_nodes)
+    assert all(
+        not row.affected_projection_ids for row in account.identity_crosswalk.rows
+    )
+    assert all(
+        row.assignment.assignment_id
+        for row in account.source_nodes
+    )
     assert account.instruction_fanout.operation_ids == tuple(sorted(row.operation_id for row in account.operation_rows))
     assert account.source_release.disposition.value == "serving"
     assert account.source_release.rule_id == "ee_source_exact_pair_release.v1"
