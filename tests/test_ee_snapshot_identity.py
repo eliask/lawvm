@@ -26,6 +26,7 @@ from lawvm.estonia.replay import (
     replay_ee_to_pit,
 )
 from lawvm.estonia.snapshot_identity import (
+    EEIdentityReleaseConclusion,
     EEIdentityReleaseDisposition,
     EESnapshotGenesisPresence,
     EESnapshotIdentityError,
@@ -307,6 +308,26 @@ def test_identity_accounting_carriers_reject_untyped_or_blank_fields() -> None:
     )
     with pytest.raises(EESnapshotIdentityError, match="residual_detail"):
         replace(unresolved, residual_detail=" ")
+
+    release_root = leaf_hash("test.ee.release", {"fixture": True})
+    release = EEIdentityReleaseConclusion(
+        disposition=EEIdentityReleaseDisposition.SERVING,
+        pair_id="ee_pair:base:oracle",
+        account_id=release_root,
+        source_account_root=release_root,
+        source_node_root=release_root,
+        operation_root=release_root,
+        crosswalk_root=release_root,
+        fanout_id=release_root,
+        residual_count=0,
+        unresolved_operation_count=0,
+        finding_codes=(),
+        reviewer_id="fixture-reviewer",
+        protocol_id="fixture-protocol",
+        recorded_at="2026-08-16T00:00:00Z",
+    )
+    with pytest.raises(EESnapshotIdentityError, match="finding_codes"):
+        replace(release, finding_codes=(" finding ",))
 
 
 def _archive_path() -> Path | None:

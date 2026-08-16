@@ -292,7 +292,7 @@ class EESnapshotIdentityRow:
             raise EESnapshotIdentityError("address assignment differs from source node path")
         if self.assignment.assignment_event_id != self.presence_claim.initial_state_event_id:
             raise EESnapshotIdentityError("address assignment is not anchored to snapshot genesis")
-        if not isinstance(self.identity_status, EESnapshotIdentityStatus):
+        if type(self.identity_status) is not EESnapshotIdentityStatus:
             raise TypeError("identity_status must be EESnapshotIdentityStatus")
 
     @property
@@ -509,7 +509,7 @@ class EESourceReleaseConclusion:
     authorizes_mutation: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if not isinstance(self.disposition, EESourceReleaseDisposition):
+        if type(self.disposition) is not EESourceReleaseDisposition:
             raise TypeError("disposition must be EESourceReleaseDisposition")
         _token(self.pair_id, "pair_id")
         _token(self.rule_id, "rule_id")
@@ -581,7 +581,7 @@ class EEIdentityReleaseConclusion:
     authorizes_mutation: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if not isinstance(self.disposition, EEIdentityReleaseDisposition):
+        if type(self.disposition) is not EEIdentityReleaseDisposition:
             raise TypeError("disposition must be EEIdentityReleaseDisposition")
         for value, name in (
             (self.account_id, "account_id"),
@@ -612,12 +612,11 @@ class EEIdentityReleaseConclusion:
             raise EESnapshotIdentityError(
                 "unresolved_operation_count must be non-negative"
             )
-        finding_codes = tuple(self.finding_codes)
-        if any(type(value) is not str or not value.strip() for value in finding_codes):
-            raise EESnapshotIdentityError("finding_codes must contain non-empty text")
-        if finding_codes != tuple(sorted(set(finding_codes))):
-            raise EESnapshotIdentityError("finding_codes must be sorted and unique")
-        object.__setattr__(self, "finding_codes", finding_codes)
+        object.__setattr__(
+            self,
+            "finding_codes",
+            _refs(self.finding_codes, "finding_codes") if self.finding_codes else (),
+        )
         if (self.disposition is EEIdentityReleaseDisposition.SERVING) != (
             self.residual_count == 0
         ):
@@ -703,6 +702,14 @@ class EESnapshotIdentityAccount:
         for value, name in ((self.base_id, "base_id"), (self.oracle_id, "oracle_id"), (self.amendment_id, "amendment_id")):
             _token(value, name)
         _token(self.work_id, "work_id")
+        _token(self.base_effective_date, "base_effective_date")
+        _token(self.amendment_effective_date, "amendment_effective_date")
+        for value, name in (
+            (self.base_manifestation_id, "base_manifestation_id"),
+            (self.amendment_manifestation_id, "amendment_manifestation_id"),
+            (self.oracle_manifestation_id, "oracle_manifestation_id"),
+        ):
+            _hash_id(value, name)
         if type(self.source_account) is not SourceAccount:
             raise TypeError("source_account must be exactly SourceAccount")
         if type(self.initial_state) is not InitialStateEvent:
@@ -715,6 +722,17 @@ class EESnapshotIdentityAccount:
             raise TypeError("source_release must be exactly EESourceReleaseConclusion")
         if self.initial_state.work_id != self.work_id or self.initial_state.genesis_kind != GenesisKind.OBSERVED_CODIFICATION_SNAPSHOT:
             raise EESnapshotIdentityError("account initial state is not the observed snapshot genesis")
+        populations = (
+            (self.source_bindings, "source_bindings"),
+            (self.source_use_declarations, "source_use_declarations"),
+            (self.source_use_assessments, "source_use_assessments"),
+            (self.source_use_occurrences, "source_use_occurrences"),
+            (self.source_nodes, "source_nodes"),
+            (self.operation_rows, "operation_rows"),
+        )
+        for population, name in populations:
+            if type(population) is not tuple:
+                raise TypeError(f"{name} must be an exact tuple population")
         if len(self.source_use_declarations) != len(self.source_use_assessments) or len(self.source_use_assessments) != len(self.source_use_occurrences):
             raise EESnapshotIdentityError("source-use declaration/assessment/occurrence populations must align")
         if any(type(item) is not SourceUseDeclaration for item in self.source_use_declarations):
