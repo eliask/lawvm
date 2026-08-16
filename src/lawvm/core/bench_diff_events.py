@@ -56,6 +56,7 @@ class BenchSemanticDiffEventRow:
     candidate_rule_ids: tuple[str, ...] = ()
     candidate_witness_refs: tuple[str, ...] = ()
     source_pathology_codes: tuple[str, ...] = ()
+    oracle_presentation_rule_ids: tuple[str, ...] = ()
     terminal_evidence: tuple[tuple[str, str], ...] = ()
     raw_edit_mass: int | None = None
     cnf_edit_mass: int | None = None
@@ -88,6 +89,7 @@ class BenchSemanticDiffEventRow:
             "attribution_witness_refs",
             "candidate_rule_ids",
             "candidate_witness_refs",
+            "oracle_presentation_rule_ids",
         ):
             value = getattr(self, field_name)
             if type(value) is not tuple or any(
@@ -138,6 +140,10 @@ class BenchSemanticDiffEventRow:
             payload["candidate_witness_refs"] = list(self.candidate_witness_refs)
         if self.source_pathology_codes:
             payload["source_pathology_codes"] = list(self.source_pathology_codes)
+        if self.oracle_presentation_rule_ids:
+            payload["oracle_presentation_rule_ids"] = list(
+                self.oracle_presentation_rule_ids
+            )
         if self.terminal_evidence:
             payload["terminal_evidence"] = dict(self.terminal_evidence)
         if self.raw_edit_mass is not None:

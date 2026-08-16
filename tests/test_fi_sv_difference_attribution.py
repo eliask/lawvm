@@ -10,6 +10,7 @@ from lawvm.finland.sv_difference_attribution import (
     SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID,
     SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID,
     SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
+    SV_ORACLE_PRESENTATION_RULE_ID,
     SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvBaseSourceOracleCandidate,
     SvBaseSourceOracleDuplicateCandidate,
@@ -62,6 +63,34 @@ def test_base_source_oracle_candidate_is_evidence_only() -> None:
     serialized = cast(dict[str, object], rows[0].to_dict())
     serialized_candidate = cast(dict[str, object], serialized["base_source_oracle_candidate"])
     assert serialized_candidate["replay_authorized"] is False
+
+
+def test_named_finlex_presentation_witness_owns_parenthetical_residual() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1995/370",
+            address="section:24",
+            oracle_presentation_rule_ids=(SV_ORACLE_PRESENTATION_RULE_ID,),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:24", "subsection:2"],
+                "left_text": "Åtgärder får vidtas innan lagen träder i kraft.",
+                "right_text": (
+                    "Åtgärder får vidtas innan lagen träder i kraft. "
+                    "(L 370/1995 trädde i kraft enligt F 61/1996 den 1.3.1996)"
+                ),
+            },
+        ),
+    )
+
+    row = rows[0]
+    assert row.cause is SvDifferenceCause.SV_ORACLE_PRESENTATION
+    assert row.oracle_presentation_rule_ids == (SV_ORACLE_PRESENTATION_RULE_ID,)
+    assert row.to_dict()["oracle_presentation_rule_ids"] == [
+        SV_ORACLE_PRESENTATION_RULE_ID
+    ]
 
 
 def test_base_source_oracle_duplicate_candidate_is_evidence_only() -> None:

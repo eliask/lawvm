@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
+from lawvm.core.regex_safety import compile_classifier_regex
 
 
 _REPEAL_CITATION_RE = (
@@ -48,6 +49,24 @@ _EDITORIAL_RE = re.compile(
     r'(?:tul(?:ee|i)\s+voimaan\s+\d{1,2}\.\d{1,2}\.\d{4}\.?\s*|\.\s*)|'
     r'\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)',
     re.DOTALL,
+)
+
+# Finlex sometimes appends the decree that brought an amending act into force
+# directly to a consolidated provision, for example the Swedish
+# ``(L 370/1995 trädde i kraft enligt F 61/1996 den 1.3.1996)``.  This is
+# publication metadata, not operative body text.  The shape is deliberately
+# bounded and language-neutral across the Finnish/Swedish Finlex expressions;
+# it is a comparison projection only and never changes source or replay state.
+FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID = (
+    "fi.finlex.oracle_amendment_entry_into_force_parenthetical.v1"
+)
+_AMENDMENT_ENTRY_INTO_FORCE_PAREN_RE = compile_classifier_regex(
+    r"\(\s{0,4}+L\s{1,4}+\d{1,4}/\d{4}\s{1,4}+"
+    r"(?:trädde\s{1,4}+i\s{1,4}+kraft|tuli\s{1,4}+voimaan)\s{1,4}+"
+    r"(?:enligt\s{1,4}+)?(?:F|A)\s{1,4}+\d{1,4}/\d{4}\s{1,4}+"
+    r"(?:den\s{1,4}+)?\d{1,2}\.\d{1,2}\.\d{4}\s{0,4}+\)",
+    re.IGNORECASE,
+    classifier_id=FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID,
 )
 
 
@@ -223,6 +242,17 @@ _FINLEX_ORACLE_COMPARISON_RULES = (
         required_substring="(",
     ),
     ComparisonNormalizationRule(
+        name=FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID,
+        rule_class="presentation_cleanup",
+        kind="regex",
+        description=(
+            "Remove a Finlex consolidated amendment-entry-into-force parenthetical "
+            "that cites the amending law and implementing decree."
+        ),
+        pattern=cast(re.Pattern[str], _AMENDMENT_ENTRY_INTO_FORCE_PAREN_RE),
+        required_any_substrings=("trädde i kraft", "tuli voimaan"),
+    ),
+    ComparisonNormalizationRule(
         name="fi_oracle_aiempi_sanamuoto_marker",
         rule_class="presentation_cleanup",
         kind="literal",
@@ -274,6 +304,12 @@ _FINLEX_ORACLE_COMPARISON_RULES = (
         replacement=' ',
         required_any_substrings=("..", "  "),
     ),
+)
+
+_FINLEX_PRESENTATION_RULE_IDS = frozenset(
+    rule.name
+    for rule in _FINLEX_ORACLE_COMPARISON_RULES
+    if rule.rule_class == "presentation_cleanup"
 )
 
 # Byte patterns for heuristic kumottu-fraction counting in raw oracle XML bytes.
@@ -483,6 +519,34 @@ def normalize_finlex_oracle_comparison_text(text: str, *, strip_editorial: bool 
     return text
 
 
+def finlex_oracle_presentation_witness_rules(
+    left_text: str,
+    right_text: str,
+) -> tuple[str, ...]:
+    """Return named Finlex projection rules that explain one exact text event.
+
+    The helper is an evidence seam for comparison attribution.  It admits a
+    rule only when the canonical Finlex comparison normalization makes both
+    sides equal and at least one side actually changed.  It never returns a
+    replay authorization or edits either input; callers must carry the rule as
+    a typed projection witness.
+    """
+
+    left = normalize_comparison_text(left_text, _FINLEX_ORACLE_COMPARISON_RULES)
+    right = normalize_comparison_text(right_text, _FINLEX_ORACLE_COMPARISON_RULES)
+    if (
+        left.text.strip() == right.text.strip()
+        and (left.text != left_text or right.text != right_text)
+    ):
+        # A rule can fire on only the oracle side (the normal case for an
+        # appended annotation), so retain the union while keeping the seam
+        # explicitly limited to named presentation rules.
+        fired = set(left.fired_rules).union(right.fired_rules)
+        fired.intersection_update(_FINLEX_PRESENTATION_RULE_IDS)
+        return tuple(sorted(fired))
+    return ()
+
+
 def count_kumottu_bytes(data: bytes) -> int:
     """Count kumottu-attribution occurrences in raw oracle XML bytes.
 
@@ -540,6 +604,7 @@ def _normalize_for_pres_text(t: str) -> str:
     """
     t = _LIST_ITEM_PREFIX_RE.sub('', t)
     t = _AMEND_PAREN_RE.sub('', t)
+    t = _AMENDMENT_ENTRY_INTO_FORCE_PAREN_RE.sub('', t)
     t = _LIITE_MARKER_RE.sub('', t)
     t = _DASH_NORM_RE.sub('-', t)
     t = _normalize_embedded_five_as_i_ocr(t)

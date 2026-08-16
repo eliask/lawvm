@@ -3061,6 +3061,50 @@ def test_real_sv_base_omission_without_typed_relocation_stays_payload_shape() ->
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
+def test_real_sv_entry_into_force_parenthetical_is_typed_presentation_residual() -> None:
+    """1995/370's Swedish consolidation carries a publication-only date note."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "1995/370",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "1995/370",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.section_key == "chapter:6/section:24"
+        and row.semantic_path == ("section:24", "subsection:2")
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.comparison_disposition == "neutralized"
+    assert row.attribution_causes == ("SV_ORACLE_PRESENTATION",)
+    assert row.oracle_presentation_rule_ids == (
+        "fi.finlex.oracle_amendment_entry_into_force_parenthetical.v1",
+    )
+    assert row.attribution_witness_refs == (
+        "oracle_presentation:fi.finlex.oracle_amendment_entry_into_force_parenthetical.v1",
+    )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
 def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     """2007/508 exports the chapter-qualified 2011/40 transition exactly."""
 

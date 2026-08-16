@@ -29,12 +29,16 @@ from lawvm.core.ctsf import (
 )
 from lawvm.finland.helpers import canonical_structural_address_text
 from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
+from lawvm.finland.oracle_comparison import (
+    FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID,
+)
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticDiffEvent
 
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
+SV_ORACLE_PRESENTATION_RULE_ID = FINLEX_AMENDMENT_ENTRY_INTO_FORCE_PARENTHETICAL_RULE_ID
 SV_SPARSE_EVENT_MAPPING_RULE_ID = "fi.sv.sparse_event_mapping_projection.v1"
 SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID = "fi.sv.oracle_suspect_candidate.v1"
 # A base-expression unit can remain byte-faithful through replay while the
@@ -98,6 +102,7 @@ class SvDifferenceCause(StrEnum):
     # evidence that the oracle is wrong and not a replay diagnosis.
     SV_ORACLE_NONCOMMENSURATE = "SV_ORACLE_NONCOMMENSURATE"
     SV_TOMBSTONE_PRESENTATION = "SV_TOMBSTONE_PRESENTATION"
+    SV_ORACLE_PRESENTATION = "SV_ORACLE_PRESENTATION"
     SV_ADDRESS_PRESENTATION = "SV_ADDRESS_PRESENTATION"
     SV_SEGMENTATION_ONLY = "SV_SEGMENTATION_ONLY"
     SV_CTSF_UNSUPPORTED = "SV_CTSF_UNSUPPORTED"
@@ -492,6 +497,7 @@ class SvDifferenceEvidence:
     # carried from the replay finding ledger after an exact target-path join;
     # their presence never authorizes a replay mutation.
     source_pathology_codes: tuple[str, ...] = ()
+    oracle_presentation_rule_ids: tuple[str, ...] = ()
     exact_text_relayout: bool = False
     ctsf_equal: bool | None = None
     ctsf_residuals: tuple[CTSFResidual, ...] = ()
@@ -544,6 +550,13 @@ class SvDifferenceEvidence:
             type(code) is not str for code in self.source_pathology_codes
         ):
             raise TypeError("source_pathology_codes must be a tuple of strings")
+        if type(self.oracle_presentation_rule_ids) is not tuple or any(
+            type(rule_id) is not str or not rule_id.strip()
+            for rule_id in self.oracle_presentation_rule_ids
+        ):
+            raise TypeError(
+                "oracle_presentation_rule_ids must be a tuple of non-empty strings"
+            )
         if type(self.exact_text_relayout) is not bool:
             raise TypeError("exact_text_relayout must be bool")
         if self.ctsf_equal is not None and type(self.ctsf_equal) is not bool:
@@ -606,6 +619,7 @@ class SvDifferenceAttribution:
     cnf_edit_mass: int
     cause: SvDifferenceCause
     source_pathology_codes: tuple[str, ...] = ()
+    oracle_presentation_rule_ids: tuple[str, ...] = ()
     ctsf_equal: bool | None = None
     ctsf_residuals: tuple[CTSFResidual, ...] = ()
     ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
@@ -696,6 +710,13 @@ class SvDifferenceAttribution:
             type(code) is not str for code in self.source_pathology_codes
         ):
             raise TypeError("source_pathology_codes must be a tuple of strings")
+        if type(self.oracle_presentation_rule_ids) is not tuple or any(
+            type(rule_id) is not str or not rule_id.strip()
+            for rule_id in self.oracle_presentation_rule_ids
+        ):
+            raise TypeError(
+                "oracle_presentation_rule_ids must be a tuple of non-empty strings"
+            )
         if self.ctsf_equal is not None and type(self.ctsf_equal) is not bool:
             raise TypeError("ctsf_equal must be bool or None")
         if type(self.ctsf_residuals) is not tuple or any(
@@ -759,6 +780,7 @@ class SvDifferenceAttribution:
                 else None
             ),
             "source_pathology_codes": list(self.source_pathology_codes),
+            "oracle_presentation_rule_ids": list(self.oracle_presentation_rule_ids),
             "ctsf_equal": self.ctsf_equal,
             "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
             "ctsf_elisions": [elision.to_dict() for elision in self.ctsf_elisions],
@@ -1161,6 +1183,12 @@ def _classify_event(
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
+    if evidence.oracle_presentation_rule_ids:
+        # The canonical Finlex comparison normalizer proved that the exact
+        # event differs only by a named oracle-presentation rule.  This is an
+        # evidence/projection cause, never a replay mutation or a source-text
+        # correction.
+        return SvDifferenceCause.SV_ORACLE_PRESENTATION
     if (
         evidence.base_source_oracle_omission_candidate is not None
         and event.kind.strip().lower() == "unit_missing_right"
@@ -1429,6 +1457,7 @@ def attribute_sv_difference_events(
                 cnf_edit_mass=account.ctsf_edit_mass,
                 cause=cause,
                 source_pathology_codes=evidence.source_pathology_codes,
+                oracle_presentation_rule_ids=evidence.oracle_presentation_rule_ids,
                 ctsf_equal=evidence.ctsf_equal,
                 ctsf_residuals=evidence.ctsf_residuals,
                 ctsf_elisions=evidence.ctsf_elisions,
@@ -1459,6 +1488,7 @@ def attribute_sv_difference_events(
 __all__ = [
     "SV_DIFFERENCE_ATTRIBUTION_RULE_ID",
     "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
+    "SV_ORACLE_PRESENTATION_RULE_ID",
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID",

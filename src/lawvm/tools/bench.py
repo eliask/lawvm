@@ -96,6 +96,7 @@ from lawvm.semantic.model import SemanticStructureNode
 from lawvm.substrate.verification_identity import ExecutionEnvironmentIdentity
 from lawvm.tools.editorial_hygiene import (  # via shim (pulls registration)
     count_kumottu_bytes,
+    finlex_oracle_presentation_witness_rules,
     normalize_finlex_oracle_comparison_text,
     strip_editorial_annotations,
 )
@@ -1968,6 +1969,7 @@ def _bench_semantic_event_row(
     candidate_rule_ids: tuple[str, ...] = (),
     candidate_witness_refs: tuple[str, ...] = (),
     source_pathology_codes: tuple[str, ...] = (),
+    oracle_presentation_rule_ids: tuple[str, ...] = (),
     terminal_evidence: Mapping[str, str] | None = None,
 ) -> BenchSemanticDiffEventRow:
     """Convert one producer event to the typed, evidence-only bench row."""
@@ -2012,6 +2014,7 @@ def _bench_semantic_event_row(
         candidate_rule_ids=candidate_rule_ids,
         candidate_witness_refs=candidate_witness_refs,
         source_pathology_codes=source_pathology_codes,
+        oracle_presentation_rule_ids=oracle_presentation_rule_ids,
         terminal_evidence=evidence,
         raw_edit_mass=raw_mass,
         cnf_edit_mass=cnf_mass,
@@ -3259,6 +3262,7 @@ def _semantic_section_score(
         event_candidate_witness_refs: dict[int, tuple[str, ...]] = {}
         event_terminal_evidence: dict[int, dict[str, str]] = {}
         event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
+        event_oracle_presentation_rule_ids: dict[int, tuple[str, ...]] = {}
         if (
             (sd.get("structural") or sd.get("label"))
             and replay_node is not None
@@ -3363,6 +3367,14 @@ def _semantic_section_score(
                     work_id=sid,
                     source_effects=source_effects,
                 )
+                oracle_presentation_rule_ids = (
+                    finlex_oracle_presentation_witness_rules(
+                        str(event.get("left_text") or ""),
+                        str(event.get("right_text") or ""),
+                    )
+                    if lang == "sv"
+                    else ()
+                )
                 event_id = str(event.get("event_id") or "").strip()
                 segmentation_displacement_witness = (
                     segmentation_witnesses_by_event_id.get(event_id)
@@ -3416,6 +3428,7 @@ def _semantic_section_score(
                         oracle_commensurability=raw_status,
                         exact_text_relayout=bool(sd.get("exact_text_relayout")),
                         source_pathology_codes=source_pathology_codes,
+                        oracle_presentation_rule_ids=oracle_presentation_rule_ids,
                         ctsf_equal=(ctsf_report.ctsf_equal if ctsf_report is not None else None),
                         ctsf_residuals=(
                             (*ctsf_report.replay_residuals, *ctsf_report.oracle_residuals)
@@ -3445,6 +3458,9 @@ def _semantic_section_score(
                     events=(event,),
                 )
                 event_source_pathology_codes[id(event)] = source_pathology_codes
+                event_oracle_presentation_rule_ids[id(event)] = (
+                    oracle_presentation_rule_ids
+                )
                 event_terminal_evidence[id(event)] = terminal_evidence
                 event_candidate_rule_ids[id(event)] = tuple(
                     sorted(
@@ -3458,14 +3474,20 @@ def _semantic_section_score(
                 event_attribution_witness_refs[id(event)] = tuple(
                     sorted(
                         {
-                            f"{witness.rule_id}:{witness.event_id}->"
-                            f"{witness.counterpart_event_id}"
-                            for row in attribution_rows
-                            for witness in (
-                                (row.segmentation_displacement_witness,)
-                                if row.segmentation_displacement_witness is not None
-                                else ()
-                            )
+                            *{
+                                f"oracle_presentation:{rule_id}"
+                                for rule_id in oracle_presentation_rule_ids
+                            },
+                            *{
+                                f"{witness.rule_id}:{witness.event_id}->"
+                                f"{witness.counterpart_event_id}"
+                                for row in attribution_rows
+                                for witness in (
+                                    (row.segmentation_displacement_witness,)
+                                    if row.segmentation_displacement_witness is not None
+                                    else ()
+                                )
+                            },
                         }
                     )
                 )
@@ -3597,6 +3619,9 @@ def _semantic_section_score(
                                 id(event), ()
                             ),
                             source_pathology_codes=event_source_pathology_codes.get(id(event), ()),
+                            oracle_presentation_rule_ids=event_oracle_presentation_rule_ids.get(
+                                id(event), ()
+                            ),
                             terminal_evidence=event_terminal_evidence.get(id(event)),
                         )
                     )
