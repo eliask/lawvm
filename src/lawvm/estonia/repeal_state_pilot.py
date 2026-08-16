@@ -2,8 +2,8 @@
 
 This module is a small, evidence-producing seam between the already typed
 Estonia operation waist and the existing copy-on-write tree primitives.  It is
-intentionally *not* a replacement replay kernel: it accepts only
-``LegalOperation`` values whose action is the typed ``REPEAL`` member, binds
+intentionally *not* a replacement replay kernel: it records every typed
+``LegalOperation`` occurrence, consumes only the typed ``REPEAL`` member, binds
 each target to the snapshot-genesis identity rows, and emits a sealed before /
 after state account.  Source prose, selection-note attributes, and rendered
 oracle text are never consulted here.
@@ -30,6 +30,7 @@ from lawvm.core.occupancy import (
     validate_transition,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import replace_at_address_required, resolve_address, normalized_label_key
 from lawvm.estonia.snapshot_identity import (
@@ -60,6 +61,7 @@ class EERepealResidualCode(StrEnum):
     TARGET_AMBIGUOUS = "target_ambiguous"
     TARGET_IDENTITY_MISSING = "target_identity_missing"
     TARGET_IDENTITY_UNRESOLVED = "target_identity_unresolved"
+    MIGRATION_WITNESS_UNBOUND = "migration_witness_unbound"
     OCCUPANCY_TRANSITION_BLOCKED = "occupancy_transition_blocked"
     IDENTITY_CROSSWALK_MISMATCH = "identity_crosswalk_mismatch"
     INPUT_POPULATION_INVALID = "input_population_invalid"
@@ -354,6 +356,61 @@ class EECompiledRepealOccurrence:
 
 
 @dataclass(frozen=True, slots=True)
+class EEPrestateMigrationWitness:
+    """Evidence binding a bounded move/renumber event to a snapshot row.
+
+    The X9 identity row remains anchored to snapshot genesis.  This carrier
+    records a later source-side move/renumber witness without rewriting that
+    genesis assignment, rekeying the incarnation, or granting replay
+    authority.  An event whose destination is not the exact current
+    assignment remains a typed residual in the pilot fold.
+    """
+
+    event: MigrationEvent
+    entity_id: str
+    incarnation_id: str
+    witness_id: str = field(init=False)
+
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.event) is not MigrationEvent:
+            raise TypeError("event must be exactly MigrationEvent")
+        if self.event.kind not in {"move", "renumber"}:
+            raise EERepealPilotError(
+                "bounded EE prestate migration witness accepts only move/renumber events"
+            )
+        if self.event.from_address == self.event.to_address:
+            raise EERepealPilotError("migration witness must change the address")
+        _hash(self.entity_id, "entity_id")
+        _hash(self.incarnation_id, "incarnation_id")
+        object.__setattr__(
+            self,
+            "witness_id",
+            leaf_hash("ee_prestate_migration_witness", self.to_canonical_dict(False)),
+        )
+
+    def to_canonical_dict(self, include_id: bool = True) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": "lawvm.ee_prestate_migration_witness.internal.v1",
+            "event_id": self.event.event_id,
+            "kind": self.event.kind,
+            "from_address": _address(self.event.from_address),
+            "to_address": _address(self.event.to_address),
+            "effective": self.event.effective,
+            "source_statute": self.event.source_statute,
+            "entity_id": self.entity_id,
+            "incarnation_id": self.incarnation_id,
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+        if include_id:
+            body["witness_id"] = self.witness_id
+        return body
+
+
+@dataclass(frozen=True, slots=True)
 class EERepealTargetBinding:
     operation_id: str
     target: LegalAddress
@@ -604,6 +661,7 @@ class EERepealStatePilot:
     source_evidence_root: str
     crosswalk_root: str
     fanout_id: str
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = ()
     operation_root: str = field(init=False)
     execution_subject_root: str = field(init=False)
     pilot_root: str = field(init=False)
@@ -619,6 +677,7 @@ class EERepealStatePilot:
         object.__setattr__(self, "bindings", tuple(self.bindings))
         object.__setattr__(self, "receipts", tuple(self.receipts))
         object.__setattr__(self, "residuals", tuple(self.residuals))
+        object.__setattr__(self, "migration_witnesses", tuple(self.migration_witnesses))
         if any(type(item) is not EECompiledRepealOccurrence for item in self.occurrences):
             raise TypeError("occurrences must contain EECompiledRepealOccurrence values")
         if any(type(item) is not EERepealTargetBinding for item in self.bindings):
@@ -627,6 +686,11 @@ class EERepealStatePilot:
             raise TypeError("receipts must contain EERepealReceipt values")
         if any(type(item) is not EERepealResidual for item in self.residuals):
             raise TypeError("residuals must contain EERepealResidual values")
+        if any(type(item) is not EEPrestateMigrationWitness for item in self.migration_witnesses):
+            raise TypeError("migration_witnesses must contain EEPrestateMigrationWitness values")
+        witness_ids = tuple(item.witness_id for item in self.migration_witnesses)
+        if len(set(witness_ids)) != len(witness_ids):
+            raise EERepealPilotError("migration witness population is not unique")
         if len(self.occurrences) != len(self.bindings) or len(self.bindings) != len(self.receipts):
             raise EERepealPilotError("operation, binding, and receipt populations must align")
         operation_ids = tuple(item.operation_id for item in self.occurrences)
@@ -675,6 +739,9 @@ class EERepealStatePilot:
                     "source_evidence_root": self.source_evidence_root,
                     "crosswalk_root": self.crosswalk_root,
                     "fanout_id": self.fanout_id,
+                    "migration_witnesses": [
+                        item.to_canonical_dict() for item in self.migration_witnesses
+                    ],
                     "before_legal_state_root": self.before.state_root,
                     "after_legal_state_root": self.after.state_root,
                     "residuals": [item.to_canonical_dict() for item in self.residuals],
@@ -695,6 +762,9 @@ class EERepealStatePilot:
             "source_evidence_root": self.source_evidence_root,
             "crosswalk_root": self.crosswalk_root,
             "fanout_id": self.fanout_id,
+            "migration_witnesses": [
+                item.to_canonical_dict() for item in self.migration_witnesses
+            ],
             "operation_root": self.operation_root,
             "execution_subject_root": self.execution_subject_root,
             "pilot_root": self.pilot_root,
@@ -926,6 +996,7 @@ def _validate_populations(
     source_nodes: tuple[EESnapshotIdentityRow, ...],
     operation_rows: tuple[EESnapshotOperationRow, ...],
     compiled_ops: tuple[LegalOperation, ...],
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...],
 ) -> tuple[EERepealResidual, ...]:
     residuals: list[EERepealResidual] = []
     if type(source_nodes) is not tuple or any(type(row) is not EESnapshotIdentityRow for row in source_nodes):
@@ -934,6 +1005,16 @@ def _validate_populations(
         residuals.append(EERepealResidual(EERepealResidualCode.INPUT_POPULATION_INVALID, "operation_rows", "operation identity population is not an exact tuple of EESnapshotOperationRow values"))
     if type(compiled_ops) is not tuple or any(type(op) is not LegalOperation for op in compiled_ops):
         residuals.append(EERepealResidual(EERepealResidualCode.INPUT_POPULATION_INVALID, "compiled_ops", "compiled operation population is not an exact tuple of LegalOperation values"))
+    if type(migration_witnesses) is not tuple or any(
+        type(witness) is not EEPrestateMigrationWitness for witness in migration_witnesses
+    ):
+        residuals.append(
+            EERepealResidual(
+                EERepealResidualCode.INPUT_POPULATION_INVALID,
+                "migration_witnesses",
+                "migration witness population is not an exact tuple of EEPrestateMigrationWitness values",
+            )
+        )
     if len({row.assignment.address for row in source_nodes}) != len(source_nodes):
         residuals.append(EERepealResidual(EERepealResidualCode.INPUT_POPULATION_INVALID, "source_nodes", "identity rows contain duplicate address assignments"))
     if len({row.operation_id for row in operation_rows}) != len(operation_rows):
@@ -952,6 +1033,7 @@ def build_ee_repeal_state_pilot(
     source_evidence_root: str,
     crosswalk_root: str,
     fanout_id: str,
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealStatePilot:
     """Fold one typed structural-repeal population over one EE snapshot."""
 
@@ -960,7 +1042,9 @@ def build_ee_repeal_state_pilot(
     _hash(source_evidence_root, "source_evidence_root")
     _hash(crosswalk_root, "crosswalk_root")
     _hash(fanout_id, "fanout_id")
-    population_residuals = _validate_populations(source_nodes, operation_rows, compiled_ops)
+    population_residuals = _validate_populations(
+        source_nodes, operation_rows, compiled_ops, migration_witnesses
+    )
     before = EELegalStateValue.from_statute(base_statute)
     if population_residuals:
         empty_occurrences: tuple[EECompiledRepealOccurrence, ...] = ()
@@ -977,6 +1061,7 @@ def build_ee_repeal_state_pilot(
             source_evidence_root=source_evidence_root,
             crosswalk_root=crosswalk_root,
             fanout_id=fanout_id,
+            migration_witnesses=migration_witnesses,
         )
 
     operation_map = {row.operation_id: row for row in operation_rows}
@@ -986,6 +1071,27 @@ def build_ee_repeal_state_pilot(
     bindings: list[EERepealTargetBinding] = []
     receipts: list[EERepealReceipt] = []
     residuals: list[EERepealResidual] = []
+    for witness in migration_witnesses:
+        identity = identity_by_address.get(witness.event.to_address)
+        if identity is None:
+            residuals.append(
+                EERepealResidual(
+                    EERepealResidualCode.MIGRATION_WITNESS_UNBOUND,
+                    witness.event.event_id,
+                    "migration destination has no exact snapshot identity/address assignment",
+                )
+            )
+        elif (
+            identity.entity_id != witness.entity_id
+            or identity.incarnation.incarnation_id != witness.incarnation_id
+        ):
+            residuals.append(
+                EERepealResidual(
+                    EERepealResidualCode.MIGRATION_WITNESS_UNBOUND,
+                    witness.event.event_id,
+                    "migration destination closes over a different entity or incarnation",
+                )
+            )
     ordered_ops = tuple(sorted(compiled_ops, key=lambda item: (item.sequence, item.op_id)))
 
     for operation in ordered_ops:
@@ -1099,6 +1205,7 @@ def build_ee_repeal_state_pilot(
         source_evidence_root=source_evidence_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
 
 
@@ -1107,6 +1214,7 @@ def build_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealStatePilot:
     """Production adapter from the checked X9 identity account."""
 
@@ -1141,6 +1249,7 @@ def build_ee_repeal_state_pilot_from_account(
         source_evidence_root=source_evidence_root,
         crosswalk_root=account.identity_crosswalk.crosswalk_root,
         fanout_id=account.instruction_fanout.fanout_id,
+        migration_witnesses=migration_witnesses,
     )
 
 
@@ -1171,6 +1280,7 @@ def check_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> tuple[EERepealResidual, ...]:
     source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _account_pilot_inputs(account)
     return check_ee_repeal_state_pilot(
@@ -1182,7 +1292,10 @@ def check_ee_repeal_state_pilot_from_account(
         source_evidence_root=source_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
+
+
 def check_ee_repeal_state_pilot(
     pilot: EERepealStatePilot,
     *,
@@ -1193,6 +1306,7 @@ def check_ee_repeal_state_pilot(
     source_evidence_root: str,
     crosswalk_root: str,
     fanout_id: str,
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> tuple[EERepealResidual, ...]:
     """Recompute the bounded fold and every committed root independently."""
 
@@ -1206,6 +1320,7 @@ def check_ee_repeal_state_pilot(
         source_evidence_root=source_evidence_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
     residuals: list[EERepealResidual] = []
     if pilot.statute_id != base_statute.statute_id:
@@ -1222,6 +1337,8 @@ def check_ee_repeal_state_pilot(
         residuals.append(EERepealResidual(EERepealResidualCode.RECEIPT_CHAIN_MISMATCH, "receipts", "receipt attempt or before/after mutation chain differs from typed fold"))
     if pilot.residuals != expected.residuals:
         residuals.append(EERepealResidual(EERepealResidualCode.RELEASE_ROOT_MISMATCH, "residuals", "pilot residual ledger is not total over typed operation inputs"))
+    if pilot.migration_witnesses != expected.migration_witnesses:
+        residuals.append(EERepealResidual(EERepealResidualCode.RELEASE_ROOT_MISMATCH, "migration_witnesses", "pilot migration witness population differs from the checked typed input"))
     if pilot.execution_subject_root != expected.execution_subject_root:
         residuals.append(EERepealResidual(EERepealResidualCode.EXECUTION_ROOT_MISMATCH, "execution_subject_root", "execution-subject binding root does not rederive"))
     for field_name, actual, expected_value in (
@@ -1248,6 +1365,7 @@ def review_ee_repeal_state_pilot(
     source_evidence_root: str,
     crosswalk_root: str,
     fanout_id: str,
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealPilotRelease:
     checker_residuals = check_ee_repeal_state_pilot(
         pilot,
@@ -1258,6 +1376,7 @@ def review_ee_repeal_state_pilot(
         source_evidence_root=source_evidence_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
     # A checker can be clean while the typed fold has honestly recorded a
     # source/target residual (for example an absent or duplicate target).  The
@@ -1284,6 +1403,7 @@ def review_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealPilotRelease:
     source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _account_pilot_inputs(account)
     return review_ee_repeal_state_pilot(
@@ -1295,6 +1415,7 @@ def review_ee_repeal_state_pilot_from_account(
         source_evidence_root=source_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
 
 
@@ -1308,6 +1429,7 @@ def verify_ee_repeal_state_pilot(
     source_evidence_root: str,
     crosswalk_root: str,
     fanout_id: str,
+    migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> None:
     residuals = check_ee_repeal_state_pilot(
         pilot,
@@ -1318,6 +1440,7 @@ def verify_ee_repeal_state_pilot(
         source_evidence_root=source_evidence_root,
         crosswalk_root=crosswalk_root,
         fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
     )
     if residuals:
         raise EERepealPilotError("EE structural-repeal pilot checker failed: " + "; ".join(item.code.value for item in residuals))
@@ -1338,6 +1461,7 @@ __all__ = [
     "EERepealResidualCode",
     "EERepealStatePilot",
     "EERepealTargetBinding",
+    "EEPrestateMigrationWitness",
     "EEPresenceWitness",
     "build_ee_repeal_state_pilot",
     "build_ee_repeal_state_pilot_from_account",
