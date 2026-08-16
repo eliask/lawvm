@@ -6174,25 +6174,9 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert len(ordinary_candidate_dossiers) == 1
     dossier = ordinary_candidate_dossiers[0]
     assert dossier.valid
-    assert len(promotion_apply_occurrences) == 2
-    assert tuple(
-        occurrence.resolved_op.op_id
-        for occurrence in promotion_apply_occurrences
-    ) == ("op_0", "op_1")
-    assert all(
-        occurrence.ordinary_subject_crosswalk is not None
-        and occurrence.ordinary_subject_crosswalk.dossier.dossier_id
-        == dossier.dossier_id
-        and occurrence.ordinary_subject_crosswalk.dossier.outer_population_root
-        == dossier.outer_population_root
-        and occurrence.ordinary_subject_crosswalk.apply_subject_root
-        == occurrence.execution_subject_root
-        and occurrence.ordinary_subject_crosswalk.apply_subject_leaf_hash
-        == occurrence.subject_leaf_hash
-        and occurrence.ordinary_subject_crosswalk.before_state
-        == occurrence.before_state
-        for occurrence in promotion_apply_occurrences
-    )
+    # A3b remains an observation-only dossier.  No unratified A5 apply owner
+    # may consume it merely because the occurrence sink was requested.
+    assert promotion_apply_occurrences == []
     assert dossier.source_artifact_hash == source_group_binding_obj.source_artifact_hash
     assert dossier.group_context is not None
     assert dossier.group_context.execution_status == (
@@ -6546,15 +6530,13 @@ def test_replay_xml_2023_127_unmatched_apply_operation_gets_typed_crosswalk_reje
         ordinary_apply_subject_crosswalk_rejections_out=rejections,
     )
 
-    assert len(occurrences) == 1
-    assert occurrences[0].resolved_op.op_id == "op_1"
-    assert len(rejections) == 1
-    rejection = rejections[0]
-    assert rejection.code.value == (
-        "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH"
-    )
-    assert rejection.member_id == ""
-    assert rejection.authorizes_mutation is False
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert {
+        rejection.code.value
+        for rejection in rejections
+    } == {"FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"}
+    assert all(rejection.authorizes_mutation is False for rejection in rejections)
 
 
 def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
@@ -6591,44 +6573,32 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
     )
     baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
 
-    assert builder_calls == 2
-    assert not rejections
+    assert builder_calls == 0
+    assert len(rejections) == 2
+    assert {
+        rejection.code.value
+        for rejection in rejections
+    } == {"FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"}
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
     assert attacked.migration_events == baseline.migration_events
 
 
 @pytest.mark.parametrize(
-    ("tamper", "expected_code"),
+    "tamper",
     (
-        (
-            "before_state",
-            "FI_ORDINARY_A5_CROSSWALK_BEFORE_STATE_INVALID",
-        ),
-        (
-            "resolved_op",
-            "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH",
-        ),
-        (
-            "attempt",
-            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
-        ),
-        (
-            "swapped_attempt",
-            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
-        ),
-        (
-            "member",
-            "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
-        ),
+        "before_state",
+        "resolved_op",
+        "attempt",
+        "swapped_attempt",
+        "member",
     ),
 )
 def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
     monkeypatch: pytest.MonkeyPatch,
     tamper: str,
-    expected_code: str,
 ) -> None:
-    """A hostile observation result cannot survive the apply boundary."""
+    """A hostile A5 observer is unreachable before an apply owner exists."""
 
     import lawvm.finland.apply_resolved_op as apply_resolved_op
     from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -6702,7 +6672,10 @@ def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
 
     assert occurrences == []
     assert len(rejections) == 2
-    assert {rejection.code.value for rejection in rejections} == {expected_code}
+    assert {
+        rejection.code.value
+        for rejection in rejections
+    } == {"FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"}
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.timelines == baseline.timelines
     assert attacked.migration_events == baseline.migration_events
@@ -6770,21 +6743,16 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
     assert len(rejections) == 2
     assert all(
         rejection.code.value
-        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
+        == "FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"
         for rejection in rejections
     )
     assert {key: len(value) for key, value in prepared_by_op.items()} == {
         "op_0": 1,
         "op_1": 1,
     }
-    assert {key: len(value) for key, value in dispatched_by_op.items()} == {
-        "op_0": 1,
-        "op_1": 1,
-    }
-    assert all(
-        dispatched_by_op[op_id][0] is prepared_by_op[op_id][0]
-        for op_id in ("op_0", "op_1")
-    )
+    # The A5 dispatch seam is intentionally not reached while its exact
+    # apply owner is unratified.
+    assert dispatched_by_op == {}
     baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
@@ -6794,7 +6762,7 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
 def test_replay_xml_2023_127_occurrence_projection_failure_exports_terminal_residual(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The real replay seam retains a typed residual before fail-loud exit."""
+    """The blocked A5 owner keeps an occurrence projection off the replay path."""
 
     import lawvm.finland.apply_resolved_op as apply_resolved_op
 
@@ -6808,68 +6776,34 @@ def test_replay_xml_2023_127_occurrence_projection_failure_exports_terminal_resi
     )
     occurrences: list[Any] = []
     terminal_residuals: list[Any] = []
-    with pytest.raises(
-        ValueError,
-        match="synthetic real-path occurrence projection defect",
-    ):
-        replay_xml_for_test(
-            "2023/127",
-            mode="legal_pit",
-            quiet=True,
-            promotion_apply_occurrences_out=occurrences,
-            promotion_apply_terminal_residuals_out=terminal_residuals,
-        )
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        promotion_apply_terminal_residuals_out=terminal_residuals,
+    )
 
     assert occurrences == []
-    assert len(terminal_residuals) == 1
-    residual = terminal_residuals[0]
-    assert type(residual).__name__ == "FiPromotionApplyTerminalResidual"
-    assert residual.failure_phase.value == "occurrence_capture"
-    assert residual.exception_diagnostic == (
-        "synthetic real-path occurrence projection defect"
-    )
-    assert residual.ordinary_subject_crosswalk is not None
-    assert residual.ordinary_subject_crosswalk.dossier.valid
-    assert residual.authorizes_mutation is False
+    assert terminal_residuals == []
+    assert replay.serialize_text()
 
 
-def test_replay_xml_2023_127_detached_landed_audit_is_typed_and_neutral(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A receipt/audit mismatch cannot become a positive occurrence."""
+def test_replay_xml_2023_127_detached_landed_audit_is_typed_and_neutral() -> None:
+    """An unratified A5 owner cannot create a positive occurrence."""
 
-    import lawvm.finland.apply_resolved_op as apply_resolved_op
-
-    original_audit_builder = apply_resolved_op.build_observed_write_audit
-
-    def detached_audit(*args: Any, **kwargs: Any) -> Any:
-        audit = original_audit_builder(*args, **kwargs)
-        object.__setattr__(audit, "receipt_declared_paths", ())
-        return audit
-
-    monkeypatch.setattr(
-        apply_resolved_op,
-        "build_observed_write_audit",
-        detached_audit,
-    )
     occurrences: list[Any] = []
-    with pytest.raises(ValueError, match="exact receipt declared footprint"):
-        replay_xml_for_test(
-            "2023/127",
-            mode="legal_pit",
-            quiet=True,
-            promotion_apply_occurrences_out=occurrences,
-        )
-    assert len(occurrences) == 1
-    assert all(
-        occurrence.terminal_status.value == "apply_exception"
-        for occurrence in occurrences
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
     )
-    assert all(
-        "exact receipt declared footprint" in occurrence.exception_diagnostic
-        for occurrence in occurrences
-    )
-    assert all(occurrence.after_state is not None for occurrence in occurrences)
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+    assert occurrences == []
+    assert replay.serialize_text()
+    assert replay.serialize_text() == baseline.serialize_text()
+    assert replay.write_receipts == baseline.write_receipts
 
 
 def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
@@ -6907,7 +6841,7 @@ def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
 def test_replay_xml_2023_127_resolver_failure_has_no_second_chance_apply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed A5 preparation is terminal, never retried by dispatch."""
+    """A5 preparation is not attempted before its owner is ratified."""
 
     import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
 
@@ -6937,7 +6871,7 @@ def test_replay_xml_2023_127_resolver_failure_has_no_second_chance_apply(
     assert len(rejections) == 2
     assert all(
         rejection.code.value
-        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
+        == "FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"
         for rejection in rejections
     )
     assert failed.write_receipts == ()
@@ -7001,7 +6935,7 @@ def test_replay_xml_2023_127_swapped_resolver_attempt_is_terminal_and_neutral(
     assert len(rejections) == 2
     assert all(
         rejection.code.value
-        == "FI_ORDINARY_A5_CROSSWALK_TARGET_EQUIVALENCE_MISMATCH"
+        == "FI_ORDINARY_A5_CROSSWALK_APPLY_OWNER_UNAVAILABLE"
         for rejection in rejections
     )
     assert attacked.serialize_text() == baseline.serialize_text()

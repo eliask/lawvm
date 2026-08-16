@@ -142,6 +142,10 @@ from lawvm.finland.ordinary_candidate_population import (
     FiOrdinaryCandidateDossierRejection,
     _build_fi_2026_87_ordinary_candidate_dossier_production,
 )
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalkCode,
+    FiOrdinaryApplySubjectCrosswalkRejection,
+)
 from lawvm.finland.source_history_qualification import (
     FI_2026_87_AFFECTED_WORK_ID,
     FI_2026_87_AFFECTING_WORK_ID,
@@ -1957,11 +1961,28 @@ def process_muutoslaki_resolved(
                 )
             )
             ordinary_candidate_dossiers_out.append(ordinary_candidate_dossier)
+            # The A3b dossier is an observation-plane result.  It is not an
+            # apply admission and must never become a mutation input merely
+            # because a caller requested its output sink.  A5's exact
+            # resolver/apply binding remains a separately ratified owner; until
+            # that owner exists, the ordinary apply path receives no dossier.
             if (
                 type(ordinary_candidate_dossier) is FiOrdinaryCandidateDossier
                 and ordinary_candidate_dossier.valid
             ):
-                ordinary_candidate_dossier_for_apply = ordinary_candidate_dossier
+                if ordinary_apply_subject_crosswalk_rejections_out is not None:
+                    ordinary_apply_subject_crosswalk_rejections_out.extend(
+                        FiOrdinaryApplySubjectCrosswalkRejection(
+                            dossier_id=ordinary_candidate_dossier.dossier_id,
+                            member_id=member.member_id,
+                            code=FiOrdinaryApplySubjectCrosswalkCode.APPLY_OWNER_UNAVAILABLE,
+                            detail=(
+                                "A5 apply subject owner is not ratified; the "
+                                "A3 observation dossier remains evidence-only"
+                            ),
+                        )
+                        for member in ordinary_candidate_dossier.members
+                    )
             ordinary_candidate_dossier_terminal_emitted = True
         if (
             canonical_stage_capture is not None
