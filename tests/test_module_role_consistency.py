@@ -337,6 +337,27 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
+        module="lawvm.estonia.source_consumer_census",
+        classification="dead",
+        owner="estonia/source-consumer-frontier",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop the source-consumer migration while no maintained consumer binds "
+            "an exact coordinate, revision, work, source use, and account head."
+        ),
+        banked_artifact="tests/test_ee_source_consumer_census.py",
+        parity_or_replacement=(
+            "The census is an evidence-plane stop report over the inspected Estonia "
+            "and Norway symbols; it preserves exact-subject facts, state/control-flow "
+            "observations, and the no-authority finding without entering replay."
+        ),
+        deletion_trigger=(
+            "Delete the census only when a maintained source-consumer owner records "
+            "the same fact population and checked replacement parity, or wire this "
+            "module through that owner without granting it mutation authority."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.authority_verifier",
         classification="test_only_live",
         owner="complexity-reduction/core-authority-verifier",

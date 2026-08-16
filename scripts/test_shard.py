@@ -624,7 +624,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_archive_guard.py",
         "test_ee_bench.py",
         "test_ee_authority_grounding.py",
-        "test_ee_auth_p1_census.py",
+        "test_ee_source_consumer_census.py",
         "test_ee_source_binding_observation.py",
         "test_ee_snapshot_identity.py",
         "test_ee_compare_normalization.py",
