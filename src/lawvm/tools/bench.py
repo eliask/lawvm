@@ -4410,6 +4410,7 @@ def fi_bench_unit_result(
             lang=lang,
         )
         warning_counts = _warning_counts
+        checkpoint_witnesses: tuple[str, ...] = ()
         if lang == "sv":
             coverage_status, warning_counts = _sv_terminal_coverage(
                 master,
@@ -4443,6 +4444,18 @@ def fi_bench_unit_result(
                         )
                     ),
                 )
+        else:
+            _ignored_status, warning_counts = _fi_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            checkpoint_witnesses = tuple(
+                sorted(
+                    key
+                    for key, value in warning_counts.items()
+                    if value and key.startswith("oracle_")
+                )
+            )
         if fast:
             lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             if lev_sim < 0:
@@ -4453,7 +4466,10 @@ def fi_bench_unit_result(
                 bench_unit_status=BenchStatus.SCORED,
                 structural_err=None,
                 text_err=1.0 - lev_sim,
-                witnesses=_bench_oracle_provenance_witnesses(sid),
+                witnesses=(
+                    *checkpoint_witnesses,
+                    *_bench_oracle_provenance_witnesses(sid),
+                ),
             )
 
         score = _semantic_section_score(
@@ -4483,6 +4499,7 @@ def fi_bench_unit_result(
             text_err=text_err,
             residue_buckets=residue,
             witnesses=(
+                *checkpoint_witnesses,
                 *_bench_oracle_provenance_witnesses(sid),
                 *score.amb_alternate_witnesses,
             ),

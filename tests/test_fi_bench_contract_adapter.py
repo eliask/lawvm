@@ -62,6 +62,52 @@ def test_fi_adapter_scored_maps_axes_and_residue(monkeypatch) -> None:
     check_residue_reconciliation(result)
 
 
+def test_fi_adapter_scored_preserves_checkpoint_witnesses(monkeypatch) -> None:
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda _sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda *a, **k: (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="fi",
+                        status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+                        checkpoint_proof=SimpleNamespace(
+                            proof_id="fi.oracle_checkpoint.proof.v1:2000/1:test"
+                        ),
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *a, **k: bench._BenchSemanticScore(
+            structural_similarity=1.0,
+            adjusted_levenshtein_similarity=1.0,
+            event_counts=Counter(),
+            penalized_event_counts=Counter(),
+        ),
+    )
+
+    result = bench.fi_bench_unit_result("2000/1")
+
+    assert result.bench_unit_status is BenchStatus.SCORED
+    assert (
+        "oracle_commensurability:EXACT_COMMENSURATE" in result.witnesses
+    )
+    assert (
+        "oracle_checkpoint_proof:fi.oracle_checkpoint.proof.v1:2000/1:test"
+        in result.witnesses
+    )
+
+
 def test_fi_adapter_perfect_has_empty_residue(monkeypatch) -> None:
     _patch_replay(monkeypatch)
     monkeypatch.setattr(
