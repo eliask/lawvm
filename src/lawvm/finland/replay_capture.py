@@ -130,11 +130,27 @@ class ReplayCaptureSinks:
     compiled_ops: list[dict[str, object]] | None
     legal_operations: list[Any] | None
     failed_ops: list[Any] | None
+    # Caller destinations are projections only.  They are retained here so
+    # the entrypoint can export after the immutable ReplayResult exists; none
+    # of these lists is ever passed into the replay fold.
+    compiled_ops_out: list[dict[str, object]] | None = None
+    legal_operations_out: list[Any] | None = None
+    failed_ops_out: list[Any] | None = None
     # Evidence-only observations emitted by the typed law-level text patcher.
     # This sink is deliberately separate from write receipts: a global text
     # patch does not have a LegalAddress write receipt yet, and the observation
     # must not be mistaken for one.
     text_patch_observations: list[Any] | None = None
+
+    def export_legacy_destinations(self) -> None:
+        """Project private capture into caller lists after result assembly."""
+
+        if self.compiled_ops_out is not None and self.compiled_ops is not None:
+            self.compiled_ops_out.extend(self.compiled_ops)
+        if self.legal_operations_out is not None and self.legal_operations is not None:
+            self.legal_operations_out.extend(self.legal_operations)
+        if self.failed_ops_out is not None and self.failed_ops is not None:
+            self.failed_ops_out.extend(self.failed_ops)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,24 +172,24 @@ def resolve_replay_capture_sinks(request: ReplayCaptureRequest) -> ReplayCapture
     amendments, so their internal capture is unconditional; lightweight mode
     still omits the optional compiled/failed projections.
     """
-    if not request.build_full_products:
-        return ReplayCaptureSinks(
-            compiled_ops=request.compiled_ops_out,
-            legal_operations=(
-                request.lo_ops_out
-                if request.lo_ops_out is not None
-                else ReplayLegalOperationCaptureList()
-            ),
-            failed_ops=request.failed_ops_out,
-            text_patch_observations=[],
-        )
+    # Never use a caller-provided list as a working buffer.  In particular,
+    # ``lo_ops_out`` is later consumed by temporal lowering/materialization and
+    # therefore cannot be an alias of an output projection.  The destination
+    # is exported only after the immutable ReplayResult has been assembled.
     return ReplayCaptureSinks(
-        compiled_ops=request.compiled_ops_out if request.compiled_ops_out is not None else [],
-        legal_operations=(
-            request.lo_ops_out
-            if request.lo_ops_out is not None
-            else ReplayLegalOperationCaptureList()
+        compiled_ops=(
+            []
+            if request.build_full_products or request.compiled_ops_out is not None
+            else None
         ),
-        failed_ops=request.failed_ops_out if request.failed_ops_out is not None else [],
+        legal_operations=ReplayLegalOperationCaptureList(),
+        failed_ops=(
+            []
+            if request.build_full_products or request.failed_ops_out is not None
+            else None
+        ),
+        compiled_ops_out=request.compiled_ops_out,
+        legal_operations_out=request.lo_ops_out,
+        failed_ops_out=request.failed_ops_out,
         text_patch_observations=[],
     )

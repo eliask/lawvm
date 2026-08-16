@@ -21,6 +21,7 @@ from lawvm.finland.replay_capture import (
     ReplayLegalOperationCaptureList,
     resolve_replay_capture_sinks,
 )
+from tests.corpus_pin_helpers import replay_xml_for_test
 
 
 def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:
@@ -39,7 +40,7 @@ def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:
     assert isinstance(sinks.legal_operations, ReplayLegalOperationCaptureList)
 
 
-def test_resolve_replay_capture_sinks_preserves_caller_lists() -> None:
+def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destinations() -> None:
     compiled_ops: list[dict[str, object]] = []
     legal_operations: list[object] = []
     failed_ops: list[object] = []
@@ -53,9 +54,22 @@ def test_resolve_replay_capture_sinks_preserves_caller_lists() -> None:
         )
     )
 
-    assert sinks.compiled_ops is compiled_ops
-    assert sinks.legal_operations is legal_operations
-    assert sinks.failed_ops is failed_ops
+    assert sinks.compiled_ops is not compiled_ops
+    assert sinks.legal_operations is not legal_operations
+    assert sinks.failed_ops is not failed_ops
+    assert sinks.compiled_ops_out is compiled_ops
+    assert sinks.legal_operations_out is legal_operations
+    assert sinks.failed_ops_out is failed_ops
+    assert sinks.compiled_ops is not None
+    assert sinks.legal_operations is not None
+    assert sinks.failed_ops is not None
+    sinks.compiled_ops.append({"op": "private"})
+    sinks.legal_operations.append("private")
+    sinks.failed_ops.append("private")
+    sinks.export_legacy_destinations()
+    assert compiled_ops == [{"op": "private"}]
+    assert legal_operations == ["private"]
+    assert failed_ops == ["private"]
 
 
 def test_lightweight_replay_captures_only_internal_legal_operation_history() -> None:
@@ -74,6 +88,63 @@ def test_lightweight_replay_captures_only_internal_legal_operation_history() -> 
         ReplayLegalOperationCaptureList,
     )
     assert sinks.failed_ops is None
+
+
+def test_replay_entrypoint_keeps_output_destinations_out_of_the_fold() -> None:
+    """Caller-owned projections stay unchanged until the terminal result."""
+
+    baseline = replay_xml_for_test(
+        "2009/617",
+        mode="legal_pit",
+        quiet=True,
+    )
+    compiled_ops: list[object] = ["compiled-sentinel"]
+    legal_operations: list[object] = ["legal-sentinel"]
+    failed_ops: list[object] = ["failed-sentinel"]
+    replay_meta: dict[str, object] = {"sentinel": "before"}
+    callback_observations: list[tuple[object, ...]] = []
+
+    def checkpoint(_checkpoint: object) -> None:
+        callback_observations.append(
+            (
+                tuple(compiled_ops),
+                tuple(legal_operations),
+                tuple(failed_ops),
+                tuple(sorted(replay_meta.items())),
+            )
+        )
+
+    observed = replay_xml_for_test(
+        "2009/617",
+        mode="legal_pit",
+        quiet=True,
+        checkpoint_callback=checkpoint,
+        compiled_ops_out=compiled_ops,  # type: ignore[arg-type]
+        lo_ops_out=legal_operations,  # type: ignore[arg-type]
+        failed_ops_out=failed_ops,  # type: ignore[arg-type]
+        replay_meta_out=replay_meta,
+    )
+
+    assert callback_observations
+    assert all(
+        observation
+        == (
+            ("compiled-sentinel",),
+            ("legal-sentinel",),
+            ("failed-sentinel",),
+            (("sentinel", "before"),),
+        )
+        for observation in callback_observations
+    )
+    assert observed.serialize_text() == baseline.serialize_text()
+    assert observed.findings == baseline.findings
+    assert observed.write_receipts == baseline.write_receipts
+    assert observed.temporal_events == baseline.temporal_events
+    assert observed.migration_events == baseline.migration_events
+    assert compiled_ops[0] == "compiled-sentinel"
+    assert legal_operations[0] == "legal-sentinel"
+    assert failed_ops[0] == "failed-sentinel"
+    assert replay_meta != {"sentinel": "before"}
 
 
 def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewrite() -> None:
