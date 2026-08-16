@@ -1613,13 +1613,20 @@ def build_ee_repeal_state_pilot(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    account_compiled_ops: tuple[LegalOperation, ...] | None = None,
 ) -> EERepealStatePilot:
-    """Run the bounded structural-repeal state/root pilot on the EE seam."""
+    """Run the bounded structural-repeal state/root pilot on the EE seam.
+
+    ``account_compiled_ops`` is required when ``compiled_ops`` is an explicit
+    family subset of the checked source act; this keeps the X9 full operation
+    population independently accounted for instead of silently filtering it.
+    """
 
     return _build_ee_repeal_state_pilot_from_account(
         account=account,
         base_statute=base_statute,
         compiled_ops=compiled_ops,
+        account_compiled_ops=account_compiled_ops,
     )
 
 

@@ -17,6 +17,7 @@ structural-repeal wave.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
@@ -136,8 +137,134 @@ def _scope_projection(scopes: tuple[ScopePredicate, ...]) -> list[JsonValue]:
 
 
 def _payload_root(operation: LegalOperation) -> str:
-    payload: JsonValue = None if operation.payload is None else operation.payload.to_jsonable_dict()
+    payload: JsonValue = (
+        None
+        if operation.payload is None
+        else _payload_projection(operation.payload, path="operation.payload")
+    )
     return leaf_hash("ee_compiled_repeal_payload", payload)
+
+
+def _payload_projection(value: object, *, path: str) -> JsonValue:
+    """Project the typed EE payload sidecars without a raw-text reread.
+
+    ``IRNode.to_jsonable_dict`` intentionally rejects frontend typed evidence
+    such as ``EETextRewriteWitness``.  X10 still needs an attrs-complete
+    operation identity, so this local projection names the small Estonia
+    sidecar vocabulary explicitly and fails closed for an unregistered type.
+    It is a projection-only seam; it grants no replay authority and never
+    reconstructs an operation from source text.
+    """
+
+    from lawvm.estonia.ee_instruction_waist import (
+        EESentenceTargetMeta,
+        EEItemSelectionMeta,
+        EESectionSelectionMeta,
+        EESubsectionSelectionMeta,
+        EESubsectionTextScopeMeta,
+        EETextReplaceMode,
+        EETextRewrite,
+        EETextRewriteWitness,
+    )
+
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is bool:
+        return value
+    if type(value) is EETextReplaceMode:
+        return value.value
+    if type(value) is IRNode:
+        return {
+            "kind": str(value.kind),
+            "label": value.label,
+            "text": value.text,
+            "attrs": _payload_projection(value.attrs, path=f"{path}.attrs"),
+            "children": [
+                _payload_projection(child, path=f"{path}.children[{index}]")
+                for index, child in enumerate(value.children)
+            ],
+        }
+    if type(value) is EETextRewriteWitness:
+        return {
+            "schema": "lawvm.ee_text_rewrite_witness.internal.v1",
+            "source_text": value.source_text,
+            "rewrite": _payload_projection(value.rewrite, path=f"{path}.rewrite"),
+        }
+    if type(value) is EETextRewrite:
+        return {
+            "schema": "lawvm.ee_text_rewrite.internal.v1",
+            "old_surface": value.old_surface,
+            "new_surface": value.new_surface,
+            "mode": _payload_projection(value.mode, path=f"{path}.mode"),
+            "case_inflected": value.case_inflected,
+            "scope_chapters": list(value.scope_chapters),
+            "exclude_paths": [
+                [[kind, label] for kind, label in tree_path]
+                for tree_path in value.exclude_paths
+            ],
+            "generic_minister_plural": value.generic_minister_plural,
+            "old_titles": list(value.old_titles),
+            "source_family": value.source_family,
+            "appendix_table_update": value.appendix_table_update,
+            "appendix_marker": value.appendix_marker,
+            "appendix_table_categories": list(value.appendix_table_categories),
+        }
+    if type(value) is EESentenceTargetMeta:
+        return {
+            "schema": "lawvm.ee_sentence_target_meta.internal.v1",
+            "sentence_indexes": list(value.sentence_indexes),
+            "mode": value.mode,
+        }
+    if type(value) is EESubsectionTextScopeMeta:
+        return {
+            "schema": "lawvm.ee_subsection_text_scope_meta.internal.v1",
+            "intro_only": value.intro_only,
+        }
+    if type(value) is EESectionSelectionMeta:
+        return {
+            "schema": "lawvm.ee_section_selection_meta.internal.v1",
+            "explicit_labels": list(value.explicit_labels),
+            "plain_numeric_ranges": [list(item) for item in value.plain_numeric_ranges],
+        }
+    if type(value) is EESubsectionSelectionMeta:
+        return {
+            "schema": "lawvm.ee_subsection_selection_meta.internal.v1",
+            "explicit_labels": list(value.explicit_labels),
+            "plain_numeric_ranges": [list(item) for item in value.plain_numeric_ranges],
+            "label_ranges": [list(item) for item in value.label_ranges],
+        }
+    if type(value) is EEItemSelectionMeta:
+        return {
+            "schema": "lawvm.ee_item_selection_meta.internal.v1",
+            "explicit_labels": list(value.explicit_labels),
+            "plain_numeric_ranges": [list(item) for item in value.plain_numeric_ranges],
+            "label_ranges": [list(item) for item in value.label_ranges],
+        }
+    if isinstance(value, Mapping):
+        projection: dict[str, JsonValue] = {}
+        for key, inner in value.items():
+            if type(key) is not str:
+                raise TypeError(f"{path} has a non-string payload attribute key")
+            projection[key] = _payload_projection(inner, path=f"{path}.{key}")
+        return projection
+    if type(value) is list:
+        return [
+            _payload_projection(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(value)
+        ]
+    if type(value) is tuple:
+        return [
+            _payload_projection(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(value)
+        ]
+    raise TypeError(
+        f"{path} contains an unregistered typed payload value "
+        f"{type(value).__module__}.{type(value).__qualname__}"
+    )
 
 
 def _node_witness(node: IRNode | None) -> tuple[EEPresenceWitness, OccupancyClass]:
@@ -1214,17 +1341,54 @@ def build_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    account_compiled_ops: tuple[LegalOperation, ...] | None = None,
     migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealStatePilot:
-    """Production adapter from the checked X9 identity account."""
+    """Production adapter from the checked X9 identity account.
+
+    ``compiled_ops`` is the explicitly selected X10 family population.  When
+    it is a strict subset of the source act's operations, callers must also
+    pass the complete ``account_compiled_ops`` population so X9 remains
+    independently checked and no non-selected operation is silently dropped.
+    """
 
     if type(account) is not EESnapshotIdentityAccount:
         raise TypeError("account must be exactly EESnapshotIdentityAccount")
-    identity_residuals = check_ee_snapshot_identity_account(
-        account,
-        base_statute,
-        compiled_ops,
+    source_nodes, operation_rows, source_evidence_root, crosswalk_root, fanout_id = (
+        _checked_account_pilot_inputs(
+            account=account,
+            base_statute=base_statute,
+            selected_ops=compiled_ops,
+            account_compiled_ops=account_compiled_ops,
+        )
     )
+    return build_ee_repeal_state_pilot(
+        base_statute=base_statute,
+        compiled_ops=compiled_ops,
+        source_nodes=source_nodes,
+        operation_rows=operation_rows,
+        source_evidence_root=source_evidence_root,
+        crosswalk_root=crosswalk_root,
+        fanout_id=fanout_id,
+        migration_witnesses=migration_witnesses,
+    )
+
+
+def _checked_account_pilot_inputs(
+    *,
+    account: EESnapshotIdentityAccount,
+    base_statute: IRStatute,
+    selected_ops: tuple[LegalOperation, ...],
+    account_compiled_ops: tuple[LegalOperation, ...] | None,
+) -> tuple[tuple[EESnapshotIdentityRow, ...], tuple[EESnapshotOperationRow, ...], str, str, str]:
+    if type(account) is not EESnapshotIdentityAccount:
+        raise TypeError("account must be exactly EESnapshotIdentityAccount")
+    if type(selected_ops) is not tuple or any(type(op) is not LegalOperation for op in selected_ops):
+        raise TypeError("selected_ops must be an exact tuple of LegalOperation values")
+    full_ops = selected_ops if account_compiled_ops is None else account_compiled_ops
+    if type(full_ops) is not tuple or any(type(op) is not LegalOperation for op in full_ops):
+        raise TypeError("account_compiled_ops must be an exact tuple of LegalOperation values")
+    identity_residuals = check_ee_snapshot_identity_account(account, base_statute, full_ops)
     if identity_residuals:
         raise EERepealPilotError(
             "X9 identity account is not independently serving: "
@@ -1234,40 +1398,29 @@ def build_ee_repeal_state_pilot_from_account(
         raise EERepealPilotError(
             "X9 source release is blocked; structural repeal state cannot proceed"
         )
+    row_by_id = {row.operation_id: row for row in account.operation_rows}
+    selected_ids = tuple(op.op_id for op in selected_ops)
+    if len(set(selected_ids)) != len(selected_ids):
+        raise EERepealPilotError("selected operation population contains duplicate operation ids")
+    missing_ids = tuple(op_id for op_id in selected_ids if op_id not in row_by_id)
+    if missing_ids:
+        raise EERepealPilotError(
+            "selected operation population is not present in the checked X9 account: "
+            + ", ".join(missing_ids[:3])
+        )
+    operation_rows = tuple(
+        sorted((row_by_id[op_id] for op_id in selected_ids), key=lambda row: (row.sequence, row.operation_id))
+    )
     source_evidence_root = _source_binding_root(
         account.source_nodes,
-        account.operation_rows,
-        account.source_account.account_head.source_account_root,
-        account.identity_crosswalk.crosswalk_root,
-        account.instruction_fanout.fanout_id,
-    )
-    return build_ee_repeal_state_pilot(
-        base_statute=base_statute,
-        compiled_ops=compiled_ops,
-        source_nodes=account.source_nodes,
-        operation_rows=account.operation_rows,
-        source_evidence_root=source_evidence_root,
-        crosswalk_root=account.identity_crosswalk.crosswalk_root,
-        fanout_id=account.instruction_fanout.fanout_id,
-        migration_witnesses=migration_witnesses,
-    )
-
-
-def _account_pilot_inputs(
-    account: EESnapshotIdentityAccount,
-) -> tuple[tuple[EESnapshotIdentityRow, ...], tuple[EESnapshotOperationRow, ...], str, str, str]:
-    if type(account) is not EESnapshotIdentityAccount:
-        raise TypeError("account must be exactly EESnapshotIdentityAccount")
-    source_evidence_root = _source_binding_root(
-        account.source_nodes,
-        account.operation_rows,
+        operation_rows,
         account.source_account.account_head.source_account_root,
         account.identity_crosswalk.crosswalk_root,
         account.instruction_fanout.fanout_id,
     )
     return (
         account.source_nodes,
-        account.operation_rows,
+        operation_rows,
         source_evidence_root,
         account.identity_crosswalk.crosswalk_root,
         account.instruction_fanout.fanout_id,
@@ -1280,9 +1433,15 @@ def check_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    account_compiled_ops: tuple[LegalOperation, ...] | None = None,
     migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> tuple[EERepealResidual, ...]:
-    source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _account_pilot_inputs(account)
+    source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _checked_account_pilot_inputs(
+        account=account,
+        base_statute=base_statute,
+        selected_ops=compiled_ops,
+        account_compiled_ops=account_compiled_ops,
+    )
     return check_ee_repeal_state_pilot(
         pilot,
         base_statute=base_statute,
@@ -1403,9 +1562,15 @@ def review_ee_repeal_state_pilot_from_account(
     account: EESnapshotIdentityAccount,
     base_statute: IRStatute,
     compiled_ops: tuple[LegalOperation, ...],
+    account_compiled_ops: tuple[LegalOperation, ...] | None = None,
     migration_witnesses: tuple[EEPrestateMigrationWitness, ...] = (),
 ) -> EERepealPilotRelease:
-    source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _account_pilot_inputs(account)
+    source_nodes, operation_rows, source_root, crosswalk_root, fanout_id = _checked_account_pilot_inputs(
+        account=account,
+        base_statute=base_statute,
+        selected_ops=compiled_ops,
+        account_compiled_ops=account_compiled_ops,
+    )
     return review_ee_repeal_state_pilot(
         pilot,
         base_statute=base_statute,
