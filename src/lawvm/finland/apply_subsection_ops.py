@@ -1358,7 +1358,39 @@ def _apply_subsection_replace(
 ) -> Optional["ReplayState"]:
     """REPLACE a whole subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
-    if view.op_type != "REPLACE" or not view.target_paragraph or view.target_item or view.target_special:
+    if view.op_type != "REPLACE" or view.target_item or view.target_special:
+        return None
+    # Lettered momentti targets are already exact structural labels.  They
+    # cannot use the numeric index/rebound ladder below: treating ``1a`` as
+    # ``1`` would overwrite the neighbouring numeric subsection.  Lowering
+    # binds the exact child payload from the source section shell; replay now
+    # replaces only that one live child and leaves every sibling untouched.
+    target_label = view.target_subsection_label
+    if target_label is not None and not target_label.isdigit():
+        target_label_norm = normalized_label_key(target_label)
+        matches = [
+            (idx, subsection)
+            for idx, subsection in enumerate(subsecs)
+            if subsection.label is not None
+            and normalized_label_key(subsection.label) == target_label_norm
+        ]
+        if len(matches) != 1 or amend_sub is None:
+            return None
+        target_idx = matches[0][0]
+        if amend_sub.kind is not IRNodeKind.SUBSECTION:
+            return None
+        if (
+            amend_sub.label is None
+            or normalized_label_key(amend_sub.label) != target_label_norm
+        ):
+            return None
+        new_sec = _tops.replace_nth(sec, "subsection", target_idx, amend_sub)
+        logger.debug("  %s → lettered momentti replace", ctx_label)
+        return _with_preserved_provision_index(
+            state,
+            _tops.replace_at(state.ir, sec_path, new_sec),
+        )
+    if not view.target_paragraph:
         return None
     n, stale_fragment_idx, rebound_kind, exact_idx_found = _resolve_subsection_index_with_rebound_kind(
         subsecs, view.target_paragraph

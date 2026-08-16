@@ -33,7 +33,7 @@ clauses, cross-verb-group chapter/part inheritance, and anaphora.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Optional
 
@@ -719,13 +719,7 @@ def _parse_renumber_backref_continuation(scan: _Scan) -> Optional[list[SubRef]]:
         trailing_facet = subs[-1].facet
         for i in range(len(subs) - 1):
             if subs[i].facet is None and subs[i].item:
-                subs[i] = SubRef(
-                    momentti=subs[i].momentti,
-                    item=subs[i].item,
-                    subitem=subs[i].subitem,
-                    facet=trailing_facet,
-                    dotted_coordinate=subs[i].dotted_coordinate,
-                )
+                subs[i] = replace(subs[i], facet=trailing_facet)
     return subs
 
 
@@ -909,14 +903,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
     pt = explicit_pt if explicit_pt is not None else part
     nums = list(parsed.nums)
     subs = [
-        SubRef(
-            momentti=sr.momentti,
-            item=sr.item,
-            subitem=sr.subitem,
-            facet=sr.facet,
-            special=sr.special,
-            dotted_coordinate=sr.dotted_coordinate,
-        )
+        replace(sr)
         for sr in parsed.subs
     ]
 
@@ -925,13 +912,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
         trailing_facet = subs[-1].facet
         for i in range(len(subs) - 1):
             if subs[i].facet is None and subs[i].item:
-                subs[i] = SubRef(
-                    momentti=subs[i].momentti,
-                    item=subs[i].item,
-                    subitem=subs[i].subitem,
-                    facet=trailing_facet,
-                    dotted_coordinate=subs[i].dotted_coordinate,
-                )
+                subs[i] = replace(subs[i], facet=trailing_facet)
 
     # Trailing sub-ref scoping: leading whole-section split.
     leading_whole: list[NumSuffix] = []
@@ -948,24 +929,10 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
         if sr.momentti != 0:
             last_mom = sr.momentti
         elif sr.item and last_mom != 0:
-            subs[i] = SubRef(
-                momentti=last_mom,
-                item=sr.item,
-                subitem=sr.subitem,
-                facet=sr.facet,
-                special=sr.special,
-                dotted_coordinate=sr.dotted_coordinate,
-            )
+            subs[i] = replace(sr, momentti=last_mom)
     # Default bare items to momentti=1.
     subs = [
-        SubRef(
-            momentti=m if m != 0 or not sr.item else 1,
-            item=sr.item,
-            subitem=sr.subitem,
-            facet=sr.facet,
-            special=sr.special,
-            dotted_coordinate=sr.dotted_coordinate,
-        )
+        replace(sr, momentti=m if m != 0 or not sr.item else 1)
         for sr in subs
         for m in [sr.momentti]
     ]

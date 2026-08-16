@@ -83,13 +83,16 @@ if TYPE_CHECKING:
     )
 
 
-# A lettered subsection insertion is a distinct structural address (``1a``),
-# while historical Finlex payload XML may transport its sole changed subsection
-# under a positional numeric shell.  This typed lowering rule binds that exact
-# one-slot payload to the already-resolved lettered target; it never broadens a
-# multi-slot payload or invents a target from text.
+# A lettered subsection is a distinct structural address (``1a``), while
+# historical Finlex payload XML may transport its changed subsection under a
+# positional numeric shell or inside a complete section-shaped payload.  These
+# typed lowering rules bind only the exact already-resolved lettered target;
+# they never broaden an ambiguous payload or invent a target from text.
 FI_LETTERED_SUBSECTION_INSERT_TRANSPORT_RULE_ID = (
     "fi.payload.lettered_subsection_insert_transport.v1"
+)
+FI_LETTERED_SUBSECTION_REPLACE_TRANSPORT_RULE_ID = (
+    "fi.payload.lettered_subsection_replace_transport.v1"
 )
 
 
@@ -135,6 +138,52 @@ def _lettered_subsection_insert_transport_payload(
         label=subsection_label,
         text=payload.text,
         attrs=attrs,
+        children=tuple(payload.children),
+    )
+
+
+def _lettered_subsection_replace_transport_payload(
+    op: "AmendmentOp",
+    target: LegalAddress | None,
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
+    """Bind one exact lettered subsection from a complete section payload.
+
+    Some Finlex replacement payloads retain the whole section shell even when
+    the typed operation names a descendant such as ``1a``.  The target address
+    is the authority here: admit exactly one subsection with that canonical
+    label and preserve its payload; do not rebind by position or text.
+    """
+    if op.op_type is not OpType.REPLACE or target is None or muutos_ir is None:
+        return None
+    subsection_label = next(
+        (label for kind, label in target.path if kind == "subsection"),
+        None,
+    )
+    if subsection_label is None or subsection_label.isdigit():
+        return None
+    if muutos_ir.kind is not IRNodeKind.SECTION:
+        return None
+    matches = [
+        child
+        for child in muutos_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and child.label is not None
+        and child.label.casefold() == subsection_label.casefold()
+    ]
+    if len(matches) != 1:
+        return None
+    payload = matches[0]
+    # A complete section replacement must carry a source-owned positional
+    # witness on the transported child.  Without it, extracting one child from
+    # a parent shell would be an unproved payload narrowing.
+    if "lawvm_source_positional_label" not in payload.attrs:
+        return None
+    return IRNode(
+        kind=payload.kind,
+        label=subsection_label,
+        text=payload.text,
+        attrs=dict(payload.attrs),
         children=tuple(payload.children),
     )
 
@@ -2637,6 +2686,12 @@ class ResolvedOp:
         # guessed into a target.
         if bound_amend_sub_ir is None:
             bound_amend_sub_ir = _lettered_subsection_insert_transport_payload(
+                op,
+                resolved_target_address,
+                muutos_ir,
+            )
+        if bound_amend_sub_ir is None:
+            bound_amend_sub_ir = _lettered_subsection_replace_transport_payload(
                 op,
                 resolved_target_address,
                 muutos_ir,

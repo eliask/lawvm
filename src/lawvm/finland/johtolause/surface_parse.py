@@ -13,7 +13,7 @@ New callers should use api.parse_clause() instead.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional, TypeVar, cast
 
 from lawvm.core.semantic_types import FacetKind
@@ -1065,11 +1065,7 @@ def _parse_backref_continuation(s: Stream) -> Optional[list[SubRef]]:
         trailing_facet = subs[-1].facet
         for i in range(len(subs) - 1):
             if subs[i].facet is None and subs[i].item:
-                subs[i] = SubRef(
-                    momentti=subs[i].momentti,
-                    item=subs[i].item,
-                    facet=trailing_facet,
-                )
+                subs[i] = replace(subs[i], facet=trailing_facet)
     return subs
 
 
@@ -1311,11 +1307,7 @@ def _section_ref(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> O
         trailing_facet = subs[-1].facet
         for i in range(len(subs) - 1):
             if subs[i].facet is None and subs[i].item:
-                subs[i] = SubRef(
-                    momentti=subs[i].momentti,
-                    item=subs[i].item,
-                    facet=trailing_facet,
-                )
+                subs[i] = replace(subs[i], facet=trailing_facet)
 
     # Trailing sub-ref scoping: when multiple section numbers precede § with
     # sub-refs, scope distribution depends on the last separator before §.
@@ -1344,10 +1336,10 @@ def _section_ref(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> O
         if sr.momentti != 0:
             last_mom = sr.momentti
         elif sr.item and last_mom != 0:
-            subs[i] = SubRef(momentti=last_mom, item=sr.item, facet=sr.facet)
+            subs[i] = replace(sr, momentti=last_mom)
     # Default bare items to momentti=1
     subs = [
-        SubRef(momentti=m if m != 0 or not sr.item else 1, item=sr.item, facet=sr.facet)
+        replace(sr, momentti=m if m != 0 or not sr.item else 1)
         for sr in subs
         for m in [sr.momentti]
     ]
