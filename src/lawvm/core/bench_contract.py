@@ -33,14 +33,19 @@ class BenchStatus(str, Enum):
     """Uniform per-unit benchmark status.
 
     Only ``SCORED`` carries axis errors. ``NO_TRUTH``, ``SOURCE_UNAVAILABLE``,
-    and ``ORACLE_STALE`` are *non-scored*: excluded from scoring and **not**
-    failures. ``CRASH`` is the only genuine failure (unexpected exception).
+    ``ORACLE_STALE``, and ``BLOCKED_RESIDUAL`` are *non-scored*: excluded from
+    scoring and **not** failures. ``BLOCKED_RESIDUAL`` is reserved for a
+    typed, source-faithful blocker that deliberately withholds replay (for
+    example an unresolved precedence or commencement-selection residual); it
+    must carry a witness. ``CRASH`` is the only genuine failure (unexpected
+    exception).
     """
 
     SCORED = "scored"
     NO_TRUTH = "no_truth"
     SOURCE_UNAVAILABLE = "source_unavailable"
     ORACLE_STALE = "oracle_stale"
+    BLOCKED_RESIDUAL = "blocked_residual"
     CRASH = "crash"
 
 
@@ -50,6 +55,7 @@ NON_SCORED_STATUSES: frozenset[BenchStatus] = frozenset(
         BenchStatus.NO_TRUTH,
         BenchStatus.SOURCE_UNAVAILABLE,
         BenchStatus.ORACLE_STALE,
+        BenchStatus.BLOCKED_RESIDUAL,
     }
 )
 
@@ -105,6 +111,10 @@ class BenchUnitResult:
         if not isinstance(self.bench_unit_status, BenchStatus):
             raise BenchContractError(
                 "bench_unit_status must be a BenchStatus value, not an untyped string"
+            )
+        if self.bench_unit_status is BenchStatus.BLOCKED_RESIDUAL and not self.witnesses:
+            raise BenchContractError(
+                "BLOCKED_RESIDUAL requires at least one typed blocker witness"
             )
         if not isinstance(self.residue_buckets, Mapping):
             raise BenchContractError("residue_buckets must be a mapping")

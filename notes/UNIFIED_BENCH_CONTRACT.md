@@ -66,12 +66,16 @@ witnesses: tuple[str, ...]     # opaque sampled evidence pointers
 
 ### 4. Uniform status enum
 
-`BenchStatus`: `SCORED | NO_TRUTH | SOURCE_UNAVAILABLE | ORACLE_STALE | CRASH`.
+`BenchStatus`: `SCORED | NO_TRUTH | SOURCE_UNAVAILABLE | ORACLE_STALE |
+BLOCKED_RESIDUAL | CRASH`.
 
-`NO_TRUTH`, `SOURCE_UNAVAILABLE`, `ORACLE_STALE` are **non-scored**: excluded
-from scoring, *not* failures. Only `CRASH` is a genuine failure (an unexpected
-exception). `SCORED` is the only status carrying axis errors. This is exactly
-FI's existing policy; the contract makes it uniform and enforceable.
+`NO_TRUTH`, `SOURCE_UNAVAILABLE`, `ORACLE_STALE`, and `BLOCKED_RESIDUAL` are
+**non-scored**: excluded from scoring, *not* failures. `BLOCKED_RESIDUAL` is
+reserved for a typed, source-faithful blocker that intentionally withholds
+replay (for example an unresolved precedence or commencement-selection
+residual), and must carry a witness. Only `CRASH` is a genuine failure (an
+unexpected exception). `SCORED` is the only status carrying axis errors. This
+is exactly FI's existing policy; the contract makes it uniform and enforceable.
 
 ### 5. Headline is worst-of (Liebig binding constraint), not mean
 

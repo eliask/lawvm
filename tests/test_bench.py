@@ -1264,6 +1264,42 @@ def test_sv_noncommensurable_statuses_are_not_contract_crashes(status: str) -> N
     assert bench._fi_status_to_bench_status(status) is BenchStatus.ORACLE_STALE
 
 
+def test_typed_selection_blocker_is_not_reported_as_bench_crash(monkeypatch) -> None:
+    """A governed source frontier remains visible without becoming an ERR row."""
+
+    from lawvm.finland.amendment_selection import AmendmentSourcePathology
+    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+    from lawvm.core.bench_contract import BenchStatus
+
+    residual = AmendmentSourcePathology(
+        rule_id="fi_cross_act_commencement_target_unqualified",
+        family="temporal_recovery",
+        phase="acquisition",
+        reason="annex target is not source-qualified",
+        amendment_id="2000/588",
+        blocking=True,
+        source_snippet="liitteen 3 kohdan 1 voimaantulosäännös",
+    )
+    blocker = BlockingAmendmentSelectionResiduals((residual,))
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda _sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda *args, **kwargs: (_ for _ in ()).throw(blocker),
+    )
+
+    sid, text_sim, section_sim, status, diagnostics = (
+        bench._section_score_with_warning_summary("1998/238")
+    )
+
+    assert sid == "1998/238"
+    assert text_sim == -1.0
+    assert section_sim == -1.0
+    assert status == "BLOCKED_RESIDUAL"
+    assert diagnostics["bench_blocked_residual:fi_cross_act_commencement_target_unqualified"] == 1
+    assert bench._fi_status_to_bench_status(status) is BenchStatus.BLOCKED_RESIDUAL
+
+
 def test_score_one_defaults_to_fast_replay(monkeypatch) -> None:
     seen: dict[str, object] = {}
 

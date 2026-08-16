@@ -126,6 +126,7 @@ _REPEALED_THRESHOLD = 0.5  # fraction of <section> elements that are kumottu →
 _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
 _EMPTY_MAX_BYTES = 2000  # body text (tag-stripped) shorter than this → EMPTY
 _ORACLE_STALE_DIAGNOSIS = "ORACLE_STALE"
+_BLOCKED_RESIDUAL_STATUS = "BLOCKED_RESIDUAL"
 _SV_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
     {
         "SV_ORACLE_OLDER",
@@ -152,6 +153,7 @@ _NONSCORED_STATUSES = frozenset(
         "NO_ORACLE_SECS",
         "SOURCE_UNAVAILABLE",
         _ORACLE_STALE_DIAGNOSIS,
+        _BLOCKED_RESIDUAL_STATUS,
     }
     | _SV_ORACLE_NONCOMMENSURABLE_STATUSES
 )
@@ -168,6 +170,37 @@ class BenchExecutionEnvironmentUnavailable(RuntimeError):
     """A runner-owned execution identity cannot be constructed from its inputs."""
 
     rule_id = _GB5_EXECUTION_ENVIRONMENT_RULE_ID
+
+
+def _bench_typed_blocked_residual(
+    exc: BaseException,
+) -> tuple[str, Counter[str]] | None:
+    """Project governed replay blockers into a non-crash bench status.
+
+    The replay spine must continue to refuse an unresolved source-selection or
+    timeline-precedence decision. Those refusals are already typed residuals
+    in their owning phases, so the benchmark must not flatten them into a
+    generic exception (or silently turn them into a score). This helper is an
+    evidence-only projection: it preserves a stable blocker status and a
+    rule/conflict witness while leaving replay authority untouched.
+    """
+
+    from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
+    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+
+    if isinstance(exc, BlockingAmendmentSelectionResiduals):
+        diagnostics: Counter[str] = Counter()
+        for residual in exc.residuals:
+            diagnostics[f"bench_blocked_residual:{residual.rule_id}"] += 1
+        return _BLOCKED_RESIDUAL_STATUS, diagnostics
+    if isinstance(exc, VersionSelectionAmbiguityError):
+        diagnostics = Counter()
+        for conflict in exc.conflicts:
+            diagnostics[
+                f"bench_blocked_residual:timeline.{conflict.conflict_kind}"
+            ] += 1
+        return _BLOCKED_RESIDUAL_STATUS, diagnostics
+    return None
 
 
 def _runner_repository_root() -> Path:
@@ -4034,6 +4067,10 @@ def _score_one(
         if isinstance(e, ExpressionLaneSourceMissing):
             status, _diagnostics = _expression_lane_source_unavailable(e)
             return sid, -1.0, status
+        blocked = _bench_typed_blocked_residual(e)
+        if blocked is not None:
+            status, _diagnostics = blocked
+            return sid, -1.0, status
         return sid, -1.0, str(e)
 
 
@@ -4187,6 +4224,10 @@ def _score_one_with_warning_summary(
         if isinstance(e, ExpressionLaneSourceMissing):
             status, diagnostics = _expression_lane_source_unavailable(e)
             return sid, -1.0, status, -1.0, diagnostics
+        blocked = _bench_typed_blocked_residual(e)
+        if blocked is not None:
+            status, diagnostics = blocked
+            return sid, -1.0, status, -1.0, diagnostics
         return sid, -1.0, str(e), -1.0, Counter()
 
 
@@ -4209,6 +4250,8 @@ def _fi_status_to_bench_status(fi_status: str) -> "BenchStatus":
         return BenchStatus.SOURCE_UNAVAILABLE
     if fi_status == _ORACLE_STALE_DIAGNOSIS:
         return BenchStatus.ORACLE_STALE
+    if fi_status == _BLOCKED_RESIDUAL_STATUS:
+        return BenchStatus.BLOCKED_RESIDUAL
     if fi_status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
         # The shared contract has one non-scored oracle axis. Preserve the
         # exact FI/SV disposition in ``raw_status``/manifest evidence rather
@@ -4383,6 +4426,14 @@ def fi_bench_unit_result(
         raise  # programming bugs — fail loud
     # lawvm-failloud: BenchUnitResult carries CRASH and the exception witness.
     except Exception as e:
+        blocked = _bench_typed_blocked_residual(e)
+        if blocked is not None:
+            status, diagnostics = blocked
+            return BenchUnitResult(
+                unit_id=sid,
+                bench_unit_status=_fi_status_to_bench_status(status),
+                witnesses=tuple(sorted(diagnostics)),
+            )
         return BenchUnitResult(
             unit_id=sid,
             bench_unit_status=BenchStatus.CRASH,
@@ -4495,6 +4546,10 @@ def _section_score(
 
         if isinstance(e, ExpressionLaneSourceMissing):
             status, _diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status
+        blocked = _bench_typed_blocked_residual(e)
+        if blocked is not None:
+            status, _diagnostics = blocked
             return sid, -1.0, -1.0, status
         return sid, -1.0, -1.0, str(e)
 
@@ -4641,6 +4696,10 @@ def _section_score_with_warning_summary(
 
         if isinstance(e, ExpressionLaneSourceMissing):
             status, diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status, diagnostics
+        blocked = _bench_typed_blocked_residual(e)
+        if blocked is not None:
+            status, diagnostics = blocked
             return sid, -1.0, -1.0, status, diagnostics
         return sid, -1.0, -1.0, str(e), Counter()
 
@@ -6049,6 +6108,7 @@ def _fi_unit_results_from_rows(
         "NO_ORACLE_SECS": BenchStatus.NO_TRUTH,
         "SOURCE_UNAVAILABLE": BenchStatus.SOURCE_UNAVAILABLE,
         _ORACLE_STALE_DIAGNOSIS: BenchStatus.ORACLE_STALE,
+        _BLOCKED_RESIDUAL_STATUS: BenchStatus.BLOCKED_RESIDUAL,
     }
     _status_map.update(
         {
@@ -6112,13 +6172,15 @@ def _show_summary(
     stats = _compute_stats(flat)
     _nonscored = [(sid, st) for sid, sim, st in flat if sim < 0]
     _crashed_n = sum(1 for _, st in _nonscored if st not in _NONSCORED_STATUSES)
-    _excluded_n = len(_nonscored) - _crashed_n
+    _blocked_n = sum(1 for _, st in _nonscored if st == _BLOCKED_RESIDUAL_STATUS)
+    _excluded_n = len(_nonscored) - _crashed_n - _blocked_n
     status_counts = Counter(st for _, _sim, st in flat)
     print()
     print(f"=== BENCHMARK SUMMARY  label={label} ===")
     print(
         f"  Statutes   : {stats['n']} scored  "
-        f"crashed: {_crashed_n}  excluded(no oracle/source): {_excluded_n}"
+        f"crashed: {_crashed_n}  excluded(no oracle/source): {_excluded_n}  "
+        f"blocked residual: {_blocked_n}"
     )
     print(
         "  Row statuses: "
@@ -6244,17 +6306,26 @@ def _show_worst(
 def _show_errors(results: List[Tuple[int, str, float, str, float]]) -> None:
     """Print non-scored statutes at the very end so they're visible in tail output.
 
-    Splits the sim<0 population into two genuinely different categories:
+    Splits the sim<0 population into three genuinely different categories:
       * EXCLUDED — no oracle/source to compare against (NO_TRUTH, SOURCE_UNAVAILABLE,
         ORACLE_STALE). Not a defect: e.g. a fully-superseded decree whose oracle
         redirects to a successor statute. Excluded from the mean; NOT a crash.
+      * BLOCKED — a typed source-faithful residual deliberately withheld replay.
+        It is excluded from scoring but is not an implementation crash.
       * CRASHED — a real exception was raised during replay (status carries the
         exception text). These are actionable bugs.
     """
     nonscored = [(sid, st) for _, sid, sim, st, _ in results if sim < 0]
     if not nonscored:
         return
-    excluded = [(sid, st) for sid, st in nonscored if st in _NONSCORED_STATUSES]
+    blocked = [
+        (sid, st) for sid, st in nonscored if st == _BLOCKED_RESIDUAL_STATUS
+    ]
+    excluded = [
+        (sid, st)
+        for sid, st in nonscored
+        if st in _NONSCORED_STATUSES and st != _BLOCKED_RESIDUAL_STATUS
+    ]
     crashed = [(sid, st) for sid, st in nonscored if st not in _NONSCORED_STATUSES]
     if excluded:
         print(
@@ -6262,6 +6333,13 @@ def _show_errors(results: List[Tuple[int, str, float, str, float]]) -> None:
             f"not scored, NOT crashes) ==="
         )
         for sid, status in excluded:
+            print(f"  {sid:12s}  {status}")
+    if blocked:
+        print(
+            f"\n=== BLOCKED ({len(blocked)} statute(s), typed residuals — "
+            "replay intentionally withheld) ==="
+        )
+        for sid, status in blocked:
             print(f"  {sid:12s}  {status}")
     if crashed:
         print(f"\n=== ERRORS ({len(crashed)} statute(s) CRASHED — excluded from mean) ===")

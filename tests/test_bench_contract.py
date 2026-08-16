@@ -97,12 +97,30 @@ def test_non_scored_unit_with_no_axes_is_valid() -> None:
     assert not r.is_failure
     assert r.headline_error() is None
     assert r.headline_accuracy() is None
+    blocked = BenchUnitResult(
+        unit_id="blocked",
+        bench_unit_status=BenchStatus.BLOCKED_RESIDUAL,
+        witnesses=("fi_cross_act_commencement_target_unqualified",),
+    )
+    assert not blocked.is_scored
+    assert not blocked.is_failure
+    assert blocked.headline_error() is None
+    with pytest.raises(BenchContractError, match="BLOCKED_RESIDUAL requires"):
+        BenchUnitResult(
+            unit_id="unwitnessed",
+            bench_unit_status=BenchStatus.BLOCKED_RESIDUAL,
+        )
 
 
 def test_crash_is_failure_other_nonscored_are_not() -> None:
     assert BenchUnitResult("x", BenchStatus.CRASH).is_failure
     assert not BenchUnitResult("x", BenchStatus.NO_TRUTH).is_failure
     assert not BenchUnitResult("x", BenchStatus.ORACLE_STALE).is_failure
+    assert not BenchUnitResult(
+        "x",
+        BenchStatus.BLOCKED_RESIDUAL,
+        witnesses=("typed-blocker",),
+    ).is_failure
 
 
 # ---------------------------------------------------------------------------

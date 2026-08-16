@@ -146,6 +146,37 @@ def test_fi_adapter_crash_is_failure(monkeypatch) -> None:
     assert result.witnesses == ("boom",)
 
 
+def test_fi_adapter_typed_selection_blocker_is_non_scored(monkeypatch) -> None:
+    from lawvm.core.bench_contract import BenchStatus
+    from lawvm.finland.amendment_selection import AmendmentSourcePathology
+    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+
+    residual = AmendmentSourcePathology(
+        rule_id="fi_cross_act_commencement_target_unqualified",
+        family="temporal_recovery",
+        phase="acquisition",
+        reason="annex target is not source-qualified",
+        amendment_id="2000/588",
+        blocking=True,
+        source_snippet="liitteen 3 kohdan 1 voimaantulosäännös",
+    )
+    blocker = BlockingAmendmentSelectionResiduals((residual,))
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda _sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda *args, **kwargs: (_ for _ in ()).throw(blocker),
+    )
+
+    result = bench.fi_bench_unit_result("1998/238")
+
+    assert result.bench_unit_status is BenchStatus.BLOCKED_RESIDUAL
+    assert not result.is_failure
+    assert result.witnesses == (
+        "bench_blocked_residual:fi_cross_act_commencement_target_unqualified",
+    )
+
+
 def test_fi_adapter_section_diff_flag_residue(monkeypatch) -> None:
     """A penalized section with no events still gets typed residue (no silent error)."""
     _patch_replay(monkeypatch)
