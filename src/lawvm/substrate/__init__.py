@@ -257,6 +257,12 @@ from lawvm.substrate.source_use import (
     check_source_use_assessment,
     check_source_use_occurrence,
 )
+from lawvm.substrate.source_review import (
+    ExtractionCorrectionReviewAttestation,
+    ExtractionCorrectionReviewConclusion,
+    ExtractionCorrectionSubjectStatus,
+    check_extraction_correction_review,
+)
 from lawvm.substrate.verification_identity import (
     CAPABILITY_PROFILE_IDENTITY_SCHEMA,
     CORPUS_SNAPSHOT_IDENTITY_SCHEMA,
@@ -392,6 +398,9 @@ __all__ = [
     "SourceUseKind",
     "SourceUseOccurrence",
     "SourceUseOccurrenceStatus",
+    "ExtractionCorrectionReviewAttestation",
+    "ExtractionCorrectionReviewConclusion",
+    "ExtractionCorrectionSubjectStatus",
     "UnitCorrespondence",
     "SourceUnitDeltaAccount",
     "UnitDelta",
@@ -429,6 +438,7 @@ __all__ = [
     "check_source_work_binding_assessment",
     "check_source_use_assessment",
     "check_source_use_occurrence",
+    "check_extraction_correction_review",
     "derive_event_envelope_id",
     "derive_source_history_root",
     # selection

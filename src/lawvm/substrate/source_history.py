@@ -274,6 +274,20 @@ class SourceResidualCode(str, Enum):
     SOURCE_USE_OCCURRENCE_MISMATCH = "source_use_occurrence_mismatch"
     SOURCE_USE_OCCURRENCE_NOT_FIT = "source_use_occurrence_not_fit"
     SOURCE_USE_OCCURRENCE_STATUS_INVALID = "source_use_occurrence_status_invalid"
+    EXTRACTION_REVIEW_CORRECTION_UNKNOWN = "extraction_review_correction_unknown"
+    EXTRACTION_REVIEW_ASSERTION_MISMATCH = "extraction_review_assertion_mismatch"
+    EXTRACTION_REVIEW_DELTA_UNKNOWN = "extraction_review_delta_unknown"
+    EXTRACTION_REVIEW_DELTA_MISMATCH = "extraction_review_delta_mismatch"
+    EXTRACTION_REVIEW_OLD_ROOT_MISMATCH = "extraction_review_old_root_mismatch"
+    EXTRACTION_REVIEW_NEW_ROOT_MISMATCH = "extraction_review_new_root_mismatch"
+    EXTRACTION_REVIEW_OLD_REVISION_MISMATCH = "extraction_review_old_revision_mismatch"
+    EXTRACTION_REVIEW_NEW_REVISION_MISMATCH = "extraction_review_new_revision_mismatch"
+    EXTRACTION_REVIEW_MANIFESTATION_MISMATCH = "extraction_review_manifestation_mismatch"
+    EXTRACTION_REVIEW_INPUT_ROOT_MISMATCH = "extraction_review_input_root_mismatch"
+    EXTRACTION_REVIEW_SUBJECT_ROOT_MISMATCH = "extraction_review_subject_root_mismatch"
+    EXTRACTION_REVIEW_POLICY_MISMATCH = "extraction_review_policy_mismatch"
+    EXTRACTION_REVIEW_RELATION_INVALID = "extraction_review_relation_invalid"
+    EXTRACTION_REVIEW_SUBJECT_INVALIDATION = "extraction_review_subject_invalidation"
 
 
 @dataclass(frozen=True, slots=True)
