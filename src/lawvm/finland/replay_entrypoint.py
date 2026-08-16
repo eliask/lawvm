@@ -102,7 +102,12 @@ from lawvm.finland.fi_creation_population import (
     project_fi_creation_c1_observations,
 )
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, resolve_replay_xml_request
-from lawvm.finland.statute import OracleSelectorInfo, ReplayResult
+from lawvm.finland.statute import (
+    FiReplayRunSubject,
+    OracleSelectorInfo,
+    ReplayResult,
+    build_fi_replay_run_account,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -575,13 +580,29 @@ def replay_xml(
             tuple(signals.canonical_op_stages),
         )
 
+        source_compilation = FiSourceCompilationProduct(
+            stages=tuple(signals.source_compilation_stages),
+        )
+        source_read_results = tuple(signals.source_read_results)
         result = ReplayResult(
             ctx=plan.ctx,
             products=products,
-            source_compilation=FiSourceCompilationProduct(
-                stages=tuple(signals.source_compilation_stages),
+            source_compilation=source_compilation,
+            source_read_results=source_read_results,
+            run_account=build_fi_replay_run_account(
+                subject=FiReplayRunSubject(
+                    parent_id=requested_parent_id,
+                    replay_mode=mode,
+                    as_of=as_of,
+                    stop_before=stop_before,
+                    build_full_products=build_full_products,
+                ),
+                source_read_results=source_read_results,
+                source_compilation=source_compilation,
+                products=products,
+                findings=findings,
+                strict_profile=strict_profile,
             ),
-            source_read_results=tuple(signals.source_read_results),
             base_expression_source_pair=plan.base_expression_source_pair,
             base_expression_payload_source_ir=(
                 plan.base_expression_payload_source_ir

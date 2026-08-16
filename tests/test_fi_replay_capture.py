@@ -10,6 +10,7 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.source_read_result import SourceReadResult
+from lawvm.core.compile_result import CompileVerdict, StrictProfile
 from lawvm.finland import apply_runtime_support as ars
 from lawvm.finland.apply_runtime_support import (
     SectionSnapshotIdentity,
@@ -24,11 +25,13 @@ from lawvm.finland.replay_capture import (
     resolve_replay_capture_sinks,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland._compile import compile_fi_facade_from_replay
 from lawvm.finland.replay_request import (
     ReplayXmlRequest,
     ReplayXmlSinks,
     resolve_replay_xml_request,
 )
+from lawvm.finland.statute import FiReplayRunAccount
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 
@@ -51,6 +54,100 @@ def test_replay_result_retains_exact_source_read_accounts() -> None:
         and result.claim.source_role == "amendment_source_xml"
         for result in replay.source_read_results
     )
+
+
+def test_replay_result_exposes_non_authorizing_run_account() -> None:
+    """The run account binds finite components without implying strict execution."""
+
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+    )
+
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+    assert account.subject.parent_id == "2023/127"
+    assert account.status.value == "complete"
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+    assert account.strict_assessment.status.value == "not_requested"
+    assert account.strict_execution.status.value == "unavailable"
+    assert account.account_root == account.recompute_account_root()
+    assert {item.component.value for item in account.component_accounts} == {
+        "source_read",
+        "source_program",
+        "replay_fold",
+        "pit_input",
+        "materialization",
+        "findings",
+    }
+
+
+def test_run_account_rejects_duplicate_requests_and_separates_assessment() -> None:
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+    )
+    account = replay.run_account
+    assert type(account) is FiReplayRunAccount
+
+    with pytest.raises(ValueError, match="one row per request id"):
+        replace(
+            account,
+            source_read_results=(
+                *account.source_read_results,
+                account.source_read_results[0],
+            ),
+        )
+
+    profile = StrictProfile(name="fi.test.run-account")
+    assessed = account.with_strict_verdict(
+        profile=profile,
+        verdict=CompileVerdict(
+            mode="strict",
+            profile=profile.name,
+            verdict_status="strict_clean",
+        ),
+    )
+    assert assessed.strict_assessment.status.value == "available"
+    assert assessed.strict_assessment.verdict is not None
+    assert assessed.strict_execution.status.value == "unavailable"
+
+
+def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> None:
+    compiled_ops: list[dict[str, object]] = []
+    replay_meta: dict[str, object] = {}
+    canonical_ops: list[Any] = []
+    failed_ops: list[Any] = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=compiled_ops,
+            replay_meta_out=replay_meta,
+            lo_ops_out=canonical_ops,
+            failed_ops_out=failed_ops,
+        ),
+    )
+    facade = compile_fi_facade_from_replay(
+        parent_id="2023/127",
+        replay_result=replay,
+        replay_mode="legal_pit",
+        compiled_ops=compiled_ops,
+        replay_meta=replay_meta,
+        canonical_ops=canonical_ops,
+        failed_ops=failed_ops,
+    )
+
+    assert replay.run_account is not None
+    assert replay.run_account.strict_assessment.status.value == "available"
+    assert replay.run_account.strict_assessment.verdict == facade.verdict
+    assert replay.run_account.strict_execution.status.value == "unavailable"
 
 
 def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:

@@ -8,13 +8,19 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Set
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Set, cast
 
 import lxml.etree as etree
 
+from lawvm.contracts import to_wire_jsonable
+from lawvm.core.compile_result import CompileVerdict, StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.phase_result import Finding
+from lawvm.core.source_read_result import SourceReadResult, SourceReadUnavailable
+from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import LabelIndex, Path, build_label_index, normalized_label_key
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
@@ -50,9 +56,10 @@ if TYPE_CHECKING:
     from lawvm.finland.statute_id import FiBaseWorkIdentityBinding
 
 from lawvm.core.compile_views import source_pathology_rows_from_findings
-from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.replay_products import FiSourceCompilationProduct
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.roots import leaf_hash
 
 
 # ---------------------------------------------------------------------------
@@ -855,6 +862,622 @@ class OracleSelectorInfo:
     rejected_candidates: tuple[str, ...] = field(default_factory=tuple)
 
 
+class FiReplayRunComponent(StrEnum):
+    """Finite component populations owned by one completed replay run."""
+
+    SOURCE_READ = "source_read"
+    SOURCE_PROGRAM = "source_program"
+    REPLAY_FOLD = "replay_fold"
+    PIT_INPUT = "pit_input"
+    MATERIALIZATION = "materialization"
+    FINDINGS = "findings"
+
+
+class FiReplayComponentStatus(StrEnum):
+    """Availability of one run component, distinct from legal-state authority."""
+
+    AVAILABLE = "available"
+    PARTIAL = "partial"
+    UNAVAILABLE = "unavailable"
+
+
+class FiReplayRunStatus(StrEnum):
+    """Whether every requested run component has an owned terminal."""
+
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+
+
+class FiStrictAssessmentStatus(StrEnum):
+    """Strictness assessment availability, not an execution permit."""
+
+    NOT_REQUESTED = "not_requested"
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+
+
+class FiStrictExecutionStatus(StrEnum):
+    """Execution/rollback ownership status for the strictness proposition."""
+
+    NOT_REQUESTED = "not_requested"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class FiReplayRunSubject:
+    """Exact replay request coordinates that identify one run subject."""
+
+    parent_id: str
+    replay_mode: str
+    as_of: str
+    stop_before: str
+    build_full_products: bool
+
+    def __post_init__(self) -> None:
+        for field_name in ("parent_id", "replay_mode", "as_of", "stop_before"):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(f"FiReplayRunSubject.{field_name} must be text")
+        if not self.parent_id.strip():
+            raise ValueError("FiReplayRunSubject.parent_id must be non-empty")
+        if not self.replay_mode.strip():
+            raise ValueError("FiReplayRunSubject.replay_mode must be non-empty")
+        if type(self.build_full_products) is not bool:
+            raise TypeError("FiReplayRunSubject.build_full_products must be bool")
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.replay_run_subject.v1",
+            "parent_id": self.parent_id,
+            "replay_mode": self.replay_mode,
+            "as_of": self.as_of,
+            "stop_before": self.stop_before,
+            "build_full_products": self.build_full_products,
+        }
+
+    @property
+    def run_id(self) -> str:
+        """Content identity of the request subject, never a mutation authority."""
+
+        return leaf_hash("fi.replay_run_subject.v1", self.to_canonical_dict())
+
+
+@dataclass(frozen=True, slots=True)
+class FiReplayRunComponentAccount:
+    """Typed availability and finite coverage for one run component."""
+
+    component: FiReplayRunComponent
+    status: FiReplayComponentStatus
+    coverage: CoverageCertificate
+    unavailable_reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.component) is not FiReplayRunComponent:
+            raise TypeError("FiReplayRunComponentAccount.component must be exact enum")
+        if type(self.status) is not FiReplayComponentStatus:
+            raise TypeError("FiReplayRunComponentAccount.status must be exact enum")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("FiReplayRunComponentAccount.coverage must be CoverageCertificate")
+        if type(self.unavailable_reason) is not str:
+            raise TypeError("FiReplayRunComponentAccount.unavailable_reason must be text")
+        if self.status is FiReplayComponentStatus.UNAVAILABLE:
+            if not self.unavailable_reason.strip():
+                raise ValueError(
+                    "unavailable run components require an explicit reason"
+                )
+        elif self.unavailable_reason:
+            raise ValueError(
+                "available or partial run components cannot carry unavailable_reason"
+            )
+        if (
+            self.status is FiReplayComponentStatus.AVAILABLE
+            and not self.coverage.is_partition()
+        ):
+            raise ValueError(
+                "available run component coverage must be a total partition"
+            )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "component": self.component.value,
+            "status": self.status.value,
+            "coverage": {
+                "unit": self.coverage.unit,
+                "total": self.coverage.total,
+                "owned": self.coverage.owned,
+                "benign": self.coverage.benign,
+                "residual": self.coverage.residual,
+                "violation": self.coverage.violation,
+                "totality_claimed": self.coverage.totality_claimed,
+            },
+            "unavailable_reason": self.unavailable_reason,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiStrictAssessment:
+    """Post-hoc strict assessment, explicitly separate from execution."""
+
+    status: FiStrictAssessmentStatus
+    profile_name: str | None
+    verdict: CompileVerdict | None
+    unavailable_reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.status) is not FiStrictAssessmentStatus:
+            raise TypeError("FiStrictAssessment.status must be exact enum")
+        if self.profile_name is not None and (
+            type(self.profile_name) is not str or not self.profile_name.strip()
+        ):
+            raise TypeError("FiStrictAssessment.profile_name must be non-empty text or None")
+        if self.verdict is not None and type(self.verdict) is not CompileVerdict:
+            raise TypeError("FiStrictAssessment.verdict must be CompileVerdict or None")
+        if self.status is FiStrictAssessmentStatus.AVAILABLE:
+            if self.profile_name is None or self.verdict is None:
+                raise ValueError(
+                    "available strict assessment requires profile and verdict"
+                )
+            if self.verdict.profile != self.profile_name:
+                raise ValueError(
+                    "strict assessment profile does not match verdict profile"
+                )
+            if self.unavailable_reason:
+                raise ValueError("available strict assessment cannot carry a reason")
+        elif self.status is FiStrictAssessmentStatus.NOT_REQUESTED:
+            if self.profile_name is not None or self.verdict is not None:
+                raise ValueError(
+                    "not-requested strict assessment cannot carry profile or verdict"
+                )
+            if self.unavailable_reason:
+                raise ValueError("not-requested strict assessment cannot carry a reason")
+        elif not self.unavailable_reason.strip():
+            raise ValueError("unavailable strict assessment requires an explicit reason")
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        verdict_payload: JsonValue | None = None
+        if self.verdict is not None:
+            verdict_payload = {
+                "mode": self.verdict.mode,
+                "profile": self.verdict.profile,
+                "verdict_status": self.verdict.verdict_status,
+                "barrier_codes": list(self.verdict.barrier_codes),
+            }
+        return {
+            "status": self.status.value,
+            "profile_name": self.profile_name,
+            "verdict": verdict_payload,
+            "unavailable_reason": self.unavailable_reason,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiStrictExecutionAssessment:
+    """Explicitly withheld strict-execution proposition."""
+
+    status: FiStrictExecutionStatus
+    unavailable_reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.status) is not FiStrictExecutionStatus:
+            raise TypeError("FiStrictExecutionAssessment.status must be exact enum")
+        if self.status is FiStrictExecutionStatus.UNAVAILABLE:
+            if not self.unavailable_reason.strip():
+                raise ValueError(
+                    "unavailable strict execution requires an explicit reason"
+                )
+        elif self.unavailable_reason:
+            raise ValueError(
+                "not-requested strict execution cannot carry an unavailable reason"
+            )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "status": self.status.value,
+            "unavailable_reason": self.unavailable_reason,
+        }
+
+
+def _coverage_projection(coverage: CoverageCertificate) -> dict[str, JsonValue]:
+    return {
+        "unit": coverage.unit,
+        "total": coverage.total,
+        "owned": coverage.owned,
+        "benign": coverage.benign,
+        "residual": coverage.residual,
+        "violation": coverage.violation,
+        "totality_claimed": coverage.totality_claimed,
+    }
+
+
+def _finding_projection(finding: Finding) -> dict[str, JsonValue]:
+    return {
+        "kind": finding.kind,
+        "role": str(finding.role),
+        "stage": finding.stage,
+        "source_statute": finding.source_statute,
+        "blocking": finding.blocking,
+        "detail": cast(JsonValue, to_wire_jsonable(dict(finding.detail))),
+    }
+
+
+def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
+    value_reason = ""
+    if type(result.value) is SourceReadUnavailable:
+        value_reason = result.value.reason
+    return {
+        "request_id": result.claim.request_id,
+        "request_population_id": result.claim.request_population_id,
+        "source_role": result.claim.source_role,
+        "provider_profile_id": result.claim.provider_profile_id,
+        "locator": result.claim.locator,
+        "source_lane": result.claim.source_lane,
+        "producer_id": result.producer.producer_id,
+        "producer_revision": result.producer.producer_revision,
+        "disposition": result.account.terminal_disposition.value,
+        "value_reason": value_reason,
+        "witnesses": [
+            to_wire_jsonable(witness.to_dict())
+            for witness in result.account.evidence.witnesses
+        ],
+        "residuals": [
+            {
+                "kind": residual.kind,
+                "reason": residual.reason,
+                "scope": residual.scope,
+                "source_unit_id": residual.source_unit_id,
+                "char_start": residual.char_start,
+                "char_end": residual.char_end,
+                "text": residual.text,
+                "blocking": residual.blocking,
+            }
+            for residual in result.account.residuals
+        ],
+        "findings": [_finding_projection(finding) for finding in result.account.findings],
+        "coverage": _coverage_projection(result.account.coverage),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class FiReplayRunAccount:
+    """Completed-run evidence account; it carries no mutation authority."""
+
+    subject: FiReplayRunSubject
+    source_read_results: tuple[SourceReadResult, ...]
+    source_compilation: FiSourceCompilationProduct
+    component_accounts: tuple[FiReplayRunComponentAccount, ...]
+    findings: tuple[Finding, ...]
+    strict_assessment: FiStrictAssessment
+    strict_execution: FiStrictExecutionAssessment
+    status: FiReplayRunStatus
+
+    def __post_init__(self) -> None:
+        if type(self.subject) is not FiReplayRunSubject:
+            raise TypeError("FiReplayRunAccount.subject must be exact carrier")
+        if type(self.source_read_results) is not tuple or not all(
+            type(item) is SourceReadResult for item in self.source_read_results
+        ):
+            raise TypeError(
+                "FiReplayRunAccount.source_read_results must contain exact SourceReadResult records"
+            )
+        source_request_ids = tuple(
+            item.claim.request_id for item in self.source_read_results
+        )
+        if len(set(source_request_ids)) != len(source_request_ids):
+            raise ValueError(
+                "FiReplayRunAccount.source_read_results must contain one row per request id"
+            )
+        if type(self.source_compilation) is not FiSourceCompilationProduct:
+            raise TypeError(
+                "FiReplayRunAccount.source_compilation must be exact FiSourceCompilationProduct"
+            )
+        program_amendment_ids = tuple(
+            stage.amendment_id for stage in self.source_compilation.stages
+        )
+        if len(set(program_amendment_ids)) != len(program_amendment_ids):
+            raise ValueError(
+                "FiReplayRunAccount.source_compilation must contain one stage per amendment id"
+            )
+        if type(self.component_accounts) is not tuple or not all(
+            type(item) is FiReplayRunComponentAccount
+            for item in self.component_accounts
+        ):
+            raise TypeError(
+                "FiReplayRunAccount.component_accounts must contain exact component accounts"
+            )
+        expected_components = tuple(FiReplayRunComponent)
+        actual_components = tuple(item.component for item in self.component_accounts)
+        if actual_components != expected_components:
+            raise ValueError(
+                "FiReplayRunAccount.component_accounts must contain each component in canonical order"
+            )
+        if type(self.findings) is not tuple or not all(
+            type(item) is Finding for item in self.findings
+        ):
+            raise TypeError("FiReplayRunAccount.findings must contain exact Finding records")
+        if type(self.strict_assessment) is not FiStrictAssessment:
+            raise TypeError("FiReplayRunAccount.strict_assessment must be exact carrier")
+        if type(self.strict_execution) is not FiStrictExecutionAssessment:
+            raise TypeError("FiReplayRunAccount.strict_execution must be exact carrier")
+        if type(self.status) is not FiReplayRunStatus:
+            raise TypeError("FiReplayRunAccount.status must be exact enum")
+
+    @property
+    def replay_authorized(self) -> bool:
+        """Evidence-plane firewall: a run account cannot authorize mutation."""
+
+        return False
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    def _body(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.replay_run_account.v1",
+            "subject": self.subject.to_canonical_dict(),
+            "source_read_results": [
+                _source_read_projection(result) for result in self.source_read_results
+            ],
+            "source_compilation": [
+                {
+                    "amendment_id": stage.amendment_id,
+                    "coverage": _coverage_projection(stage.stage.coverage),
+                    "residual_count": len(stage.stage.residuals),
+                    "finding_count": len(stage.stage.findings),
+                }
+                for stage in self.source_compilation.stages
+            ],
+            "component_accounts": [
+                account.to_canonical_dict() for account in self.component_accounts
+            ],
+            "findings": [_finding_projection(finding) for finding in self.findings],
+            "strict_assessment": self.strict_assessment.to_canonical_dict(),
+            "strict_execution": self.strict_execution.to_canonical_dict(),
+            "status": self.status.value,
+            "replay_authorized": False,
+        }
+
+    @property
+    def account_root(self) -> str:
+        return leaf_hash("fi.replay_run_account.v1", self._body())
+
+    def recompute_account_root(self) -> str:
+        return self.account_root
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        body = self._body()
+        body["account_root"] = self.account_root
+        return body
+
+    def with_strict_verdict(
+        self,
+        *,
+        profile: StrictProfile,
+        verdict: CompileVerdict,
+    ) -> "FiReplayRunAccount":
+        """Attach the compile owner’s post-hoc verdict without adding authority."""
+
+        if type(profile) is not StrictProfile:
+            raise TypeError("profile must be exact StrictProfile")
+        if type(verdict) is not CompileVerdict:
+            raise TypeError("verdict must be exact CompileVerdict")
+        if verdict.profile != profile.name:
+            raise ValueError("strict verdict profile differs from supplied profile")
+        return replace(
+            self,
+            strict_assessment=FiStrictAssessment(
+                status=FiStrictAssessmentStatus.AVAILABLE,
+                profile_name=profile.name,
+                verdict=verdict,
+            ),
+        )
+
+
+def _component_coverage(
+    *,
+    unit: str,
+    total: int,
+    owned: int,
+    benign: int = 0,
+    residual: int = 0,
+    violation: int = 0,
+) -> CoverageCertificate:
+    return CoverageCertificate(
+        unit=unit,
+        total=total,
+        owned=owned,
+        benign=benign,
+        residual=residual,
+        violation=violation,
+        totality_claimed=True,
+    )
+
+
+def _source_program_component(
+    source_read_results: tuple[SourceReadResult, ...],
+    source_compilation: FiSourceCompilationProduct,
+) -> FiReplayRunComponentAccount:
+    produced_count = sum(1 for item in source_read_results if item.is_produced)
+    unavailable_count = len(source_read_results) - produced_count
+    stages = source_compilation.stages
+    source_request_ids = {item.claim.request_id for item in source_read_results}
+    stage_amendment_ids = {stage.amendment_id for stage in stages}
+    missing_source_ids = source_request_ids - stage_amendment_ids
+    total = len(stage_amendment_ids) + len(missing_source_ids)
+    owned = 0
+    residual = 0
+    violation = 0
+    for stage in stages:
+        if stage.stage.coverage.violation or any(
+            residual_item.blocking for residual_item in stage.stage.residuals
+        ):
+            violation += 1
+        elif stage.stage.residuals or stage.stage.coverage.residual:
+            residual += 1
+        else:
+            owned += 1
+    missing_stage_count = len(missing_source_ids)
+    unexpected_stage_count = len(stage_amendment_ids - source_request_ids)
+    residual += missing_stage_count
+    status = (
+        FiReplayComponentStatus.AVAILABLE
+        if unavailable_count == 0
+        and missing_stage_count == 0
+        and unexpected_stage_count == 0
+        else FiReplayComponentStatus.PARTIAL
+    )
+    return FiReplayRunComponentAccount(
+        component=FiReplayRunComponent.SOURCE_PROGRAM,
+        status=status,
+        coverage=_component_coverage(
+            unit="source_program_stage",
+            total=total,
+            owned=owned,
+            residual=residual,
+            violation=violation,
+        ),
+    )
+
+
+def build_fi_replay_run_account(
+    *,
+    subject: FiReplayRunSubject,
+    source_read_results: tuple[SourceReadResult, ...],
+    source_compilation: FiSourceCompilationProduct,
+    products: "ReplayProducts",
+    findings: tuple[Finding, ...],
+    strict_profile: StrictProfile | None,
+) -> FiReplayRunAccount:
+    """Build the exact replay-run account from returned producer owners."""
+
+    source_read_coverage = _component_coverage(
+        unit="source_request",
+        total=sum(item.account.coverage.total for item in source_read_results),
+        owned=sum(item.account.coverage.owned for item in source_read_results),
+        benign=sum(item.account.coverage.benign for item in source_read_results),
+        residual=sum(item.account.coverage.residual for item in source_read_results),
+        violation=sum(item.account.coverage.violation for item in source_read_results),
+    )
+    source_read_status = (
+        FiReplayComponentStatus.AVAILABLE
+        if source_read_coverage.is_partition()
+        else FiReplayComponentStatus.PARTIAL
+    )
+    source_read_component = FiReplayRunComponentAccount(
+        component=FiReplayRunComponent.SOURCE_READ,
+        status=source_read_status,
+        coverage=source_read_coverage,
+    )
+    source_program_component = _source_program_component(
+        source_read_results,
+        source_compilation,
+    )
+    fold_component = FiReplayRunComponentAccount(
+        component=FiReplayRunComponent.REPLAY_FOLD,
+        status=FiReplayComponentStatus.AVAILABLE,
+        coverage=_component_coverage(unit="replay_fold", total=1, owned=1),
+    )
+    population = products.materialized_timeline_population
+    if population is None or not population.available:
+        pit_reason = (
+            "materialized timeline population was not emitted"
+            if population is None
+            else population.unavailable_reason
+        )
+        pit_component = FiReplayRunComponentAccount(
+            component=FiReplayRunComponent.PIT_INPUT,
+            status=FiReplayComponentStatus.UNAVAILABLE,
+            coverage=_component_coverage(unit="timeline_row", total=0, owned=0),
+            unavailable_reason=pit_reason,
+        )
+    else:
+        pit_component = FiReplayRunComponentAccount(
+            component=FiReplayRunComponent.PIT_INPUT,
+            status=FiReplayComponentStatus.AVAILABLE,
+            coverage=_component_coverage(
+                unit="timeline_row",
+                total=len(population.timelines),
+                owned=len(population.timelines),
+            ),
+        )
+    materialization_stage = products.materialization_stage
+    if type(materialization_stage) is not StageResult:
+        materialization_component = FiReplayRunComponentAccount(
+            component=FiReplayRunComponent.MATERIALIZATION,
+            status=FiReplayComponentStatus.UNAVAILABLE,
+            coverage=_component_coverage(unit="materialization", total=0, owned=0),
+            unavailable_reason="materialization StageResult was not emitted",
+        )
+    else:
+        materialization_component = FiReplayRunComponentAccount(
+            component=FiReplayRunComponent.MATERIALIZATION,
+            status=(
+                FiReplayComponentStatus.AVAILABLE
+                if not materialization_stage.residuals
+                else FiReplayComponentStatus.PARTIAL
+            ),
+            coverage=materialization_stage.coverage,
+        )
+    findings_component = FiReplayRunComponentAccount(
+        component=FiReplayRunComponent.FINDINGS,
+        status=FiReplayComponentStatus.AVAILABLE,
+        coverage=_component_coverage(
+            unit="finding",
+            total=len(findings),
+            owned=len(findings),
+        ),
+    )
+    components = (
+        source_read_component,
+        source_program_component,
+        fold_component,
+        pit_component,
+        materialization_component,
+        findings_component,
+    )
+    strict_assessment = (
+        FiStrictAssessment(
+            status=FiStrictAssessmentStatus.NOT_REQUESTED,
+            profile_name=None,
+            verdict=None,
+        )
+        if strict_profile is None
+        else FiStrictAssessment(
+            status=FiStrictAssessmentStatus.UNAVAILABLE,
+            profile_name=strict_profile.name,
+            verdict=None,
+            unavailable_reason=(
+                "strict verdict is produced by the compile owner after replay; "
+                "the replay fold does not infer strict execution"
+            ),
+        )
+    )
+    strict_execution = FiStrictExecutionAssessment(
+        status=FiStrictExecutionStatus.UNAVAILABLE,
+        unavailable_reason=(
+            "no native strict execution or rollback owner is bound to this replay result"
+        ),
+    )
+    run_status = (
+        FiReplayRunStatus.COMPLETE
+        if all(
+            component.status is FiReplayComponentStatus.AVAILABLE
+            for component in components
+        )
+        else FiReplayRunStatus.PARTIAL
+    )
+    return FiReplayRunAccount(
+        subject=subject,
+        source_read_results=source_read_results,
+        source_compilation=source_compilation,
+        component_accounts=components,
+        findings=findings,
+        strict_assessment=strict_assessment,
+        strict_execution=strict_execution,
+        status=run_status,
+    )
+
+
 @dataclass
 class ReplayResult:
     """Immutable return type of replay_xml.
@@ -877,6 +1500,10 @@ class ReplayResult:
     source_read_results : tuple[SourceReadResult, ...]
         Exact per-amendment source-acquisition accounts returned by the staged
         source owner.  These are evidence-only and cannot authorize replay.
+    run_account : FiReplayRunAccount | None
+        Exact completed-run component and strictness account.  ``None`` is
+        retained only for manually assembled compatibility fixtures; production
+        replay returns the typed account.
     findings : tuple[Finding, ...]
         Replay-owned finding ledger for replay/process/materialization evidence.
     compile_facade : Optional[CompileFacade]
@@ -905,6 +1532,7 @@ class ReplayResult:
     source_read_results: tuple["SourceReadResult", ...] = field(
         default_factory=tuple, repr=False
     )
+    run_account: FiReplayRunAccount | None = field(default=None, repr=False)
     # Paired-expression source artifacts and the pre-projection payload IR are
     # evidence carriers only.  Legal state continues to come from ``ctx``;
     # comparison code may cite the authentic payload shape without reparsing
