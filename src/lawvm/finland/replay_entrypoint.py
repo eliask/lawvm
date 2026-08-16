@@ -94,6 +94,7 @@ from lawvm.finland.pilot_text_occurrence import (
 from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
     aggregate_structural_stage,
+    FiSourceCompilationProduct,
 )
 from lawvm.finland.fi_creation_population import (
     FiCreationApplyObservation,
@@ -577,6 +578,9 @@ def replay_xml(
         result = ReplayResult(
             ctx=plan.ctx,
             products=products,
+            source_compilation=FiSourceCompilationProduct(
+                stages=tuple(signals.source_compilation_stages),
+            ),
             base_expression_source_pair=plan.base_expression_source_pair,
             base_expression_payload_source_ir=(
                 plan.base_expression_payload_source_ir
@@ -797,8 +801,6 @@ def replay_xml(
             replay_call.write_audits_out.extend(signals.write_audits)
         if replay_call.write_receipts_out is not None:
             replay_call.write_receipts_out.extend(signals.write_receipts)
-        if replay_call.canonical_op_stages_out is not None:
-            replay_call.canonical_op_stages_out.extend(signals.canonical_op_stages)
         if (
             capture_source_group_bindings
             and replay_call.source_group_binding_results_out is not None
@@ -917,10 +919,6 @@ def replay_xml(
                 replay_call.write_audits_out.extend(signals.write_audits)
             if replay_call.write_receipts_out is not None:
                 replay_call.write_receipts_out.extend(signals.write_receipts)
-            if replay_call.canonical_op_stages_out is not None:
-                replay_call.canonical_op_stages_out.extend(
-                    signals.canonical_op_stages
-                )
             if (
                 capture_source_group_bindings
                 and replay_call.source_group_binding_results_out is not None

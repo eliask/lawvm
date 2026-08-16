@@ -145,6 +145,66 @@ FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class FiSourceCompilationStage:
+    """One producer-owned canonical operation stage for one amendment.
+
+    ``StageResult`` deliberately has no amendment identity of its own.  The
+    former caller-owned stage list exposed an order-only
+    projection.  This carrier binds the exact producer stage to the source
+    amendment while preserving every field of that stage unchanged.  Multiple
+    stages for one amendment are valid (for example, ordinary compilation plus
+    supplemental recovery) and remain separate tuple entries.
+    """
+
+    amendment_id: str
+    stage: "StageResult[list[ResolvedOp]]"
+
+    def __post_init__(self) -> None:
+        if type(self.amendment_id) is not str or not self.amendment_id.strip():
+            raise TypeError("FiSourceCompilationStage.amendment_id must be non-empty str")
+        from lawvm.core.stage_result import StageResult
+        from lawvm.finland.ops import ResolvedOp
+
+        if type(self.stage) is not StageResult:
+            raise TypeError("FiSourceCompilationStage.stage must be exact StageResult")
+        if type(self.stage.value) is not list or not all(
+            type(item) is ResolvedOp for item in self.stage.value
+        ):
+            raise TypeError(
+                "FiSourceCompilationStage.stage.value must be list[ResolvedOp]"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class FiSourceCompilationProduct:
+    """Immutable returned owner for the exact per-amendment stage population.
+
+    This is intentionally beside ``ReplayProducts`` rather than another field
+    in that compatibility aggregate.  Each nested stage carries its complete
+    value/evidence/residual/finding/coverage/authority account; this product
+    only binds those producer records to their source amendments and preserves
+    their production order.
+    """
+
+    stages: tuple[FiSourceCompilationStage, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.stages) is not tuple or not all(
+            type(stage) is FiSourceCompilationStage for stage in self.stages
+        ):
+            raise TypeError(
+                "FiSourceCompilationProduct.stages must contain exact "
+                "FiSourceCompilationStage records"
+            )
+
+    @classmethod
+    def empty(cls) -> "FiSourceCompilationProduct":
+        """Return the explicit empty source-program population."""
+
+        return cls(stages=())
+
+
 def _strip_expression_projection_from_replay_state(
     state: "ReplayState",
 ) -> "ReplayState":
@@ -693,7 +753,7 @@ class ReplayProducts:
     # residual per decline — the same account that backs the typed-residual decline
     # single-channel). This field carries the UNION fold over those per-amendment
     # accounts (captured FAITHFULLY off the producer via the
-    # ``canonical_op_stages_out`` sink, NOT re-derived from the stage-tagless union
+    # ``ReplayResult.source_compilation`` owner, NOT re-derived from the stage-tagless union
     # findings) so the certificate dossier routes the canonical-op stage into a
     # per-stage account subroot. ``None`` until the per-amendment accounts are
     # known (set at ReplayResult assembly beside ``apply_outcome_consistency`` /
@@ -908,7 +968,7 @@ def aggregate_canonical_op_stage(
     ops, one blocking ``unowned_violation`` residual per decline — the exact #6
     typed-residual partition that backs the decline single-channel). This folds
     those per-amendment accounts — captured FAITHFULLY off the producer via the
-    ``canonical_op_stages_out`` sink, NOT re-derived from the stage-tagless union
+    ``ReplayResult.source_compilation`` owner, NOT re-derived from the stage-tagless union
     findings — into the single ``StageResult`` the certificate dossier routes:
 
       * ``coverage``  — the SUM of the per-amendment partitions: ``owned`` = sum of
@@ -3890,6 +3950,8 @@ __all__ = [
     "FI_MATERIALIZED_TIMELINE_POPULATION_RULE_ID",
     "FI_MATERIALIZED_TIMELINE_POPULATION_SCHEMA",
     "FiMaterializedTimelinePopulationProjection",
+    "FiSourceCompilationStage",
+    "FiSourceCompilationProduct",
     "MaterializationSpec",
     "ReplayProducts",
     "VtsRepealPlaceholderProjectionProof",

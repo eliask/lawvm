@@ -120,9 +120,9 @@ class ResolvedProcessAmendmentCall:
     expression_source_pair: Optional["FinlandExpressionSourcePair"]
     expression_source_gap: Optional[FinlandExpressionSourceGap]
     amendment_edge_kind: str
-    # WAIST #6 carrier: the per-amendment canonical-op StageResult sink (see
-    # ``ProcessAmendmentSinks.canonical_op_stages_out``).
-    canonical_op_stages_out: Optional[
+    # Private WAIST #6 carrier: the per-amendment canonical-op StageResult
+    # population used by replay assembly; it is not a caller sink.
+    canonical_op_stages: Optional[
         list["StageResult[list[ResolvedOp]]"]
     ]
     source_group_binding_results_out: Optional[
@@ -232,7 +232,7 @@ def resolve_process_amendment_call(
         expression_source_pair=request.expression_source_pair,
         expression_source_gap=request.expression_source_gap,
         amendment_edge_kind=request.amendment_edge_kind,
-        canonical_op_stages_out=sinks.canonical_op_stages_out,
+        canonical_op_stages=sinks.canonical_op_stages,
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),

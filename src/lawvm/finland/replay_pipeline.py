@@ -11,6 +11,7 @@ from lxml import etree
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.replay_products import FiSourceCompilationStage
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
@@ -225,6 +226,9 @@ class ReplaySignalBuffers:
     # appended by ``compile_amendment_ops`` (via the process sinks). Aggregated at
     # replay assembly into ``ReplayProducts.canonical_op_stage``.
     canonical_op_stages: list["StageResult[list[ResolvedOp]]"]
+    # Exact returned source-program owner: each producer stage is bound to
+    # the amendment that emitted it before the aggregate account is built.
+    source_compilation_stages: list["FiSourceCompilationStage"]
     source_group_binding_results: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
@@ -265,6 +269,7 @@ class ReplaySignalBuffers:
             effect_lifecycle_events=[],
             restructure_plans=[],
             canonical_op_stages=[],
+            source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
             fi_s2_member_accounts=[],
@@ -356,6 +361,7 @@ class ReplaySignalBuffers:
             # Canonical stages are consumed by replay authorization and product
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
+            source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
             fi_s2_member_accounts=[],
@@ -471,7 +477,7 @@ class ReplaySignalBuffers:
             migration_events_out=migration_events_out,
             temporal_events_out=temporal_events_out,
             restructure_plans_out=self.restructure_plans,
-            canonical_op_stages_out=self.canonical_op_stages,
+            canonical_op_stages=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
             ordinary_candidate_dossiers_out=(
                 ordinary_candidate_dossiers_out
@@ -1594,6 +1600,7 @@ def execute_replay_plan(
                         )
                     )
                     continue
+        canonical_stage_start = len(signals.canonical_op_stages)
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id=mid,
@@ -1692,6 +1699,13 @@ def execute_replay_plan(
             ),
         )
         state = _pm_result.output
+        if len(signals.canonical_op_stages) > canonical_stage_start:
+            from lawvm.finland.replay_products import FiSourceCompilationStage
+
+            signals.source_compilation_stages.extend(
+                FiSourceCompilationStage(amendment_id=mid, stage=stage)
+                for stage in signals.canonical_op_stages[canonical_stage_start:]
+            )
         processed_amendment_titles[str(mid)] = record_titles.get(str(mid), "")
         phase_findings = _pm_result.findings()
         signals.temporal_events.extend(_pm_result.temporal_events)

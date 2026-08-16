@@ -6,7 +6,7 @@ built, via ``build_canonical_op_stage``) up to the replay assembly, where it is
 aggregated onto ``ReplayProducts.canonical_op_stage``.
 
 The carrier is ADDITIVE: it only COLLECTS the already-built per-amendment
-accounts via the ``canonical_op_stages_out`` sink. The decline VERDICT still
+accounts via the returned ``ReplayResult.source_compilation`` owner. The decline VERDICT still
 rides the existing #6 single-channel
 (``reconstruct_findings_from_canonical_op_stage``) unchanged — that is gated by
 ``tests/test_fi_canonical_op_stage.py``.
@@ -15,11 +15,11 @@ Cases:
   (a) the carrier is POPULATED on a green replay; ``coverage.is_partition()``
       holds; unit/empty-decline shape is the candidate-op partition.
   (b) FAITHFUL aggregation — the carrier is the fold over the EXACT per-amendment
-      producer ``StageResult`` accounts captured from the output-only
-      ``canonical_op_stages_out`` sink, NOT a re-derivation from the
-      stage-tagless union findings. The caller list never aliases replay's
-      private buffer; the carrier must equal an independent fold over the exact
-      exported producer objects field-for-field.
+      producer ``StageResult`` accounts returned by the source-compilation
+      ``ReplayResult.source_compilation`` owner, NOT a re-derivation from the
+      stage-tagless union findings. The returned tuple owns immutable producer
+      records; the aggregate must equal an independent fold over those exact
+      objects field-for-field.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def test_canonical_op_stage_carrier_populated_partition(green_replay) -> None:
     stage = green_replay.products.canonical_op_stage
     assert stage is not None, (
         "ReplayProducts.canonical_op_stage must be populated on a green replay — "
-        "the per-amendment canonical-op accounts are threaded out via the sink"
+        "the per-amendment canonical-op accounts are returned in source_compilation"
     )
 
     # candidate-op partition: total = emitted (owned) + declined (violation).
@@ -65,6 +65,10 @@ def test_canonical_op_stage_carrier_populated_partition(green_replay) -> None:
     assert stage.coverage.total == stage.coverage.owned + stage.coverage.violation
     # the green replay emits canonical ops; owned is the emitted-op count.
     assert stage.coverage.owned > 0
+    source_entries = green_replay.source_compilation.stages
+    assert source_entries
+    assert all(entry.amendment_id for entry in source_entries)
+    assert all(entry.stage.value is not None for entry in source_entries)
 
     # one blocking residual per declined candidate op (the genuine canonical-op
     # residue). violation == number of residuals — the strict-rejection declines.
@@ -81,7 +85,7 @@ def test_canonical_op_stage_carrier_populated_partition(green_replay) -> None:
 
 # ---------------------------------------------------------------------------
 # (b) FAITHFUL aggregation — the carrier is the fold over the producer's OWN
-#     per-amendment accounts captured off the sink, NOT a union-findings
+#     per-amendment accounts returned in source_compilation, NOT a union-findings
 #     re-derivation.
 # ---------------------------------------------------------------------------
 
@@ -96,8 +100,8 @@ def test_canonical_op_stage_carrier_is_faithful_producer_aggregate(
     replay. Re-aggregating those recorded stages with
     ``aggregate_canonical_op_stage`` must reproduce the carrier the replay
     assembly built — proving the carrier collects the producer's typed
-    per-amendment accounts (threaded out via the ``canonical_op_stages_out``
-    sink), NOT a reconstruction from the stage-tagless union findings (which
+    per-amendment accounts (threaded into ``ReplayResult.source_compilation``),
+    NOT a reconstruction from the stage-tagless union findings (which
     carry no stage tag and so cannot isolate the per-amendment canonical-op
     partition). A re-derivation would NOT, in general, match the producer fold.
     """
@@ -123,6 +127,12 @@ def test_canonical_op_stage_carrier_is_faithful_producer_aggregate(
     )
 
     assert produced, "compile_amendment_ops must build per-amendment canonical-op stages"
+    returned_stages = tuple(entry.stage for entry in replay.source_compilation.stages)
+    assert returned_stages
+    assert all(
+        returned is produced_stage
+        for returned, produced_stage in zip(returned_stages, produced, strict=True)
+    )
 
     independent = aggregate_canonical_op_stage(tuple(produced))
     carrier = replay.products.canonical_op_stage

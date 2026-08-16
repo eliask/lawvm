@@ -736,8 +736,6 @@ def test_nearby_production_path_does_not_activate_pilot_binding() -> None:
 def test_sink_on_off_is_byte_semantics_neutral_for_real_2026_87() -> None:
     sink_off_operations: list[LegalOperation] = []
     sink_on_operations: list[LegalOperation] = []
-    sink_off_stages: list[StageResult[list[ResolvedOp]]] = []
-    sink_on_stages: list[StageResult[list[ResolvedOp]]] = []
     binding_results: list[
         StageResult[tuple[FiSourceGroupBinding, ...]]
     ] = []
@@ -747,18 +745,22 @@ def test_sink_on_off_is_byte_semantics_neutral_for_real_2026_87() -> None:
         mode="legal_pit",
         quiet=True,
         lo_ops_out=sink_off_operations,
-        canonical_op_stages_out=sink_off_stages,
     )
     sink_on = replay_xml_for_test(
         "2023/127",
         mode="legal_pit",
         quiet=True,
         lo_ops_out=sink_on_operations,
-        canonical_op_stages_out=sink_on_stages,
         source_group_binding_results_out=binding_results,
     )
 
     assert len(binding_results) == 1
+    sink_off_stages = tuple(
+        entry.stage for entry in sink_off.source_compilation.stages
+    )
+    sink_on_stages = tuple(
+        entry.stage for entry in sink_on.source_compilation.stages
+    )
     assert sink_off.ir.to_jsonable_dict() == sink_on.ir.to_jsonable_dict()
     assert sink_off.write_receipts == sink_on.write_receipts
     assert sink_off.products.temporal_events == sink_on.products.temporal_events

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_timeline_pit_inclusion import (
         FiPilotReplayEntrypointInclusionResult,
     )
-    from lawvm.finland.ops import FailedOp, ResolvedOp
+    from lawvm.finland.ops import FailedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
     from lawvm.finland.ordinary_candidate_population import (
@@ -164,12 +164,6 @@ class ReplayXmlSinks:
     observed_touch_results_out: Optional[list[Any]] = None
     write_audits_out: Optional[list[Any]] = None
     write_receipts_out: Optional[list["WriteReceipt"]] = None
-    # Exact per-amendment canonical-op stage accounts produced at WAIST #6.
-    # This exposes the existing typed owner; it is not reconstructed from
-    # compiled-op or LegalOperation projections and carries neutral authority.
-    canonical_op_stages_out: Optional[
-        list["StageResult[list[ResolvedOp]]"]
-    ] = None
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
@@ -272,9 +266,6 @@ class ResolvedReplayXmlCall:
     observed_touch_results_out: Optional[list[Any]]
     write_audits_out: Optional[list[Any]]
     write_receipts_out: Optional[list["WriteReceipt"]]
-    canonical_op_stages_out: Optional[
-        list["StageResult[list[ResolvedOp]]"]
-    ]
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ]
@@ -376,7 +367,6 @@ def _call_replay_xml_unsuppressed(
         request.pilot_evidence_inputs is not None
         or request.expression_lane is not None
         or sinks.pilot_timeline_pit_inclusions_out is not None
-        or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
         or sinks.fi_r4b_selection_accounts_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
@@ -585,7 +575,6 @@ def resolve_replay_xml_request(
         observed_touch_results_out=sinks.observed_touch_results_out,
         write_audits_out=sinks.write_audits_out,
         write_receipts_out=sinks.write_receipts_out,
-        canonical_op_stages_out=sinks.canonical_op_stages_out,
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),

@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 from lawvm.core.compile_views import source_pathology_rows_from_findings
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.replay_products import FiSourceCompilationProduct
 
 
 # ---------------------------------------------------------------------------
@@ -868,6 +869,10 @@ class ReplayResult:
         source bytes).
     products : ReplayProducts
         Typed replay/materialization artifacts bundle.
+    source_compilation : FiSourceCompilationProduct
+        Exact source-owned per-amendment canonical operation stages, bound to
+        their amendment identities and kept separate from the aggregate
+        compatibility product.
     findings : tuple[Finding, ...]
         Replay-owned finding ledger for replay/process/materialization evidence.
     compile_facade : Optional[CompileFacade]
@@ -888,6 +893,9 @@ class ReplayResult:
 
     ctx: StatuteContext
     products: "ReplayProducts"
+    source_compilation: "FiSourceCompilationProduct" = field(
+        default_factory=FiSourceCompilationProduct.empty, repr=False
+    )
     # Paired-expression source artifacts and the pre-projection payload IR are
     # evidence carriers only.  Legal state continues to come from ``ctx``;
     # comparison code may cite the authentic payload shape without reparsing

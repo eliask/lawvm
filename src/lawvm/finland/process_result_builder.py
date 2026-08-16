@@ -180,9 +180,9 @@ class ProcessAmendmentSinks:
     # (the same account that backs the typed-residual decline single-channel) so
     # the replay can aggregate the per-amendment accounts onto
     # ``ReplayProducts.canonical_op_stage`` faithfully — NOT re-derived from the
-    # stage-tagless union findings. The sink only OBSERVES; the decline channel is
+    # stage-tagless union findings. The carrier only OBSERVES; the decline channel is
     # unchanged.
-    canonical_op_stages_out: Optional[
+    canonical_op_stages: Optional[
         List["StageResult[list[ResolvedOp]]"]
     ] = None
     # Evidence-only FI source-group qualification account. Replay never reads

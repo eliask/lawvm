@@ -31,7 +31,6 @@ from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.stage_result import StageResult
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import (
@@ -9181,7 +9180,6 @@ def test_real_numeric_replace_as_insert_witnesses_are_exported_or_typed_refused(
 def test_real_2020_904_finnish_wording_replaces_section_three() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []
-    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
 
     result = pinned_replay(
         "1969/10",
@@ -9191,8 +9189,8 @@ def test_real_2020_904_finnish_wording_replaces_section_three() -> None:
         quiet=True,
         lo_ops_out=operations,
         source_pathologies_out=pathologies,
-        canonical_op_stages_out=canonical_stages,
     )
+    canonical_stages = tuple(entry.stage for entry in result.source_compilation.stages)
 
     canonical = [
         resolved

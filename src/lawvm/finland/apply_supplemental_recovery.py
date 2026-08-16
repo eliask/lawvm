@@ -126,7 +126,7 @@ class ApplySupplementalRecoverySinks:
 
     compiled_ops_out: Optional[List[Dict[str, object]]] = None
     lo_ops_out: Optional[List[LegalOperation]] = None
-    canonical_op_stages_out: Optional[
+    canonical_op_stages: Optional[
         List["StageResult[list[ResolvedOp]]"]
     ] = None
     failed_ops_out: Optional[List[FailedOp]] = None
@@ -412,7 +412,7 @@ def run_apply_supplemental_recovery(
             ),
         )
         uncov_rops = list(uncov_recovery.recovered_ops)
-        if sinks.canonical_op_stages_out is not None and uncov_rops:
+        if sinks.canonical_op_stages is not None and uncov_rops:
             # Recovery is a typed lowering lane, not an anonymous apply-side
             # mutation.  Publish its already-bound ResolvedOps into the same
             # canonical-op StageResult inventory used by ordinary compilation.
@@ -422,7 +422,7 @@ def run_apply_supplemental_recovery(
             from lawvm.finland.compile_amendment import build_canonical_op_stage
 
             recovery_stage, _ = build_canonical_op_stage(uncov_rops, [])
-            sinks.canonical_op_stages_out.append(recovery_stage)
+            sinks.canonical_op_stages.append(recovery_stage)
         if sinks.observations_out is not None:
             sinks.observations_out.extend(
                 dict[str, object](

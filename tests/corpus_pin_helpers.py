@@ -50,7 +50,6 @@ _PINNED_REPLAY_CACHE_INPUTS = frozenset(
         "temporal_events_out",
         "source_pathologies_out",
         "migration_ledger",
-        "canonical_op_stages_out",
         "source_group_binding_results_out",
         "source_witness_projections_out",
     }
@@ -449,7 +448,6 @@ def replay_xml_for_test(parent_id: str, **kwargs):
         temporal_events_out=kwargs.pop("temporal_events_out", None),
         source_pathologies_out=kwargs.pop("source_pathologies_out", None),
         migration_ledger=kwargs.pop("migration_ledger", None),
-        canonical_op_stages_out=kwargs.pop("canonical_op_stages_out", None),
         source_group_binding_results_out=kwargs.pop(
             "source_group_binding_results_out",
             None,

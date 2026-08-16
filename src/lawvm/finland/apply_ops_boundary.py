@@ -143,7 +143,7 @@ class ApplyOpsSinks:
     # canonical-op compile stage.  Carry them into that same evidence stream;
     # otherwise their apply audits become orphaned and the terminal account
     # cannot prove payload/target ownership.
-    canonical_op_stages_out: Optional[
+    canonical_op_stages: Optional[
         List["StageResult[list[ResolvedOp]]"]
     ] = None
     failed_ops_out: Optional[List[FailedOp]] = None

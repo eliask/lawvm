@@ -67,7 +67,6 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.acquisition import amendment_lacks_operative_structure as _amendment_lacks_operative_structure
-from lawvm.finland.archive_store import statute_url
 from lawvm.finland.apply_ops_boundary import (
     ApplyOpsRequest,
     ApplyOpsSinks,
@@ -251,6 +250,7 @@ def _validate_source_read_result_profile(
     amendment_id: str,
 ) -> SourceReadResult:
     """Validate the exact request/provider profile before any terminal branch."""
+    from lawvm.finland.archive_store import statute_url
 
     if type(source_staged) is not SourceReadResult:
         raise FiStagedSourceBindingInvalid(
@@ -535,7 +535,7 @@ def process_muutoslaki_resolved(
     write_audits_out = process_call.write_audits_out
     write_receipts_out = process_call.write_receipts_out
     migration_events_out = process_call.migration_events_out
-    canonical_op_stages_out = process_call.canonical_op_stages_out
+    canonical_op_stages = process_call.canonical_op_stages
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -1828,7 +1828,7 @@ def process_muutoslaki_resolved(
         canonical_stage_sink = (
             canonical_stage_capture
             if canonical_stage_capture is not None
-            else canonical_op_stages_out
+            else canonical_op_stages
         )
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
@@ -2112,9 +2112,9 @@ def process_muutoslaki_resolved(
             ordinary_candidate_dossier_terminal_emitted = True
         if (
             canonical_stage_capture is not None
-            and canonical_op_stages_out is not None
+            and canonical_op_stages is not None
         ):
-            canonical_op_stages_out.extend(canonical_stage_capture)
+            canonical_op_stages.extend(canonical_stage_capture)
         if (
             pilot_candidate_sink is not None
             or pilot_qualification_sink is not None
@@ -2351,7 +2351,7 @@ def process_muutoslaki_resolved(
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=amendment_timeline_candidates,
-                canonical_op_stages_out=canonical_op_stages_out,
+                canonical_op_stages=canonical_op_stages,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
                 mutation_events_out=apply_mutation_events,
