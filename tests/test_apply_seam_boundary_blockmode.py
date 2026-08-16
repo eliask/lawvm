@@ -413,6 +413,7 @@ class _E3RealWitness:
     operation_id: str
     action: Literal["replace", "insert", "repeal", "renumber"]
     target: TreePath
+    payload_kind: str | None
     source_witness_present: bool
     outcome: _E3NormalizedOutcome
 
@@ -1007,6 +1008,7 @@ def _e3_collect_real_ee_witnesses() -> dict[str, _E3RealWitness]:
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal"], action),
                     target=_e3_path(operation.target),
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=True,
                     outcome=outcome,
                 )
@@ -1075,6 +1077,7 @@ def _e3_collect_real_se_witnesses() -> tuple[dict[str, _E3RealWitness], _E3RealW
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal"], action),
                     target=_e3_path(operation.target),
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=True,
                     outcome=outcome,
                 )
@@ -1103,6 +1106,7 @@ def _e3_collect_real_se_witnesses() -> tuple[dict[str, _E3RealWitness], _E3RealW
                     operation_id=operation.op_id,
                     action=cast(Literal["replace", "insert", "repeal", "renumber"], action),
                     target=_e3_path(operation.target),
+                    payload_kind=_e3_node_kind(operation.payload),
                     source_witness_present=operation.source is not None
                     and bool(operation.source.raw_text),
                     outcome=outcome,
@@ -1138,6 +1142,8 @@ def test_e3_real_production_witnesses_capture_exact_prestates_and_receipts() -> 
             assert witness.operation_id
             assert witness.action == action
             assert witness.target
+            if action in {"replace", "insert"}:
+                assert witness.payload_kind is not None
             assert witness.outcome.candidate_population_root.startswith("sha256:")
             assert witness.outcome.before_value_root != witness.outcome.after_value_root
             assert witness.outcome.boundary_status == "clean"
@@ -1148,6 +1154,23 @@ def test_e3_real_production_witnesses_capture_exact_prestates_and_receipts() -> 
     assert se_rejected.outcome.decision == "rejected"
     assert se_rejected.outcome.before_value_root == se_rejected.outcome.after_value_root
     assert se_rejected.outcome.landed_write is False
+
+
+def test_e3_real_replace_payload_kind_divergence_is_typed_counterexample() -> None:
+    """The real EE/SE REPLACE witnesses are not one common payload family.
+
+    EE's selected production replacement still carries a ``CONTENT`` payload,
+    while Sweden's selected whole-section replacement carries a ``SECTION``
+    payload.  The exact-node projection rejects the former as unelaborated, so
+    X11 must retain this as a typed counterexample rather than erase the
+    distinction or introduce a raw-content fallback.
+    """
+
+    ee = _e3_collect_real_ee_witnesses()
+    se, _ = _e3_collect_real_se_witnesses()
+    assert ee["replace"].payload_kind == "content"
+    assert se["replace"].payload_kind == "section"
+    assert ee["replace"].payload_kind != se["replace"].payload_kind
 
 
 def test_e3_exact_prestate_matrix_records_bounded_frontend_parity() -> None:
