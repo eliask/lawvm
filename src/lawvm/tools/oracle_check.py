@@ -23,6 +23,7 @@ import sqlite3
 import re
 import sys
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -856,6 +857,58 @@ def _lookup_blame_op(
     return exact if isinstance(exact, dict) else _unique_blame_match(suffix_matches)
 
 
+def _future_effect_covers_section(
+    replay_result: object,
+    section_key: str,
+    oracle_cutoff_date: date | None,
+) -> bool:
+    """Return whether a typed future effect covers ``section_key``.
+
+    ``replay_section_has_future_effective_version`` observes versions that are
+    already materialized on the section timeline.  A future chapter repeal (or
+    another ancestor-scoped effect) can be present only in the typed
+    ``EffectRef`` account, however: there is deliberately no post-cutoff
+    version in the materialized tree yet.  The comparison classifier still
+    needs that source witness to explain an exact-text section as part of the
+    future oracle state.  This helper consumes only the typed effect account;
+    it never re-parses the operative formula and never changes replay state.
+    """
+
+    if oracle_cutoff_date is None or "/" not in section_key:
+        return False
+    target_path: list[tuple[str, str]] = []
+    for segment in section_key.split("/"):
+        kind, separator, label = segment.partition(":")
+        if not separator or not kind or not label:
+            return False
+        target_path.append((kind, label))
+    section_address = LegalAddress(path=tuple(target_path))
+    products = getattr(replay_result, "products", None)
+    effects = getattr(products, "source_effects", ()) if products is not None else ()
+    for effect in effects or ():
+        source_instrument = getattr(effect, "source_instrument", None)
+        effective = str(getattr(source_instrument, "effective", "") or "")
+        if not effective:
+            continue
+        try:
+            if date.fromisoformat(effective) <= oracle_cutoff_date:
+                continue
+        except ValueError:
+            continue
+        target_address = getattr(effect, "target_address", None)
+        if not isinstance(target_address, LegalAddress):
+            continue
+        source_provision = getattr(effect, "source_provision", None)
+        if (
+            str(getattr(source_provision, "rule_id", "") or "")
+            != "fi.legal_operation.repeal_effect_declaration"
+        ):
+            continue
+        if section_address.has_path_prefix(target_address):
+            return True
+    return False
+
+
 # Oracle issues = not caused by our replay logic
 # CORRIGENDUM_APPLIED: LawVM applied a corrigendum (legal_pit mode); Finlex has not.
 #   LawVM output is legally correct; Finlex is stale at the corrigendum level.
@@ -1343,16 +1396,42 @@ def _classify_statute(
                 cr = _clean(r_text)
                 co = _clean(o_text)
                 score = Levenshtein.ratio(cr, co) if cr and co else (1.0 if not cr and not co else 0.0)
-                if score >= 0.9999:
+                # Keep an exact-text row when the typed replay timeline proves
+                # that this section is already at a future effective version
+                # and the source adjudication carries the corresponding oracle
+                # suspect witness.  The section is text-identical by accident
+                # (the future effect may be structural or editorial), but
+                # omitting it erases the checkpoint explanation and made the
+                # real 2001/1047 future-parent-repeal witness disappear.  This
+                # is comparison evidence only; it never changes replay state.
+                future_effect_covers_section = _future_effect_covers_section(
+                    master,
+                    key,
+                    oracle_cutoff_date,
+                )
+                exact_future_stale = (
+                    bool(oracle_suspect.strip())
+                    and (future_version or future_effect_covers_section)
+                    and score >= 0.9999
+                )
+                if score >= 0.9999 and not exact_future_stale:
                     continue
                 # Skip whitespace-only divergences
-                if re.sub(r'\s+', ' ', r_text).strip() == re.sub(r'\s+', ' ', o_text).strip():
+                if (
+                    not exact_future_stale
+                    and re.sub(r'\s+', ' ', r_text).strip()
+                    == re.sub(r'\s+', ' ', o_text).strip()
+                ):
                     continue
-                diag = _diagnose(
-                    r_text,
-                    o_text,
-                    blame_op,
-                    oracle_selector_mode=selector_mode,
+                diag = (
+                    "ORACLE_STALE"
+                    if exact_future_stale
+                    else _diagnose(
+                        r_text,
+                        o_text,
+                        blame_op,
+                        oracle_selector_mode=selector_mode,
+                    )
                 )
                 if future_version and diag in {"REPLAY_EXTRA", "REPLAY_MISSING", "UNKNOWN"}:
                     diag = "ORACLE_STALE"
