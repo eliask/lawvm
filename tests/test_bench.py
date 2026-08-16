@@ -2863,7 +2863,7 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
     rows = [
         row
         for row in score.event_rows
-        if row.comparison_disposition == "penalized"
+        if row.comparison_disposition == "neutralized"
         and row.section_key == "section:1"
         and row.semantic_path[-1] == "subsection:3"
     ]
@@ -2874,6 +2874,11 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
         "fi.sv.base_source_oracle_duplicate_candidate.v1",
     )
     assert row.candidate_witness_refs
+    assert row.attribution_witness_refs == (
+        "oracle_projection:fi.sv.base_source_oracle_duplicate_projection.v1",
+    )
+    assert score.structural_similarity == 1.0
+    assert score.adjusted_levenshtein_similarity == 1.0
 
 
 @pytest.mark.skipif(

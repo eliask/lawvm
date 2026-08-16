@@ -1510,6 +1510,7 @@ class _BenchSemanticScore:
     # for the SV expression lane; FI keeps its historical score surface.
     sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
     sv_attribution_candidate_rule_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_projection_rule_counts: Counter[str] = field(default_factory=Counter)
     sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
     sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
@@ -1544,6 +1545,7 @@ def _empty_bench_semantic_score(
         penalized_event_counts=Counter(),
         sv_attribution_cause_counts=Counter(),
         sv_attribution_candidate_rule_counts=Counter(),
+        sv_attribution_projection_rule_counts=Counter(),
         sv_attribution_raw_edit_mass=Counter(),
         sv_attribution_cnf_edit_mass=Counter(),
     )
@@ -1558,6 +1560,8 @@ def _merge_sv_attribution_diagnostics(
         merged[f"sv_attribution_cause:{cause}"] += count
     for rule_id, count in semantic_score.sv_attribution_candidate_rule_counts.items():
         merged[f"sv_attribution_candidate_rule:{rule_id}"] += count
+    for rule_id, count in semantic_score.sv_attribution_projection_rule_counts.items():
+        merged[f"sv_attribution_projection_rule:{rule_id}"] += count
     for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
         merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
     for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
@@ -3058,6 +3062,7 @@ def _semantic_section_score(
         SvDifferenceEvidence,
         SvSegmentationDisplacementWitness,
         attribute_sv_difference_events,
+        sv_base_source_oracle_duplicate_projection_rule,
     )
     from lawvm.replay_adjudication import OracleCommensurabilityStatus
     from lawvm.tools.structural_review import is_oracle_content_absent
@@ -3143,6 +3148,7 @@ def _semantic_section_score(
     penalized_event_counts: Counter[str] = Counter()
     sv_attribution_cause_counts: Counter[str] = Counter()
     sv_attribution_candidate_rule_counts: Counter[str] = Counter()
+    sv_attribution_projection_rule_counts: Counter[str] = Counter()
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
@@ -3270,6 +3276,7 @@ def _semantic_section_score(
         event_candidate_rule_ids: dict[int, tuple[str, ...]] = {}
         event_attribution_witness_refs: dict[int, tuple[str, ...]] = {}
         event_candidate_witness_refs: dict[int, tuple[str, ...]] = {}
+        event_duplicate_projection_rule_ids: dict[int, tuple[str, ...]] = {}
         event_terminal_evidence: dict[int, dict[str, str]] = {}
         event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
         event_oracle_presentation_rule_ids: dict[int, tuple[str, ...]] = {}
@@ -3481,12 +3488,29 @@ def _semantic_section_score(
                         }
                     )
                 )
+                duplicate_projection_rule = (
+                    sv_base_source_oracle_duplicate_projection_rule(
+                        event_kind=str(event.get("kind") or ""),
+                        attributions=attribution_rows,
+                    )
+                )
+                event_duplicate_projection_rule_ids[id(event)] = (
+                    (duplicate_projection_rule,)
+                    if duplicate_projection_rule is not None
+                    else ()
+                )
                 event_attribution_witness_refs[id(event)] = tuple(
                     sorted(
                         {
                             *{
                                 f"oracle_presentation:{rule_id}"
                                 for rule_id in oracle_presentation_rule_ids
+                            },
+                            *{
+                                f"oracle_projection:{rule_id}"
+                                for rule_id in event_duplicate_projection_rule_ids.get(
+                                    id(event), ()
+                                )
                             },
                             *{
                                 f"{witness.rule_id}:{witness.event_id}->"
@@ -3570,7 +3594,38 @@ def _semantic_section_score(
             or bool(sd.get("label", 0))
             or bool(sd.get("text", 0))
         )
-        neutralized = has_diff and _section_diff_is_bench_neutralized(sd, events)
+        duplicate_projection = (
+            lang == "sv"
+            and bool(events)
+            # The duplicate candidate accounts for a structural extra oracle
+            # unit only.  A wording/label flag alongside it makes this a mixed
+            # section and must remain penalized.
+            and not bool(sd.get("label"))
+            and not bool(sd.get("text"))
+            and all(
+                isinstance(event, Mapping)
+                and bool(event_duplicate_projection_rule_ids.get(id(event)))
+                for event in events
+            )
+        )
+        if duplicate_projection:
+            projection_rule_ids = tuple(
+                sorted(
+                    {
+                        rule_id
+                        for event in events
+                        for rule_id in event_duplicate_projection_rule_ids.get(
+                            id(event), ()
+                        )
+                    }
+                )
+            )
+            for rule_id in projection_rule_ids:
+                sv_attribution_projection_rule_counts[rule_id] += len(events)
+        neutralized = has_diff and (
+            _section_diff_is_bench_neutralized(sd, events)
+            or duplicate_projection
+        )
         if has_diff and not neutralized and replay_node is not None:
             # amb: replay matched a genuine-but-not-chosen oracle version of this
             # exact slot -> source-attested, forgive the penalty + warn (the
@@ -3690,6 +3745,7 @@ def _semantic_section_score(
         penalized_event_counts=penalized_event_counts,
         sv_attribution_cause_counts=sv_attribution_cause_counts,
         sv_attribution_candidate_rule_counts=sv_attribution_candidate_rule_counts,
+        sv_attribution_projection_rule_counts=sv_attribution_projection_rule_counts,
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),

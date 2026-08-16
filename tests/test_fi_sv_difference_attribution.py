@@ -8,6 +8,7 @@ from lawvm.core.ir import LegalAddress
 from lawvm.finland.sv_difference_attribution import (
     SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID,
     SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID,
+    SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID,
     SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID,
     SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
     SV_ORACLE_PRESENTATION_RULE_ID,
@@ -20,6 +21,7 @@ from lawvm.finland.sv_difference_attribution import (
     SvDifferenceAttribution,
     SvSegmentationDisplacementWitness,
     attribute_sv_difference_events,
+    sv_base_source_oracle_duplicate_projection_rule,
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 
@@ -132,6 +134,49 @@ def test_base_source_oracle_duplicate_candidate_is_evidence_only() -> None:
         dict[str, object], serialized["base_source_oracle_duplicate_candidate"]
     )
     assert serialized_candidate["replay_authorized"] is False
+
+    assert (
+        sv_base_source_oracle_duplicate_projection_rule(
+            event_kind="unit_missing_left",
+            attributions=rows,
+        )
+        == SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID
+    )
+    assert (
+        sv_base_source_oracle_duplicate_projection_rule(
+            event_kind="wording_text_changed",
+            attributions=rows,
+        )
+        is None
+    )
+    assert (
+        sv_base_source_oracle_duplicate_projection_rule(
+            event_kind="unit_missing_left",
+            attributions=(),
+        )
+        is None
+    )
+    unwitnessed_rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2007/1477",
+            address="section:1",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:1", "subsection:4"],
+                "right_text": "Unproved nearby wording",
+            },
+        ),
+    )
+    assert (
+        sv_base_source_oracle_duplicate_projection_rule(
+            event_kind="unit_missing_left",
+            attributions=(*rows, *unwitnessed_rows),
+        )
+        is None
+    )
 
 
 def test_base_source_oracle_omission_candidate_is_evidence_only() -> None:

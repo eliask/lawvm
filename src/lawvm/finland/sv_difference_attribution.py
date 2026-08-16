@@ -56,6 +56,12 @@ SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID = "fi.sv.base_source_oracle_candidate.v1
 SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID = (
     "fi.sv.base_source_oracle_duplicate_candidate.v1"
 )
+# A proved duplicate candidate may neutralize the *comparison projection* only
+# when it accounts for every event in an otherwise structural-only section.
+# This rule never authorizes replay or deletes either side of the comparison.
+SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID = (
+    "fi.sv.base_source_oracle_duplicate_projection.v1"
+)
 # A selected consolidated manifestation can omit an immutable base-source
 # wording unit even though a typed FI renumber/move keeps that wording in the
 # replay. This is evidence only: it cannot authorize deleting replay state.
@@ -787,6 +793,30 @@ class SvDifferenceAttribution:
         }
 
 
+def sv_base_source_oracle_duplicate_projection_rule(
+    *,
+    event_kind: str,
+    attributions: tuple[SvDifferenceAttribution, ...],
+) -> str | None:
+    """Return the named projection rule for one fully witnessed duplicate event.
+
+    The candidate remains evidence-only.  This helper is the explicit seam by
+    which the benchmark may consume that evidence for a comparison score: the
+    event must be a one-sided oracle unit and every attribution row must carry
+    the typed duplicate candidate.  Callers still have to prove that *all*
+    events in the enclosing section satisfy this predicate before neutralizing
+    the section; a candidate cannot forgive a mixed section.
+    """
+
+    if event_kind.strip().lower() not in {"unit_missing_left", "empty_oracle_shell"}:
+        return None
+    if not attributions:
+        return None
+    if any(row.base_source_oracle_duplicate_candidate is None for row in attributions):
+        return None
+    return SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID
+
+
 _DIGIT_RE = re.compile(r"\d")
 
 
@@ -1492,6 +1522,7 @@ __all__ = [
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID",
+    "SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_OMISSION_CANDIDATE_RULE_ID",
     "SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID",
     "SV_SPARSE_EVENT_MAPPING_RULE_ID",
@@ -1504,4 +1535,5 @@ __all__ = [
     "SvBaseSourceOracleOmissionCandidate",
     "SvSegmentationDisplacementWitness",
     "attribute_sv_difference_events",
+    "sv_base_source_oracle_duplicate_projection_rule",
 ]
