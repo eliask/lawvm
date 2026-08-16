@@ -1,12 +1,13 @@
-"""StageResult WAIST #1 — Finland source-identity staged read conversion.
+"""Source-read waist — Finland source-identity staged read conversion.
 
-``TransparentCorpusStore.read_source_staged`` returns ``StageResult[bytes]``
-carrying:
-  * ``value`` — the source bytes (byte-identical to ``read_source``);
+``TransparentCorpusStore.read_source_staged`` returns a total
+``SourceReadResult`` carrying:
+  * ``value`` — ``SourceReadProduced`` or ``SourceReadUnavailable``;
   * ``evidence`` — the content-addressed ``SourceWitness`` (sha256 over the
     ACTUAL bytes, never derived from ``sid``) — the un-severed witness;
   * ``authority`` — a ``SourceBundleAdmission`` from the conservative Farchive
     policy, firewalled (``effect_execution_authorization`` stays False).
+  * ``coverage`` — exactly one requested source unit with one terminal.
 
 The fire-drill proves the witness DIGEST reaches the certificate
 ``source_bundle_root`` (derived from the READ, not reconstructed from ``sid``),
@@ -22,8 +23,13 @@ from pathlib import Path
 import pytest
 
 from lawvm.corpus_store import CorpusStore
+from lawvm.core.source_read_result import (
+    SourceReadDisposition,
+    SourceReadProduced,
+    SourceReadResult,
+    SourceReadUnavailable,
+)
 from lawvm.core.source_witness import DigestWitness, SourceWitness
-from lawvm.core.stage_result import StageResult
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
@@ -51,20 +57,21 @@ def corpus() -> CorpusStore:
 def test_staged_value_is_byte_identical_to_read_source(corpus: CorpusStore) -> None:
     sid = _present_source_id(corpus)
     staged = corpus.read_source_staged(sid)
-    assert isinstance(staged, StageResult)
-    assert staged.value == corpus.read_source(sid)
+    assert type(staged) is SourceReadResult
+    assert type(staged.value) is SourceReadProduced
+    assert staged.value.data == corpus.read_source(sid)
 
 
 @_corpus_skip
 def test_evidence_digest_is_content_sha256_not_from_sid(corpus: CorpusStore) -> None:
     sid = _present_source_id(corpus)
     staged = corpus.read_source_staged(sid)
-    assert staged is not None
+    assert type(staged.value) is SourceReadProduced
     assert len(staged.evidence.witnesses) == 1
     witness = staged.evidence.witnesses[0]
     assert isinstance(witness, SourceWitness)
     assert isinstance(witness.digest, DigestWitness)
-    content_sha = hashlib.sha256(staged.value).hexdigest()
+    content_sha = hashlib.sha256(staged.value.data).hexdigest()
     assert witness.digest.digest == content_sha
     # NOT derived from the id.
     assert witness.digest.digest != hashlib.sha256(sid.encode("utf-8")).hexdigest()
@@ -74,34 +81,70 @@ def test_evidence_digest_is_content_sha256_not_from_sid(corpus: CorpusStore) -> 
 def test_authority_is_firewalled_and_admission_carried(corpus: CorpusStore) -> None:
     sid = _present_source_id(corpus)
     staged = corpus.read_source_staged(sid)
-    assert staged is not None
+    assert type(staged.value) is SourceReadProduced
     # Firewall: source footing is never replay authority.
     assert staged.authority.effect_execution_authorization is False
     admission = staged.authority.source_admission
     assert admission is not None
     assert admission.admitted is True
     assert admission.admission_status == "source_bundle_admitted"
-    # Coverage: a single-artifact read has nothing to partition (identity).
+    # Coverage: one requested source unit has exactly one terminal.
     assert staged.coverage.is_partition()
-    assert staged.coverage.total == 0
+    assert staged.coverage.unit == "source_request"
+    assert staged.coverage.total == 1
+    assert staged.coverage.owned == 1
     assert staged.residuals == ()
 
 
 @_corpus_skip
-def test_absent_read_returns_none(corpus: CorpusStore) -> None:
-    # Preserve the read_source protocol: absent -> None (ESCALATE-1 decision).
-    assert corpus.read_source_staged("9999/99999") is None
+def test_absent_read_returns_typed_terminal(corpus: CorpusStore) -> None:
+    staged = corpus.read_source_staged("9999/99999")
+    assert type(staged.value) is SourceReadUnavailable
+    assert staged.value.disposition is SourceReadDisposition.SOURCE_NOT_PRESENT
+    assert staged.coverage.total == 1
+    assert staged.coverage.owned == 1
+
+
+def test_empty_bytes_are_produced_not_treated_as_absent() -> None:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    class _EmptyArchive:
+        def get(self, locator: str) -> bytes:
+            return b""
+
+    store = TransparentCorpusStore(_EmptyArchive())  # type: ignore[arg-type]
+    staged = store.read_source_staged("2099/1")
+    assert type(staged.value) is SourceReadProduced
+    assert staged.value.data == b""
+    assert store.read_source("2099/1") == b""
+    assert staged.coverage.owned == 1
+
+
+def test_provider_read_failure_is_a_closed_unavailable_terminal() -> None:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    class _BrokenArchive:
+        def get(self, locator: str) -> bytes:
+            raise OSError("synthetic archive I/O failure")
+
+    store = TransparentCorpusStore(_BrokenArchive())  # type: ignore[arg-type]
+    staged = store.read_source_staged("2099/2")
+    assert type(staged.value) is SourceReadUnavailable
+    assert staged.value.disposition is SourceReadDisposition.PROVIDER_READ_FAILURE
+    assert "synthetic archive I/O failure" in staged.value.reason
+    assert staged.coverage.total == 1
+    assert staged.coverage.owned == 1
 
 
 @_corpus_skip
 def test_witness_methods_round_trip_against_staged(corpus: CorpusStore) -> None:
     sid = _present_source_id(corpus)
     staged = corpus.read_source_staged(sid)
-    assert staged is not None
+    assert type(staged.value) is SourceReadProduced
     witnessed = corpus.read_source_witness(sid)
     assert witnessed is not None
     data, witness = witnessed
-    assert data == staged.value
+    assert data == staged.value.data
     assert witness.digest is not None
     staged_witness = staged.evidence.witnesses[0]
     assert isinstance(staged_witness, SourceWitness)
@@ -214,7 +257,7 @@ class _DivergentWitnessStore(CorpusStore):
 
     def read_source_staged(self, sid: str):  # type: ignore[override]
         staged = self._inner.read_source_staged(sid)
-        if staged is None or sid != self._target_id:
+        if sid != self._target_id:
             return staged
         from dataclasses import replace
 
@@ -233,14 +276,26 @@ class _DivergentWitnessStore(CorpusStore):
                 digest="0" * 64,  # NOT sha256(bytes) — a divergent witness
             )
             tampered_witness = replace(witness, digest=wrong)
-            return replace(staged, evidence=EvidenceBundle((tampered_witness,)))
+            return replace(
+                staged,
+                account=replace(
+                    staged.account,
+                    evidence=EvidenceBundle((tampered_witness,)),
+                ),
+            )
 
         if self._mode == "nested_digest":
             witness = staged.evidence.witnesses[0]
             assert isinstance(witness, SourceWitness)
             tampered_witness = replace(witness)
             object.__setattr__(tampered_witness, "digest", object())
-            return replace(staged, evidence=EvidenceBundle((tampered_witness,)))
+            return replace(
+                staged,
+                account=replace(
+                    staged.account,
+                    evidence=EvidenceBundle((tampered_witness,)),
+                ),
+            )
 
         if self._mode == "forged_provenance":
             witness = staged.evidence.witnesses[0]
@@ -267,8 +322,31 @@ class _DivergentWitnessStore(CorpusStore):
             )
             return replace(
                 staged,
-                evidence=EvidenceBundle((tampered_witness,)),
-                authority=AuthoritySurface(source_admission=forged_admission),
+                account=replace(
+                    staged.account,
+                    evidence=EvidenceBundle((tampered_witness,)),
+                    authority=AuthoritySurface(source_admission=forged_admission),
+                ),
+            )
+
+        if self._mode == "request_profile":
+            forged_claim = replace(staged.claim, request_id="2099/999")
+            return replace(
+                staged,
+                claim=forged_claim,
+                account=replace(
+                    staged.account,
+                    request_population_id=forged_claim.request_population_id,
+                ),
+            )
+
+        if self._mode == "producer_profile":
+            return replace(
+                staged,
+                producer=replace(
+                    staged.producer,
+                    producer_revision="fi.source_bundle.farchive_cache.attacker.v1",
+                ),
             )
 
         # mode == "unadmitted": carry a NON-admitted source lane.
@@ -279,7 +357,13 @@ class _DivergentWitnessStore(CorpusStore):
             policy_id="fire-drill.policy",
             source_lane="amendment_source_xml",
         )
-        return replace(staged, authority=AuthoritySurface(source_admission=unadmitted))
+        return replace(
+            staged,
+            account=replace(
+                staged.account,
+                authority=AuthoritySurface(source_admission=unadmitted),
+            ),
+        )
 
 
 def _drive_amendment(store: CorpusStore) -> None:
@@ -332,7 +416,10 @@ def test_unadmitted_lane_fails_the_pipeline(corpus: CorpusStore) -> None:
 
 
 @_corpus_skip
-@pytest.mark.parametrize("mode", ("nested_digest", "forged_provenance"))
+@pytest.mark.parametrize(
+    "mode",
+    ("nested_digest", "forged_provenance", "request_profile", "producer_profile"),
+)
 def test_malformed_or_forged_provenance_fails_the_pipeline(
     corpus: CorpusStore,
     mode: str,

@@ -14,6 +14,7 @@ from lawvm.core.text_instruction_scope import (
     canonical_text_hash,
     validate_text_instruction_scope,
 )
+from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.pilot_text_occurrence import (
@@ -26,10 +27,11 @@ from lawvm.substrate.source import SourceUnit
 def _pilot() -> FiPilotOccurrenceScope:
     staged = get_corpus_store().read_source_staged("2000/1021")
     assert staged is not None
+    assert isinstance(staged.value, SourceReadProduced)
     assert staged.evidence.witnesses
     assert staged.authority.source_admission is not None
     result = build_fi_2000_1021_occurrence_scope(
-        staged.value,
+        staged.value.data,
         staged_source_witness=staged.evidence.witnesses[0],
         source_admission=staged.authority.source_admission,
     )

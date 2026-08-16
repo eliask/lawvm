@@ -62,7 +62,7 @@ _BASELINE_PATH = "tests/data/waist_contract_ratchet_baseline.json"
 # satisfy the waist contract (``StageResult[...]`` / ``PartitionResult[...]`` /
 # the ``FiProjectionResult`` PartitionResult subclass).
 _CONTRACT_CARRIERS = frozenset(
-    {"StageResult", "PartitionResult", "FiProjectionResult"}
+    {"StageResult", "PartitionResult", "FiProjectionResult", "SourceReadResult"}
 )
 
 

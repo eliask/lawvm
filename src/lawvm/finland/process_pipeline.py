@@ -47,6 +47,12 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.source_acquisition import SourceBundleAdmission
+from lawvm.core.source_read_result import (
+    SourceReadDisposition,
+    SourceReadProduced,
+    SourceReadResult,
+    SourceReadUnavailable,
+)
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import (
     AuthoritySurface,
@@ -61,6 +67,7 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.acquisition import amendment_lacks_operative_structure as _amendment_lacks_operative_structure
+from lawvm.finland.archive_store import statute_url
 from lawvm.finland.apply_ops_boundary import (
     ApplyOpsRequest,
     ApplyOpsSinks,
@@ -161,6 +168,7 @@ from lawvm.finland.source_history_qualification import (
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.transparent_store import (
     FiStagedSourceBindingInvalid,
+    fi_source_bundle_admission,
     validate_fi_staged_source_binding,
 )
 from lawvm.finland.vts import extract_vts_repeals_fallback
@@ -237,60 +245,128 @@ def _verify_staged_source_identity(
     )
 
 
+def _validate_source_read_result_profile(
+    source_staged: object,
+    *,
+    amendment_id: str,
+) -> SourceReadResult:
+    """Validate the exact request/provider profile before any terminal branch."""
+
+    if type(source_staged) is not SourceReadResult:
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source read must return exactly SourceReadResult"
+        )
+    if amendment_id:
+        claim = source_staged.claim
+        if claim.request_id != amendment_id:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source claim request id differs from the requested amendment"
+            )
+        if claim.source_role != "amendment_source_xml":
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source claim source role is not amendment_source_xml"
+            )
+        admission = source_staged.account.authority.source_admission
+        fi_profile = fi_source_bundle_admission(amendment_id)
+        is_fi_profile = (
+            claim.provider_profile_id == fi_profile.policy_id
+            and claim.locator == statute_url(amendment_id)
+            and claim.source_lane == fi_profile.source_lane
+        )
+        if admission is None and not is_fi_profile:
+            expected_profile = "lawvm.corpus_store.read_source_staged.v1"
+            expected_producer = "CorpusStore.read_source_staged"
+            expected_revision = expected_profile
+            if claim.locator is not None or claim.source_lane is not None:
+                raise FiStagedSourceBindingInvalid(
+                    "generic staged source claim unexpectedly carries a locator or source lane"
+                )
+        else:
+            expected_profile = fi_profile.policy_id
+            expected_producer = "TransparentCorpusStore.read_source_staged"
+            expected_revision = expected_profile
+            if claim.locator != statute_url(amendment_id):
+                raise FiStagedSourceBindingInvalid(
+                    "FI staged source claim locator differs from the requested source"
+                )
+            expected_lane = fi_profile.source_lane
+            if claim.source_lane != expected_lane:
+                raise FiStagedSourceBindingInvalid(
+                    "FI staged source claim lane differs from its admission"
+                )
+        if claim.provider_profile_id != expected_profile:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source claim provider profile differs from its producer"
+            )
+        producer = source_staged.producer
+        if (
+            producer.producer_id != expected_producer
+            or producer.producer_revision != expected_revision
+        ):
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source producer identity or revision is not the registered owner"
+            )
+    return source_staged
+
+
 def _consume_staged_source_result(
     source_staged: object,
+    *,
+    amendment_id: str | None = None,
 ) -> tuple[bytes, SourceWitness | DigestWitness, SourceBundleAdmission | None]:
-    """Consume the complete staged-read account without silently dropping a lane."""
+    """Consume the complete source-read account without silently dropping a lane."""
 
-    if type(source_staged) is not StageResult:
+    if amendment_id is not None:
+        source_staged = _validate_source_read_result_profile(
+            source_staged,
+            amendment_id=amendment_id,
+        )
+    elif type(source_staged) is not SourceReadResult:
         raise FiStagedSourceBindingInvalid(
-            "FI staged source read must return exactly StageResult"
+            "FI staged source read must return exactly SourceReadResult"
         )
     try:
-        if type(source_staged.value) is not bytes:
+        if type(source_staged.value) is not SourceReadProduced:
             raise FiStagedSourceBindingInvalid(
-                "FI staged source StageResult value must be exactly bytes"
+                "FI staged source result must carry SourceReadProduced before parsing"
             )
-        if type(source_staged.evidence) is not EvidenceBundle:
+        if type(source_staged.account.evidence) is not EvidenceBundle:
             raise FiStagedSourceBindingInvalid(
                 "FI staged source evidence must be exactly EvidenceBundle"
             )
-        witnesses = source_staged.evidence.witnesses
+        witnesses = source_staged.account.evidence.witnesses
         if type(witnesses) is not tuple or len(witnesses) != 1:
             raise FiStagedSourceBindingInvalid(
                 "staged source read returned no content witness or multiple witnesses; "
                 "FI evidence must contain exactly one"
             )
-        if type(source_staged.residuals) is not tuple or source_staged.residuals:
+        if (
+            type(source_staged.account.residuals) is not tuple
+            or source_staged.account.residuals
+        ):
             raise FiStagedSourceBindingInvalid(
                 "FI staged source residual lane is not empty and cannot be silently dropped"
             )
-        if type(source_staged.findings) is not tuple or source_staged.findings:
+        if (
+            type(source_staged.account.findings) is not tuple
+            or source_staged.account.findings
+        ):
             raise FiStagedSourceBindingInvalid(
                 "FI staged source finding lane is not empty and cannot be silently dropped"
             )
-        coverage = source_staged.coverage
+        coverage = source_staged.account.coverage
         if (
             type(coverage) is not CoverageCertificate
-            or type(coverage.unit) is not str
-            or coverage.unit != ""
-            or any(
-                type(value) is not int or value != 0
-                for value in (
-                    coverage.total,
-                    coverage.owned,
-                    coverage.benign,
-                    coverage.residual,
-                    coverage.violation,
-                )
-            )
-            or type(coverage.totality_claimed) is not bool
+            or coverage.unit != "source_request"
+            or coverage.total != 1
+            or coverage.owned != 1
+            or coverage.benign != 0
+            or coverage.residual != 0
+            or coverage.violation != 0
             or coverage.totality_claimed is not True
         ):
-            raise FiStagedSourceBindingInvalid(
-                "FI staged source coverage differs from the exact empty identity account"
-            )
-        authority = source_staged.authority
+            raise FiStagedSourceBindingInvalid("FI staged source coverage is not one-request total")
+        authority = source_staged.account.authority
         if type(authority) is not AuthoritySurface:
             raise FiStagedSourceBindingInvalid(
                 "FI staged source authority must be exactly AuthoritySurface"
@@ -304,10 +380,10 @@ def _consume_staged_source_result(
             raise FiStagedSourceBindingInvalid(
                 "FI staged source admission has a noncanonical carrier type"
             )
-        return source_staged.value, witnesses[0], admission
+        return source_staged.value.data, witnesses[0], admission
     except AttributeError as exc:
         raise FiStagedSourceBindingInvalid(
-            "FI staged source StageResult is missing a required account field"
+            "FI staged source result is missing a required account field"
         ) from exc
 
 
@@ -1047,10 +1123,37 @@ def process_muutoslaki_resolved(
         # not convention-bridged. read_source_staged is the production consumer
         # that un-severs the previously-dead read_source_witness asset.
         source_staged = corpus.read_source_staged(amendment_id)
-        if source_staged is None:
+        if type(source_staged) is not SourceReadResult:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source read must return exactly SourceReadResult; "
+                "outer None is no longer a source terminal"
+            )
+        _validate_source_read_result_profile(
+            source_staged,
+            amendment_id=amendment_id,
+        )
+        source_unavailable = source_staged.value
+        if type(source_unavailable) is SourceReadUnavailable:
+            source_missing = (
+                source_unavailable.disposition
+                is SourceReadDisposition.SOURCE_NOT_PRESENT
+            )
+            ordinary_source_code = (
+                "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING"
+                if source_missing
+                else "FI_ORDINARY_A3B_STAGED_SOURCE_UNAVAILABLE"
+            )
+            ordinary_source_message = (
+                "requested A3b source was absent at the staged acquisition boundary"
+                if source_missing
+                else (
+                    "requested A3b source reached a typed unavailable terminal: "
+                    + source_unavailable.reason
+                )
+            )
             append_ordinary_candidate_rejection(
-                "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING",
-                "requested A3b source was absent at the staged acquisition boundary",
+                ordinary_source_code,
+                ordinary_source_message,
                 (amendment_id,),
             )
             if pilot_sink is not None and pilot_sink_requested:
@@ -1060,10 +1163,14 @@ def process_muutoslaki_resolved(
 
                 pilot_sink.append(
                     FiPilotOccurrenceRejection(
-                        code="fi_pilot_staged_source_missing",
+                        code=(
+                            "fi_pilot_staged_source_missing"
+                            if source_missing
+                            else "fi_pilot_staged_source_unavailable"
+                        ),
                         source_ref=amendment_id,
                         source_root="source_unavailable",
-                        message="requested pilot source was absent from the staged source boundary",
+                        message=ordinary_source_message,
                         source_snippet="",
                     )
                 )
@@ -1074,26 +1181,40 @@ def process_muutoslaki_resolved(
 
                 pilot_cue_sink.append(
                     FiPilotCueAccountRejection(
-                        code="fi_pilot_cue_staged_source_missing",
+                        code=(
+                            "fi_pilot_cue_staged_source_missing"
+                            if source_missing
+                            else "fi_pilot_cue_staged_source_unavailable"
+                        ),
                         source_ref=amendment_id,
                         source_root="source_unavailable",
                         message=(
-                            "requested pilot cue account had no staged source occurrence"
+                            "requested pilot cue account had no usable staged source occurrence"
                         ),
                         source_snippet="",
                     )
                 )
             append_pilot_candidate_rejection(
-                "fi_pilot_candidate_staged_source_missing",
+                (
+                    "fi_pilot_candidate_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_candidate_staged_source_unavailable"
+                ),
                 "requested pilot candidate account had no staged source occurrence",
             )
             append_pilot_closed_label_rejections(
-                account_code="fi_pilot_closed_label_staged_source_missing",
+                account_code=(
+                    "fi_pilot_closed_label_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_closed_label_staged_source_unavailable"
+                ),
                 verification_code=(
                     "fi_pilot_label_attestation_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_label_attestation_staged_source_unavailable"
                 ),
                 message=(
-                    "requested pilot label account had no staged source occurrence"
+                    "requested pilot label account had no usable staged source occurrence"
                 ),
             )
 
@@ -1114,13 +1235,18 @@ def process_muutoslaki_resolved(
         # rejects malformed XML: the source occurrence result is owned first.
         diagnostic_source_value: object = None
         try:
-            if type(source_staged) is StageResult:
-                diagnostic_source_value = source_staged.value
+            if type(source_staged) is SourceReadResult and type(
+                source_staged.value
+            ) is SourceReadProduced:
+                diagnostic_source_value = source_staged.value.data
             (
                 xml_bytes,
                 source_read_witness,
                 source_admission,
-            ) = _consume_staged_source_result(source_staged)
+            ) = _consume_staged_source_result(
+                source_staged,
+                amendment_id=amendment_id,
+            )
             _verify_staged_source_identity(
                 amendment_id=amendment_id,
                 source_bytes=xml_bytes,

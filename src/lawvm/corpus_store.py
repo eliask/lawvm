@@ -21,7 +21,7 @@ from lawvm.core.source_witness import DigestWitness, SourceWitness
 
 if TYPE_CHECKING:
     from farchive import Farchive
-    from lawvm.core.stage_result import StageResult
+    from lawvm.core.source_read_result import SourceReadResult
 
 
 def _read_with_content_witness(
@@ -311,7 +311,7 @@ class CorpusStore(ABC):
         return spine_ir_to_akn_xml_bytes(spine_ir)
 
     # ------------------------------------------------------------------
-    # Content-addressed / staged read surface (StageResult WAIST #1)
+    # Content-addressed / total source-read surface (source-identity waist)
     # ------------------------------------------------------------------
 
     def read_source_witness(
@@ -350,20 +350,94 @@ class CorpusStore(ABC):
             self.read_oracle(sid), sid, "consolidated_oracle_xml"
         )
 
-    def read_source_staged(self, sid: str) -> "StageResult[bytes] | None":
-        """Read enacted source XML as a typed :class:`StageResult` (or None).
+    def read_source_staged(self, sid: str) -> "SourceReadResult":
+        """Read enacted source XML as a total typed source-read result.
 
-        Carries the content witness as ``evidence``; the value is byte-identical
-        to :meth:`read_source`. Backends with a source-acquisition policy
-        (e.g. the Finland store) override to also attach a bundle admission.
+        The result always carries one terminal disposition.  A missing source is
+        represented by ``SourceReadUnavailable`` rather than an outer ``None``;
+        this keeps the requested-unit denominator and its evidence account
+        intact.  Backends with a source-acquisition policy (e.g. Finland's
+        transparent store) override only the claim/producer profile and
+        admission projection.
         """
-        from lawvm.core.stage_result import EvidenceBundle, StageResult
+        from lawvm.core.source_read_result import (
+            SourceReadAccount,
+            SourceReadClaim,
+            SourceReadDisposition,
+            SourceReadProducer,
+            SourceReadProduced,
+            SourceReadResult,
+            SourceReadUnavailable,
+        )
+        from lawvm.core.stage_result import (
+            AuthoritySurface,
+            CoverageCertificate,
+            EMPTY_EVIDENCE,
+        )
 
-        witnessed = self.read_source_witness(sid)
+        try:
+            witnessed = self.read_source_witness(sid)
+        except OSError as exc:
+            return SourceReadResult.unavailable_for(
+                request_id=sid,
+                disposition=SourceReadDisposition.PROVIDER_READ_FAILURE,
+                reason=(
+                    "source provider raised OSError at the staged read boundary: "
+                    f"{type(exc).__name__}: {str(exc)[:320]}"
+                )[:400],
+                provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+                producer_id="CorpusStore.read_source_staged",
+                producer_revision="lawvm.corpus_store.read_source_staged.v1",
+            )
         if witnessed is None:
-            return None
-        data, witness = witnessed
-        return StageResult(value=data, evidence=EvidenceBundle((witness,)))
+            value = SourceReadUnavailable(
+                disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                reason="the requested source artifact was not present in the store",
+            )
+            evidence = EMPTY_EVIDENCE
+            authority = AuthoritySurface()
+        else:
+            data, witness = witnessed
+            value = SourceReadProduced(data=data)
+            from lawvm.core.stage_result import EvidenceBundle
+
+            evidence = EvidenceBundle((witness,))
+            authority = AuthoritySurface()
+        claim = SourceReadClaim(
+            request_id=sid,
+            source_role="amendment_source_xml",
+            provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+        )
+        account = SourceReadAccount(
+            request_population_id=claim.request_population_id,
+            terminal_disposition=(
+                SourceReadDisposition.PRODUCED
+                if isinstance(value, SourceReadProduced)
+                else value.disposition
+            ),
+            evidence=evidence,
+            residuals=(),
+            findings=(),
+            coverage=CoverageCertificate(
+                unit="source_request",
+                total=1,
+                owned=1,
+                benign=0,
+                residual=0,
+                violation=0,
+                totality_claimed=True,
+            ),
+            authority=authority,
+        )
+        return SourceReadResult(
+            claim=claim,
+            producer=SourceReadProducer(
+                producer_id="CorpusStore.read_source_staged",
+                producer_revision="lawvm.corpus_store.read_source_staged.v1",
+            ),
+            value=value,
+            account=account,
+        )
 
     @abstractmethod
     def read_locator(self, locator: str) -> bytes | None:

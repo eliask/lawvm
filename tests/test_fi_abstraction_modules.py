@@ -117,9 +117,20 @@ def test_process_pipeline_emits_registry_stages_on_corpus_miss() -> None:
         def read_source(self, amendment_id: str) -> None:
             return None
 
-        def read_source_staged(self, amendment_id: str) -> None:
-            # A corpus miss: the staged read preserves the None contract.
-            return None
+        def read_source_staged(self, amendment_id: str):
+            from lawvm.core.source_read_result import (
+                SourceReadDisposition,
+                SourceReadResult,
+            )
+
+            return SourceReadResult.unavailable_for(
+                request_id=amendment_id,
+                disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                reason="test corpus miss",
+                provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+                producer_id="CorpusStore.read_source_staged",
+                producer_revision="lawvm.corpus_store.read_source_staged.v1",
+            )
 
     body = IRNode(kind=IRNodeKind.BODY)
     state = ReplayState(ir=body)

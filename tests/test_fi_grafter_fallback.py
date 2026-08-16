@@ -4,12 +4,10 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from io import StringIO
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import pytest
 
-if TYPE_CHECKING:
-    from lawvm.core.stage_result import StageResult
 from lxml import etree
 
 from lawvm.core.ir import (
@@ -508,17 +506,61 @@ class _MapCorpus:
     def read_source(self, statute_id: str) -> bytes | None:
         return self._mapping.get(statute_id)
 
-    def read_source_staged(self, statute_id: str) -> "StageResult[bytes] | None":
+    def read_source_staged(self, statute_id: str):
         from lawvm.corpus_store import _read_with_content_witness
-        from lawvm.core.stage_result import EvidenceBundle, StageResult
+        from lawvm.core.source_read_result import (
+            SourceReadAccount,
+            SourceReadClaim,
+            SourceReadDisposition,
+            SourceReadProducer,
+            SourceReadProduced,
+            SourceReadResult,
+        )
+        from lawvm.core.stage_result import AuthoritySurface, CoverageCertificate, EvidenceBundle
 
         witnessed = _read_with_content_witness(
             self._mapping.get(statute_id), statute_id, "amendment_source_xml"
         )
         if witnessed is None:
-            return None
+            return SourceReadResult.unavailable_for(
+                request_id=statute_id,
+                disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                reason="synthetic map corpus has no source bytes",
+                provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+                producer_id="CorpusStore.read_source_staged",
+                producer_revision="lawvm.corpus_store.read_source_staged.v1",
+            )
         data, witness = witnessed
-        return StageResult(value=data, evidence=EvidenceBundle((witness,)))
+        claim = SourceReadClaim(
+            request_id=statute_id,
+            source_role="amendment_source_xml",
+            provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+        )
+        return SourceReadResult(
+            claim=claim,
+            producer=SourceReadProducer(
+                producer_id="CorpusStore.read_source_staged",
+                producer_revision="lawvm.corpus_store.read_source_staged.v1",
+            ),
+            value=SourceReadProduced(data=data),
+            account=SourceReadAccount(
+                request_population_id=claim.request_population_id,
+                terminal_disposition=SourceReadDisposition.PRODUCED,
+                evidence=EvidenceBundle((witness,)),
+                residuals=(),
+                findings=(),
+                coverage=CoverageCertificate(
+                    unit="source_request",
+                    total=1,
+                    owned=1,
+                    benign=0,
+                    residual=0,
+                    violation=0,
+                    totality_claimed=True,
+                ),
+                authority=AuthoritySurface(),
+            ),
+        )
 
     def read_locator(self, locator: str) -> bytes | None:
         return self._mapping.get(locator)

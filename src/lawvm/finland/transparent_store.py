@@ -65,9 +65,19 @@ from lawvm.core.source_acquisition import (
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.source_witness import SourceWitness
+from lawvm.core.source_read_result import (
+    SourceReadAccount,
+    SourceReadClaim,
+    SourceReadDisposition,
+    SourceReadProducer,
+    SourceReadProduced,
+    SourceReadResult,
+    SourceReadUnavailable,
+)
 from lawvm.core.stage_result import (
     EMPTY_COVERAGE,
     AuthoritySurface,
+    CoverageCertificate,
     EvidenceBundle,
     StageResult,
 )
@@ -857,12 +867,16 @@ class TransparentCorpusStore(CorpusStore):
         """Read original enacted statute XML.
 
         Thin value-only wrapper over :meth:`read_source_staged`: returns just the
-        bytes (or None) so the ~30 bare consumers are byte-identical (0-delta).
-        The staged form carries the additive content-witness + bundle-admission
-        accounts; this surface exposes only the value.
+        produced bytes (or None) so the ~30 bare consumers remain byte-identical.
+        The staged form is total and carries the constructor-distinct
+        unavailable terminal plus the content-witness/bundle-admission account.
         """
         result = self.read_source_staged(sid)
-        return result.value if result is not None else None
+        if isinstance(result.value, SourceReadProduced):
+            return result.value.data
+        if result.value.disposition is not SourceReadDisposition.SOURCE_NOT_PRESENT:
+            raise OSError(result.value.reason)
+        return None
 
     def read_source_for_internal_scan(self, sid: str) -> bytes | None:
         """Read source bytes for non-authoritative corpus-wide scan indexes.
@@ -984,41 +998,86 @@ class TransparentCorpusStore(CorpusStore):
 
         return None
 
-    def read_source_staged(self, sid: str) -> StageResult[bytes] | None:
-        """Read enacted statute XML as a typed :class:`StageResult`.
+    def read_source_staged(self, sid: str) -> SourceReadResult:
+        """Read enacted XML as one total, profile-bound source-read result.
 
-        Returns ``None`` on an absent read (the same fail-loud contract as
-        :meth:`read_source`; "source absent" is enforced at certificate totality,
-        not by a value-less StageResult). On a present read the account carries:
-
-          * ``value`` — the source bytes (identical to ``read_source``);
-          * ``evidence`` — an :class:`EvidenceBundle` holding the existing
-            content-addressed :class:`SourceWitness` (sha256 ``DigestWitness``
-            over the ACTUAL bytes, never derived from ``sid``). This is the
-            rewire that makes the previously-severed witness flow out of the read;
-          * ``authority`` — an :class:`AuthoritySurface` carrying the
-            :class:`SourceBundleAdmission` from the conservative Farchive-cache
-            policy. ``effect_execution_authorization`` stays False (footing, not authority).
-
-        ``coverage`` is the identity empty certificate (a single-artifact read has
-        nothing to partition) and there are no residuals/findings on success.
+        The Farchive locator/lane and the existing admission policy are carried
+        in the immutable claim/account.  An absent artifact is a typed terminal,
+        not an outer ``None``; present empty bytes remain ``SourceReadProduced``.
+        Source admission is footing only and never replay authority.
         """
+        try:
+            source_bytes = self._read_source_bytes(sid)
+        except OSError as exc:
+            return SourceReadResult.unavailable_for(
+                request_id=sid,
+                disposition=SourceReadDisposition.PROVIDER_READ_FAILURE,
+                reason=(
+                    "Finlex Farchive provider raised OSError at the staged read boundary: "
+                    f"{type(exc).__name__}: {str(exc)[:300]}"
+                )[:400],
+                provider_profile_id=_FI_DEFAULT_SOURCE_BUNDLE_POLICY.policy_id,
+                producer_id="TransparentCorpusStore.read_source_staged",
+                producer_revision=_FI_DEFAULT_SOURCE_BUNDLE_POLICY.policy_id,
+                locator=statute_url(sid),
+                source_lane=_FI_FARCHIVE_SOURCE_LANE,
+            )
         witnessed = self._read_with_witness(
-            self._read_source_bytes(sid),
+            source_bytes,
             sid,
             "amendment_source_xml",
             locator=statute_url(sid),
             source_lane=_FI_FARCHIVE_SOURCE_LANE,
         )
         if witnessed is None:
-            return None
-        data, witness = witnessed
-        admission = self._source_bundle_admission(sid)
-        return StageResult(
-            value=data,
-            evidence=EvidenceBundle((witness,)),
-            coverage=EMPTY_COVERAGE,
-            authority=AuthoritySurface(source_admission=admission),
+            value = SourceReadUnavailable(
+                disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                reason="the requested Finlex Farchive source locator was absent",
+            )
+            evidence = EvidenceBundle()
+            authority = AuthoritySurface()
+        else:
+            data, witness = witnessed
+            value = SourceReadProduced(data=data)
+            admission = self._source_bundle_admission(sid)
+            evidence = EvidenceBundle((witness,))
+            authority = AuthoritySurface(source_admission=admission)
+        claim = SourceReadClaim(
+            request_id=sid,
+            source_role="amendment_source_xml",
+            provider_profile_id=_FI_DEFAULT_SOURCE_BUNDLE_POLICY.policy_id,
+            locator=statute_url(sid),
+            source_lane=_FI_FARCHIVE_SOURCE_LANE,
+        )
+        account = SourceReadAccount(
+            request_population_id=claim.request_population_id,
+            terminal_disposition=(
+                SourceReadDisposition.PRODUCED
+                if isinstance(value, SourceReadProduced)
+                else value.disposition
+            ),
+            evidence=evidence,
+            residuals=(),
+            findings=(),
+            coverage=CoverageCertificate(
+                unit="source_request",
+                total=1,
+                owned=1,
+                benign=0,
+                residual=0,
+                violation=0,
+                totality_claimed=True,
+            ),
+            authority=authority,
+        )
+        return SourceReadResult(
+            claim=claim,
+            producer=SourceReadProducer(
+                producer_id="TransparentCorpusStore.read_source_staged",
+                producer_revision=_FI_DEFAULT_SOURCE_BUNDLE_POLICY.policy_id,
+            ),
+            value=value,
+            account=account,
         )
 
     @staticmethod

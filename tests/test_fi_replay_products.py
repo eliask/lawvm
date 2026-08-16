@@ -6991,7 +6991,12 @@ def test_replay_xml_a3b_sink_owns_missing_staged_source() -> None:
 
         def read_source_staged(self, sid: str) -> Any:
             if sid == "2026/87":
-                return None
+                from lawvm.core.source_read_result import SourceReadDisposition
+
+                return self._inner.read_source_staged(sid).unavailable(
+                    disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                    reason="test provider reports the requested source absent",
+                )
             return self._inner.read_source_staged(sid)
 
     dossiers: list[Any] = []
@@ -7022,7 +7027,7 @@ def test_replay_xml_a3b_sink_exports_staged_source_failure_before_raise() -> Non
 
         def read_source_staged(self, sid: str) -> Any:
             staged = self._inner.read_source_staged(sid)
-            if sid != "2026/87" or staged is None:
+            if sid != "2026/87":
                 return staged
             from lawvm.core.source_witness import DigestWitness, SourceWitness
             from lawvm.core.stage_result import EvidenceBundle
@@ -7036,7 +7041,13 @@ def test_replay_xml_a3b_sink_exports_staged_source_failure_before_raise() -> Non
                     digest="0" * 64,
                 ),
             )
-            return dc_replace(staged, evidence=EvidenceBundle((tampered,)))
+            return dc_replace(
+                staged,
+                account=dc_replace(
+                    staged.account,
+                    evidence=EvidenceBundle((tampered,)),
+                ),
+            )
 
     dossiers: list[Any] = []
     with pytest.raises(ValueError):
