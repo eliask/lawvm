@@ -53,6 +53,7 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
+from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_timeline_diagnostics import (
@@ -2643,7 +2644,7 @@ def _source_effect_touches_event_path(
     source_provision = effect.source_provision
     if (
         source_provision is not None
-        and source_provision.rule_id == "fi.temporal_event.lifecycle_projection"
+        and source_provision.rule_id == TEMPORAL_EFFECT_RULE_ID
     ):
         return False
     target_address = effect.target_address

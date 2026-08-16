@@ -50,6 +50,12 @@ from lawvm.finland._receipt_path_norm import (
 )
 
 
+# Typed source-provision rule for commencement/expiry projection effects.
+# Consumers use this identifier to distinguish lifecycle metadata from a
+# structural mutation subject; it is not an execution capability.
+TEMPORAL_EFFECT_RULE_ID = "fi.temporal_event.lifecycle_projection"
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandEffectLifecycleProjection:
     """Named result of the FI effect-lifecycle evidence projection.
@@ -210,7 +216,7 @@ def _effect_ref_for_temporal_event(
         path=(str(event.group_id or event.event_id),),
         span_id=event.event_id,
         text_excerpt=source.raw_text,
-        rule_id="fi.temporal_event.lifecycle_projection",
+        rule_id=TEMPORAL_EFFECT_RULE_ID,
     )
     return EffectRef(
         effect_id=effect_id or f"fi-effect:{source.statute_id}:{event.group_id or event.event_id}",
@@ -305,7 +311,7 @@ def _matching_operation_effect_for_temporal_event(
         for effect in source_effects
         if effect.source_instrument.instrument_id == source.statute_id
         and effect.source_provision is not None
-        and effect.source_provision.rule_id == "fi.temporal_event.lifecycle_projection"
+                and effect.source_provision.rule_id == TEMPORAL_EFFECT_RULE_ID
         and effect.source_provision.span_id == event.event_id
     )
     if len(span_matches) == 1:
@@ -434,7 +440,7 @@ def _canonical_operation_effect_for_temporal_projection(
     source_provision = known_effect.source_provision
     if (
         source_provision is None
-        or source_provision.rule_id != "fi.temporal_event.lifecycle_projection"
+        or source_provision.rule_id != TEMPORAL_EFFECT_RULE_ID
         or not source_provision.span_id
         or known_effect.target_address is None
         or not known_effect.projection_group_id

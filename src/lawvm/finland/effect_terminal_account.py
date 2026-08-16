@@ -34,6 +34,7 @@ from lawvm.finland.payload_realization_binding import (
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
 )
+from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
 
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
@@ -593,7 +594,7 @@ def _resolved_action_name(operation: ResolvedOp) -> str:
     return str(operation.resolved_action_type.value).strip().lower()
 
 
-_TEMPORAL_EFFECT_RULE = "fi.temporal_event.lifecycle_projection"
+_TEMPORAL_EFFECT_RULE = TEMPORAL_EFFECT_RULE_ID
 
 
 def _effect_target_matches_operation(
