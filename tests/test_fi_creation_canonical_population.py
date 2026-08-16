@@ -29,7 +29,11 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.replay_request import (
+    ReplayCapturePolicy,
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+)
 from lawvm.finland.relabel_identity import (
     AtomicSubsectionRelabelAuthorization,
     AtomicSubsectionWaveBlock,
@@ -371,7 +375,12 @@ def test_real_2000_547_insert_guard_liveness_and_c1_projection() -> None:
     accounts = []
     projections = []
     replay_xml(
-        request=ReplayXmlRequest(parent_id="2000/547", mode="legal_pit", quiet=True),
+        request=ReplayXmlRequest(
+            parent_id="2000/547",
+            mode="legal_pit",
+            quiet=True,
+            capture_policy=ReplayCapturePolicy(fi_creation_population=True),
+        ),
         sinks=ReplayXmlSinks(
             fi_creation_observations_out=observations,
             fi_creation_population_accounts_out=accounts,
@@ -389,7 +398,12 @@ def test_real_2021_978_45a_observation_is_separate_from_promotion_assessment() -
     observations = []
     accounts = []
     replay_xml(
-        request=ReplayXmlRequest(parent_id="2021/978", mode="legal_pit", quiet=True),
+        request=ReplayXmlRequest(
+            parent_id="2021/978",
+            mode="legal_pit",
+            quiet=True,
+            capture_policy=ReplayCapturePolicy(fi_creation_population=True),
+        ),
         sinks=ReplayXmlSinks(
             fi_creation_observations_out=observations,
             fi_creation_population_accounts_out=accounts,
@@ -406,12 +420,21 @@ def test_real_2021_978_45a_observation_is_separate_from_promotion_assessment() -
 @pytest.mark.slow
 def test_c0b_sink_is_off_on_parity_for_legal_state_and_findings() -> None:
     plain = replay_xml(
-        request=ReplayXmlRequest(parent_id="2000/547", mode="legal_pit", quiet=True),
+        request=ReplayXmlRequest(
+            parent_id="2000/547",
+            mode="legal_pit",
+            quiet=True,
+        ),
     )
     observations = []
     accounts = []
     observed = replay_xml(
-        request=ReplayXmlRequest(parent_id="2000/547", mode="legal_pit", quiet=True),
+        request=ReplayXmlRequest(
+            parent_id="2000/547",
+            mode="legal_pit",
+            quiet=True,
+            capture_policy=ReplayCapturePolicy(fi_creation_population=True),
+        ),
         sinks=ReplayXmlSinks(
             fi_creation_observations_out=observations,
             fi_creation_population_accounts_out=accounts,

@@ -482,6 +482,55 @@ def resolve_replay_xml_request(
         raise TypeError(
             "FI transition artifact provider requires both typed output sinks"
         )
+    policy = request.capture_policy
+    if (
+        policy.source_group_bindings
+        and sinks.source_group_binding_results_out is None
+    ):
+        raise TypeError(
+            "source_group_bindings capture requires its typed output sink"
+        )
+    if policy.ordinary_candidate_dossiers and not any(
+        sink is not None
+        for sink in (
+            sinks.ordinary_candidate_dossiers_out,
+            sinks.ordinary_operation_account_results_out,
+            sinks.promotion_apply_occurrences_out,
+            sinks.ordinary_apply_subject_crosswalk_rejections_out,
+            sinks.promotion_apply_terminal_residuals_out,
+        )
+    ):
+        raise TypeError(
+            "ordinary_candidate_dossiers capture requires a typed output sink"
+        )
+    if policy.fi_s2_member_accounts and not any(
+        sink is not None
+        for sink in (
+            sinks.fi_s2_member_accounts_out,
+            sinks.fi_s2_group_apply_accounts_out,
+        )
+    ):
+        raise TypeError(
+            "fi_s2_member_accounts capture requires a typed output sink"
+        )
+    if (
+        policy.fi_r4b_selection_accounts
+        and sinks.fi_r4b_selection_accounts_out is None
+    ):
+        raise TypeError(
+            "fi_r4b_selection_accounts capture requires its typed output sink"
+        )
+    if policy.fi_creation_population and not any(
+        sink is not None
+        for sink in (
+            sinks.fi_creation_observations_out,
+            sinks.fi_creation_population_accounts_out,
+            sinks.fi_creation_c1_projections_out,
+        )
+    ):
+        raise TypeError(
+            "fi_creation_population capture requires a typed output sink"
+        )
     for name, sink in (
         ("fi_transition_artifacts_out", artifact_sink),
         ("fi_transition_artifact_residuals_out", residual_sink),
