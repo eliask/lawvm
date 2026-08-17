@@ -24,6 +24,7 @@ from lawvm.core.stage_result import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
+    from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -802,6 +803,7 @@ TimelineIssueKind = Literal[
     # so a strict-profile consumer can flip the strict_fail finding to a
     # strict barrier.
     "overlay_unauthorized_promotion",
+    "temporary_expiry_presence_account_invalid",
 ]
 
 
@@ -1188,6 +1190,9 @@ class MaterializationResult:
     # tombstone inline at the target address's position; never re-mints the
     # address in the IR tree.
     tombstones: tuple["TombstoneRecord", ...] = ()
+    # Internal typed evidence for temporary-expiry absences.  Optional keeps
+    # the legacy wire shape unchanged when no candidate was selected.
+    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None
 
     def __post_init__(self) -> None:
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
@@ -1223,6 +1228,17 @@ class MaterializationResult:
         object.__setattr__(self, "tombstones", tuple(self.tombstones))
         if any(not isinstance(tomb, TombstoneRecord) for tomb in self.tombstones):
             raise TypeError("MaterializationResult.tombstones must contain TombstoneRecord")
+        if self.temporary_expiry_presence_account is not None:
+            from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
+
+            if not isinstance(
+                self.temporary_expiry_presence_account,
+                TemporaryExpiryPresenceAccount,
+            ):
+                raise TypeError(
+                    "MaterializationResult.temporary_expiry_presence_account must be "
+                    "TemporaryExpiryPresenceAccount or None"
+                )
         tombstone_addresses = tuple(tomb.address for tomb in self.tombstones)
         if len(set(tombstone_addresses)) != len(tombstone_addresses):
             raise ValueError("MaterializationResult.tombstones must have unique addresses")

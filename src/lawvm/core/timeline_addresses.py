@@ -16,6 +16,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.roman import roman_to_arabic
 
 _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
@@ -127,6 +128,8 @@ def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
 def _iter_nodes_with_address(
     node: IRNode,
     current_path: Tuple[Tuple[str, str], ...] = (),
+    *,
+    root: str | None = None,
 ) -> Iterator[Tuple[LegalAddress, IRNode]]:
     """Recursively yield addressable nodes, preserving flattened duplicates.
 
@@ -137,7 +140,7 @@ def _iter_nodes_with_address(
     Unique labels stay ordinal-free for byte compatibility.
     """
 
-    root_address = LegalAddress(path=current_path)
+    root_address = LegalAddress(path=current_path, root=root)
 
     def _flatten_labeled_children(
         node_value: IRNode,
@@ -218,11 +221,22 @@ def _iter_nodes_with_address(
     yield from _walk(node, node_address)
 
 
-def _iter_statute_nodes_with_address(statute: IRStatute) -> Iterator[Tuple[LegalAddress, IRNode]]:
-    """Yield addressable nodes from both statute body and top-level schedules."""
+def _iter_statute_nodes_with_address(
+    statute: IRStatute,
+    *,
+    preserve_compartment_roots: bool = False,
+) -> Iterator[Tuple[LegalAddress, IRNode]]:
+    """Yield addressable nodes from both statute body and top-level schedules.
+
+    The legacy timeline seed keeps rootless supplement keys for compatibility.
+    Evidence/checker consumers may opt into the lossless compartment-root form.
+    """
     yield from _iter_nodes_with_address(statute.body)
     for supplement in statute.supplements:
-        yield from _iter_nodes_with_address(supplement)
+        yield from _iter_nodes_with_address(
+            supplement,
+            root=STATUTE_SUPPLEMENTS_ROOT_LABEL if preserve_compartment_roots else None,
+        )
 
 
 def _canonical_root_num_text(kind: IRNodeKind, label: str) -> str | None:

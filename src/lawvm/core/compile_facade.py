@@ -317,6 +317,7 @@ class CompileFacade:
                 issues=combined_issues,
                 certificate=result.certificate,
                 tombstones=result.tombstones,
+                temporary_expiry_presence_account=result.temporary_expiry_presence_account,
             )
         return result
 

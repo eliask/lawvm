@@ -20,7 +20,7 @@ Executable temporal authority is carried by explicit temporal events.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import AbstractSet, Any, Callable, Dict, List, Literal, Mapping, Optional, Set, Tuple, cast
+from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, cast
 
 from lawvm.core.ir import (
     IRNode,
@@ -137,6 +137,14 @@ from lawvm.core.timeline_temporal_events import (
     apply_standalone_temporal_event as _apply_standalone_temporal_event,
     build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
+)
+from lawvm.core.temporary_expiry_presence import (
+    TemporaryExpiryCandidate,
+    TemporaryExpiryPresenceSubject,
+    build_temporary_expiry_presence_account,
+)
+from lawvm.core.temporary_expiry_presence_checker import (
+    check_temporary_expiry_presence_account,
 )
 from lawvm.core.text_split import apply_text_split
 from lawvm.core.tree_ops import resolve_with_ordinals
@@ -4108,81 +4116,6 @@ def materialize_pit_staged(
     return materialization_result_to_stage_account(result)
 
 
-def _collect_temporary_expiry_tombstones(
-    inactive_temporary_tombstone_version_by_projected_address: "Mapping[LegalAddress, ProvisionVersion]",
-    *,
-    active: "Mapping[LegalAddress, Optional[IRNode]]",
-    active_versions: "Mapping[LegalAddress, ProvisionVersion]",
-    already_tombstoned: "AbstractSet[LegalAddress]",
-) -> tuple[TombstoneRecord, ...]:
-    """Mint ``temporary_expiry`` tombstones for §0 sunset-expiry silent-drops.
-
-    An address qualifies when every version it ever had was a
-    ``variant_kind="temporary"`` version now past its ``expires``, NO repeal was
-    ever issued, and it is therefore absent from the materialized IR tree with no
-    repeal placeholder for ``collect_tombstones`` to surface (the active-version
-    selector returned ``None``). Witness: 2002/1290 ch4/§9, ch4/§10, ch5/§3a,
-    ch11/§4e, ch2a/§12b — inserted as COVID-era / transitional temporaries that
-    expired and were never repealed.
-
-    A record is minted ONLY for an address that is genuinely dropped: not present
-    with content in ``active`` (a later durable version revived it), not carrying
-    a selected version in ``active_versions`` (then it is a normal repeal handled
-    by ``collect_tombstones``), and not already covered by a repeal tombstone.
-
-    One tombstone is minted per dropped SUBTREE ROOT, matching the repeal
-    ``collect_tombstones`` convention (which never nests a child tombstone under a
-    tombstoned parent): a candidate whose ancestor is itself tombstoned (by a
-    repeal tombstone or by a higher temporary-expiry candidate) is suppressed, so
-    the subtree dies under a single carrier rather than one record per descendant.
-    """
-    candidate_addresses: set[LegalAddress] = set()
-    for address, version in inactive_temporary_tombstone_version_by_projected_address.items():
-        if not address.path:
-            continue
-        if address in already_tombstoned:
-            continue
-        if active.get(address) is not None:
-            continue  # a later durable version carries content here — not dropped
-        if active_versions.get(address) is not None:
-            continue  # a selected version exists — a normal repeal, not a sunset
-        source = version.source
-        if source is None or not source.statute_id:
-            continue
-        candidate_addresses.add(address)
-
-    def _has_tombstoned_ancestor(address: LegalAddress) -> bool:
-        ancestor = address.parent()
-        while ancestor is not None:
-            if ancestor in already_tombstoned or ancestor in candidate_addresses:
-                return True
-            ancestor = ancestor.parent()
-        return False
-
-    tombstones: list[TombstoneRecord] = []
-    for address in candidate_addresses:
-        if _has_tombstoned_ancestor(address):
-            continue  # subtree root already carries the tombstone
-        version = inactive_temporary_tombstone_version_by_projected_address[address]
-        source = version.source
-        assert source is not None  # candidate filter guaranteed a sourced version
-        kind, label = address.path[-1]
-        tombstones.append(
-            TombstoneRecord(
-                address=address,
-                kind=kind,
-                label=label,
-                source_statute=source.statute_id,
-                effective=version.expires or source.effective or version.effective,
-                enacted=source.enacted or version.enacted,
-                variant_kind="temporary",
-                op_id="",
-                disposition="temporary_expiry",
-            )
-        )
-    return tuple(sorted(tombstones, key=lambda tomb: legal_address_sort_key(tomb.address)))
-
-
 def materialize_pit_ex(
     timelines: Timelines,
     as_of: str,
@@ -4311,13 +4244,10 @@ def materialize_pit_ex(
         if selection_migration_events
         else {}
     )
-    # The winning (latest-expiring) expired-temporary version per address, kept so
-    # a §0 ``temporary_expiry`` tombstone can be minted for an address that
-    # silently dropped out of the materialized state because every version it
-    # ever had was a sunset temporary now past its ``expires`` and NO repeal was
-    # ever issued (the active-version selector returns None, so no repeal
-    # placeholder reaches ``collect_tombstones``). Witness: 2002/1290 ch4/§9.
-    inactive_temporary_tombstone_version_by_address: Dict[LegalAddress, ProvisionVersion] = {}
+    # Typed candidates are retained until the projected PIT address is known;
+    # the typed account owns the absence decision and downstream
+    # tombstone projection.
+    temporary_expiry_candidates: list[TemporaryExpiryCandidate] = []
     for address, tl in timelines.items():
         selection = _select_active_version_ex_prevalidated(
             tl,
@@ -4545,20 +4475,18 @@ def materialize_pit_ex(
             inactive_expiry_by_address[address] = max(v.expires or "" for v in expired_versions)
             if expired_temporary_versions and len(expired_temporary_versions) == len(expired_versions):
                 inactive_temporary_expiry_by_address[address] = max(v.expires or "" for v in expired_temporary_versions)
-                # A §0 silent-drop candidate: every version this address ever had
-                # is a sunset temporary now past its ``expires`` with NO repeal
-                # ever issued. Keep the latest-expiring sourced version so a
-                # ``temporary_expiry`` tombstone can account for the disappearance.
-                sourced_expired_temporaries = [
-                    v
-                    for v in expired_temporary_versions
-                    if v.source is not None and v.source.statute_id
-                ]
-                if sourced_expired_temporaries:
-                    inactive_temporary_tombstone_version_by_address[address] = max(
-                        sourced_expired_temporaries,
-                        key=lambda v: (v.expires or "", v.enacted or "", v.effective or ""),
+                # Every typed expired-temporary version remains in the candidate
+                # population.  The account builder selects by intrinsic version
+                # discriminators and records unsourced/conflicting rows instead
+                # of letting iteration order mint an absence.
+                temporary_expiry_candidates.extend(
+                    TemporaryExpiryCandidate(
+                        source_address=address,
+                        projected_address=None,
+                        version=version,
                     )
+                    for version in expired_temporary_versions
+                )
 
     materialization_projection = _project_materialization_selection_states(
         selection_states,
@@ -4626,21 +4554,18 @@ def materialize_pit_ex(
         current_expiry = inactive_temporary_expiry_by_projected_address.get(projected_address, "")
         if expiry > current_expiry:
             inactive_temporary_expiry_by_projected_address[projected_address] = expiry
-    # Project the §0 temporary-expiry tombstone source-versions onto the address
-    # visible at ``as_of`` (same lineage projection as the expiry maps above), so
-    # a later-migrated address surfaces the tombstone at its current position.
-    inactive_temporary_tombstone_version_by_projected_address: Dict[LegalAddress, ProvisionVersion] = {}
-    for address, version in inactive_temporary_tombstone_version_by_address.items():
-        projected_address = (
-            _project_auxiliary_address(address)
-            if migration_events
-            else address
+    projected_temporary_expiry_candidates = tuple(
+        TemporaryExpiryCandidate(
+            source_address=candidate.source_address,
+            projected_address=(
+                _project_auxiliary_address(candidate.source_address)
+                if migration_events
+                else candidate.source_address
+            ),
+            version=candidate.version,
         )
-        if projected_address is None:
-            continue
-        existing = inactive_temporary_tombstone_version_by_projected_address.get(projected_address)
-        if existing is None or (version.expires or "") > (existing.expires or ""):
-            inactive_temporary_tombstone_version_by_projected_address[projected_address] = version
+        for candidate in temporary_expiry_candidates
+    )
     title_address = statute_title_address()
     title = base.title if base else ""
     title_content = active.pop(title_address, None)
@@ -5160,18 +5085,101 @@ def materialize_pit_ex(
         metadata=metadata,
     )
     repeal_tombstones = _collect_tombstones(active, active_versions)
-    # §0 over-repeal visibility (AGENTS.md): an address whose every version was a
-    # sunset temporary now past ``expires`` and that was NEVER repealed drops out
-    # of the materialized state with NO repeal placeholder, so ``collect_tombstones``
-    # (which keys off a selected ``content=None`` repeal version) never sees it.
-    # Mint a distinct ``temporary_expiry`` tombstone so the disappearance is
-    # accounted for in ``products.tombstones`` rather than vanishing silently.
-    temporary_expiry_tombstones = _collect_temporary_expiry_tombstones(
-        inactive_temporary_tombstone_version_by_projected_address,
-        active=active,
-        active_versions=active_versions,
-        already_tombstoned={tomb.address for tomb in repeal_tombstones},
+
+    # The legacy timeline seed retains rootless supplement keys, while the
+    # materialized forest has an explicit supplements compartment.  Normalize
+    # only addresses whose top-level kind is proven by the landed supplement
+    # roots; body labels never cross this boundary.
+    materialized_supplement_kinds = {
+        str(node.kind) for node in statute.supplements
+    }
+
+    def _normalize_presence_address(address: LegalAddress) -> LegalAddress:
+        if (
+            address.root is None
+            and address.path
+            and address.path[0][0] in materialized_supplement_kinds
+        ):
+            return dc_replace(address, root=STATUTE_SUPPLEMENTS_ROOT_LABEL)
+        return address
+
+    presence_active = {
+        _normalize_presence_address(address): node
+        for address, node in active.items()
+    }
+    presence_active_versions = {
+        _normalize_presence_address(address): version
+        for address, version in active_versions.items()
+    }
+    presence_repeal_addresses = tuple(
+        _normalize_presence_address(tomb.address) for tomb in repeal_tombstones
     )
+    projected_temporary_expiry_candidates = tuple(
+        TemporaryExpiryCandidate(
+            source_address=candidate.source_address,
+            projected_address=_normalize_presence_address(candidate.projected_address)
+            if candidate.projected_address is not None
+            else None,
+            version=candidate.version,
+        )
+        for candidate in projected_temporary_expiry_candidates
+    )
+    temporary_expiry_account = build_temporary_expiry_presence_account(
+        work_id=statute_id,
+        as_of=as_of,
+        expiry_horizon=expiry_horizon,
+        query_type=query_type,
+        territory=territory,
+        candidates=projected_temporary_expiry_candidates,
+        active=presence_active,
+        active_versions=presence_active_versions,
+        already_tombstoned=presence_repeal_addresses,
+    )
+    temporary_expiry_check = check_temporary_expiry_presence_account(
+        temporary_expiry_account,
+        subject=TemporaryExpiryPresenceSubject(
+            work_id=statute_id,
+            as_of=as_of,
+            expiry_horizon=expiry_horizon,
+            query_type=query_type,
+            territory=territory,
+        ),
+        timelines=timelines,
+        materialized=statute,
+        repeal_tombstone_addresses=presence_repeal_addresses,
+        migration_events=migration_events,
+    )
+    temporary_expiry_tombstones: tuple[TombstoneRecord, ...] = ()
+    if temporary_expiry_account.complete and temporary_expiry_check.valid:
+        temporary_expiry_tombstones = temporary_expiry_account.to_tombstone_records()
+    else:
+        if temporary_expiry_check.projectable_row_ids:
+            temporary_expiry_tombstones = temporary_expiry_account.to_tombstone_records(
+                row_ids=temporary_expiry_check.projectable_row_ids,
+            )
+        _record_timeline_issue(
+            issues,
+            kind="temporary_expiry_presence_account_invalid",
+            message=(
+                "materialize_pit_ex: temporary-expiry presence account is not "
+                f"execution-complete ({temporary_expiry_check.issue_codes!r})"
+            ),
+            source_statute=statute_id,
+            emit_warnings=False,
+        )
+        materialization_status = "degraded_timeline_issues"
+        metadata = dict(statute.metadata)
+        metadata["materialization_status"] = materialization_status
+        metadata["timeline_issue_rule_ids"] = tuple(
+            issue.rule_id for issue in issues if issue.blocking
+        )
+        statute = IRStatute(
+            statute_id=statute.statute_id,
+            title=statute.title,
+            body=statute.body,
+            supplements=statute.supplements,
+            metadata=metadata,
+        )
     return MaterializationResult(
         materialization_status=materialization_status,
         statute=statute,
@@ -5191,6 +5199,11 @@ def materialize_pit_ex(
                 (*repeal_tombstones, *temporary_expiry_tombstones),
                 key=lambda tomb: legal_address_sort_key(tomb.address),
             )
+        ),
+        temporary_expiry_presence_account=(
+            temporary_expiry_account
+            if projected_temporary_expiry_candidates
+            else None
         ),
     )
 

@@ -2059,6 +2059,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
         "test_timeline_selection_contracts.py",
+        "test_temporary_expiry_presence.py",
         "test_fi_precedence_mutation_runner.py",
         "test_fi_precedence_mutation_witness.py",
         "test_statute_validity_query_contract.py",
