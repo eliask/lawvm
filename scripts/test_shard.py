@@ -1196,6 +1196,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_syntax_stage.py",
         "test_fi_token_partition_coverage.py",
         "test_fi_union_ownership_census.py",
+        "test_fi_source_revision_physical_occurrence.py",
         # FI/SV source-correction census is source-plane evidence and must not
         # become an unowned test merely because its module is comparison-only.
         "test_fi_sv_source_corrections.py",
@@ -1235,6 +1236,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
         "test_fi_duplicate_repeal_suppression.py",
+        "test_fi_exact_section_replace.py",
         # §39 misparenting regression — operative section railed into attachments wrapper
         # vs re-homed into statuteProvisionsWrapper (replay_products.py:1125).
         "test_fi_sec39_misparenting.py",

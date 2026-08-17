@@ -42,6 +42,16 @@
         "reason": "Added after the pinned full replay artifact as a typed cited-version recovery carrier; focused recovery tests exercise it, but the full replay census has not been refreshed and the carrier grants no replay authority by itself.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-13"
+      },
+      "lawvm.finland.exact_section_replace": {
+        "reason": "Added after the pinned full replay artifact as an opt-in Finland exact-section observation/direct-consumption seam; the default serving replay remains unchanged and this owner grants no replay authority by itself.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-17"
+      },
+      "lawvm.finland.source_revision_physical_occurrence": {
+        "reason": "Added after the pinned full replay artifact as a detached source-plane byte-span and IR-crosswalk carrier; it is not wired into default replay and grants no replay authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-17"
       }
     },
     "post_snapshot_targeted_additions": {
