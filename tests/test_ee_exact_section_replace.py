@@ -8,6 +8,15 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core import tree_ops
+from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+from lawvm.core.operation_account_checker import (
+    OperationAccountCheckCode,
+    OperationObservationCheckInput,
+    OperationAccountCheckStatus,
+    check_operation_observations,
+)
+from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import replace_at, resolve
@@ -195,6 +204,86 @@ def test_production_apply_consumes_only_the_admitted_exact_family() -> None:
         ),
     )
     assert result.body == expected
+
+
+def test_generic_operation_checker_does_not_bind_exact_section_candidate_payload() -> None:
+    """Qualification finding: the generic checker does not bind candidate payloads.
+
+    This is intentionally an observation-only falsifier, not a production
+    assertion of correctness.  The independent observation checker proves the
+    operation identity/footprint/outcome, but it has no typed input for the
+    ``EEExactSectionReplaceCandidate.payload``.  Landing a different section
+    while retaining the same operation occurrence and observed transition
+    therefore remains ``VERIFIED``.  A serving migration must reject this
+    shape before the predecessor dispatch can be deleted.
+    """
+
+    operation = _operation(
+        text="§ 1. New heading. (1) New body.",
+        label="1",
+        witness_rule_id="ee_structural_replace_from_amending_act",
+    )
+    assert operation.source is not None
+    anchor = compute_source_anchor(
+        source_artifact_id="ee-exact-section-payload-substitution.xml",
+        raw_bytes=operation.source.raw_text.encode("utf-8"),
+        clause_text=operation.source.raw_text,
+    )
+    assert anchor is not None
+    operation = replace(
+        operation,
+        source=replace(
+            operation.source,
+            effective="2026-01-01",
+            source_anchor=anchor,
+        ),
+    )
+    candidate_result = _elaborate(operation, _binding(label="1"))
+    assert isinstance(candidate_result.value, EEExactSectionReplaceCandidate)
+    candidate = candidate_result.value
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+    )
+    landed_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="Different heading.",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Different body."),),
+    )
+
+    def materialize(state: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
+        path = tree_ops.find(state, "section", op.target.leaf_label() or "")
+        assert path is not None
+        return MaterializeResult(new_state=tree_ops.replace_at(state, path, landed_payload))
+
+    applied = apply_op(
+        before,
+        operation,
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="ee-exact-section-qualification",
+            materializer=materialize,
+            boundary_mode="off",
+            emit_receipts=True,
+        ),
+    )
+    capture = applied.operation_observation
+    assert capture is not None
+    assert capture.qualified, [residual.detail for residual in capture.check.residuals]
+    landed = resolve(applied.new_state, (("section", "1"),))
+    assert landed is not None
+    assert landed != candidate.payload
+    check = check_operation_observations(
+        OperationObservationCheckInput(operation=operation, observation=capture.snapshot)
+    )
+    assert check.status is OperationAccountCheckStatus.VERIFIED, [
+        (residual.code.value, residual.detail) for residual in check.residuals
+    ]
+    assert not any(
+        residual.code is OperationAccountCheckCode.IDENTITY_UNRESOLVED
+        for residual in check.residuals
+    )
 
 
 def _archive_path() -> Path | None:
