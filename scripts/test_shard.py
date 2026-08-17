@@ -698,6 +698,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Qualification-only sentence-scoped section replacement census; it
         # drives the real apply seam without changing authority.
         "test_ee_sentence_scoped_section_replace_qualification.py",
+        # Qualification-only subsection introductory-text scope census; it
+        # drives the real apply seam without changing authority.
+        "test_ee_subsection_intro_scope_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
