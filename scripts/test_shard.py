@@ -701,6 +701,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Qualification-only subsection introductory-text scope census; it
         # drives the real apply seam without changing authority.
         "test_ee_subsection_intro_scope_qualification.py",
+        # Qualification-only case-inflected text rewrite census; it drives the
+        # real apply seam without changing morphology or replay authority.
+        "test_ee_case_inflected_text_rewrite_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
