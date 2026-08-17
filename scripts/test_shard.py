@@ -704,6 +704,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Qualification-only case-inflected text rewrite census; it drives the
         # real apply seam without changing morphology or replay authority.
         "test_ee_case_inflected_text_rewrite_qualification.py",
+        # Qualification-only global text-rewrite exclusion census; it drives
+        # the real apply seam without changing exclusion or replay authority.
+        "test_ee_global_text_rewrite_exclusion_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
