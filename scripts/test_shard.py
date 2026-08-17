@@ -716,6 +716,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Qualification-only global text-rewrite mode census; it drives the
         # real apply seam without changing mode or replay authority.
         "test_ee_global_text_rewrite_mode_qualification.py",
+        # Qualification-only global text-rewrite replacement-value census; it
+        # drives the real apply seam without changing payload or replay authority.
+        "test_ee_global_text_rewrite_replacement_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
