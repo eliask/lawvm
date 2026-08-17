@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import PhaseBuilder, PhaseResult
-from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.constraints import DEBUG
 from lawvm.finland.elaborated_group import ElaboratedGroup
 from lawvm.finland.group_ops import (
@@ -20,14 +19,17 @@ from lawvm.finland.group_ops import (
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.replace_closure import (
+    FinlandWholeUnitPayloadOwnership,
+    FinlandWholeUnitPayloadOwnershipDisposition,
+    build_pre_lower_replace_closure,
+    project_pre_lower_replace_closure,
+)
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
     from lawvm.finland.scope import SourceDescendantScopeParse
 
-_COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID = (
-    "fi.elaboration.complete_payload_after_vacating_relabel.v1"
-)
 _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
     "fi.coordinated_same_label_section_move"
 )
@@ -97,27 +99,56 @@ class LowerGroupSinks:
     compiled_ops_out: Optional[list[dict[str, object]]] = None
 
 
-def _group_is_exact_vacating_relabel_then_insert(
+def _classify_incumbent_legacy_whole_unit_payload_ownership(
     op: AmendmentOp,
     group_ops: tuple[AmendmentOp, ...],
-) -> bool:
-    """Prove that the only grouped sibling vacates ``op``'s exact address."""
+) -> FinlandWholeUnitPayloadOwnership:
+    """Classify legacy group ownership for the incumbent lowerer only.
 
-    if op.op_type is not OpType.INSERT or op.lo is None or len(group_ops) != 2:
-        return False
-    siblings = tuple(candidate for candidate in group_ops if candidate is not op)
-    if len(siblings) != 1:
-        return False
-    relabel = siblings[0]
-    relabel_view = _GroupTargetView.from_amendment_op(relabel)
-    op_view = _GroupTargetView.from_amendment_op(op)
-    return (
-        relabel.op_type is OpType.RENUMBER
-        and relabel.lo is not None
-        and relabel.lo.target == op.lo.target
-        and relabel.lo.destination is not None
-        and relabel.lo.destination != relabel.lo.target
-        and relabel_view.unit_kind == op_view.unit_kind
+    This is the temporary compatibility classifier for the old ``AmendmentOp``
+    group shape.  Its object-identity checks are intentionally confined here;
+    the shared closure consumes only the resulting typed disposition, and
+    future source-effect producers must supply ownership from stable relations.
+    """
+
+    if op.lo is None or not group_ops:
+        return FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.NOT_OWNER,
+            population_count=len(group_ops),
+            owner_count=0,
+        )
+    singleton_owner = len(group_ops) == 1 and group_ops[0] is op
+    if singleton_owner:
+        return FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+            population_count=1,
+            owner_count=1,
+        )
+    if op.op_type is OpType.INSERT and len(group_ops) == 2:
+        siblings = tuple(candidate for candidate in group_ops if candidate is not op)
+        if len(siblings) == 1:
+            relabel = siblings[0]
+            relabel_view = _GroupTargetView.from_amendment_op(relabel)
+            op_view = _GroupTargetView.from_amendment_op(op)
+            if (
+                relabel.op_type is OpType.RENUMBER
+                and relabel.lo is not None
+                and relabel.lo.target == op.lo.target
+                and relabel.lo.destination is not None
+                and relabel.lo.destination != relabel.lo.target
+                and relabel_view.unit_kind == op_view.unit_kind
+            ):
+                return FinlandWholeUnitPayloadOwnership(
+                    disposition=(
+                        FinlandWholeUnitPayloadOwnershipDisposition.VACATING_RELABEL_OWNER
+                    ),
+                    population_count=2,
+                    owner_count=1,
+                )
+    return FinlandWholeUnitPayloadOwnership(
+        disposition=FinlandWholeUnitPayloadOwnershipDisposition.AMBIGUOUS,
+        population_count=len(group_ops),
+        owner_count=0,
     )
 
 
@@ -131,90 +162,27 @@ def _bind_complete_whole_unit_payload(
     target_norm: str,
     target_live_node: IRNode | None,
 ) -> AmendmentOp:
-    """Put an elaboration-owned exact whole-unit payload on the canonical LO.
+    """Project the shared typed closure into the incumbent ``AmendmentOp``."""
 
-    The johtolause parser owns action/target/source but normally has no body
-    payload.  FI group elaboration is the first waist that owns both.  Bind
-    them only for a singleton, explicitly whole section/chapter/part write
-    whose source payload is certified complete.  The other admitted shape is a
-    typed relabel that vacates this exact address before the insert fills it.
-    Descendant, shared-container, and competing-writer groups remain payloadless
-    rather than borrowing their wrapper.
-    """
-
-    lo = op.lo
-    target_view = _GroupTargetView.from_amendment_op(op)
-    expected_kind = {
-        "section": IRNodeKind.SECTION,
-        "chapter": IRNodeKind.CHAPTER,
-        "part": IRNodeKind.PART,
-    }.get(target_unit_kind)
-    singleton_owner = len(group_ops) == 1 and group_ops[0] is op
-    vacated_target_owner = _group_is_exact_vacating_relabel_then_insert(
+    ownership = _classify_incumbent_legacy_whole_unit_payload_ownership(
         op,
         group_ops,
     )
-    if (
-        lo is None
-        or not (singleton_owner or vacated_target_owner)
-        or expected_kind is None
-        or target_view.unit_kind != target_unit_kind
-        or op.op_type not in {OpType.REPLACE, OpType.INSERT}
-        or target_view.paragraph is not None
-        or bool(target_view.item)
-        or bool(target_view.subitem)
-        or bool(target_view.special)
-        or muutos_ir is None
-        or muutos_ir.kind is not expected_kind
-        or _norm_num_token(muutos_ir.label or "") != _norm_num_token(target_norm)
-        or payload_completeness is None
-        or payload_completeness.kind != "complete"
-        or payload_completeness.tail_policy
-        != "replace_if_target_scope_requires"
-        or (lo.payload is not None and lo.payload != muutos_ir)
-    ):
-        return op
-    canonical_payload = muutos_ir
-    if vacated_target_owner:
-        lo = dc_replace(
-            lo,
-            provenance_tags=tuple(
-                dict.fromkeys(
-                    (
-                        *lo.provenance_tags,
-                        _COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID,
-                    )
-                )
-            ),
-        )
-    exact_occupied_section_replace = (
-        target_unit_kind == "section"
-        and op.op_type is OpType.REPLACE
-        and target_live_node is not None
-        and target_live_node.kind is IRNodeKind.SECTION
-        and _norm_num_token(target_live_node.label or "")
-        == _norm_num_token(target_norm)
-    )
-    if exact_occupied_section_replace:
-        expected_markers = {
-            "lawvm_tail_policy": payload_completeness.tail_policy,
-            "lawvm_payload_completeness_kind": payload_completeness.kind,
-        }
-        has_conflicting_marker = any(
-            key in muutos_ir.attrs and muutos_ir.attrs[key] != value
-            for key, value in expected_markers.items()
-        )
-        if has_conflicting_marker:
-            return dc_replace(
-                op,
-                lo=dc_replace(lo, payload=muutos_ir),
-            )
-        attrs = dict(muutos_ir.attrs)
-        attrs.update(expected_markers)
-        canonical_payload = dc_replace(muutos_ir, attrs=attrs)
-    return dc_replace(
+    closure = build_pre_lower_replace_closure(
         op,
-        lo=dc_replace(lo, payload=canonical_payload),
+        ownership=ownership,
+        muutos_ir=muutos_ir,
+        payload_completeness=payload_completeness,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+    )
+    return project_pre_lower_replace_closure(
+        op,
+        closure,
+        target_live_node=target_live_node,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+        payload_completeness=payload_completeness,
     )
 
 

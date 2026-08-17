@@ -7035,6 +7035,11 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
     from lawvm.finland.compile_group_lowering import (
         _bind_complete_whole_unit_payload,
     )
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        build_pre_lower_replace_closure,
+    )
     from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 
     def _forbidden_legacy_projection(_selector):
@@ -7096,6 +7101,422 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
         "fi.elaboration.complete_payload_after_vacating_relabel.v1"
         in got.lo.provenance_tags
     )
+    closure = build_pre_lower_replace_closure(
+        insert,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=(
+                FinlandWholeUnitPayloadOwnershipDisposition.VACATING_RELABEL_OWNER
+            ),
+            population_count=2,
+            owner_count=1,
+        ),
+        muutos_ir=payload,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_exact_whole_unit",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        target_unit_kind="section",
+        target_norm="24e",
+    )
+    assert closure.payload is payload
+    assert closure.intent is None
+
+
+def test_pre_lower_replace_closure_is_detached_and_projects_same_payload() -> None:
+    from lawvm.core.canonical_intent import CoverageMode, IntentKind, NodeTarget
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        FinlandPreLowerReplaceClosureStatus,
+        build_pre_lower_replace_closure,
+        project_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    source_lo = LegalOperation(
+        op_id="replace-3",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+    )
+    op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=source_lo,
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="replacement")
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("synthetic_exact_whole_unit",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+
+    closure = build_pre_lower_replace_closure(
+        op,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+            population_count=1,
+            owner_count=1,
+        ),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+
+    assert closure.disposition is FinlandPreLowerReplaceClosureStatus.CLOSED
+    assert closure.payload is payload
+    assert closure.intent is not None
+    assert closure.intent.kind is IntentKind.REPLACE
+    assert isinstance(closure.intent.target, NodeTarget)
+    assert closure.intent.target.address == target
+    assert closure.intent.payload is payload
+    assert closure.intent.contract.coverage is CoverageMode.EXACT
+    assert not hasattr(closure, "op")
+    assert not hasattr(closure, "lo")
+
+    projected = project_pre_lower_replace_closure(op, closure)
+    assert projected is not op
+    assert projected.lo is not None
+    assert projected.lo is not source_lo
+    assert projected.lo.payload is payload
+    assert op.lo is source_lo
+    assert source_lo.payload is None
+
+
+def test_pre_lower_replace_closure_uses_typed_ownership_for_equal_distinct_ops() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        FinlandPreLowerReplaceClosureReason,
+        FinlandPreLowerReplaceClosureStatus,
+        build_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
+    clone = replace(op)
+    assert clone is not op
+    assert clone == op
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="replacement")
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("synthetic_exact_whole_unit",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    ownership = FinlandWholeUnitPayloadOwnership(
+        disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+        population_count=1,
+        owner_count=1,
+    )
+    first = build_pre_lower_replace_closure(
+        op,
+        ownership=ownership,
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+    second = build_pre_lower_replace_closure(
+        clone,
+        ownership=ownership,
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+    assert first == second
+    ambiguous = build_pre_lower_replace_closure(
+        clone,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.AMBIGUOUS,
+            population_count=1,
+            owner_count=0,
+        ),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+    assert ambiguous.disposition is FinlandPreLowerReplaceClosureStatus.BLOCKED
+    assert ambiguous.reason is FinlandPreLowerReplaceClosureReason.AMBIGUOUS_OWNERSHIP
+
+
+def test_pre_lower_replace_closure_rejects_duplicate_or_ambiguous_ownership() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        FinlandPreLowerReplaceClosureReason,
+        FinlandPreLowerReplaceClosureStatus,
+        build_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="replacement")
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("synthetic_exact_whole_unit",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    with pytest.raises(ValueError, match="ambiguous payload ownership"):
+        FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.AMBIGUOUS,
+            population_count=1,
+            owner_count=1,
+        )
+    cases = (
+        (
+            FinlandWholeUnitPayloadOwnership(
+                disposition=FinlandWholeUnitPayloadOwnershipDisposition.DUPLICATE_OWNER,
+                population_count=2,
+                owner_count=2,
+            ),
+            FinlandPreLowerReplaceClosureReason.DUPLICATE_OWNERSHIP,
+        ),
+        (
+            FinlandWholeUnitPayloadOwnership(
+                disposition=FinlandWholeUnitPayloadOwnershipDisposition.AMBIGUOUS,
+                population_count=2,
+                owner_count=0,
+            ),
+            FinlandPreLowerReplaceClosureReason.AMBIGUOUS_OWNERSHIP,
+        ),
+    )
+    for ownership, reason in cases:
+        closure = build_pre_lower_replace_closure(
+            op,
+            ownership=ownership,
+            muutos_ir=payload,
+            payload_completeness=completeness,
+            target_unit_kind="section",
+            target_norm="3",
+        )
+        assert closure.disposition is FinlandPreLowerReplaceClosureStatus.BLOCKED
+        assert closure.reason is reason
+        assert closure.payload is None
+        assert closure.intent is None
+
+
+def test_pre_lower_replace_closure_rejects_mismatched_manual_intent_payload() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        FinlandPreLowerReplaceClosure,
+        FinlandPreLowerReplaceClosureStatus,
+        build_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="replacement")
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("synthetic_exact_whole_unit",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    closure = build_pre_lower_replace_closure(
+        op,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+            population_count=1,
+            owner_count=1,
+        ),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+    assert closure.intent is not None
+    forged_intent = replace(
+        closure.intent,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="3", text="forged"),
+    )
+    with pytest.raises(ValueError, match="intent payload"):
+        FinlandPreLowerReplaceClosure(
+            disposition=FinlandPreLowerReplaceClosureStatus.CLOSED,
+            payload=payload,
+            target=target,
+            intent=forged_intent,
+        )
+
+
+def test_pre_lower_replace_closure_rejects_conflicting_payload_without_projection() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        FinlandPreLowerReplaceClosureReason,
+        FinlandPreLowerReplaceClosureStatus,
+        build_pre_lower_replace_closure,
+        project_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    incumbent_payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="incumbent")
+    candidate_payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="candidate")
+    op = AmendmentOp(
+        op_id="prebound-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="prebound-3",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=incumbent_payload,
+        ),
+    )
+    closure = build_pre_lower_replace_closure(
+        op,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+            population_count=1,
+            owner_count=1,
+        ),
+        muutos_ir=candidate_payload,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_exact_whole_unit",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        target_unit_kind="section",
+        target_norm="3",
+    )
+
+    assert closure.disposition is FinlandPreLowerReplaceClosureStatus.BLOCKED
+    assert closure.reason is FinlandPreLowerReplaceClosureReason.CONFLICTING_PAYLOAD
+    assert closure.payload is None
+    assert closure.intent is None
+    assert project_pre_lower_replace_closure(op, closure) is op
+
+
+def test_pre_lower_replace_closure_keeps_live_transport_markers_out_of_source_value() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.compile_group_lowering import (
+        _bind_complete_whole_unit_payload,
+    )
+    from lawvm.finland.replace_closure import (
+        FinlandWholeUnitPayloadOwnership,
+        FinlandWholeUnitPayloadOwnershipDisposition,
+        build_pre_lower_replace_closure,
+        project_pre_lower_replace_closure,
+    )
+
+    target = LegalAddress(path=(("section", "3"),))
+    op = AmendmentOp(
+        op_id="replace-3-occupied",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3-occupied",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="replacement")
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("synthetic_exact_whole_unit",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    live = IRNode(kind=IRNodeKind.SECTION, label="3", text="incumbent")
+
+    closure = build_pre_lower_replace_closure(
+        op,
+        ownership=FinlandWholeUnitPayloadOwnership(
+            disposition=FinlandWholeUnitPayloadOwnershipDisposition.SINGLE_OWNER,
+            population_count=1,
+            owner_count=1,
+        ),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+    )
+    assert closure.intent is not None
+    assert closure.intent.payload is payload
+    assert closure.payload.attrs == {}
+
+    projected = project_pre_lower_replace_closure(
+        op,
+        closure,
+        target_live_node=live,
+        target_unit_kind="section",
+        target_norm="3",
+        payload_completeness=completeness,
+    )
+    got = _bind_complete_whole_unit_payload(
+        op,
+        group_ops=(op,),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+        target_live_node=live,
+    )
+    assert projected.lo is not None
+    assert got.lo is not None
+    assert projected.lo.payload == got.lo.payload
+    assert projected.lo.payload is not payload
+    assert projected.lo.payload.attrs == {
+        "lawvm_tail_policy": "replace_if_target_scope_requires",
+        "lawvm_payload_completeness_kind": "complete",
+    }
+    unoccupied = _bind_complete_whole_unit_payload(
+        op,
+        group_ops=(op,),
+        muutos_ir=payload,
+        payload_completeness=completeness,
+        target_unit_kind="section",
+        target_norm="3",
+        target_live_node=None,
+    )
+    assert unoccupied.lo is not None
+    assert unoccupied.lo.payload is payload
 
 
 def test_compiled_op_target_scope_from_amendment_op_reads_typed_selector(monkeypatch) -> None:

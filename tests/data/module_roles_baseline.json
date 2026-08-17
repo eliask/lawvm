@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 104,
-    "live": 1547,
+    "live": 1548,
     "test_only_live": 71
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 266,
-    "in_scope": 504
+    "cold": 267,
+    "in_scope": 505
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -361,6 +361,7 @@
     "lawvm.finland.references.treaty",
     "lawvm.finland.references.treaty_article",
     "lawvm.finland.references.vague",
+    "lawvm.finland.replace_closure",
     "lawvm.finland.replay_cache_scope",
     "lawvm.finland.replay_metadata",
     "lawvm.finland.rulebook",
@@ -502,6 +503,16 @@
         "reason": "Added after the pinned full replay artifact as a typed cited-version recovery carrier; focused recovery tests exercise it, but the full replay census has not been refreshed and the carrier grants no replay authority by itself.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-13"
+      },
+      "lawvm.finland.exact_section_replace": {
+        "reason": "Added after the pinned full replay artifact as an opt-in Finland exact-section observation/direct-consumption seam; the default serving replay remains unchanged and this owner grants no replay authority by itself.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-17"
+      },
+      "lawvm.finland.source_revision_physical_occurrence": {
+        "reason": "Added after the pinned full replay artifact as a detached source-plane byte-span and IR-crosswalk carrier; it is not wired into default replay and grants no replay authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-17"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -920,6 +931,7 @@
     "lawvm.finland.references.treaty_article": false,
     "lawvm.finland.references.vague": false,
     "lawvm.finland.relabel_identity": true,
+    "lawvm.finland.replace_closure": false,
     "lawvm.finland.replay_base_evidence": true,
     "lawvm.finland.replay_cache_scope": false,
     "lawvm.finland.replay_capture": true,
