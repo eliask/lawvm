@@ -683,6 +683,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # via estonia/ee_write_receipts.emit_ee_op_receipt threaded into
         # apply_ee_ops through the additive write_receipts_out opt-in sink.
         "test_ee_write_receipt.py",
+        # Qualification-only section-renumber programme ordering census; it
+        # drives the real apply seam without changing replay authority.
+        "test_ee_section_renumber_order_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
