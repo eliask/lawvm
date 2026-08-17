@@ -11,6 +11,10 @@ from lawvm.core.phase_result import PhaseResult
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryResult,
 )
+from lawvm.finland.compile_group_observation import (
+    FinlandCompileGroupObservationContext,
+    FinlandCompileGroupTerminalObserver,
+)
 from lawvm.finland.ops import AmendmentOp, ReplayProfile
 from lawvm.finland.sparse_tail_claims import SparseOmissionTailClaim
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -49,6 +53,9 @@ class CompileGroupRequest:
     # for shadow-pruning ownership.  Reuse only that same unsplit group
     # result; split subgroups leave this unset and recompute locally.
     scope_recovery: PhaseResult[CompileGroupScopeRecoveryResult] | None = None
+    # Explicit, detached observation context.  It contains only source/group
+    # correlation facts and never carries amendment operations or live state.
+    observation_context: FinlandCompileGroupObservationContext | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,3 +63,4 @@ class CompileGroupSinks:
     """Mutable artifact channels for compiling one same-target group."""
 
     compiled_ops_out: Optional[List[Dict[str, object]]] = None
+    terminal_observer: FinlandCompileGroupTerminalObserver | None = None

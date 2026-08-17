@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 104,
-    "live": 1548,
+    "live": 1549,
     "test_only_live": 71
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 267,
-    "in_scope": 505
+    "cold": 268,
+    "in_scope": 506
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -206,6 +206,7 @@
     "lawvm.finland.claim_kinds.xml_manual_frontier",
     "lawvm.finland.cnf_replay_dossier",
     "lawvm.finland.compile",
+    "lawvm.finland.compile_group_observation",
     "lawvm.finland.corrigendum_proof_projector",
     "lawvm.finland.delegation",
     "lawvm.finland.effect_terminal_account",
@@ -601,6 +602,7 @@
     "lawvm.finland.compile_group_boundary": true,
     "lawvm.finland.compile_group_elaboration": true,
     "lawvm.finland.compile_group_lowering": true,
+    "lawvm.finland.compile_group_observation": false,
     "lawvm.finland.compile_group_scope_recovery": true,
     "lawvm.finland.compile_group_surface": true,
     "lawvm.finland.consolidated_artifacts": true,

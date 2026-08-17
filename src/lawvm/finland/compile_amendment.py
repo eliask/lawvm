@@ -19,6 +19,12 @@ from lawvm.core.stage_result import (
 from lawvm.core.temporal import ActivationRule, TemporalEvent
 from lawvm.finland.compile_group import compile_group_typed as _compile_group_typed
 from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGroupSinks
+from lawvm.finland.compile_group_observation import (
+    FinlandCompileGroupTerminalCode,
+    FinlandCompileGroupObservationRequest,
+    build_group_observation_context,
+    emit_group_terminal,
+)
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
     CompileGroupScopeRecoveryResult,
@@ -359,6 +365,7 @@ def compile_amendment_ops(
     canonical_op_stage_out: Optional[list[StageResult[list[ResolvedOp]]]] = None,
     upstream_findings: tuple[Finding, ...] = (),
     parse_result: "ClauseParseResult | None" = None,
+    compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -370,6 +377,11 @@ def compile_amendment_ops(
     from union findings (which carry no stage tag). The sink only OBSERVES the
     stage; the decline still rides ``reconstruct_findings_from_canonical_op_stage``
     (the load-bearing single-channel) unchanged.
+
+    ``compile_group_observation`` is an explicit, private observation request.
+    When absent, incumbent group compilation has no additional sink or
+    terminal path; when present, it receives only detached pre-source-effect
+    group terminals and never authorizes replay.
     """
     profile = get_replay_profile(replay_mode)
     source_title = source_title or source_model.title()
@@ -460,13 +472,32 @@ def compile_amendment_ops(
         )
         subgroups = _split_numbered_table_child_group_ops(group_ops)
         if len(subgroups) > 1:
-            all_findings.append(
-                _numbered_table_child_group_split_finding(
-                    group_key=group_key,
-                    subgroups=subgroups,
-                    source_ref=source_ref,
-                )
+            split_finding = _numbered_table_child_group_split_finding(
+                group_key=group_key,
+                subgroups=subgroups,
+                source_ref=source_ref,
             )
+            all_findings.append(split_finding)
+            if compile_group_observation is not None:
+                aggregate_context = build_group_observation_context(
+                    source_ref=source_ref,
+                    target_unit_kind=target_unit_kind_value,
+                    target_norm=group_key.target_norm,
+                    target_chapter=group_key.target_chapter,
+                    target_part=group_key.target_part,
+                    profile=compile_group_observation.profile,
+                    group_ops=group_ops,
+                )
+                emit_group_terminal(
+                    context=aggregate_context,
+                    observer=compile_group_observation.observer,
+                    code=(
+                        FinlandCompileGroupTerminalCode.UNACCOUNTED_GROUP_MEMBERS
+                        if aggregate_context.profile_applicable
+                        else FinlandCompileGroupTerminalCode.PROFILE_NOT_APPLICABLE
+                    ),
+                    findings=(split_finding,),
+                )
         for subgroup_ops in subgroups:
             scope_recovery = (
                 scope_recovery_by_group.get(group_key)
@@ -496,8 +527,28 @@ def compile_amendment_ops(
                     amendment_group_ops=amendment_group_ops,
                     source_descendant_scope_parse=source_descendant_scope_parse,
                     scope_recovery=scope_recovery,
+                    observation_context=(
+                        build_group_observation_context(
+                            source_ref=source_ref,
+                            target_unit_kind=target_unit_kind_value,
+                            target_norm=group_key.target_norm,
+                            target_chapter=group_key.target_chapter,
+                            target_part=group_key.target_part,
+                            profile=compile_group_observation.profile,
+                            group_ops=subgroup_ops,
+                        )
+                        if compile_group_observation is not None and len(subgroups) == 1
+                        else None
+                    ),
                 ),
-                CompileGroupSinks(compiled_ops_out=compiled_ops_out),
+                CompileGroupSinks(
+                    compiled_ops_out=compiled_ops_out,
+                    terminal_observer=(
+                        compile_group_observation.observer
+                        if compile_group_observation is not None and len(subgroups) == 1
+                        else None
+                    ),
+                ),
             )
             resolved.extend(group_result.output)
             all_findings.extend(group_result.findings())

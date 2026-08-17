@@ -7,6 +7,10 @@ from typing import Any, cast
 from lawvm.core.elaboration_context import snapshot_replay_lookups, snapshot_target_context
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGroupSinks
+from lawvm.finland.compile_group_observation import (
+    FinlandCompileGroupTerminalCode,
+    emit_group_terminal,
+)
 from lawvm.finland.compile_group_elaboration import ElaborateGroupRequest, elaborate_group
 from lawvm.finland.compile_group_lowering import LowerGroupRequest, LowerGroupSinks, lower_group
 from lawvm.finland.compile_group_scope_recovery import (
@@ -24,12 +28,48 @@ _PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED = (
 )
 
 
+def _emit_observation_terminal(
+    request: CompileGroupRequest,
+    sinks: CompileGroupSinks,
+    code: FinlandCompileGroupTerminalCode,
+    findings: tuple[Finding, ...],
+) -> None:
+    context = request.observation_context
+    observer = sinks.terminal_observer
+    if context is None or observer is None:
+        return
+    emit_group_terminal(
+        context=context,
+        observer=observer,
+        code=code,
+        findings=findings,
+    )
+
+
 def compile_group_typed(
     request: CompileGroupRequest,
     sinks: CompileGroupSinks | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile one same-target group of amendment ops into ResolvedOps."""
     sinks = sinks or CompileGroupSinks()
+    observation_context = request.observation_context
+    observation_observer = sinks.terminal_observer
+    observation_supported = (
+        observation_context is not None
+        and observation_observer is not None
+        and observation_context.profile_applicable
+    )
+    if (
+        observation_context is not None
+        and observation_observer is not None
+        and not observation_supported
+    ):
+        _emit_observation_terminal(
+            request,
+            sinks,
+            FinlandCompileGroupTerminalCode.PROFILE_NOT_APPLICABLE,
+            (),
+        )
     master = request.master
     target_unit_kind = request.target_unit_kind
     target_norm = request.target_norm
@@ -77,6 +117,13 @@ def compile_group_typed(
     recovery = recovery_result.output
     compile_findings = recovery_result.findings()
     if recovery.blocked:
+        if observation_supported:
+            _emit_observation_terminal(
+                request,
+                sinks,
+                FinlandCompileGroupTerminalCode.SCOPE_RECOVERY_WITHHELD,
+                compile_findings,
+            )
         return PhaseResult(output=[], findings=compile_findings)
 
     lookups = request.lookups if request.lookups is not None else snapshot_replay_lookups(cast(Any, master))
@@ -151,6 +198,18 @@ def compile_group_typed(
     )
     elaborated = elab_result.output
     if elaborated.was_filtered or not elaborated.group_ops:
+        if observation_supported:
+            _emit_observation_terminal(
+                request,
+                sinks,
+                FinlandCompileGroupTerminalCode.UNACCOUNTED_GROUP_MEMBERS,
+                (
+                    surface_result.findings()
+                    + profile_structure_findings
+                    + elab_result.findings()
+                    + compile_findings
+                ),
+            )
         return PhaseResult(
             output=[],
             findings=(

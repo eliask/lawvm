@@ -1,22 +1,45 @@
+from dataclasses import dataclass, fields
+
 import pytest
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
-from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    StructuralAction,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.phase_result import PhaseResult
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, TextPatchKindEnum
+from lawvm.core.temporal import ActivationRule, IMMEDIATE_KIND
 from lawvm.finland import compile_amendment as compile_amendment_module
 from lawvm.finland import compile_group as compile_group_module
 from lawvm.finland import frontend_compile as frontend_compile_module
 from lawvm.finland.compile_amendment import compile_amendment_ops
+from lawvm.finland.compile_group import compile_group_typed
+from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGroupSinks
+from lawvm.finland.compile_group_observation import (
+    FinlandCompileGroupObservationProfile,
+    FinlandCompileGroupObservationRequest,
+    FinlandCompileGroupTerminalCode,
+    FinlandCompileGroupTerminalObservation,
+    build_group_observation_context,
+)
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
+    CompileGroupScopeRecoveryResult,
     _group_has_explicit_chapter_scope,
     resolve_compile_group_scope_recovery as _resolve_compile_group_scope_recovery,
     resolve_compile_group_scope_recovery,
 )
+from lawvm.finland.elaborated_group import ElaboratedGroup
 from lawvm.finland.ops import (
     OpType,
     AmendmentOp,
+    get_replay_profile,
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
@@ -2433,3 +2456,831 @@ def test_item_targets_do_not_rewrite_when_live_host_has_paragraph_items() -> Non
         ("item", "2"),
     )
     assert result.findings() == ()
+
+
+@dataclass
+class _GroupTerminalCollector:
+    terminals: list[FinlandCompileGroupTerminalObservation]
+
+    def record_terminal(self, terminal: FinlandCompileGroupTerminalObservation) -> None:
+        self.terminals.append(terminal)
+
+
+def _group_observation_request(
+    collector: _GroupTerminalCollector,
+) -> FinlandCompileGroupObservationRequest:
+    return FinlandCompileGroupObservationRequest(
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+        observer=collector,
+    )
+
+
+def _scope_terminal_result(op: AmendmentOp, *, blocked: bool) -> PhaseResult[CompileGroupScopeRecoveryResult]:
+    return PhaseResult(
+        output=CompileGroupScopeRecoveryResult(
+            effective_target_chapter=None,
+            effective_target_part=None,
+            surface_target_chapter=None,
+            surface_target_part=None,
+            group_ops=[op],
+            blocked=blocked,
+        )
+    )
+
+
+def _exact_replace_observation_op(
+    *,
+    op_id: str,
+    selector_chapter: str | None = None,
+    selector_part: str | None = None,
+    lo_chapter: str | None = None,
+    lo_part: str | None = None,
+    lo_action: StructuralAction = StructuralAction.REPLACE,
+    lo_special: FacetKind | None = None,
+    text_patch: TextPatchSpec | None = None,
+    **riders: object,
+) -> AmendmentOp:
+    """Build one typed whole-section replacement candidate for profile tests."""
+    selector_kwargs = fi_section_target(
+        "53",
+        chapter=selector_chapter,
+        part=selector_part,
+        special_raw="otsikko" if lo_special is FacetKind.HEADING else None,
+    )
+    lo_path: list[tuple[str, str]] = []
+    if lo_part is not None:
+        lo_path.append(("part", lo_part))
+    if lo_chapter is not None:
+        lo_path.append(("chapter", lo_chapter))
+    lo_path.append(("section", "53"))
+    operation = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.REPLACE,
+        **selector_kwargs,
+        source_statute="2020/1",
+        lo=LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=lo_action,
+            target=LegalAddress(path=tuple(lo_path), special=lo_special),
+            text_patch=text_patch,
+        ),
+        **riders,
+    )
+    # The production constructor intentionally derives its selector from ``lo``.
+    # These tests deliberately create inconsistent typed carriers to prove that
+    # the observation does not accept a selector/LegalOperation scope mismatch.
+    operation.target_selector = selector_kwargs["target_selector"]
+    return operation
+
+
+def test_group_observation_scope_withheld_is_live_and_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real amendment→group path emits one scope terminal before lowering."""
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><section><num>53 §</num></section></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="scope-observation",
+        op_type=OpType.REPLACE,
+        **fi_section_target("53"),
+        source_statute="2020/1",
+        lo=LegalOperation(
+            op_id="scope-observation",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "53"),)),
+        ),
+    )
+    blocked = _scope_terminal_result(op, blocked=True)
+    monkeypatch.setattr(
+        compile_amendment_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+
+    def fail_lower(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("scope withholding must not reach lowering")
+
+    monkeypatch.setattr(compile_group_module, "lower_group", fail_lower)
+    collector = _GroupTerminalCollector([])
+    result = compile_amendment_ops(
+        master,
+        [op],
+        AmendmentSourceModel.from_tree(source),
+        "Muutetaan 53 § seuraavasti:",
+        "legal_pit",
+        source_ref="2020/1",
+        compile_group_observation=_group_observation_request(collector),
+    )
+
+    assert result.output == []
+    assert [terminal.code for terminal in collector.terminals] == [
+        FinlandCompileGroupTerminalCode.SCOPE_RECOVERY_WITHHELD
+    ]
+    assert collector.terminals[0].context.identity_status.value == "not_computed"
+    assert collector.terminals[0].context.source_ref == "2020/1"
+    assert collector.terminals[0].finding_refs == ()
+
+
+def test_group_observation_absent_preserves_scope_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><section><num>53 §</num></section></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="scope-observation-absent",
+        op_type=OpType.REPLACE,
+        **fi_section_target("53"),
+        source_statute="2020/1",
+        lo=LegalOperation(
+            op_id="scope-observation-absent",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "53"),)),
+        ),
+    )
+    blocked = _scope_terminal_result(op, blocked=True)
+    monkeypatch.setattr(
+        compile_amendment_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    without_observer = compile_amendment_ops(
+        master,
+        [op],
+        AmendmentSourceModel.from_tree(source),
+        "Muutetaan 53 § seuraavasti:",
+        "legal_pit",
+        source_ref="2020/1",
+    )
+    collector = _GroupTerminalCollector([])
+    with_observer = compile_amendment_ops(
+        master,
+        [op],
+        AmendmentSourceModel.from_tree(source),
+        "Muutetaan 53 § seuraavasti:",
+        "legal_pit",
+        source_ref="2020/1",
+        compile_group_observation=_group_observation_request(collector),
+    )
+
+    assert with_observer.output == without_observer.output
+    assert with_observer.findings() == without_observer.findings()
+    assert len(collector.terminals) == 1
+
+
+@pytest.mark.parametrize(
+    ("was_filtered", "expected_code"),
+    (
+        (True, FinlandCompileGroupTerminalCode.UNACCOUNTED_GROUP_MEMBERS),
+        (False, FinlandCompileGroupTerminalCode.UNACCOUNTED_GROUP_MEMBERS),
+    ),
+)
+def test_group_observation_filtered_is_live_without_lowering(
+    monkeypatch: pytest.MonkeyPatch,
+    was_filtered: bool,
+    expected_code: FinlandCompileGroupTerminalCode,
+) -> None:
+    """An elaboration no-survivor terminal is emitted on the group path."""
+    from lawvm.core.payload_surface import GroupSurface
+
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><section><num>53 §</num></section></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="filtered-observation",
+        op_type=OpType.REPLACE,
+        **fi_section_target("53"),
+        source_statute="2020/1",
+        lo=LegalOperation(
+            op_id="filtered-observation",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "53"),)),
+        ),
+    )
+    recovery = _scope_terminal_result(op, blocked=False)
+    monkeypatch.setattr(compile_group_module, "snapshot_replay_lookups", lambda _master: object())
+    monkeypatch.setattr(
+        compile_group_module,
+        "snapshot_target_context",
+        lambda *_args, **_kwargs: object(),
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "build_group_surface",
+        lambda _request: PhaseResult(
+            output=GroupSurface(
+                body_ir=None,
+                cross_heading_ir=None,
+                source_statute="2020/1",
+                target_unit_kind="section",
+                target_norm="53",
+                target_chapter=None,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "elaborate_group",
+        lambda _request: PhaseResult(
+            output=ElaboratedGroup(
+                muutos_ir=None,
+                cross_ir=None,
+                group_ops=(),
+                remapped_target_norm="53",
+                slot_assignment=None,
+                source_pathologies=(),
+                was_filtered=was_filtered,
+            )
+        ),
+    )
+
+    def fail_lower(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("filtered groups must not reach lowering")
+
+    monkeypatch.setattr(compile_group_module, "lower_group", fail_lower)
+    collector = _GroupTerminalCollector([])
+    context = build_group_observation_context(
+        source_ref="2020/1",
+        target_unit_kind="section",
+        target_norm="53",
+        target_chapter=None,
+        target_part=None,
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+        group_ops=[op],
+    )
+    result = compile_group_typed(
+        CompileGroupRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="53",
+            target_chapter=None,
+            target_part=None,
+            group_ops=[op],
+            standalone_section_targets=set(),
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(source),
+            johto="",
+            profile=get_replay_profile("legal_pit"),
+            strict_profile=None,
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+            scope_recovery=recovery,
+            observation_context=context,
+        ),
+        CompileGroupSinks(terminal_observer=collector),
+    )
+
+    assert result.output == []
+    assert [terminal.code for terminal in collector.terminals] == [expected_code]
+
+
+def test_group_observation_unsupported_shape_is_one_group_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><chapter><num>5 luku</num></chapter></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="unsupported-observation",
+        op_type=OpType.REPLACE,
+        **fi_chapter_target("5"),
+        source_statute="2020/1",
+    )
+    blocked = _scope_terminal_result(op, blocked=True)
+    monkeypatch.setattr(
+        compile_amendment_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    collector = _GroupTerminalCollector([])
+    compile_amendment_ops(
+        master,
+        [op],
+        AmendmentSourceModel.from_tree(source),
+        "Muutetaan 5 luku seuraavasti:",
+        "legal_pit",
+        source_ref="2020/1",
+        compile_group_observation=_group_observation_request(collector),
+    )
+
+    assert [terminal.code for terminal in collector.terminals] == [
+        FinlandCompileGroupTerminalCode.PROFILE_NOT_APPLICABLE
+    ]
+
+
+def test_exact_section_profile_excludes_non_replace_and_non_whole_groups() -> None:
+    cases = (
+        [
+            AmendmentOp(
+                op_id="insert-section",
+                op_type=OpType.INSERT,
+                **fi_section_target("53"),
+                source_statute="2020/1",
+            )
+        ],
+        [
+            AmendmentOp(
+                op_id="repeal-section",
+                op_type=OpType.REPEAL,
+                **fi_section_target("53"),
+                source_statute="2020/1",
+            )
+        ],
+        [
+            AmendmentOp(
+                op_id="replace-descendant",
+                op_type=OpType.REPLACE,
+                target_unit_kind="section",
+                target_section="53",
+                target_paragraph=1,
+                source_statute="2020/1",
+            )
+        ],
+        [
+            AmendmentOp(
+                op_id="replace-numbered-table",
+                op_type=OpType.REPLACE,
+                numbered_table_targets=("1",),
+                **fi_section_target("53"),
+                source_statute="2020/1",
+            )
+        ],
+        [
+            AmendmentOp(
+                op_id="replace-whole",
+                op_type=OpType.REPLACE,
+                **fi_section_target("53"),
+                source_statute="2020/1",
+            ),
+            AmendmentOp(
+                op_id="insert-whole",
+                op_type=OpType.INSERT,
+                **fi_section_target("53"),
+                source_statute="2020/1",
+            ),
+        ],
+    )
+
+    for group_ops in cases:
+        context = build_group_observation_context(
+            source_ref="2020/1",
+            target_unit_kind="section",
+            target_norm="53",
+            target_chapter=None,
+            target_part=None,
+            profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+            group_ops=group_ops,
+        )
+        assert context.profile_applicable is False
+        assert context.profile_status.value == "not_applicable"
+
+
+def test_exact_section_profile_requires_typed_replace_and_rejects_riders() -> None:
+    def context_for(op: AmendmentOp):
+        return build_group_observation_context(
+            source_ref="2020/1",
+            target_unit_kind="section",
+            target_norm="53",
+            target_chapter="7",
+            target_part="1",
+            profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+            group_ops=[op],
+        )
+
+    valid = _exact_replace_observation_op(
+        op_id="typed-replace",
+        selector_chapter="7",
+        selector_part="1",
+        lo_chapter="7",
+        lo_part="1",
+    )
+    assert context_for(valid).profile_applicable is True
+
+    text_patch = TextPatchSpec(
+        kind=TextPatchKindEnum.REPLACE,
+        selector=TextSelector(match_text="old"),
+        replacement="new",
+    )
+    cases = (
+        _exact_replace_observation_op(
+            op_id="heading-replace",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            lo_action=StructuralAction.HEADING_REPLACE,
+            lo_special=FacetKind.HEADING,
+        ),
+        _exact_replace_observation_op(
+            op_id="meta-replace",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            lo_action=StructuralAction.META,
+        ),
+        _exact_replace_observation_op(
+            op_id="text-patch-replace",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            lo_action=StructuralAction.TEXT_PATCH,
+            text_patch=text_patch,
+        ),
+        _exact_replace_observation_op(
+            op_id="heading-rider",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            preserve_explicit_heading_facet=True,
+        ),
+        _exact_replace_observation_op(
+            op_id="temporary-rider",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            is_temporary=True,
+        ),
+        _exact_replace_observation_op(
+            op_id="activation-rider",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            temporal_activation=ActivationRule(kind=IMMEDIATE_KIND),
+        ),
+        _exact_replace_observation_op(
+            op_id="version-rider",
+            selector_chapter="7",
+            selector_part="1",
+            lo_chapter="7",
+            lo_part="1",
+            target_version_statute_id="2019/1",
+        ),
+    )
+    assert all(context_for(op).profile_applicable is False for op in cases)
+
+
+@pytest.mark.parametrize(
+    ("op", "target_chapter", "target_part"),
+    (
+        (
+            _exact_replace_observation_op(
+                op_id="selector-chapter-mismatch",
+                selector_chapter="8",
+                selector_part="1",
+                lo_chapter="7",
+                lo_part="1",
+            ),
+            "7",
+            "1",
+        ),
+        (
+            _exact_replace_observation_op(
+                op_id="lo-chapter-mismatch",
+                selector_chapter="7",
+                selector_part="1",
+                lo_chapter="8",
+                lo_part="1",
+            ),
+            "7",
+            "1",
+        ),
+        (
+            _exact_replace_observation_op(
+                op_id="selector-part-mismatch",
+                selector_chapter="7",
+                selector_part="2",
+                lo_chapter="7",
+                lo_part="1",
+            ),
+            "7",
+            "1",
+        ),
+        (
+            _exact_replace_observation_op(
+                op_id="lo-part-mismatch",
+                selector_chapter="7",
+                selector_part="1",
+                lo_chapter="7",
+                lo_part="2",
+            ),
+            "7",
+            "1",
+        ),
+        (
+            _exact_replace_observation_op(
+                op_id="group-chapter-mismatch",
+                selector_chapter="7",
+                selector_part="1",
+                lo_chapter="7",
+                lo_part="1",
+            ),
+            "8",
+            "1",
+        ),
+        (
+            _exact_replace_observation_op(
+                op_id="group-part-mismatch",
+                selector_chapter="7",
+                selector_part="1",
+                lo_chapter="7",
+                lo_part="1",
+            ),
+            "7",
+            "2",
+        ),
+    ),
+)
+def test_exact_section_profile_rejects_scope_mismatches(
+    op: AmendmentOp,
+    target_chapter: str,
+    target_part: str,
+) -> None:
+    context = build_group_observation_context(
+        source_ref="2020/1",
+        target_unit_kind="section",
+        target_norm="53",
+        target_chapter=target_chapter,
+        target_part=target_part,
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+        group_ops=[op],
+    )
+    assert context.profile_applicable is False
+
+
+def test_group_observation_real_parser_elaboration_filter_is_unaccounted() -> None:
+    """The production parser/elaborator retains a missing-payload rejection."""
+    tree = etree.fromstring(
+        '<act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><body /></act>'
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="5"),),
+        )
+    )
+    phase = frontend_compile_module.normalize_and_compile_ops(
+        johto="Muutetaan 5 § seuraavasti:",
+        muutos_tree=tree,
+        master=master,
+        amendment_id="2099/1",
+        source_title="Production filter witness",
+        used_preamble_body_fallback=False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    assert len(phase.output) == 1
+    collector = _GroupTerminalCollector([])
+    result = compile_amendment_ops(
+        master,
+        phase.output,
+        AmendmentSourceModel.from_tree(tree, source_ref="2099/1"),
+        "Muutetaan 5 § seuraavasti:",
+        "legal_pit",
+        source_ref="2099/1",
+        compile_group_observation=_group_observation_request(collector),
+    )
+
+    assert result.output == []
+    assert [terminal.code for terminal in collector.terminals] == [
+        FinlandCompileGroupTerminalCode.UNACCOUNTED_GROUP_MEMBERS
+    ]
+    assert any(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code") == "ELAB.REJECTED_NO_SOURCE_PAYLOAD"
+        for finding in result.findings()
+    )
+
+
+def test_numbered_table_split_emits_one_aggregate_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Split groups have no stable subgroup relation, so no child terminal is emitted."""
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><section><num>53 §</num></section></body>
+        </act>
+        """
+    )
+    table_op = AmendmentOp(
+        op_id="table-proxy",
+        op_type=OpType.REPLACE,
+        numbered_table_targets=("1",),
+        **fi_section_target("53"),
+        source_statute="2020/1",
+    )
+    child_op = AmendmentOp(
+        op_id="child-replace",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="53",
+        target_paragraph=1,
+        source_statute="2020/1",
+    )
+    blocked = _scope_terminal_result(table_op, blocked=True)
+    monkeypatch.setattr(
+        compile_amendment_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "resolve_compile_group_scope_recovery",
+        lambda _request: blocked,
+    )
+    collector = _GroupTerminalCollector([])
+    compile_amendment_ops(
+        master,
+        [table_op, child_op],
+        AmendmentSourceModel.from_tree(source),
+        "Muutetaan 53 § seuraavasti:",
+        "legal_pit",
+        source_ref="2020/1",
+        compile_group_observation=_group_observation_request(collector),
+    )
+
+    assert [terminal.code for terminal in collector.terminals] == [
+        FinlandCompileGroupTerminalCode.PROFILE_NOT_APPLICABLE
+    ]
+
+
+def test_group_observation_normal_group_has_no_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A surviving group does not manufacture a terminal or lower twice."""
+    from lawvm.core.payload_surface import GroupSurface
+
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><section><num>53 §</num></section></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="normal-observation",
+        op_type=OpType.REPLACE,
+        **fi_section_target("53"),
+        source_statute="2020/1",
+        lo=LegalOperation(
+            op_id="normal-observation",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "53"),)),
+        ),
+    )
+    recovery = _scope_terminal_result(op, blocked=False)
+    monkeypatch.setattr(compile_group_module, "snapshot_replay_lookups", lambda _master: object())
+    monkeypatch.setattr(
+        compile_group_module,
+        "snapshot_target_context",
+        lambda *_args, **_kwargs: object(),
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "build_group_surface",
+        lambda _request: PhaseResult(
+            output=GroupSurface(
+                body_ir=None,
+                cross_heading_ir=None,
+                source_statute="2020/1",
+                target_unit_kind="section",
+                target_norm="53",
+                target_chapter=None,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "elaborate_group",
+        lambda _request: PhaseResult(
+            output=ElaboratedGroup(
+                muutos_ir=None,
+                cross_ir=None,
+                group_ops=(op,),
+                remapped_target_norm="53",
+                slot_assignment=None,
+                source_pathologies=(),
+                was_filtered=False,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "lower_group",
+        lambda *_args, **_kwargs: PhaseResult(output=["incumbent-result"]),
+    )
+    collector = _GroupTerminalCollector([])
+    context = build_group_observation_context(
+        source_ref="2020/1",
+        target_unit_kind="section",
+        target_norm="53",
+        target_chapter=None,
+        target_part=None,
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+        group_ops=[op],
+    )
+    result = compile_group_typed(
+        CompileGroupRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="53",
+            target_chapter=None,
+            target_part=None,
+            group_ops=[op],
+            standalone_section_targets=set(),
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(source),
+            johto="",
+            profile=get_replay_profile("legal_pit"),
+            strict_profile=None,
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+            scope_recovery=recovery,
+            observation_context=context,
+        ),
+        CompileGroupSinks(terminal_observer=collector),
+    )
+
+    assert result.output == ["incumbent-result"]
+    assert collector.terminals == []
+
+
+def test_group_observation_context_is_detached_and_hash_stable() -> None:
+    left = build_group_observation_context(
+        source_ref="2020/1",
+        target_unit_kind="section",
+        target_norm="53",
+        target_chapter="5",
+        target_part=None,
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+    )
+    right = build_group_observation_context(
+        source_ref="2020/1",
+        target_unit_kind="section",
+        target_norm="53",
+        target_chapter="5",
+        target_part=None,
+        profile=FinlandCompileGroupObservationProfile.EXACT_SECTION_REPLACE,
+    )
+
+    assert left == right
+    assert hash(left) == hash(right)
+    assert not hasattr(left, "__dict__")
+    assert {field.name for field in fields(left)} == {
+        "source_ref",
+        "target_unit_kind",
+        "target_norm",
+        "target_chapter",
+        "target_part",
+        "profile",
+        "profile_status",
+        "identity_status",
+    }
