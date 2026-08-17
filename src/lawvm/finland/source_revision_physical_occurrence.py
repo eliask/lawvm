@@ -15,7 +15,7 @@ tree remains the semantic parse; this module retains only detached scalars.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
 from typing import Iterable, Mapping, cast
@@ -50,6 +50,8 @@ class FinlandPhysicalOccurrenceDisposition(StrEnum):
     SOURCE_OCCURRENCE_CROSSWALK_MISSING = "source_occurrence_crosswalk_missing"
     SOURCE_OCCURRENCE_NOT_COMPUTED = "source_occurrence_not_computed"
     SOURCE_OCCURRENCE_WITHHELD = "source_occurrence_withheld"
+    SOURCE_OCCURRENCE_RESOURCE_LIMIT = "source_occurrence_resource_limit"
+    SOURCE_PROFILE_INVALID = "source_profile_invalid"
     NOT_ONE_TO_ONE = "not_one_to_one"
     CONTRADICTION = "contradiction"
 
@@ -61,6 +63,15 @@ class FinlandSourceOccurrenceError(ValueError):
 FINLAND_SOURCE_MAX_BYTES = 16 * 1024 * 1024
 FINLAND_SOURCE_MAX_NESTING = 512
 FINLAND_SOURCE_MAX_SPANS = 4096
+FINLAND_SOURCE_MAX_CROSSWALK_NODES = 4096
+FINLAND_SOURCE_MAX_CROSSWALK_TARGETS = 4096
+FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID = "fi.source_body_root_or_hcontainer.v1"
+
+
+def _source_label_key(value: str) -> str:
+    """Return the narrow label key used only to synchronize source parsers."""
+
+    return "".join(value.replace("§", "").replace(".", "").split()).lower()
 
 
 def _require_nonblank(value: str, field_name: str) -> str:
@@ -76,6 +87,24 @@ def _require_hash(value: str, field_name: str) -> str:
     if any(char not in "0123456789abcdef" for char in value[7:]):
         raise ValueError(f"{field_name} must contain lowercase hexadecimal digest")
     return value
+
+
+def _validate_path(
+    value: tuple[tuple[str, str], ...],
+    field_name: str,
+    *,
+    require_label: bool,
+) -> None:
+    if type(value) is not tuple:
+        raise TypeError(f"{field_name} must be exactly tuple")
+    for index, step in enumerate(value):
+        if type(step) is not tuple or len(step) != 2:
+            raise TypeError(f"{field_name}[{index}] must be a pair")
+        _require_nonblank(step[0], f"{field_name}[{index}].kind")
+        if type(step[1]) is not str:
+            raise TypeError(f"{field_name}[{index}].label must be exactly str")
+        if require_label:
+            _require_nonblank(step[1], f"{field_name}[{index}].coordinate")
 
 
 def _json_text(value: object, field_name: str) -> JsonValue:
@@ -148,6 +177,56 @@ class FinlandSourceStructuralAnchor:
 
 
 @dataclass(frozen=True, slots=True)
+class FinlandSourceCrosswalkObservation:
+    """Evidence-only commitment from a source locator to a surviving IR node."""
+
+    source_revision_id: str
+    source_xml_path: tuple[tuple[str, str], ...]
+    semantic_ir_path: tuple[tuple[str, str], ...]
+    semantic_ir_hash: str
+    scope_rule_id: str
+    observation_root: str = ""
+
+    def __post_init__(self) -> None:
+        _require_hash(self.source_revision_id, "source_revision_id")
+        _validate_path(self.source_xml_path, "source_xml_path", require_label=True)
+        _validate_path(self.semantic_ir_path, "semantic_ir_path", require_label=False)
+        _require_hash(self.semantic_ir_hash, "semantic_ir_hash")
+        _require_nonblank(self.scope_rule_id, "scope_rule_id")
+        expected = self._compute_root()
+        if self.observation_root:
+            _require_hash(self.observation_root, "observation_root")
+            if self.observation_root != expected:
+                raise ValueError("observation_root is not reproducible from fields")
+        else:
+            object.__setattr__(self, "observation_root", expected)
+
+    def _commitment(self) -> dict[str, JsonValue]:
+        return {
+            "source_revision_id": self.source_revision_id,
+            "source_xml_path": [
+                [local_name, coordinate]
+                for local_name, coordinate in self.source_xml_path
+            ],
+            "semantic_ir_path": [
+                [kind, label]
+                for kind, label in self.semantic_ir_path
+            ],
+            "semantic_ir_hash": self.semantic_ir_hash,
+            "scope_rule_id": self.scope_rule_id,
+        }
+
+    def _compute_root(self) -> str:
+        return leaf_hash("fi.source_crosswalk_observation.v1", self._commitment())
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        body = self._commitment()
+        body["schema"] = "lawvm.fi.source_crosswalk_observation.v1"
+        body["observation_root"] = self.observation_root
+        return body
+
+
+@dataclass(frozen=True, slots=True)
 class FinlandSourceRevisionPhysicalOccurrence:
     """One detached source-revision occurrence and its verification terminal."""
 
@@ -163,6 +242,8 @@ class FinlandSourceRevisionPhysicalOccurrence:
     source_evidence_refs: tuple[str, ...] = ()
     physical_occurrence_id: str = ""
     detail: str = ""
+    source_xml_path: tuple[tuple[str, str], ...] = ()
+    crosswalk_observation: FinlandSourceCrosswalkObservation | None = None
 
     def __post_init__(self) -> None:
         _require_nonblank(self.source_coordinate_id, "source_coordinate_id")
@@ -190,6 +271,16 @@ class FinlandSourceRevisionPhysicalOccurrence:
             )
         if type(self.detail) is not str:
             raise TypeError("detail must be exactly str")
+        _validate_path(self.source_xml_path, "source_xml_path", require_label=True)
+        if self.crosswalk_observation is not None:
+            if type(self.crosswalk_observation) is not FinlandSourceCrosswalkObservation:
+                raise TypeError(
+                    "crosswalk_observation must be FinlandSourceCrosswalkObservation or None"
+                )
+            if self.crosswalk_observation.source_revision_id != self.source_revision_id:
+                raise ValueError(
+                    "crosswalk observation must use the occurrence source revision"
+                )
         expected = self._compute_id()
         if self.physical_occurrence_id:
             _require_hash(self.physical_occurrence_id, "physical_occurrence_id")
@@ -202,28 +293,14 @@ class FinlandSourceRevisionPhysicalOccurrence:
         anchor: JsonValue = {}
         if self.source_anchor is not None:
             anchor = self.source_anchor.as_jsonable()
-        structural: JsonValue = {}
-        if self.structural_anchor is not None:
-            structural = {
-                "node_kind": self.structural_anchor.node_kind,
-                "node_label": self.structural_anchor.node_label,
-                "structural_hash": self.structural_anchor.structural_hash,
-                "address_path": [
-                    [kind, label]
-                    for kind, label in self.structural_anchor.address_path
-                ],
-            }
         return {
             "source_coordinate_id": self.source_coordinate_id,
             "source_revision_id": self.source_revision_id,
             "manifestation_id": self.manifestation_id,
             "source_anchor": anchor,
-            "structural_anchor": structural,
             "extraction_profile_id": self.extraction_profile_id,
             "construction_family": self.construction_family,
             "occurrence_discriminator": self.occurrence_discriminator,
-            "disposition": self.disposition.value,
-            "source_evidence_refs": list(self.source_evidence_refs),
         }
 
     def _compute_id(self) -> str:
@@ -236,6 +313,55 @@ class FinlandSourceRevisionPhysicalOccurrence:
     @property
     def authorizes_mutation(self) -> bool:
         return False
+
+    @property
+    def crosswalk_observation_root(self) -> str:
+        """Return the evidence root, never an intrinsic occurrence identity."""
+
+        if self.crosswalk_observation is None:
+            return ""
+        return self.crosswalk_observation.observation_root
+
+    def _evidence_commitment(self) -> dict[str, JsonValue]:
+        structural: JsonValue = {}
+        if self.structural_anchor is not None:
+            structural = {
+                "node_kind": self.structural_anchor.node_kind,
+                "node_label": self.structural_anchor.node_label,
+                "structural_hash": self.structural_anchor.structural_hash,
+                "address_path": [
+                    [kind, label]
+                    for kind, label in self.structural_anchor.address_path
+                ],
+            }
+        return {
+            "physical_occurrence_id": self.physical_occurrence_id,
+            "disposition": self.disposition.value,
+            # Terminal context is retained evidence.  It must be committed so
+            # a changed explanation cannot travel under an old evidence root;
+            # it remains outside intrinsic physical identity.
+            "detail": self.detail,
+            "source_evidence_refs": list(self.source_evidence_refs),
+            "source_xml_path": [
+                [local_name, coordinate]
+                for local_name, coordinate in self.source_xml_path
+            ],
+            "structural_anchor": structural,
+            "crosswalk_observation": (
+                self.crosswalk_observation.to_canonical_dict()
+                if self.crosswalk_observation is not None
+                else None
+            ),
+        }
+
+    @property
+    def evidence_root(self) -> str:
+        """Commit crosswalk and terminal evidence without changing identity."""
+
+        return leaf_hash(
+            "fi.source_revision_physical_occurrence.evidence.v1",
+            self._evidence_commitment(),
+        )
 
     def verify_raw_bytes(self, raw_bytes: bytes) -> bool:
         """Re-derive the exact anchor commitment from the supplied bytes."""
@@ -272,8 +398,543 @@ class FinlandSourceXmlPhysicalSpan:
             raise TypeError("xml_path must be exactly tuple")
 
 
+@dataclass(frozen=True, slots=True)
+class FinlandSourcePhysicalOccurrenceProfile:
+    """Opt-in Finland source profile for one parse-boundary crosswalk.
+
+    The profile is source/evidence configuration, not a replay selector or
+    permission to mutate state.  Label/discriminator pairs are tuples rather
+    than a mapping so the profile has one canonical, immutable representation.
+    """
+
+    source_coordinate_id: str
+    manifestation_id: str
+    source_artifact_id: str
+    extraction_profile_id: str
+    construction_family: str
+    target_labels: tuple[str, ...]
+    occurrence_discriminators: tuple[tuple[str, str], ...]
+    scope_rule_id: str = FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID
+
+    def __post_init__(self) -> None:
+        for name in (
+            "source_coordinate_id",
+            "manifestation_id",
+            "source_artifact_id",
+            "extraction_profile_id",
+            "construction_family",
+            "scope_rule_id",
+        ):
+            _require_nonblank(getattr(self, name), name)
+        if type(self.target_labels) is not tuple or not self.target_labels:
+            raise TypeError("target_labels must be a non-empty tuple")
+        if len(self.target_labels) > FINLAND_SOURCE_MAX_CROSSWALK_TARGETS:
+            raise FinlandSourceOccurrenceError(
+                "source crosswalk target count exceeds the bounded "
+                f"{FINLAND_SOURCE_MAX_CROSSWALK_TARGETS}-target profile"
+            )
+        if any(type(label) is not str or not label.strip() for label in self.target_labels):
+            raise TypeError("target_labels must contain non-blank strings")
+        target_keys = tuple(_source_label_key(label) for label in self.target_labels)
+        if len(set(target_keys)) != len(target_keys):
+            raise ValueError("target_labels must be distinct after source normalization")
+        if type(self.occurrence_discriminators) is not tuple:
+            raise TypeError("occurrence_discriminators must be exactly tuple")
+        if len(self.occurrence_discriminators) > FINLAND_SOURCE_MAX_CROSSWALK_TARGETS:
+            raise FinlandSourceOccurrenceError(
+                "source crosswalk discriminator count exceeds the bounded "
+                f"{FINLAND_SOURCE_MAX_CROSSWALK_TARGETS}-target profile"
+            )
+        pairs: list[tuple[str, str]] = []
+        for index, pair in enumerate(self.occurrence_discriminators):
+            if type(pair) is not tuple or len(pair) != 2:
+                raise TypeError(
+                    f"occurrence_discriminators[{index}] must be (label, discriminator)"
+                )
+            label, discriminator = pair
+            if type(label) is not str or not label.strip():
+                raise TypeError(f"occurrence_discriminators[{index}].label is invalid")
+            if type(discriminator) is not str or not discriminator.strip():
+                raise TypeError(
+                    f"occurrence_discriminators[{index}].discriminator is invalid"
+                )
+            pairs.append((_source_label_key(label), discriminator))
+        if tuple(key for key, _ in pairs) != target_keys:
+            raise ValueError(
+                "occurrence_discriminators must cover target_labels in canonical order"
+            )
+
+    @classmethod
+    def try_create(
+        cls,
+        *,
+        source_coordinate_id: str,
+        manifestation_id: str,
+        source_artifact_id: str,
+        extraction_profile_id: str,
+        construction_family: str,
+        target_labels: tuple[str, ...],
+        occurrence_discriminators: tuple[tuple[str, str], ...],
+        scope_rule_id: str = FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID,
+    ) -> "FinlandSourcePhysicalOccurrenceProfileValidation":
+        """Classify untrusted profile input without swallowing unrelated errors."""
+
+        try:
+            profile = cls(
+                source_coordinate_id=source_coordinate_id,
+                manifestation_id=manifestation_id,
+                source_artifact_id=source_artifact_id,
+                extraction_profile_id=extraction_profile_id,
+                construction_family=construction_family,
+                target_labels=target_labels,
+                occurrence_discriminators=occurrence_discriminators,
+                scope_rule_id=scope_rule_id,
+            )
+        except (TypeError, ValueError) as exc:
+            return FinlandSourcePhysicalOccurrenceProfileValidation(
+                profile=None,
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID,
+                detail=str(exc),
+            )
+        return FinlandSourcePhysicalOccurrenceProfileValidation(
+            profile=profile,
+            disposition=FinlandPhysicalOccurrenceDisposition.VERIFIED,
+            detail="",
+        )
+
+    def discriminator_for(self, label: str) -> str:
+        key = _source_label_key(label)
+        for configured_label, discriminator in self.occurrence_discriminators:
+            if _source_label_key(configured_label) == key:
+                return discriminator
+        raise FinlandSourceOccurrenceError(
+            f"no source occurrence discriminator is configured for label {label!r}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSourcePhysicalOccurrenceProfileValidation:
+    """Typed construction result for untrusted profile configuration."""
+
+    profile: FinlandSourcePhysicalOccurrenceProfile | None
+    disposition: FinlandPhysicalOccurrenceDisposition
+    detail: str
+
+    def __post_init__(self) -> None:
+        if self.profile is not None and type(self.profile) is not FinlandSourcePhysicalOccurrenceProfile:
+            raise TypeError("profile must be FinlandSourcePhysicalOccurrenceProfile or None")
+        if not isinstance(self.disposition, FinlandPhysicalOccurrenceDisposition):
+            raise TypeError("disposition must be FinlandPhysicalOccurrenceDisposition")
+        if type(self.detail) is not str:
+            raise TypeError("detail must be exactly str")
+        if self.profile is None and self.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED:
+            raise ValueError("a verified profile validation requires a profile")
+
+    @property
+    def is_valid(self) -> bool:
+        return self.profile is not None and self.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+@dataclass(frozen=True, slots=True)
+class _CrosswalkNodeObservation:
+    """Transient parser observation; never retained in a context or sidecar."""
+
+    label: str
+    node: IRNode
+    parser_structural_path: tuple[tuple[str, str], ...]
+    source_xml_path: tuple[tuple[str, str], ...]
+
+
+@dataclass(slots=True)
+class FinlandSourceCrosswalkSink:
+    """Synchronize bounded Expat spans with parser-owned IR nodes.
+
+    Expat and lxml consume the same original bytes during one context
+    construction.  The sink retains immutable IR references only until
+    ``finalize``; no lxml element or Python object identity enters the output.
+    """
+
+    raw_bytes: bytes
+    profile: FinlandSourcePhysicalOccurrenceProfile
+    spans: tuple[FinlandSourceXmlPhysicalSpan, ...] = field(init=False)
+    scan_error: str = field(init=False, default="")
+    resource_limit_detail: str = field(init=False, default="")
+    _nodes: list[_CrosswalkNodeObservation] = field(default_factory=list, init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.raw_bytes) is not bytes:
+            raise TypeError("raw_bytes must be exactly bytes")
+        if type(self.profile) is not FinlandSourcePhysicalOccurrenceProfile:
+            raise TypeError("profile must be FinlandSourcePhysicalOccurrenceProfile")
+        try:
+            self.spans = extract_xml_physical_spans(
+                self.raw_bytes,
+                labels=self.profile.target_labels,
+            )
+        except FinlandSourceOccurrenceError as exc:
+            self.spans = ()
+            self.scan_error = str(exc)
+
+    def observe_node(
+        self,
+        *,
+        source_local_name: str,
+        source_label: str,
+        node: IRNode,
+        parser_structural_path: tuple[tuple[str, str], ...],
+        source_xml_path: tuple[tuple[str, str], ...],
+    ) -> None:
+        """Record one parser-owned target node before normalization."""
+
+        if source_local_name != "section":
+            return
+        if _source_label_key(source_label) not in {
+            _source_label_key(label) for label in self.profile.target_labels
+        }:
+            return
+        if type(node) is not IRNode:
+            raise TypeError("crosswalk node must be exactly IRNode")
+        if len(self._nodes) >= FINLAND_SOURCE_MAX_CROSSWALK_NODES:
+            self.resource_limit_detail = (
+                "source/IR crosswalk exceeds the bounded "
+                f"{FINLAND_SOURCE_MAX_CROSSWALK_NODES}-node count"
+            )
+            return
+        self._nodes.append(
+            _CrosswalkNodeObservation(
+                label=source_label,
+                node=node,
+                parser_structural_path=tuple(parser_structural_path),
+                source_xml_path=tuple(source_xml_path),
+            )
+        )
+
+    def finalize(self, normalized_ir: IRNode) -> tuple[FinlandSourceRevisionPhysicalOccurrence, ...]:
+        """Detach verified rows, retaining typed terminals for every target."""
+
+        if type(normalized_ir) is not IRNode:
+            raise TypeError("normalized_ir must be exactly IRNode")
+        revision_id = "sha256:" + hashlib.sha256(self.raw_bytes).hexdigest()
+        if self.resource_limit_detail:
+            return tuple(
+                _terminal_occurrence(
+                    profile=self.profile,
+                    revision_id=revision_id,
+                    label=label,
+                    disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_RESOURCE_LIMIT,
+                    detail=self.resource_limit_detail,
+                )
+                for label in self.profile.target_labels
+            )
+        spans_by_label: dict[str, list[FinlandSourceXmlPhysicalSpan]] = {}
+        for span in self.spans:
+            spans_by_label.setdefault(_source_label_key(span.label), []).append(span)
+        nodes_by_label: dict[str, list[_CrosswalkNodeObservation]] = {}
+        for node in self._nodes:
+            nodes_by_label.setdefault(_source_label_key(node.label), []).append(node)
+
+        rows: list[FinlandSourceRevisionPhysicalOccurrence] = []
+        for configured_label in self.profile.target_labels:
+            label_key = _source_label_key(configured_label)
+            spans = spans_by_label.get(label_key, [])
+            nodes = nodes_by_label.get(label_key, [])
+            if self.scan_error:
+                rows.append(
+                    _terminal_occurrence(
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE,
+                        detail=self.scan_error,
+                    )
+                )
+                continue
+            scope_problems = tuple(
+                (span, _source_span_scope_detail(span, self.profile))
+                for span in spans
+            )
+            unsupported_scope = tuple(
+                (span, detail)
+                for span, detail in scope_problems
+                if detail is not None
+            )
+            if unsupported_scope:
+                rows.extend(
+                    _occurrence_for_span(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        span=span,
+                        disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+                        detail=detail or "source scope is not proven",
+                    )
+                    for span, detail in unsupported_scope
+                )
+                continue
+            if len(spans) != 1:
+                disposition = (
+                    FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE
+                    if not spans
+                    else FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_AMBIGUOUS
+                )
+                detail = (
+                    "no physical source span matched the requested label"
+                    if not spans
+                    else "multiple physical source spans matched the requested label"
+                )
+                rows.extend(
+                    _occurrences_for_spans(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        spans=spans,
+                        disposition=disposition,
+                        detail=detail,
+                    )
+                )
+                if not spans:
+                    rows.append(
+                        _terminal_occurrence(
+                            profile=self.profile,
+                            revision_id=revision_id,
+                            label=configured_label,
+                            disposition=disposition,
+                            detail=detail,
+                        )
+                    )
+                continue
+            span = spans[0]
+            if len(nodes) != 1:
+                rows.append(
+                    _occurrence_for_span(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        span=span,
+                        disposition=(
+                            FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING
+                            if not nodes
+                            else FinlandPhysicalOccurrenceDisposition.NOT_ONE_TO_ONE
+                        ),
+                        detail=(
+                            "no parser-owned IR node matched the source span"
+                            if not nodes
+                            else "multiple parser-owned IR nodes matched the source span"
+                        ),
+                    )
+                )
+                continue
+            node = nodes[0].node
+            if nodes[0].source_xml_path != span.xml_path:
+                rows.append(
+                    _occurrence_for_span(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        span=span,
+                        disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING,
+                        detail="source and semantic parser element coordinates disagree",
+                    )
+                )
+                continue
+            paths = _paths_for_object(normalized_ir, node)
+            if len(paths) != 1:
+                rows.append(
+                    _occurrence_for_span(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        span=span,
+                        disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING,
+                        detail=(
+                            "the parser-owned node was rebuilt, moved, or merged during normalization"
+                        ),
+                    )
+                )
+                continue
+            parser_path = nodes[0].parser_structural_path
+            final_path = paths[0]
+            if parser_path and final_path[-len(parser_path) :] != parser_path:
+                rows.append(
+                    _occurrence_for_span(
+                        raw_bytes=self.raw_bytes,
+                        profile=self.profile,
+                        revision_id=revision_id,
+                        label=configured_label,
+                        span=span,
+                        disposition=FinlandPhysicalOccurrenceDisposition.CONTRADICTION,
+                        detail="parser and normalized IR structural paths disagree",
+                    )
+                )
+                continue
+            rows.append(
+                _occurrence_for_span(
+                    raw_bytes=self.raw_bytes,
+                    profile=self.profile,
+                    revision_id=revision_id,
+                    label=configured_label,
+                    span=span,
+                    structural_anchor=FinlandSourceStructuralAnchor.from_node(
+                        node,
+                        address_path=paths[0],
+                    ),
+                    disposition=FinlandPhysicalOccurrenceDisposition.VERIFIED,
+                    detail="",
+                )
+            )
+        return tuple(rows)
+
+
+def _paths_for_object(root: IRNode, target: IRNode) -> tuple[tuple[tuple[str, str], ...], ...]:
+    paths: list[tuple[tuple[str, str], ...]] = []
+
+    def walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> None:
+        current_path = path if str(node.kind) == "body" else path + ((str(node.kind), node.label or ""),)
+        if node is target:
+            paths.append(current_path)
+        for child in node.children:
+            walk(child, current_path)
+
+    walk(root, ())
+    return tuple(paths)
+
+
+def _source_span_scope_detail(
+    span: FinlandSourceXmlPhysicalSpan,
+    profile: FinlandSourcePhysicalOccurrenceProfile,
+) -> str | None:
+    """Return a typed scope problem for a span outside the bounded body rule."""
+
+    if profile.scope_rule_id != FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID:
+        return f"unsupported source body scope rule {profile.scope_rule_id!r}"
+    local_names = tuple(local_name for local_name, _ in span.xml_path)
+    try:
+        body_index = local_names.index("body")
+    except ValueError:
+        return "physical section is outside the source body"
+    suffix = local_names[body_index + 1 : -1]
+    if any(
+        local_name in {"appendix", "annex", "schedule", "attachments", "conclusions"}
+        for local_name in suffix
+    ):
+        return "physical section is inside a supplement or attachment compartment"
+    if suffix not in {(), ("hcontainer",)}:
+        return "physical section is below an unproven generic source wrapper"
+    return None
+
+
+def _occurrence_for_span(
+    *,
+    raw_bytes: bytes,
+    profile: FinlandSourcePhysicalOccurrenceProfile,
+    revision_id: str,
+    label: str,
+    span: FinlandSourceXmlPhysicalSpan,
+    disposition: FinlandPhysicalOccurrenceDisposition,
+    detail: str,
+    structural_anchor: FinlandSourceStructuralAnchor | None = None,
+) -> FinlandSourceRevisionPhysicalOccurrence:
+    start = span.byte_offset
+    end = start + span.byte_len
+    source_anchor: SourceAnchor | None = None
+    if 0 <= start < end <= len(raw_bytes):
+        source_anchor = SourceAnchor(
+            source_artifact_id=profile.source_artifact_id,
+            byte_offset=start,
+            byte_len=span.byte_len,
+            quote_hash="sha256:" + hashlib.sha256(raw_bytes[start:end]).hexdigest(),
+        )
+    occurrence = FinlandSourceRevisionPhysicalOccurrence(
+        source_coordinate_id=profile.source_coordinate_id,
+        source_revision_id=revision_id,
+        manifestation_id=profile.manifestation_id,
+        source_anchor=source_anchor,
+        structural_anchor=structural_anchor,
+        extraction_profile_id=profile.extraction_profile_id,
+        construction_family=profile.construction_family,
+        occurrence_discriminator=profile.discriminator_for(label),
+        disposition=disposition,
+        source_xml_path=span.xml_path,
+        detail=detail,
+    )
+    if structural_anchor is None or disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        return occurrence
+    return replace(
+        occurrence,
+        crosswalk_observation=FinlandSourceCrosswalkObservation(
+            source_revision_id=revision_id,
+            source_xml_path=span.xml_path,
+            semantic_ir_path=structural_anchor.address_path,
+            semantic_ir_hash=structural_anchor.structural_hash,
+            scope_rule_id=profile.scope_rule_id,
+        ),
+    )
+
+
+def _occurrences_for_spans(
+    *,
+    raw_bytes: bytes,
+    profile: FinlandSourcePhysicalOccurrenceProfile,
+    revision_id: str,
+    label: str,
+    spans: Iterable[FinlandSourceXmlPhysicalSpan],
+    disposition: FinlandPhysicalOccurrenceDisposition,
+    detail: str,
+) -> tuple[FinlandSourceRevisionPhysicalOccurrence, ...]:
+    return tuple(
+        _occurrence_for_span(
+            raw_bytes=raw_bytes,
+            profile=profile,
+            revision_id=revision_id,
+            label=label,
+            span=span,
+            disposition=disposition,
+            detail=detail,
+        )
+        for span in spans
+    )
+
+
+def _terminal_occurrence(
+    *,
+    profile: FinlandSourcePhysicalOccurrenceProfile,
+    revision_id: str,
+    label: str,
+    disposition: FinlandPhysicalOccurrenceDisposition,
+    detail: str,
+) -> FinlandSourceRevisionPhysicalOccurrence:
+    return FinlandSourceRevisionPhysicalOccurrence(
+        source_coordinate_id=profile.source_coordinate_id,
+        source_revision_id=revision_id,
+        manifestation_id=profile.manifestation_id,
+        source_anchor=None,
+        structural_anchor=None,
+        extraction_profile_id=profile.extraction_profile_id,
+        construction_family=profile.construction_family,
+        occurrence_discriminator=profile.discriminator_for(label),
+        disposition=disposition,
+        detail=detail,
+    )
+
+
 def _local_name(name: str) -> str:
     return name.rsplit("}", 1)[-1].split(":", 1)[-1]
+
+
+@dataclass(slots=True)
+class _PhysicalSpanFrame:
+    """Mutable Expat frame retained only during one bounded scan."""
+
+    local_name: str
+    byte_offset: int
+    xml_path: tuple[tuple[str, str], ...]
+    label_parts: list[str] = field(default_factory=list)
+    child_counts: dict[str, int] = field(default_factory=dict)
 
 
 def extract_xml_physical_spans(
@@ -298,10 +959,10 @@ def extract_xml_physical_spans(
     wanted = None if labels is None else frozenset(labels)
     if wanted is not None and any(type(label) is not str for label in wanted):
         raise TypeError("labels must contain strings")
+    wanted_keys = None if wanted is None else frozenset(_source_label_key(label) for label in wanted)
     parser = expat.ParserCreate(namespace_separator="}")
-    stack: list[dict[str, object]] = []
+    stack: list[_PhysicalSpanFrame] = []
     spans: list[FinlandSourceXmlPhysicalSpan] = []
-    path_stack: list[tuple[str, str]] = []
     local_target = _local_name(local_name)
 
     def reject(*_args: object) -> None:
@@ -313,39 +974,36 @@ def extract_xml_physical_spans(
     parser.EntityDeclHandler = reject
     parser.ExternalEntityRefHandler = lambda *_args: False
 
-    def start(name: str, _attrs: Mapping[str, str]) -> None:
+    def start(name: str, _attrs: dict[str, str]) -> None:
         if len(stack) >= FINLAND_SOURCE_MAX_NESTING:
             raise FinlandSourceOccurrenceError(
                 f"source XML nesting exceeds {FINLAND_SOURCE_MAX_NESTING}"
             )
         local = _local_name(name)
-        record: dict[str, object] = {
-            "local": local,
-            "start": parser.CurrentByteIndex,
-            "label_parts": [],
-            "num_depth": 0,
-            "path": tuple(path_stack),
-        }
+        if stack:
+            parent = stack[-1]
+            coordinate = parent.child_counts.get(local, 0)
+            parent.child_counts[local] = coordinate + 1
+            path = parent.xml_path + ((local, str(coordinate)),)
+        else:
+            path = ((local, "0"),)
+        record = _PhysicalSpanFrame(
+            local_name=local,
+            byte_offset=parser.CurrentByteIndex,
+            xml_path=path,
+        )
         stack.append(record)
-        if local == local_target:
-            path_stack.append((local, ""))
-        elif path_stack:
-            path_stack.append((local, ""))
 
     def end(name: str) -> None:
         local = _local_name(name)
         if not stack:
             raise FinlandSourceOccurrenceError("source XML end event has empty stack")
         record = stack.pop()
-        if record["local"] != local:
+        if record.local_name != local:
             raise FinlandSourceOccurrenceError("source XML tag stack is inconsistent")
-        if path_stack:
-            path_stack.pop()
         if local != local_target:
             return
-        start_offset = record["start"]
-        if type(start_offset) is not int:
-            raise FinlandSourceOccurrenceError("source XML start offset is unavailable")
+        start_offset = record.byte_offset
         end_offset = parser.CurrentByteIndex
         # Expat reports the byte cursor at the ``<`` of the closing tag.  The
         # physical occurrence includes that tag, so advance to the matching
@@ -358,13 +1016,8 @@ def extract_xml_physical_spans(
         end_offset = closing_end + 1
         if end_offset <= start_offset:
             raise FinlandSourceOccurrenceError("source XML span is empty")
-        labels_seen = record["label_parts"]
-        label = (
-            "".join(cast(list[str], labels_seen)).strip()
-            if isinstance(labels_seen, list)
-            else ""
-        )
-        if wanted is not None and label not in wanted:
+        label = "".join(record.label_parts).strip()
+        if wanted_keys is not None and _source_label_key(label) not in wanted_keys:
             return
         spans.append(
             FinlandSourceXmlPhysicalSpan(
@@ -372,7 +1025,7 @@ def extract_xml_physical_spans(
                 label=label,
                 byte_offset=start_offset,
                 byte_len=end_offset - start_offset,
-                xml_path=cast(tuple[tuple[str, str], ...], record["path"]),
+                xml_path=record.xml_path,
             )
         )
         if len(spans) > FINLAND_SOURCE_MAX_SPANS:
@@ -383,14 +1036,12 @@ def extract_xml_physical_spans(
     def chars(data: str) -> None:
         if not stack:
             return
-        local = stack[-1]["local"]
+        local = stack[-1].local_name
         # A section's direct num text is the only source label we use.  We
         # retain the text as evidence; it is never an identity fallback.
         if local == "num" and len(stack) >= 2:
             parent = stack[-2]
-            parts = parent["label_parts"]
-            if isinstance(parts, list):
-                cast(list[str], parts).append(data)
+            parent.label_parts.append(data)
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
@@ -439,6 +1090,7 @@ def build_physical_occurrence(
             disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_OUT_OF_RANGE,
             source_evidence_refs=source_evidence_refs,
             detail="Expat span is outside the supplied source bytes",
+            source_xml_path=span.xml_path,
         )
     anchor = SourceAnchor(
         source_artifact_id=source_artifact_id,
@@ -449,7 +1101,7 @@ def build_physical_occurrence(
     disposition = FinlandPhysicalOccurrenceDisposition.VERIFIED
     if not occurrence_discriminator.strip():
         disposition = FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_DISCRIMINATOR_MISSING
-    return FinlandSourceRevisionPhysicalOccurrence(
+    occurrence = FinlandSourceRevisionPhysicalOccurrence(
         source_coordinate_id=source_coordinate_id,
         source_revision_id=source_revision_id,
         manifestation_id=manifestation_id,
@@ -460,6 +1112,19 @@ def build_physical_occurrence(
         occurrence_discriminator=occurrence_discriminator,
         disposition=disposition,
         source_evidence_refs=source_evidence_refs,
+        source_xml_path=span.xml_path,
+    )
+    if structural_anchor is None or disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        return occurrence
+    return replace(
+        occurrence,
+        crosswalk_observation=FinlandSourceCrosswalkObservation(
+            source_revision_id=source_revision_id,
+            source_xml_path=span.xml_path,
+            semantic_ir_path=structural_anchor.address_path,
+            semantic_ir_hash=structural_anchor.structural_hash,
+            scope_rule_id=FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID,
+        ),
     )
 
 
@@ -521,9 +1186,49 @@ def build_source_revision_occurrences_from_ir(
                 disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING,
                 source_evidence_refs=row.source_evidence_refs,
                 detail="XML span has no explicit parser-owned IR crosswalk",
+                source_xml_path=row.source_xml_path,
             )
         rows.append(row)
     return tuple(rows)
+
+
+def _verify_crosswalk_observation(
+    occurrence: FinlandSourceRevisionPhysicalOccurrence,
+    *,
+    raw_bytes: bytes,
+) -> FinlandPhysicalOccurrenceDisposition | None:
+    observation = occurrence.crosswalk_observation
+    if observation is not None:
+        if observation.observation_root != observation._compute_root():
+            return FinlandPhysicalOccurrenceDisposition.CONTRADICTION
+        if observation.source_revision_id != occurrence.source_revision_id:
+            return FinlandPhysicalOccurrenceDisposition.CONTRADICTION
+        if observation.source_xml_path != occurrence.source_xml_path:
+            return FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING
+        if occurrence.structural_anchor is None:
+            return FinlandPhysicalOccurrenceDisposition.CONTRADICTION
+        if (
+            observation.semantic_ir_path != occurrence.structural_anchor.address_path
+            or observation.semantic_ir_hash != occurrence.structural_anchor.structural_hash
+        ):
+            return FinlandPhysicalOccurrenceDisposition.CONTRADICTION
+    if not occurrence.source_xml_path:
+        return None
+    if occurrence.source_anchor is None:
+        return FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE
+    try:
+        spans = extract_xml_physical_spans(raw_bytes)
+    except FinlandSourceOccurrenceError:
+        return FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE
+    matches = tuple(
+        span
+        for span in spans
+        if span.byte_offset == occurrence.source_anchor.byte_offset
+        and span.byte_len == occurrence.source_anchor.byte_len
+    )
+    if len(matches) != 1 or matches[0].xml_path != occurrence.source_xml_path:
+        return FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_CROSSWALK_MISSING
+    return None
 
 
 def verify_physical_occurrence(
@@ -538,6 +1243,8 @@ def verify_physical_occurrence(
         raise TypeError("occurrence must be FinlandSourceRevisionPhysicalOccurrence")
     if type(raw_bytes) is not bytes:
         raise TypeError("raw_bytes must be exactly bytes")
+    if occurrence.physical_occurrence_id != occurrence._compute_id():
+        return FinlandPhysicalOccurrenceDisposition.CONTRADICTION
     if len(raw_bytes) > FINLAND_SOURCE_MAX_BYTES:
         return FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE
     actual_revision = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
@@ -551,6 +1258,9 @@ def verify_physical_occurrence(
         if start < 0 or end > len(raw_bytes):
             return FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_OUT_OF_RANGE
         return FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_QUOTE_MISMATCH
+    crosswalk_result = _verify_crosswalk_observation(occurrence, raw_bytes=raw_bytes)
+    if crosswalk_result is not None:
+        return crosswalk_result
     if occurrence.structural_anchor is not None:
         if node is None or not occurrence.structural_anchor.verify(node):
             return FinlandPhysicalOccurrenceDisposition.CONTRADICTION

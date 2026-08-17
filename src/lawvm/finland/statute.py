@@ -29,6 +29,8 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.xml_ir import fi_xml_to_ir_node, detect_unnumbered_paragraph_peers, detect_label_eid_divergence
 from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceCrosswalkSink,
+    FinlandSourcePhysicalOccurrenceProfile,
     FinlandSourceRevisionPhysicalOccurrence,
 )
 from lawvm.xml_ingest import _IngestSink
@@ -224,6 +226,7 @@ class StatuteContext:
         source_revision_physical_occurrences: tuple[
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
+        source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
     ) -> "StatuteContext":
         """Construct a StatuteContext by parsing base XML bytes.
 
@@ -245,6 +248,7 @@ class StatuteContext:
             label_postprocessor=label_postprocessor,
             normalization_profile=normalization_profile,
             source_revision_physical_occurrences=source_revision_physical_occurrences,
+            source_physical_occurrence_profile=source_physical_occurrence_profile,
         )
 
     @classmethod
@@ -258,6 +262,7 @@ class StatuteContext:
         source_revision_physical_occurrences: tuple[
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
+        source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
     ) -> "StatuteContext":
         """Build a context from separate metadata and operative body sources.
 
@@ -279,6 +284,7 @@ class StatuteContext:
             label_postprocessor=label_postprocessor,
             normalization_profile=normalization_profile,
             source_revision_physical_occurrences=source_revision_physical_occurrences,
+            source_physical_occurrence_profile=source_physical_occurrence_profile,
         )
 
     @classmethod
@@ -294,6 +300,7 @@ class StatuteContext:
         source_revision_physical_occurrences: tuple[
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
+        source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
     ) -> "StatuteContext":
         """Construct the immutable context from already-separated sources."""
 
@@ -306,6 +313,21 @@ class StatuteContext:
             etree.tostring(title_el, method="text", encoding="unicode").strip()
             if title_el is not None
             else "Unknown"
+        )
+        if (
+            source_physical_occurrence_profile is not None
+            and source_revision_physical_occurrences
+        ):
+            raise ValueError(
+                "source physical occurrence profile and prebuilt sidecars are mutually exclusive"
+            )
+        crosswalk_sink = (
+            FinlandSourceCrosswalkSink(
+                raw_bytes=body_xml_bytes,
+                profile=source_physical_occurrence_profile,
+            )
+            if source_physical_occurrence_profile is not None
+            else None
         )
         # Build base IR: raw parse then explicit source normalization phase.
         body_el = body_tree.find(".//{*}body")
@@ -323,6 +345,7 @@ class StatuteContext:
             preserve_positional_label_witness=(
                 normalization_profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
             ),
+            source_crosswalk_sink=crosswalk_sink,
         )
         # Emit base statute observations on the RAW (pre-normalization) IR so
         # that unnumbered paragraph peers are still present in the tree when
@@ -342,6 +365,11 @@ class StatuteContext:
             # is the legal-state waist.  Do not let source-order evidence
             # become node identity or replay-state hash input.
             base_ir = strip_native_source_positional_witnesses(base_ir)
+        physical_occurrences = (
+            crosswalk_sink.finalize(base_ir)
+            if crosswalk_sink is not None
+            else tuple(source_revision_physical_occurrences)
+        )
         # Fold the witnessed ingest observations + coverage into a metadata
         # channel mirroring IRStatute.metadata. Published only when non-empty so
         # a clean parse does not dirty the context for the common case.
@@ -362,9 +390,7 @@ class StatuteContext:
             source_normalization_facts=tuple(norm_facts),
             issue_date=_base_issue_date_iso(metadata_tree),
             ingest_metadata=ingest_metadata,
-            source_revision_physical_occurrences=tuple(
-                source_revision_physical_occurrences
-            ),
+            source_revision_physical_occurrences=physical_occurrences,
         )
 
     @property

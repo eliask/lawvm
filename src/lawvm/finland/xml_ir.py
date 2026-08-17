@@ -67,6 +67,9 @@ from lawvm.finland.profile.normalize import (
     _apply_hoist_inline_content_omissions,
     _apply_fi_split_embedded_section_restarts,
 )
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceCrosswalkSink,
+)
 
 
 # Court-location tables occur in both authentic Finland expressions.  The
@@ -121,6 +124,36 @@ def _looks_like_header_row(cells: List[str]) -> bool:
 
 def _inline_text_markup_tags(el: etree._Element) -> tuple[str, ...]:
     return tuple(sorted({_tag(descendant) for descendant in el.iterdescendants() if _tag(descendant) in _INLINE_TEXT_MARKUP_TAGS}))
+
+
+def _source_xml_path(el: etree._Element) -> tuple[tuple[str, str], ...]:
+    """Return a transient source coordinate for parser synchronization.
+
+    Sibling coordinates are evidence used to compare the semantic lxml walk
+    with the Expat walk.  They are never persisted as legal identity or
+    occurrence identity.
+    """
+
+    parts: list[tuple[str, str]] = []
+    current = el
+    while current is not None:
+        local = _tag(current)
+        parent = current.getparent()
+        if parent is None:
+            ordinal = 0
+        else:
+            current_index = next(
+                index for index, sibling in enumerate(parent) if sibling is current
+            )
+            ordinal = sum(
+                1
+                for sibling in list(parent)[:current_index]
+                if isinstance(sibling.tag, str)
+                and _tag(sibling) == local
+            )
+        parts.append((local, str(ordinal)))
+        current = parent
+    return tuple(reversed(parts))
 
 
 def _attrs_with_inline_text_markup(attrs: Dict[str, str], el: etree._Element) -> Dict[str, object]:
@@ -470,6 +503,7 @@ def fi_xml_to_ir_node(
     _structural_path: tuple[tuple[str, str], ...] = (),
     *,
     preserve_positional_label_witness: bool = False,
+    source_crosswalk_sink: FinlandSourceCrosswalkSink | None = None,
 ) -> IRNode:
     """Parse one FI XML node into IR.
 
@@ -612,6 +646,7 @@ def fi_xml_to_ir_node(
                     sink,
                     structural_path,
                     preserve_positional_label_witness=preserve_positional_label_witness,
+                    source_crosswalk_sink=source_crosswalk_sink,
                 )
             )
             if sink is not None:
@@ -711,10 +746,16 @@ def fi_xml_to_ir_node(
         children=tuple(children),
     )
     folded_direct_table = _fold_direct_court_table_section_ir(node)
-    if folded_direct_table is not None:
-        return folded_direct_table
-
-    return node
+    final_node = folded_direct_table if folded_direct_table is not None else node
+    if source_crosswalk_sink is not None:
+        source_crosswalk_sink.observe_node(
+            source_local_name=tag_str,
+            source_label=label or "",
+            node=final_node,
+            parser_structural_path=structural_path,
+            source_xml_path=_source_xml_path(el),
+        )
+    return final_node
 
 
 def detect_unnumbered_paragraph_peers(
