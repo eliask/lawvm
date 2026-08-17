@@ -32,7 +32,7 @@ def main(args) -> None:
 
 async def _main(args) -> None:
     from lawvm.core.ir import IRStatute
-    from lawvm.core.timeline import materialize_pit
+    from lawvm.core.timeline import materialize_pit_ex
     from lawvm.core.ir_helpers import irnode_to_text as _irnode_to_text
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
@@ -56,7 +56,15 @@ async def _main(args) -> None:
     elif args.provision:
         _cmd_provision(timelines, args.provision)
     elif args.as_of:
-        _cmd_as_of(timelines, args.as_of, base_ir, _irnode_to_text, materialize_pit, query_type)
+        _cmd_as_of(
+            timelines,
+            args.as_of,
+            base_ir,
+            _irnode_to_text,
+            materialize_pit_ex,
+            query_type,
+            admission_context=master.products.absence_admission_context,
+        )
     elif args.export:
         _cmd_export(timelines, args.export)
     else:
@@ -133,7 +141,15 @@ def _cmd_provision(timelines, addr_str: str) -> None:
     print(f"Lineage of {full_addr}  ({len(tl.versions)} version(s))")
     for v in tl.versions:
         if v.content is None:
-            content_info = "TOMBSTONE (repealed)"
+            origin = v.replay_origin
+            if origin is None or not origin.op_id:
+                content_info = "ABSENCE (unowned; not a repeal)"
+            elif origin.action.value == "repeal":
+                content_info = "TOMBSTONE (repeal)"
+            elif origin.action.value == "renumber":
+                content_info = "VACANCY (renumber; not a repeal)"
+            else:
+                content_info = f"ABSENCE ({origin.action.value}; not a repeal)"
         else:
             child_count = len(v.content.children)
             content_info = f"{v.content.kind} ({child_count} children)"
@@ -141,11 +157,35 @@ def _cmd_provision(timelines, addr_str: str) -> None:
         print(f"  {v.effective or '0000-00-00'}  {content_info}{source_str}")
 
 
-def _cmd_as_of(timelines, date: str, base_ir, _irnode_to_text, materialize_pit, query_type: str = "governing") -> None:
-    pit = materialize_pit(timelines, as_of=date, base=base_ir, query_type=query_type)
-    text = _irnode_to_text(pit.body)
+def _cmd_as_of(
+    timelines,
+    date: str,
+    base_ir,
+    _irnode_to_text,
+    materialize_pit_ex,
+    query_type: str = "governing",
+    *,
+    admission_context=None,
+) -> None:
+    result = materialize_pit_ex(
+        timelines,
+        as_of=date,
+        base=base_ir,
+        query_type=query_type,
+        admission_context=admission_context,
+    )
+    if result.materialization_status != "materialized":
+        print(
+            "timeline materialization withheld: "
+            f"{result.materialization_status}",
+            file=sys.stderr,
+        )
+        for issue in result.issues:
+            print(f"  {issue.kind}: {issue.message}", file=sys.stderr)
+        raise SystemExit(2)
+    text = _irnode_to_text(result.statute.body)
     qt_note = f" [{query_type}]" if query_type != "governing" else ""
-    print(f"=== {pit.statute_id} at {date}{qt_note} ===")
+    print(f"=== {result.statute.statute_id} at {date}{qt_note} ===")
     print(text)
 
 

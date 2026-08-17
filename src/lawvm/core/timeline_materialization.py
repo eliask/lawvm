@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Callable, Literal, Optional, Sequence
 
 from lawvm.core.duplicate_child_classification import (
@@ -16,7 +16,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_addresses import (
     _address_prefix_matches,
     _retarget_version_content,
@@ -28,7 +28,15 @@ from lawvm.core.timeline_lineage import (
     LineageBranchAmbiguityError,
     current_address_from_migration_events,
 )
-from lawvm.core.timeline_results import TimelineIssue, TombstoneRecord
+from lawvm.core.timeline_results import (
+    TimelineAbsenceAdmissionContext,
+    TimelineIssue,
+    TombstoneRecord,
+    timeline_version_state_root,
+)
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 
@@ -1856,7 +1864,7 @@ def project_materialization_selection_states(
             continue
         version = state.version
         is_native = migrated_address == state.address
-        if not is_native and version.content is not None:
+        if not is_native:
             version = _retarget_version_content(version, migrated_address)
         if bucket.ambiguous:
             continue
@@ -1960,19 +1968,311 @@ def project_materialization_selection_states(
     )
 
 
+def admit_replay_bound_absences(
+    active: dict[LegalAddress, Optional[IRNode]],
+    active_versions: dict[LegalAddress, ProvisionVersion],
+    *,
+    as_of: str = "",
+    migration_events: Sequence[MigrationEvent] = (),
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
+    timeline_issue_sink: list[TimelineIssue] | None = None,
+) -> None:
+    """Admit only exact typed REPEAL writes as selected legal absence.
+
+    ``materialize_body`` treats ``active[address] is None`` as a deletion of
+    base/prior content.  That is legal authority, not a presentation choice,
+    so a selected absence must carry the immutable operation-origin binding
+    stamped by ``compile_timelines``.  Missing, empty, non-REPEAL, or retargeted
+    origins are withheld from the active overlay and reported as blocking
+    timeline issues; the prior/base node then remains visible while the
+    materialization is degraded.
+    """
+
+    for address, version in tuple(active_versions.items()):
+        if address not in active or active[address] is not None:
+            continue
+        # This bounded seam authorizes only the silent ``content=None`` write.
+        # Non-None ``lawvm_repeal_placeholder`` nodes have parent/payload/editorial
+        # ownership semantics and remain outside this packet.
+        if version.content is not None:
+            continue
+        origin = version.replay_origin
+        source_statute = version.source.statute_id if version.source is not None else ""
+        issue_kind: str | None = None
+        issue_message: str | None = None
+
+        def _issue(kind: str, message: str) -> None:
+            nonlocal issue_kind, issue_message
+            issue_kind = kind
+            issue_message = message
+
+        if origin is None or not origin.op_id:
+            _issue(
+                "selected_absence_missing_replay_origin",
+                "materialize_pit_ex: withheld selected absence because the version "
+                f"at {address} has no non-empty exact write-origin op_id; preserve "
+                "the prior/base node and stamp the compile-timelines write binding",
+            )
+        elif admission_context is None:
+            _issue(
+                "selected_absence_operation_context_missing",
+                "materialize_pit_ex: withheld selected absence because no complete "
+                "accepted-operation context was supplied to check the sealed "
+                f"write occurrence at {address}",
+            )
+        else:
+            candidate_operations = tuple(
+                operation
+                for operation in admission_context.operations
+                if (
+                    operation.op_id == origin.op_id
+                    and operation.action is origin.action
+                    and (
+                        operation.target == origin.original_target
+                        or (
+                            operation.range_migration is not None
+                            and any(
+                                step.source == origin.original_target
+                                for step in operation.range_migration.steps
+                            )
+                        )
+                    )
+                    and (
+                        operation.destination == origin.declared_destination
+                        or (
+                            operation.range_migration is not None
+                            and any(
+                                step.source == origin.original_target
+                                and step.destination == origin.declared_destination
+                                for step in operation.range_migration.steps
+                            )
+                        )
+                    )
+                )
+            )
+            sealed_operation = (
+                origin._seal.operation
+                if origin._seal is not None
+                else candidate_operations[0]
+                if len(candidate_operations) == 1
+                else None
+            )
+            if sealed_operation is None:
+                _issue(
+                    "selected_absence_unchecked_replay_origin",
+                    "materialize_pit_ex: withheld selected absence because the "
+                    f"caller-supplied write origin at {address} does not identify "
+                    "exactly one accepted operation occurrence",
+                )
+            if origin.compile_context_root and (
+                origin.compile_context_root != admission_context.compile_context_root
+            ):
+                _issue(
+                    "selected_absence_compile_context_mismatch",
+                    "materialize_pit_ex: withheld selected absence because its sealed "
+                    f"write origin at {address} belongs to a different compile "
+                    "invocation than the supplied admission context",
+                )
+            if origin.accepted_operation_root and (
+                origin.accepted_operation_root
+                != admission_context.accepted_operation_root
+            ):
+                _issue(
+                    "selected_absence_compile_context_mismatch",
+                    "materialize_pit_ex: withheld selected absence because its sealed "
+                    f"write origin at {address} belongs to a different accepted "
+                    "operation population than the supplied admission context",
+                )
+            matching_bindings = tuple(
+                binding
+                for binding in admission_context.write_bindings
+                if (
+                    binding.address == address
+                    and binding.op_id == origin.op_id
+                    and binding.action is origin.action
+                    and binding.original_target == origin.original_target
+                    and binding.landed_target == origin.landed_target
+                    and binding.declared_destination == origin.declared_destination
+                    and binding.effective == version.effective
+                    and binding.operation_sequence == version.operation_sequence
+                    and binding.source_statute == source_statute
+                    and binding.version_state_root
+                    == timeline_version_state_root(version)
+                    and (
+                        not origin.compile_context_root
+                        or binding.compile_context_root == origin.compile_context_root
+                    )
+                    and (
+                        not origin.accepted_operation_root
+                        or binding.accepted_operation_root
+                        == origin.accepted_operation_root
+                    )
+                    and binding.accepted_operation_root
+                    == admission_context.accepted_operation_root
+                )
+            )
+            if issue_kind is None and len(matching_bindings) != 1:
+                _issue(
+                    (
+                        "selected_absence_unchecked_replay_origin"
+                        if origin._seal is None
+                        else "selected_absence_write_binding_mismatch"
+                    ),
+                    "materialize_pit_ex: withheld selected absence because the exact "
+                    f"compile-owned write binding at {address} matched "
+                    f"{len(matching_bindings)} rows; require exactly one emitted "
+                    "timeline occurrence",
+                )
+            core_sealed_operation = (
+                None
+                if sealed_operation is None
+                else dc_replace(sealed_operation, scope_confidence=None)
+                if sealed_operation.scope_confidence is not None
+                else sealed_operation
+            )
+            matching_operations = tuple(
+                operation
+                for operation in admission_context.operations
+                if (
+                    core_sealed_operation is not None
+                    and
+                    closed_legal_operation_projection(
+                        dc_replace(operation, scope_confidence=None)
+                        if operation.scope_confidence is not None
+                        else operation
+                    )
+                    == closed_legal_operation_projection(core_sealed_operation)
+                )
+            )
+            if issue_kind is None and len(matching_operations) != 1:
+                _issue(
+                    "selected_absence_operation_occurrence_mismatch",
+                    "materialize_pit_ex: withheld selected absence because the sealed "
+                    f"write origin at {address} matched {len(matching_operations)} "
+                    "accepted operation occurrences; require exactly one intrinsic "
+                    "op_id/target/action/payload/source match",
+                )
+            elif issue_kind is None and (
+                sealed_operation is None
+                or
+                version.source is None
+                or not version.source.statute_id
+                or sealed_operation.source is None
+                or not sealed_operation.source.statute_id
+                or sealed_operation.source.statute_id != version.source.statute_id
+            ):
+                _issue(
+                    "selected_absence_missing_source_witness",
+                    "materialize_pit_ex: withheld selected absence because its sealed "
+                    f"write origin at {address} has no exact source-statute witness "
+                    "bound to the selected version",
+                )
+            elif issue_kind is None and (
+                sealed_operation is None
+                or
+                version.operation_sequence != sealed_operation.sequence
+                or not origin.resolved_effective
+                or version.effective != origin.resolved_effective
+            ):
+                _issue(
+                    "selected_absence_operation_occurrence_mismatch",
+                    "materialize_pit_ex: withheld selected absence because the sealed "
+                    f"write occurrence at {address} disagrees with the resolved "
+                    "timeline effective date or operation consistency fields",
+                )
+
+        migration_matches = tuple(
+            event
+            for event in migration_events
+            if (
+                origin is not None
+                and origin.action is StructuralAction.RENUMBER
+                and event.kind == "renumber"
+                and event.event_id
+                and event.effective
+                and event.effective == origin.resolved_effective
+                and event.from_address == origin.original_target
+                and origin.declared_destination is not None
+                and event.to_address == origin.declared_destination
+                and event.source_statute
+                and event.source_statute == source_statute
+                and (not as_of or event.effective <= as_of)
+            )
+        )
+        migration_vacates_source = len(migration_matches) == 1 and (
+            origin is not None
+            and origin.landed_target == address
+        )
+        if (
+            issue_kind is None
+            and origin is not None
+            and origin.action is StructuralAction.RENUMBER
+            and migration_vacates_source
+        ):
+            # A typed RENUMBER write plus an exact migration event owns this
+            # source vacancy.  Keep the explicit suppression overlay, but
+            # remove the version from repeal-tombstone projection; RENUMBER is
+            # not a repeal.  Neither an unbound vacancy nor action-only origin
+            # is sufficient lineage authority.
+            active_versions.pop(address, None)
+            continue
+        if issue_kind is None and origin is not None:
+            if origin.action is StructuralAction.RENUMBER:
+                issue_kind = "selected_absence_migration_evidence_missing"
+                issue_message = (
+                    "materialize_pit_ex: withheld selected RENUMBER absence because "
+                    f"no unique exact renumber MigrationEvent proves the source "
+                    f"vacancy at {address}; require matching endpoints, effective "
+                    "date, source statute, and declared destination"
+                )
+            elif origin.action is not StructuralAction.REPEAL:
+                issue_kind = "selected_absence_non_repeal_origin"
+                issue_message = (
+                    "materialize_pit_ex: withheld selected absence because its exact "
+                    f"write origin action is {origin.action.value!r}, not 'repeal'; "
+                    "a non-REPEAL write may not suppress prior/base legal state"
+                )
+            elif origin.landed_target != address:
+                issue_kind = "selected_absence_replay_origin_target_mismatch"
+                issue_message = (
+                    "materialize_pit_ex: withheld selected absence because its exact "
+                    f"REPEAL origin landed at {origin.landed_target}, not {address}; "
+                    "retarget the typed origin before materialization"
+                )
+        if issue_kind is None:
+            continue
+        active.pop(address, None)
+        active_versions.pop(address, None)
+        if timeline_issue_sink is not None:
+            timeline_issue_sink.append(
+                TimelineIssue(
+                    kind=issue_kind,
+                    message=issue_message or "selected absence admission failed",
+                    address=address,
+                    source_statute=source_statute,
+                )
+            )
+
+
 def collect_tombstones(
     active: "Mapping[LegalAddress, Optional[IRNode]]",
     active_versions: "Mapping[LegalAddress, ProvisionVersion]",
 ) -> tuple[TombstoneRecord, ...]:
     """Return a typed tombstone per sourced-repeal address selected at materialization.
 
-    A tombstone is an address whose selected version at PIT ``as_of`` carries
-    either ``content=None`` or the canonical typed repeal-placeholder node AND
-    a sourced repeal (``version.source`` is set, so the absence traces to a
-    statute — not a base-state artifact or a pre-source intrinsic absence).
-    Materialization drops both representations from the IR tree; this carrier
-    surfaces each one so a projection can render it inline at its target
-    position (AGENTS.md §0 — over-repeal visibility).
+    A B2-authorized tombstone is an address whose selected version at PIT
+    ``as_of`` carries ``content=None`` and an exact, non-empty typed REPEAL
+    write origin.  The pre-materialization
+    admission gate has already used that origin to authorize absence; this
+    function only projects the checked disposition.
+    Non-None ``lawvm_repeal_placeholder`` nodes are a separate ownership
+    packet; this legacy projection helper may still surface one when an older
+    caller explicitly supplies ``active[address] is None``, but this bounded
+    gate does not authorize it.
+    This bounded gate only authorizes the ``content=None`` representation.
+    Placeholder ownership remains a separate packet; this carrier surfaces an
+    already-selected sourced absence so a projection can render it inline at
+    its target position (AGENTS.md §0 — over-repeal visibility).
 
     Distinguished from inactive/ambiguous addresses: those have no selected
     version in ``active_versions`` and therefore no underlying repeal op to
@@ -1989,9 +2289,17 @@ def collect_tombstones(
             and not content_is_repeal_placeholder(version.content)
         ):
             continue  # selected version has substantive content despite active being None
+        origin = version.replay_origin
+        if version.content is None and (
+            origin is None
+            or not origin.op_id
+            or origin.action is not StructuralAction.REPEAL
+            or origin.landed_target != address
+        ):
+            continue  # unbound/non-REPEAL absence is not a tombstone
         source = version.source
         if source is None or not source.statute_id:
-            continue  # unsourced absence — base-state intrinsic, not a repeal
+            continue  # exact origin still needs a source witness for projection
         if not address.path:
             continue
         kind, label = address.path[-1]
@@ -2004,7 +2312,7 @@ def collect_tombstones(
                 effective=source.effective or version.effective,
                 enacted=source.enacted or version.enacted,
                 variant_kind=version.variant_kind,
-                op_id="",  # op identity rides LegalOperation, not ProvisionVersion
+                op_id=origin.op_id if origin is not None else "",
             )
         )
     return tuple(sorted(tombstones, key=lambda tomb: legal_address_sort_key(tomb.address)))

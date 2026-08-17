@@ -168,3 +168,5 @@ def test_legitimate_repeal_tombstones_remain_permanent_repeals(
     for tomb in ch13_s5:
         assert tomb.disposition == "repeal"
         assert tomb.variant_kind == "permanent"
+        assert tomb.source_statute == "2024/336"
+        assert tomb.op_id, "repeal tombstone must retain its typed write-origin id"

@@ -43,6 +43,7 @@ from lawvm.core.timeline_selection import (
     select_active_version_ex,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
+from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
 from lawvm.core.tree_ops import resolve as resolve_tree
 from lawvm.roman import arabic_to_roman
 from lawvm.tools.timeline_integrity import (
@@ -212,6 +213,7 @@ def build_provision_state_response(
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...] = (),
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
@@ -255,6 +257,7 @@ def build_provision_state_response(
         query_type=_query_type_literal(query_type),
         territory=territory,
         base=base,
+        admission_context=admission_context,
     )
     if not _timeline_integrity_enabled():
         timeline_breaks = ()
@@ -359,6 +362,7 @@ def build_provision_state_response(
         temporal_schedule_deltas=temporal_schedule_deltas,
         findings=findings,
         source_xml_provider=source_xml_provider,
+        admission_context=admission_context,
     )
 
 
@@ -1066,6 +1070,7 @@ def resolve_address_for_query(
     query_type: Literal["governing", "in_force"],
     territory: Any,
     base: IRStatute | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> AddressResolution:
     """Resolve a public provision query with PIT-aware exact/suffix evidence.
 
@@ -1084,6 +1089,7 @@ def resolve_address_for_query(
             query_type=query_type,
             territory=territory,
             base=base,
+            admission_context=admission_context,
         )
         if projected is not None:
             return projected
@@ -1132,6 +1138,7 @@ def _resolve_materialized_descendant_for_query(
     query_type: Literal["governing", "in_force"],
     territory: Any,
     base: IRStatute,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> AddressResolution | None:
     """Resolve a node owned by PIT materialization but absent as a root timeline.
 
@@ -1164,6 +1171,7 @@ def _resolve_materialized_descendant_for_query(
         base=base,
         query_type=query_type,
         territory=str(territory) if territory is not None else None,
+        admission_context=admission_context,
     )
     if materialized_result.materialization_status != "materialized":
         return None
@@ -1361,6 +1369,7 @@ def _selected_response(
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...] = (),
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> dict[str, Any]:
     address = _require_address(resolution)
     version = selection.version
@@ -1379,6 +1388,7 @@ def _selected_response(
             as_of=str(query["as_of"]),
             query_type=_query_type_literal(str(query["query_type"])),
             territory=query.get("territory"),
+            admission_context=admission_context,
         )
     content_hash = _content_hash(payload_version)
     if timeline_blocking:
@@ -1516,6 +1526,7 @@ def _materialized_payload_version(
     as_of: str,
     query_type: Literal["governing", "in_force"],
     territory: Any,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> tuple[ProvisionVersion, dict[str, Any] | None]:
     """Use PIT-materialized content for reads of composite ancestor provisions."""
 
@@ -1529,6 +1540,7 @@ def _materialized_payload_version(
         base=base,
         query_type=query_type,
         territory=str(territory) if territory is not None else None,
+        admission_context=admission_context,
     )
     materialized_content = resolve_tree(materialized.body, address.path)
     if materialized_content is None:

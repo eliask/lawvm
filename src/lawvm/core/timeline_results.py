@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Optional, cast, final, get_args
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
-from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import (
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
@@ -21,6 +28,7 @@ from lawvm.core.stage_result import (
     Residual,
     StageResult,
 )
+from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
@@ -49,6 +57,9 @@ TIMELINE_BASE_SEED_ACCOUNT_SCHEMA = "timeline_base_seed_account.v1"
 TIMELINE_BASE_SEED_ACCOUNT_RULE_ID = "timeline.base_seed_account.v1"
 TIMELINE_PREEXECUTION_OBSERVATION_SCHEMA = "timeline_preexecution_observation.v1"
 TIMELINE_PREEXECUTION_OBSERVATION_RULE_ID = "timeline.preexecution_observation.v1"
+TIMELINE_ABSENCE_ADMISSION_SCHEMA = "timeline.replay_bound_absence_admission.v1"
+TIMELINE_ABSENCE_ADMISSION_RULE_ID = "timeline.replay_bound_absence_admission.v1"
+_TIMELINE_ABSENCE_COMPILE_TOKEN = object()
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     {
         "TIMELINE_INPUT_BASE_PROJECTION_UNAVAILABLE",
@@ -86,6 +97,136 @@ def _require_sha256_root(value: object, name: str) -> str:
     if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
         raise ValueError(f"{name} must be a lowercase sha256 root")
     return value
+
+
+def _absence_address_wire(address: LegalAddress) -> dict[str, WireValue]:
+    """Canonical address projection used by the private absence ledger."""
+
+    def _kind_wire(kind: object) -> str:
+        if isinstance(kind, str):
+            return kind
+        if isinstance(kind, IRNodeKind):
+            return kind.value
+        raise TypeError(
+            "absence address path kinds must be strings or IRNodeKind"
+        )
+
+    return {
+        "path": [[_kind_wire(kind), label] for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [list(pair) for pair in address.ordinals],
+        "root": address.root,
+    }
+
+
+def _scope_predicate_projection(predicate: ScopePredicate) -> dict[str, WireValue]:
+    return {
+        "dimension": predicate.dimension,
+        "includes": cast(WireValue, sorted(predicate.includes)),
+    }
+
+
+def _expiry_override_projection(override: ExpiryOverride) -> dict[str, WireValue]:
+    return {
+        "source_statute_id": override.source_statute_id,
+        "source_title": override.source_title,
+        "enacted": override.enacted,
+        "effective": override.effective,
+        "new_expires": override.new_expires,
+        "section_labels": cast(WireValue, sorted(override.section_labels)),
+    }
+
+
+def _operation_source_projection(
+    source: OperationSource | None,
+) -> WireValue:
+    if source is None:
+        return None
+    source_anchor: WireValue = (
+        source.source_anchor.as_jsonable()
+        if source.source_anchor is not None
+        else None
+    )
+    return {
+        "statute_id": source.statute_id,
+        "title": source.title,
+        "enacted": source.enacted,
+        "effective": source.effective,
+        "expires": source.expires,
+        "expires_original": source.expires_original,
+        "expiry_chain": [
+            _expiry_override_projection(override)
+            for override in source.expiry_chain
+        ],
+        "raw_text": source.raw_text,
+        "source_anchor": source_anchor,
+        "corrected_by": source.corrected_by,
+        "commencement_source": source.commencement_source,
+        "commencement_title": source.commencement_title,
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+        "expected_apply_count": source.expected_apply_count,
+    }
+
+
+def _origin_projection(version: ProvisionVersion) -> WireValue:
+    origin = version.replay_origin
+    if origin is None:
+        return None
+    return {
+        "op_id": origin.op_id,
+        "action": origin.action.value,
+        "original_target": _absence_address_wire(origin.original_target),
+        "landed_target": _absence_address_wire(origin.landed_target),
+        "declared_destination": (
+            _absence_address_wire(origin.declared_destination)
+            if origin.declared_destination is not None
+            else None
+        ),
+        "resolved_effective": origin.resolved_effective,
+    }
+
+
+def timeline_version_state_root(version: ProvisionVersion) -> str:
+    """Hash every selection-relevant field of one immutable version.
+
+    The absence ledger must detect edits to applicability, temporal/enacted
+    coordinates, provenance, content, or origin after compilation.  This root
+    is private integrity evidence; it is not a replay permit or public schema.
+    """
+
+    applicability = sorted(
+        (
+            predicate.dimension,
+            tuple(sorted(predicate.includes)),
+        )
+        for predicate in version.applicability
+    )
+    content: WireValue = (
+        version.content.to_jsonable_dict() if version.content is not None else None
+    )
+    return semantic_hash(
+        {
+            "schema": "lawvm.timeline_version_state.v1",
+            "effective": version.effective,
+            "enacted": version.enacted,
+            "expires": version.expires,
+            "variant_kind": version.variant_kind,
+            "content": content,
+            "content_hash": version.content_hash,
+            "source": _operation_source_projection(version.source),
+            "operation_sequence": version.operation_sequence,
+            "applicability": [
+                _scope_predicate_projection(
+                    ScopePredicate(dimension=dimension, includes=frozenset(includes))
+                )
+                for dimension, includes in applicability
+            ],
+            "replay_origin": _origin_projection(version),
+        }
+    )
 
 
 @final
@@ -283,6 +424,374 @@ class TimelineCompilationInputAccount:
             "residuals": [residual.to_wire() for residual in self.residuals],
             "replay_authorized": self.replay_authorized,
         }
+
+
+def _absence_operation_population_root(
+    operations: tuple[LegalOperation, ...],
+) -> str:
+    """Recompute the core operation population root independently.
+
+    ``scope_confidence`` is a frontend rider deliberately left in the exact
+    TM-1A input account as a residual.  This separate absence-context root
+    commits the core-owned projection while leaving that rider visible on the
+    original account.
+    """
+
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_legal_operation_projection,
+    )
+
+    rows = []
+    for operation in operations:
+        core_operation = (
+            dc_replace(operation, scope_confidence=None)
+            if operation.scope_confidence is not None
+            else operation
+        )
+        rows.append(cast(WireValue, closed_legal_operation_projection(core_operation)))
+    return semantic_hash(
+        {
+            "schema": "lawvm.timeline_input.operations.v1",
+            "rows": sorted(rows, key=lambda row: semantic_hash(cast(JsonValue, row))),
+        }
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineAbsenceWriteBinding:
+    """One exact write occurrence emitted by a compile-owned timeline fold.
+
+    This is an integrity witness, not a replay permit.  Materialization must
+    find exactly one row matching the selected version, its immutable origin,
+    and the compile context root before it may suppress base state.
+    """
+
+    address: LegalAddress
+    op_id: str
+    action: StructuralAction
+    original_target: LegalAddress
+    landed_target: LegalAddress
+    declared_destination: LegalAddress | None
+    effective: str
+    operation_sequence: int
+    source_statute: str
+    content_hash: str
+    version_state_root: str
+    compile_context_root: str
+    accepted_operation_root: str
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("address", self.address),
+            ("original_target", self.original_target),
+            ("landed_target", self.landed_target),
+        ):
+            if type(value) is not LegalAddress:
+                raise TypeError(f"TimelineAbsenceWriteBinding.{field_name} must be LegalAddress")
+        if self.declared_destination is not None and type(self.declared_destination) is not LegalAddress:
+            raise TypeError(
+                "TimelineAbsenceWriteBinding.declared_destination must be LegalAddress or None"
+            )
+        if type(self.op_id) is not str or not self.op_id:
+            raise ValueError("TimelineAbsenceWriteBinding.op_id must be non-empty")
+        if not isinstance(self.action, StructuralAction):
+            raise TypeError("TimelineAbsenceWriteBinding.action must be StructuralAction")
+        if type(self.effective) is not str or not self.effective:
+            raise ValueError("TimelineAbsenceWriteBinding.effective must be non-empty")
+        if type(self.operation_sequence) is not int:
+            raise TypeError("TimelineAbsenceWriteBinding.operation_sequence must be int")
+        for field_name, value in (
+            ("source_statute", self.source_statute),
+            ("content_hash", self.content_hash),
+            ("version_state_root", self.version_state_root),
+            ("compile_context_root", self.compile_context_root),
+            ("accepted_operation_root", self.accepted_operation_root),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"TimelineAbsenceWriteBinding.{field_name} must be string")
+        _require_sha256_root(
+            self.version_state_root,
+            "TimelineAbsenceWriteBinding.version_state_root",
+        )
+        _require_sha256_root(
+            self.compile_context_root,
+            "TimelineAbsenceWriteBinding.compile_context_root",
+        )
+        _require_sha256_root(
+            self.accepted_operation_root,
+            "TimelineAbsenceWriteBinding.accepted_operation_root",
+        )
+
+    @classmethod
+    def from_version(
+        cls,
+        address: LegalAddress,
+        version: ProvisionVersion,
+    ) -> "TimelineAbsenceWriteBinding | None":
+        origin = version.replay_origin
+        if origin is None or not origin.compile_context_root:
+            return None
+        source_statute = version.source.statute_id if version.source is not None else ""
+        return cls(
+            address=address,
+            op_id=origin.op_id,
+            action=origin.action,
+            original_target=origin.original_target,
+            landed_target=origin.landed_target,
+            declared_destination=origin.declared_destination,
+            effective=version.effective,
+            operation_sequence=version.operation_sequence,
+            source_statute=source_statute,
+            content_hash=version.content_hash,
+            version_state_root=timeline_version_state_root(version),
+            compile_context_root=origin.compile_context_root,
+            accepted_operation_root=origin.accepted_operation_root,
+        )
+
+    def to_wire(self) -> dict[str, WireValue]:
+        return {
+            "address": {
+                "path": [list(pair) for pair in self.address.path],
+                "special": self.address.special.value if self.address.special is not None else None,
+                "ordinals": [list(pair) for pair in self.address.ordinals],
+                "root": self.address.root,
+            },
+            "op_id": self.op_id,
+            "action": self.action.value,
+            "original_target": {
+                "path": [list(pair) for pair in self.original_target.path],
+                "special": self.original_target.special.value if self.original_target.special is not None else None,
+                "ordinals": [list(pair) for pair in self.original_target.ordinals],
+                "root": self.original_target.root,
+            },
+            "landed_target": {
+                "path": [list(pair) for pair in self.landed_target.path],
+                "special": self.landed_target.special.value if self.landed_target.special is not None else None,
+                "ordinals": [list(pair) for pair in self.landed_target.ordinals],
+                "root": self.landed_target.root,
+            },
+            "declared_destination": (
+                {
+                    "path": [list(pair) for pair in self.declared_destination.path],
+                    "special": self.declared_destination.special.value if self.declared_destination.special is not None else None,
+                    "ordinals": [list(pair) for pair in self.declared_destination.ordinals],
+                    "root": self.declared_destination.root,
+                }
+                if self.declared_destination is not None
+                else None
+            ),
+            "effective": self.effective,
+            "operation_sequence": self.operation_sequence,
+            "source_statute": self.source_statute,
+            "content_hash": self.content_hash,
+            "version_state_root": self.version_state_root,
+            "compile_context_root": self.compile_context_root,
+            "accepted_operation_root": self.accepted_operation_root,
+        }
+
+
+def _absence_write_bindings_root(
+    bindings: tuple[TimelineAbsenceWriteBinding, ...],
+) -> str:
+    return semantic_hash(
+        {
+            "schema": "lawvm.timeline_absence_write_bindings.v1",
+            "rows": [binding.to_wire() for binding in bindings],
+        }
+    )
+
+
+def absence_write_bindings_from_timelines(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+) -> tuple[TimelineAbsenceWriteBinding, ...]:
+    """Collect the immutable write rows emitted by one timeline population."""
+
+    bindings: list[TimelineAbsenceWriteBinding] = []
+    for address, timeline in timelines.items():
+        for version in timeline.versions:
+            binding = TimelineAbsenceWriteBinding.from_version(address, version)
+            if binding is not None:
+                bindings.append(binding)
+    return tuple(bindings)
+
+
+@dataclass(frozen=True, slots=True)
+class _TimelineAbsenceAdmissionSeal:
+    """Private immutable snapshot preventing ``dataclasses.replace`` edits."""
+
+    input_account: TimelineCompilationInputAccount
+    operations: tuple[LegalOperation, ...]
+    compile_context_root: str
+    accepted_operation_root: str
+    write_bindings: tuple[TimelineAbsenceWriteBinding, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineAbsenceAdmissionContext:
+    """Complete typed operation context required to admit a selected absence.
+
+    The private compile seal on a :class:`ProvisionWriteOrigin` is only an
+    integrity check.  This context is an out-product of one compile fold: it
+    carries the core operation population, the invocation root stamped into
+    every write, and the exact write rows emitted by that fold.  A context
+    rebuilt around a caller-curated operation subset cannot match a selected
+    version's binding root.
+    """
+
+    input_account: TimelineCompilationInputAccount
+    operations: tuple[LegalOperation, ...]
+    compile_context_root: str
+    accepted_operation_root: str
+    write_bindings: tuple[TimelineAbsenceWriteBinding, ...] = ()
+    schema: str = TIMELINE_ABSENCE_ADMISSION_SCHEMA
+    replay_authorized: bool = False
+    _compile_token: object = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+    _compile_seal: _TimelineAbsenceAdmissionSeal | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+
+    @classmethod
+    def _from_compile(
+        cls,
+        *,
+        input_account: TimelineCompilationInputAccount,
+        operations: tuple[LegalOperation, ...],
+        compile_context_root: str,
+        accepted_operation_root: str,
+        write_bindings: tuple[TimelineAbsenceWriteBinding, ...],
+    ) -> "TimelineAbsenceAdmissionContext":
+        ordered_bindings = tuple(
+            sorted(
+                write_bindings,
+                key=lambda binding: (
+                    binding.address.path,
+                    binding.address.ordinals,
+                    binding.address.root or "",
+                    binding.effective,
+                    binding.operation_sequence,
+                    binding.op_id,
+                ),
+            )
+        )
+        seal = _TimelineAbsenceAdmissionSeal(
+            input_account=input_account,
+            operations=operations,
+            compile_context_root=compile_context_root,
+            accepted_operation_root=accepted_operation_root,
+            write_bindings=ordered_bindings,
+        )
+        return cls(
+            input_account=input_account,
+            operations=operations,
+            compile_context_root=compile_context_root,
+            accepted_operation_root=accepted_operation_root,
+            write_bindings=ordered_bindings,
+            _compile_token=_TIMELINE_ABSENCE_COMPILE_TOKEN,
+            _compile_seal=seal,
+        )
+
+    def __post_init__(self) -> None:
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError(
+                "TimelineAbsenceAdmissionContext.input_account must be an exact "
+                "TimelineCompilationInputAccount"
+            )
+        if self._compile_token is not _TIMELINE_ABSENCE_COMPILE_TOKEN:
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext must be emitted by the actual "
+                "compile_timelines owner"
+            )
+        if type(self._compile_seal) is not _TimelineAbsenceAdmissionSeal:
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext must retain its immutable "
+                "compile-owned population seal"
+            )
+        if self.schema != TIMELINE_ABSENCE_ADMISSION_SCHEMA:
+            raise ValueError("TimelineAbsenceAdmissionContext.schema is not supported")
+        if type(self.operations) is not tuple or any(
+            type(operation) is not LegalOperation for operation in self.operations
+        ):
+            raise TypeError(
+                "TimelineAbsenceAdmissionContext.operations must contain exact "
+                "LegalOperation values"
+            )
+        _require_sha256_root(
+            self.compile_context_root,
+            "TimelineAbsenceAdmissionContext.compile_context_root",
+        )
+        _require_sha256_root(
+            self.accepted_operation_root,
+            "TimelineAbsenceAdmissionContext.accepted_operation_root",
+        )
+        if _absence_operation_population_root(self.operations) != self.accepted_operation_root:
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext accepted operation root does not "
+                "match its exact operation population"
+            )
+        if type(self.write_bindings) is not tuple or any(
+            type(binding) is not TimelineAbsenceWriteBinding
+            for binding in self.write_bindings
+        ):
+            raise TypeError(
+                "TimelineAbsenceAdmissionContext.write_bindings must contain exact "
+                "TimelineAbsenceWriteBinding values"
+            )
+        ordered_bindings = tuple(
+            sorted(
+                self.write_bindings,
+                key=lambda binding: (
+                    binding.address.path,
+                    binding.address.ordinals,
+                    binding.address.root or "",
+                    binding.effective,
+                    binding.operation_sequence,
+                    binding.op_id,
+                ),
+            )
+        )
+        object.__setattr__(self, "write_bindings", ordered_bindings)
+        seal = self._compile_seal
+        if (
+            seal.input_account is not self.input_account
+            or seal.operations != self.operations
+            or seal.compile_context_root != self.compile_context_root
+            or seal.accepted_operation_root != self.accepted_operation_root
+            or seal.write_bindings != ordered_bindings
+        ):
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext fields do not match the "
+                "immutable compile-owned population seal"
+            )
+        if any(
+            binding.compile_context_root != self.compile_context_root
+            or binding.accepted_operation_root != self.accepted_operation_root
+            for binding in ordered_bindings
+        ):
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext write binding root does not "
+                "match the compile invocation root"
+            )
+        if self.input_account.operation_count < len(self.operations):
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext accepted operation population "
+                "cannot exceed the exact TM-1A input population"
+            )
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineAbsenceAdmissionContext.replay_authorized is fixed false"
+            )
+
+    @property
+    def write_bindings_root(self) -> str:
+        return _absence_write_bindings_root(self.write_bindings)
 
 
 @final
@@ -804,6 +1313,16 @@ TimelineIssueKind = Literal[
     # strict barrier.
     "overlay_unauthorized_promotion",
     "temporary_expiry_presence_account_invalid",
+    "selected_absence_missing_replay_origin",
+    "selected_absence_unchecked_replay_origin",
+    "selected_absence_missing_source_witness",
+    "selected_absence_operation_context_missing",
+    "selected_absence_compile_context_mismatch",
+    "selected_absence_write_binding_mismatch",
+    "selected_absence_operation_occurrence_mismatch",
+    "selected_absence_migration_evidence_missing",
+    "selected_absence_non_repeal_origin",
+    "selected_absence_replay_origin_target_mismatch",
 ]
 
 
@@ -1088,9 +1607,10 @@ class TombstoneRecord:
     (AGENTS.md §0 — over-repeal visibility).
 
     The carrier is *evidence*, not legal state: surfacing a tombstone here never
-    re-mints the address in the IR tree. ``op_id`` defaults to empty because the
-    op identity rides the :class:`LegalOperation` stream above the timeline
-    waist; the timeline owner sees ``ProvisionVersion.source``.
+    re-mints the address in the IR tree.  For a repeal disposition, ``op_id`` is
+    copied from the exact non-empty :class:`ProvisionWriteOrigin` admitted at
+    the pre-materialization boundary; an empty id therefore cannot authorize or
+    project a repeal tombstone.
 
     ``disposition`` distinguishes the two ways an address becomes a §0
     accounted-for absence: ``"repeal"`` (default) is the classic sourced repeal —
@@ -1469,6 +1989,10 @@ class TimelineCompilationResult:
     timelines: Timelines
     issues: tuple[TimelineIssue, ...] = ()
     input_account: TimelineCompilationInputAccount | None = None
+    # Private context used only when a downstream materializer is expected to
+    # admit a selected ``content=None`` write.  It is intentionally omitted
+    # from every durable artifact and never carries replay authority.
+    absence_admission_context: TimelineAbsenceAdmissionContext | None = None
     # Private Q2 prerequisite.  This is retained only for opt-in plan
     # observation and is intentionally omitted from the durable artifact.
     base_seed_account: TimelineBaseSeedAccount | None = None
@@ -1490,6 +2014,24 @@ class TimelineCompilationResult:
                 "TimelineCompilationResult.input_account must contain an exact "
                 "TimelineCompilationInputAccount or None"
             )
+        if self.absence_admission_context is not None and type(
+            self.absence_admission_context
+        ) is not TimelineAbsenceAdmissionContext:
+            raise TypeError(
+                "TimelineCompilationResult.absence_admission_context must contain "
+                "an exact TimelineAbsenceAdmissionContext or None"
+            )
+        if self.absence_admission_context is not None:
+            if self.input_account is None:
+                raise ValueError(
+                    "TimelineCompilationResult.absence_admission_context requires "
+                    "the input account"
+                )
+            if self.absence_admission_context.input_account is not self.input_account:
+                raise ValueError(
+                    "TimelineCompilationResult.absence_admission_context must join "
+                    "the exact result-owned input account"
+                )
         if self.base_seed_account is not None and type(self.base_seed_account) is not TimelineBaseSeedAccount:
             raise TypeError(
                 "TimelineCompilationResult.base_seed_account must contain an exact "

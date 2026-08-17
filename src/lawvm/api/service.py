@@ -3424,6 +3424,7 @@ class LocalService:
                 query_type=normalized_type,
                 territory=normalized_territory,
                 migration_events=runtime.migration_events,
+                admission_context=runtime.absence_admission_context,
             )
             self._pit_cache.put(key, materialized)
             self._pit_cache.note_compile()

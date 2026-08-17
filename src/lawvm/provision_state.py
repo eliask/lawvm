@@ -6,10 +6,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, TextIO
 
-from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
+from lawvm.core.timeline_results import (
+    TimelineAbsenceAdmissionContext,
+)
 from lawvm.tools.provision_state import (
     build_provision_state_response,
     invalid_query_payload,
@@ -29,6 +32,7 @@ class ProvisionStateRuntime:
     title: str
     timelines: Mapping[LegalAddress, ProvisionTimeline]
     migration_events: tuple[MigrationEvent, ...]
+    absence_admission_context: TimelineAbsenceAdmissionContext | None
     base: IRStatute
     timeline_breaks: tuple[TimelineBreak, ...]
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...]
@@ -71,6 +75,7 @@ class ProvisionStateRuntime:
             temporal_schedule_deltas=self.temporal_schedule_deltas,
             findings=self.findings,
             source_xml_provider=self.source_xml_provider,
+            admission_context=self.absence_admission_context,
         )
 
 
@@ -152,7 +157,7 @@ def compile_provision_state_runtime(
     if status_stream is not None:
         print(f"Replaying {statute_id}...", file=status_stream)
     replay_meta: dict[str, Any] = {}
-    lo_ops: list[Any] = []
+    lo_ops: list[LegalOperation] = []
     master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(parent_id=statute_id, quiet=True),
@@ -178,11 +183,13 @@ def compile_provision_state_runtime(
         lo_ops,
         timeline_breaks,
     )
+    absence_admission_context = master.products.absence_admission_context
     return ProvisionStateRuntime(
         statute_id=statute_id,
         title=master.title,
         timelines=scheduled.timelines,
         migration_events=tuple(master.migration_events or ()),
+        absence_admission_context=absence_admission_context,
         base=base_ir,
         timeline_breaks=scheduled.unresolved_breaks,
         temporal_schedule_deltas=scheduled.deltas,

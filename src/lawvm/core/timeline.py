@@ -31,6 +31,7 @@ from lawvm.core.ir import (
     ScopePredicate,
     ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -80,6 +81,7 @@ from lawvm.core.timeline_materialization import (
     SPARSE_PARENT_OVERLAY_POLICY as _SPARSE_PARENT_OVERLAY_POLICY,
     SPARSE_PRESERVED_TAIL_ATTR as _SPARSE_PRESERVED_TAIL_ATTR,
     apply_overlays as _apply_overlays_impl,
+    admit_replay_bound_absences as _admit_replay_bound_absences,
     collect_tombstones as _collect_tombstones,
     materialize_body as _materialize_body,
     materialize_root_nodes as _materialize_root_nodes,
@@ -94,6 +96,7 @@ from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
     MaterializationStatus,
     TimelineBaseSeedAccount,
+    TimelineAbsenceAdmissionContext,
     TimelineCompilationResult,
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
@@ -102,6 +105,8 @@ from lawvm.core.timeline_results import (
     TimelinePreExecutionObservation,
     Timelines,
     TombstoneRecord,
+    _absence_operation_population_root,
+    absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
 )
 from lawvm.core.timeline_plan import (
@@ -900,6 +905,46 @@ def _build_timeline_base_seed_account(
     )
 
 
+def build_timeline_absence_admission_context(
+    base: IRStatute,
+    operations: Tuple[LegalOperation, ...],
+    *,
+    base_date: str = "",
+    base_enacted_date: str = "",
+    label_norm: Callable[[str], str] | None = None,
+    label_normalization_policy_id: str | None = None,
+    temporal_events: Tuple[TemporalEvent, ...] = (),
+    authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
+    authorizations: Tuple[ExecutionAuthorization, ...] = (),
+    migration_events: Tuple[MigrationEvent, ...] = (),
+) -> TimelineAbsenceAdmissionContext:
+    """Compile a population and return its owned absence context.
+
+    This compatibility helper no longer manufactures an authority context from
+    caller-supplied rows.  It delegates to the real compile owner, so the
+    returned root and write bindings are tied to that invocation; a context
+    cannot be reused with a separately compiled or hand-edited timeline.
+    """
+
+    compiled = compile_timelines_ex(
+        base,
+        list(operations),
+        base_date=base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=label_norm,
+        label_normalization_policy_id=label_normalization_policy_id,
+        temporal_events=temporal_events,
+        authority_context=authority_context,
+        authorizations=authorizations,
+        migration_events=migration_events,
+    )
+    if compiled.absence_admission_context is None:
+        raise RuntimeError(
+            "compile_timelines_ex did not emit its absence admission context"
+        )
+    return compiled.absence_admission_context
+
+
 def compile_timelines(
     base: IRStatute,
     ops: List[LegalOperation],
@@ -924,6 +969,8 @@ def compile_timelines(
     plan_out: Optional[List[TimelineCompilationPlan]] = None,
     plan_input_account_root: str = "",
     planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
+    compile_context_root_out: Optional[List[str]] = None,
+    accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1242,6 +1289,7 @@ def compile_timelines(
         source: OperationSource | None,
         operation_sequence: int,
         applicability: list[ScopePredicate],
+        replay_origin: ProvisionWriteOrigin | None = None,
         requested_paths: frozenset[LegalAddress] | None = None,
         requested_roots: frozenset[LegalAddress] = frozenset(),
         blocked_paths: frozenset[LegalAddress] = frozenset(),
@@ -1329,6 +1377,11 @@ def compile_timelines(
                     )
                     child_requested = child_requested and not blocked
                     if child_requested:
+                        child_replay_origin = (
+                            replay_origin._retarget_for_compilation(child_address)
+                            if replay_origin is not None
+                            else None
+                        )
                         child_version = ProvisionVersion(
                             effective=effective,
                             enacted=enacted,
@@ -1339,6 +1392,7 @@ def compile_timelines(
                             operation_sequence=operation_sequence,
                             applicability=list(applicability),
                             content_hash=irnode_content_hash(child),
+                            replay_origin=child_replay_origin,
                         )
                         child_timeline = timelines.get(child_address)
                         if child_timeline is None:
@@ -1840,6 +1894,59 @@ def compile_timelines(
             "timeline temporal planner returned an operation population that "
             "does not match the executable input population"
         )
+    # This root is an integrity commitment for the actual compile invocation.
+    # It is computed from the accepted temporal population before the first
+    # write and stamped into every replay origin.  The final absence context
+    # independently checks the emitted write rows against this same root.
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_legal_operation_projection,
+    )
+
+    compile_operation_rows: list[JsonValue] = []
+    for row in temporal_selection_account.operation_rows:
+        operation = row.operation
+        core_operation = (
+            dc_replace(operation, scope_confidence=None)
+            if operation.scope_confidence is not None
+            else operation
+        )
+        compile_operation_rows.append(
+            {
+                "operation": cast(JsonValue, closed_legal_operation_projection(core_operation)),
+                "effective": row.resolution.effective,
+                "selected_event_ids": list(row.selected_event_ids),
+            }
+        )
+    accepted_operation_root = _absence_operation_population_root(tuple(executable_ops))
+    compile_context_root = semantic_hash(
+        {
+            "schema": "lawvm.timeline.compile_context.v1",
+            "accepted_operation_root": accepted_operation_root,
+            "base_statute_id": base.statute_id,
+            "base_root": structural_subtree_hash(base.body),
+            "base_date": effective_base,
+            "base_enacted_date": enacted_base,
+            "authority_context": {
+                "authority_layer": authority_context.authority_layer,
+                "legal_status": authority_context.legal_status,
+                "branch_id": authority_context.branch_id,
+                "scenario_id": authority_context.scenario_id,
+            },
+            "operations": compile_operation_rows,
+            "temporal_events": [
+                cast(JsonValue, _timeline_input_temporal_event_projection(event))
+                for event in executable_temporal_events
+            ],
+            "migration_events": [
+                cast(JsonValue, _timeline_input_migration_projection(event))
+                for event in migration_events
+            ],
+        }
+    )
+    if compile_context_root_out is not None:
+        compile_context_root_out.append(compile_context_root)
+    if accepted_operations_out is not None:
+        accepted_operations_out.append(tuple(executable_ops))
     row_occurrence_index_by_id = {
         id(row): occurrence_index
         for row, occurrence_index in zip(
@@ -1940,6 +2047,26 @@ def compile_timelines(
             witness_source_statutes=diagnostic.witness_source_statutes,
             witness_execution_dates=diagnostic.witness_execution_dates,
             emit_warnings=emit_warnings,
+        )
+
+    def _replay_origin(
+        operation: LegalOperation,
+        landed_target: LegalAddress,
+        *,
+        original_target: LegalAddress | None = None,
+        declared_destination: LegalAddress | None = None,
+        resolved_effective: str = "",
+    ) -> ProvisionWriteOrigin:
+        """Bind a timeline write to its exact typed source occurrence."""
+
+        return ProvisionWriteOrigin._from_compilation(
+            operation,
+            landed_target,
+            original_target=original_target,
+            declared_destination=declared_destination,
+            resolved_effective=resolved_effective,
+            compile_context_root=compile_context_root,
+            accepted_operation_root=accepted_operation_root,
         )
 
     def _append_version(
@@ -2887,6 +3014,13 @@ def compile_timelines(
                             source=op.source,
                             operation_sequence=op.sequence,
                             applicability=source_applicability,
+                            replay_origin=_replay_origin(
+                                op,
+                                source_address,
+                                original_target=source_address,
+                                declared_destination=_destination_address,
+                                resolved_effective=effective,
+                            ),
                         ),
                     )
 
@@ -2941,6 +3075,13 @@ def compile_timelines(
                             operation_sequence=op.sequence,
                             applicability=migrated_applicability,
                             content_hash=irnode_content_hash(migrated_content),
+                            replay_origin=_replay_origin(
+                                op,
+                                destination_address,
+                                original_target=_source_address,
+                                declared_destination=destination_address,
+                                resolved_effective=effective,
+                            ),
                         ),
                     )
                     requested_paths, requested_roots, blocked_paths = (
@@ -2958,6 +3099,13 @@ def compile_timelines(
                         source=op.source,
                         operation_sequence=op.sequence,
                         applicability=migrated_applicability,
+                        replay_origin=_replay_origin(
+                            op,
+                            destination_address,
+                            original_target=_source_address,
+                            declared_destination=destination_address,
+                            resolved_effective=effective,
+                        ),
                         requested_paths=requested_paths,
                         requested_roots=requested_roots,
                         blocked_paths=blocked_paths,
@@ -3280,6 +3428,11 @@ def compile_timelines(
                     operation_sequence=op.sequence,
                     applicability=migrated_applicability,
                     content_hash=irnode_content_hash(migrated_content),
+                    replay_origin=_replay_origin(
+                        op,
+                        destination,
+                        resolved_effective=effective,
+                    ),
                 ),
             )
             requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
@@ -3298,6 +3451,11 @@ def compile_timelines(
                 source=op.source,
                 operation_sequence=op.sequence,
                 applicability=migrated_applicability,
+                replay_origin=_replay_origin(
+                    op,
+                    destination,
+                    resolved_effective=effective,
+                ),
                 requested_paths=requested_paths,
                 requested_roots=requested_roots,
                 blocked_paths=blocked_paths,
@@ -3310,6 +3468,11 @@ def compile_timelines(
                     content=None,
                     source=op.source,
                     operation_sequence=op.sequence,
+                    replay_origin=_replay_origin(
+                        op,
+                        target,
+                        resolved_effective=effective,
+                    ),
                 ),
             )
             continue
@@ -3435,6 +3598,11 @@ def compile_timelines(
                     else list(op.applicability)
                 ),
                 content_hash=irnode_content_hash(content),
+                replay_origin=_replay_origin(
+                    op,
+                    target,
+                    resolved_effective=effective,
+                ),
             ),
         )
         if op.action is StructuralAction.REPLACE:
@@ -3451,6 +3619,11 @@ def compile_timelines(
                     list(temporal_overrides.applicability)
                     if temporal_overrides.applicability
                     else list(op.applicability)
+                ),
+                replay_origin=_replay_origin(
+                    op,
+                    target,
+                    resolved_effective=effective,
                 ),
             )
         elif op.action is StructuralAction.INSERT:
@@ -3471,6 +3644,11 @@ def compile_timelines(
                     list(temporal_overrides.applicability)
                     if temporal_overrides.applicability
                     else list(op.applicability)
+                ),
+                replay_origin=_replay_origin(
+                    op,
+                    target,
+                    resolved_effective=effective,
                 ),
                 requested_paths=requested_paths,
                 requested_roots=requested_roots,
@@ -3916,6 +4094,8 @@ def compile_timelines_ex(
     )
     issues: List[TimelineIssue] = []
     plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
+    compile_context_root_out: list[str] = []
+    accepted_operations_out: list[tuple[LegalOperation, ...]] = []
     timelines = compile_timelines(
         base,
         ops,
@@ -3930,8 +4110,25 @@ def compile_timelines_ex(
         plan_out=plan_out,
         plan_input_account_root=input_account.account_root,
         planner_input_out=planner_input_out,
+        compile_context_root_out=compile_context_root_out,
+        accepted_operations_out=accepted_operations_out,
     )
     timeline_plan = plan_out[0] if plan_out else None
+    if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
+        raise RuntimeError(
+            "compile_timelines did not return its compile-owned absence context "
+            "coordinates"
+        )
+    write_bindings = absence_write_bindings_from_timelines(timelines)
+    absence_admission_context = TimelineAbsenceAdmissionContext._from_compile(
+        input_account=input_account,
+        operations=accepted_operations_out[0],
+        compile_context_root=compile_context_root_out[0],
+        accepted_operation_root=_absence_operation_population_root(
+            accepted_operations_out[0]
+        ),
+        write_bindings=write_bindings,
+    )
     base_seed_account = (
         _build_timeline_base_seed_account(
             base,
@@ -4026,6 +4223,7 @@ def compile_timelines_ex(
         timelines=timelines,
         issues=tuple(issues),
         input_account=input_account,
+        absence_admission_context=absence_admission_context,
         base_seed_account=base_seed_account,
         preexecution_observation=preexecution_observation,
         timeline_plan=timeline_plan,
@@ -4042,6 +4240,7 @@ def materialize_pit(
     expires_as_of: str = "",
     migration_events: Tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> IRStatute:
     """Materialize a PIT statute or fail when required scope is omitted.
 
@@ -4059,6 +4258,7 @@ def materialize_pit(
         expires_as_of=expires_as_of,
         migration_events=migration_events,
         lineage_plan=lineage_plan,
+        admission_context=admission_context,
     )
     # A blocking ``unowned_violation`` residual is the typed carrier of the
     # degraded-missing-scope condition (see
@@ -4089,6 +4289,7 @@ def materialize_pit_staged(
     expires_as_of: str = "",
     migration_events: Tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> StageResult[IRStatute]:
     """Materialize a PIT statute, carrying the coverage account on a StageResult.
 
@@ -4112,6 +4313,7 @@ def materialize_pit_staged(
         expires_as_of=expires_as_of,
         migration_events=migration_events,
         lineage_plan=lineage_plan,
+        admission_context=admission_context,
     )
     return materialization_result_to_stage_account(result)
 
@@ -4126,6 +4328,7 @@ def materialize_pit_ex(
     expires_as_of: str = "",
     migration_events: Tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at a specific point in time.
 
@@ -4152,6 +4355,9 @@ def materialize_pit_ex(
                       selected versions onto the address visible at ``as_of``.
         lineage_plan: Typed lineage plan for PIT materialization. When passed,
                       callers must not also pass bare ``migration_events``.
+        admission_context: Complete compile-input operation context required to
+                      authorize a selected ``content=None`` write. Without it,
+                      absence is withheld and a blocking issue is emitted.
 
     Returns:
         A materialization result carrying the PIT statute and any explicit
@@ -4497,6 +4703,14 @@ def materialize_pit_ex(
     )
     active = materialization_projection.active
     active_versions = materialization_projection.active_versions
+    _admit_replay_bound_absences(
+        active,
+        active_versions,
+        as_of=as_of,
+        migration_events=(*migration_events, *selection_migration_events),
+        admission_context=admission_context,
+        timeline_issue_sink=selection_issues,
+    )
     ambiguous_address_tuple = materialization_projection.ambiguous_addresses
     lineage_branch_addresses = {
         issue.address

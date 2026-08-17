@@ -44,6 +44,7 @@ from lawvm.core.ir import (
     TargetVersionDependency,
     ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
     StructuralAction,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -61,6 +62,7 @@ from lawvm.core.timeline import (
     _TimelineExecutionSelection,
     current_address_from_migration_events,
     compile_timelines,
+    compile_timelines_ex as core_compile_timelines_ex,
     _iter_nodes_with_address,
     TimelineCompilationResult,
     TimelineIssue,
@@ -113,6 +115,39 @@ def _find_node_by_label(node: IRNode, kind: IRNodeKind, label: str) -> IRNode | 
     return None
 
 
+def _checked_absence_context(
+    base: IRStatute,
+    operations: tuple[LegalOperation, ...],
+    *,
+    base_date: str = "",
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
+):
+    """Return a compile-owned context for synthetic materialization fixtures.
+
+    The fixture timelines below are intentionally hand-shaped, so the helper
+    compiles the same operation population solely to obtain the immutable
+    write-binding account.  When a test has no temporal carrier, an exact
+    operation-scoped fixed-date event supplies the typed execution witness; it
+    is not production fallback logic.
+    """
+
+    explicit_operations, events = _with_explicit_temporal_authority(
+        base,
+        list(operations),
+        temporal_events=temporal_events,
+    )
+    compiled = core_compile_timelines_ex(
+        base,
+        explicit_operations,
+        base_date=base_date,
+        temporal_events=events,
+        migration_events=migration_events,
+    )
+    assert compiled.absence_admission_context is not None
+    return compiled.absence_admission_context
+
+
 def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_section_exists() -> None:
     base = IRStatute(
         statute_id="test/renumber-root-tombstone",
@@ -147,10 +182,17 @@ def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_sect
             ),
         ),
     )
-    source = OperationSource(statute_id="2010/1", enacted="2010-01-01")
+    source = OperationSource(statute_id="2010/1", enacted="2010-01-01", effective="2010-01-01")
     root_64 = LegalAddress(path=(("section", "64"),))
     chapter_7_64 = LegalAddress(path=(("chapter", "7"), ("section", "64")))
     chapter_8_70 = LegalAddress(path=(("chapter", "8"), ("section", "70")))
+    repeal_op = LegalOperation(
+        op_id="repeal-root-64",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=root_64,
+        source=source,
+    )
     timelines = {
         root_64: ProvisionTimeline(
             address=root_64,
@@ -160,6 +202,12 @@ def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_sect
                     enacted="2010-01-01",
                     content=None,
                     source=source,
+                    operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        repeal_op,
+                        root_64,
+                        resolved_effective="2010-01-01",
+                    ),
                 ),
             ],
         ),
@@ -201,7 +249,15 @@ def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_sect
         ),
     }
 
-    pit = materialize_pit(timelines, "2020-01-01", base=base)
+    pit = materialize_pit(
+        timelines,
+        "2020-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (repeal_op,),
+        ),
+    )
 
     section_paths = {
         address.path: irnode_to_text(node)
@@ -295,7 +351,16 @@ def test_repeal_tombstone_does_not_resurrect_after_temporary_source_expiry() -> 
     assert repeal_version.expires == ""
     assert repeal_version.variant_kind == "permanent"
 
-    result = materialize_pit_ex(timelines, "2006-01-01", base=base)
+    result = materialize_pit_ex(
+        timelines,
+        "2006-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (op,),
+            temporal_events=events,
+        ),
+    )
     assert target not in {
         address
         for address, _node in _iter_nodes_with_address(result.statute.body)
@@ -1629,6 +1694,13 @@ def test_materialize_pit_keeps_child_tombstone_under_stale_parent_snapshot() -> 
         enacted="1982-09-17",
         effective="1984-01-01",
     )
+    parent_repeal_op = LegalOperation(
+        op_id="repeal-stale-27a",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=section_addr,
+        source=parent_source,
+    )
     timelines = {
         chapter_addr: ProvisionTimeline(
             address=chapter_addr,
@@ -1656,9 +1728,15 @@ def test_materialize_pit_keeps_child_tombstone_under_stale_parent_snapshot() -> 
                 ),
                 ProvisionVersion(
                     effective="1984-01-01",
-                    enacted="",
+                    enacted=parent_source.enacted,
                     content=None,
                     source=parent_source,
+                    operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        parent_repeal_op,
+                        section_addr,
+                        resolved_effective="1984-01-01",
+                    ),
                 ),
             ],
         ),
@@ -1683,7 +1761,15 @@ def test_materialize_pit_keeps_child_tombstone_under_stale_parent_snapshot() -> 
         ),
     }
 
-    result = materialize_pit(timelines, "2020-01-01", base=base)
+    result = materialize_pit(
+        timelines,
+        "2020-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (parent_repeal_op,),
+        ),
+    )
 
     assert _find_node_by_label(result.body, IRNodeKind.SECTION, "27a") is None
 
@@ -2464,15 +2550,28 @@ def test_materialize_pit_keeps_unique_shallow_section_tombstone_after_deeper_pro
             ),
         ),
     )
+    shallow_repeal_op = LegalOperation(
+        op_id="repeal-2000-1-ch5-s32",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=shallow_addr,
+        source=OperationSource(statute_id="2000/1", effective="2000-01-01"),
+    )
     timelines = {
         shallow_addr: ProvisionTimeline(
             address=shallow_addr,
             versions=[
                 ProvisionVersion(
                     effective="2000-01-01",
-                    enacted="2000-01-01",
+                    enacted="",
                     content=None,
-                    source=OperationSource(statute_id="2000/1", effective="2000-01-01"),
+                    source=shallow_repeal_op.source,
+                    operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        shallow_repeal_op,
+                        shallow_addr,
+                        resolved_effective="2000-01-01",
+                    ),
                 )
             ],
         ),
@@ -2504,7 +2603,15 @@ def test_materialize_pit_keeps_unique_shallow_section_tombstone_after_deeper_pro
         ),
     }
 
-    pit = materialize_pit(timelines, "2002-01-01", base=base)
+    pit = materialize_pit(
+        timelines,
+        "2002-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (shallow_repeal_op,),
+        ),
+    )
     text = irnode_to_text(pit.body)
 
     assert "32 § deeper live section" in text
@@ -3875,6 +3982,18 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
         label: LegalAddress(path=(("section", label),))
         for label in ("9", "10", "11", "12")
     }
+    renumber_destinations = {"9": "10", "10": "11", "11": "12"}
+    renumber_operations = {
+        label: LegalOperation(
+            op_id=f"renumber-{label}",
+            sequence=operation_sequences[int(label) - 9],
+            action=StructuralAction.RENUMBER,
+            target=addresses[label],
+            destination=addresses[destination],
+            source=source,
+        )
+        for label, destination in renumber_destinations.items()
+    }
 
     def _base_version(label: str) -> ProvisionVersion:
         return ProvisionVersion(
@@ -3905,26 +4024,33 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
             operation_sequence=sequence,
         )
 
-    def _tombstone(sequence: int) -> ProvisionVersion:
+    def _tombstone(target: LegalAddress, sequence: int) -> ProvisionVersion:
+        label = target.path[-1][1]
+        operation = renumber_operations[label]
         return ProvisionVersion(
             effective=effective,
             enacted=source.enacted,
             content=None,
             source=source,
             operation_sequence=sequence,
+            replay_origin=ProvisionWriteOrigin.from_operation(
+                operation,
+                target,
+                resolved_effective=effective,
+            ),
         )
 
     raw_timelines = {
         addresses["9"]: ProvisionTimeline(
             address=addresses["9"],
-            versions=(_base_version("9"), _tombstone(operation_sequences[0])),
+            versions=(_base_version("9"), _tombstone(addresses["9"], operation_sequences[0])),
         ),
         addresses["10"]: ProvisionTimeline(
             address=addresses["10"],
             versions=(
                 _base_version("10"),
                 _snapshot("10", "old section 9", operation_sequences[0]),
-                _tombstone(operation_sequences[1]),
+                _tombstone(addresses["10"], operation_sequences[1]),
             ),
         ),
         addresses["11"]: ProvisionTimeline(
@@ -3932,7 +4058,7 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
             versions=(
                 _base_version("11"),
                 _snapshot("11", "old section 10", operation_sequences[1]),
-                _tombstone(operation_sequences[2]),
+                _tombstone(addresses["11"], operation_sequences[2]),
             ),
         ),
         addresses["12"]: ProvisionTimeline(
@@ -3990,6 +4116,11 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
         base=base,
         lineage_plan=MaterializationLineagePlan(
             mode="rekeyed_only",
+            migration_events=migration_events,
+        ),
+        admission_context=_checked_absence_context(
+            base,
+            tuple(renumber_operations.values()),
             migration_events=migration_events,
         ),
     )
@@ -4140,6 +4271,29 @@ def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
     source_address = LegalAddress(path=(("section", "1"),))
     transit_address = LegalAddress(path=(("section", "2"),))
     destination_address = LegalAddress(path=(("section", "3"),))
+    source_renumber_op = LegalOperation(
+        op_id="renumber-1-2",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=transit_address,
+        source=wave_source,
+    )
+    transit_renumber_op = LegalOperation(
+        op_id="renumber-2-3",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=transit_address,
+        destination=destination_address,
+        source=wave_source,
+    )
+    later_repeal_op = LegalOperation(
+        op_id="later-repeal-transit",
+        sequence=3,
+        action=StructuralAction.REPEAL,
+        target=transit_address,
+        source=later_source,
+    )
     timelines = {
         source_address: ProvisionTimeline(
             address=source_address,
@@ -4150,6 +4304,13 @@ def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
                     content=None,
                     source=wave_source,
                     operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        source_renumber_op,
+                        source_address,
+                        original_target=source_address,
+                        declared_destination=transit_address,
+                        resolved_effective=wave_date,
+                    ),
                 ),
             ),
         ),
@@ -4174,13 +4335,25 @@ def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
                     content=None,
                     source=wave_source,
                     operation_sequence=2,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        transit_renumber_op,
+                        transit_address,
+                        original_target=transit_address,
+                        declared_destination=destination_address,
+                        resolved_effective=wave_date,
+                    ),
                 ),
                 ProvisionVersion(
                     effective=later_source.effective,
                     enacted=later_source.enacted,
                     content=None,
                     source=later_source,
-                    operation_sequence=0,
+                    operation_sequence=3,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        later_repeal_op,
+                        transit_address,
+                        resolved_effective=later_source.effective,
+                    ),
                 ),
             ),
         ),
@@ -4239,6 +4412,11 @@ def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
         timelines,
         "2003-01-01",
         base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (source_renumber_op, transit_renumber_op, later_repeal_op),
+            migration_events=events,
+        ),
         lineage_plan=MaterializationLineagePlan(
             mode="rekeyed_only",
             migration_events=events,
@@ -9721,48 +9899,48 @@ def test_materialize_pit_later_descendant_tombstone_overrides_parent_snapshot() 
     paragraph_addr = LegalAddress(
         path=(("section", "52"), ("subsection", "2"), ("paragraph", "8"))
     )
-    timelines = _compile_timelines_with_explicit_temporal_authority(
-        base,
-        [
-            LegalOperation(
-                op_id="insert_section_52",
-                sequence=1,
-                action=StructuralAction.INSERT,
-                target=section_addr,
-                payload=IRNode(
-                    kind=IRNodeKind.SECTION,
-                    label="52",
-                    attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
-                    children=(
-                        IRNode(
-                            kind=IRNodeKind.SUBSECTION,
-                            label="2",
-                            children=(
-                                IRNode(kind=IRNodeKind.PARAGRAPH, label="8", text="Item 8"),
-                            ),
-                        ),
+    later_repeal_op = LegalOperation(
+        op_id="repeal_item_8",
+        sequence=2,
+        action=StructuralAction.REPEAL,
+        target=paragraph_addr,
+        source=OperationSource(
+            statute_id="2012/1",
+            enacted="2012-01-01",
+            effective="2012-01-01",
+        ),
+        group_id="g:later-repeal:item",
+    )
+    later_repeal_ops = [
+        LegalOperation(
+            op_id="insert_section_52",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=section_addr,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="52",
+                attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="8", text="Item 8"),),
                     ),
                 ),
-                source=OperationSource(
-                    statute_id="2011/1",
-                    enacted="2011-01-01",
-                    effective="2011-01-01",
-                ),
-                group_id="g:later-repeal:section",
             ),
-            LegalOperation(
-                op_id="repeal_item_8",
-                sequence=2,
-                action=StructuralAction.REPEAL,
-                target=paragraph_addr,
-                source=OperationSource(
-                    statute_id="2012/1",
-                    enacted="2012-01-01",
-                    effective="2012-01-01",
-                ),
-                group_id="g:later-repeal:item",
+            source=OperationSource(
+                statute_id="2011/1",
+                enacted="2011-01-01",
+                effective="2011-01-01",
             ),
-        ],
+            group_id="g:later-repeal:section",
+        ),
+        later_repeal_op,
+    ]
+    timelines = _compile_timelines_with_explicit_temporal_authority(
+        base,
+        later_repeal_ops,
         base_date="2000-01-01",
         temporal_events=(
             TemporalEvent(
@@ -9782,7 +9960,32 @@ def test_materialize_pit_later_descendant_tombstone_overrides_parent_snapshot() 
         ),
     )
 
-    pit = materialize_pit(timelines, "2013-01-01", base=base)
+    pit = materialize_pit(
+        timelines,
+        "2013-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            tuple(later_repeal_ops),
+            base_date="2000-01-01",
+            temporal_events=(
+                TemporalEvent(
+                    event_id="ev:later-repeal:section",
+                    group_id="g:later-repeal:section",
+                    kind="commence",
+                    activation_rule=ActivationRule(kind="fixed_date", effective_date="2011-01-01"),
+                    scope=TemporalScope(target_statute="test/section-child-later-repeal"),
+                ),
+                TemporalEvent(
+                    event_id="ev:later-repeal:item",
+                    group_id="g:later-repeal:item",
+                    kind="commence",
+                    activation_rule=ActivationRule(kind="fixed_date", effective_date="2012-01-01"),
+                    scope=TemporalScope(target_statute="test/section-child-later-repeal"),
+                ),
+            ),
+        ),
+    )
     section = next(child for child in pit.body.children if child.kind is IRNodeKind.SECTION)
     subsection = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION)
 
@@ -9910,9 +10113,26 @@ def test_compile_timelines_renumber_moves_active_content_to_destination() -> Non
     assert source_active is not None
     assert source_active.content is None
 
-    pit = materialize_pit(timelines, "2012-01-01", base=base)
-    assert [child.label for child in pit.body.children if child.kind == IRNodeKind.SECTION] == ["2"]
-    assert pit.body.children[0].text == "Section one"
+    pit = materialize_pit_ex(
+        timelines,
+        "2012-01-01",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="raw_with_migrations",
+            migration_events=(
+                MigrationEvent(
+                    event_id="mig:test:renumber-1-to-2",
+                    kind="renumber",
+                    from_address=source_addr,
+                    to_address=dest_addr,
+                    effective="2010-01-01",
+                    source_statute="2010/100",
+                ),
+            ),
+        ),
+    )
+    assert [child.label for child in pit.statute.body.children if child.kind == IRNodeKind.SECTION] == ["2"]
+    assert pit.statute.body.children[0].text == "Section one"
 
 
 def test_compile_timelines_renumber_uses_exact_destination_payload() -> None:
@@ -11706,6 +11926,18 @@ def test_materialize_pit_keeps_descendants_under_tombstoned_ancestor() -> None:
     part_addr = LegalAddress(path=(("part", "4"),))
     chapter_addr = LegalAddress(path=(("part", "4"), ("chapter", "18")))
     section_addr = LegalAddress(path=(("part", "4"), ("chapter", "18"), ("section", "159")))
+    repeal_source = OperationSource(
+        statute_id="2019/371",
+        enacted="2019-03-29",
+        effective="2019-04-01",
+    )
+    parent_repeal_op = LegalOperation(
+        op_id="repeal-2019-04-part4",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=part_addr,
+        source=repeal_source,
+    )
     timelines = {
         part_addr: ProvisionTimeline(
             address=part_addr,
@@ -11719,6 +11951,13 @@ def test_materialize_pit_keeps_descendants_under_tombstoned_ancestor() -> None:
                     effective="2019-04-01",
                     enacted="2019-03-29",
                     content=None,
+                    source=repeal_source,
+                    operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        parent_repeal_op,
+                        part_addr,
+                        resolved_effective="2019-04-01",
+                    ),
                 ),
             ],
         ),
@@ -11753,7 +11992,15 @@ def test_materialize_pit_keeps_descendants_under_tombstoned_ancestor() -> None:
         ),
     }
 
-    pit = materialize_pit(timelines, "2025-01-01", base=base)
+    pit = materialize_pit(
+        timelines,
+        "2025-01-01",
+        base=base,
+        admission_context=_checked_absence_context(
+            base,
+            (parent_repeal_op,),
+        ),
+    )
     section = _find_node_by_label(pit.body, IRNodeKind.SECTION, "159")
     assert section is None
 

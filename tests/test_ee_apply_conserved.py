@@ -411,8 +411,18 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
         lambda ops, *, refs, amendment_xml_by_ref: (ops, ()),
     )
     monkeypatch.setattr(ee_replay, "apply_ee_ops_conserved", spy_apply_ee_ops_conserved)
-    monkeypatch.setattr(ee_replay, "compile_timelines", lambda base_ir, lo_ops_out, temporal_events=(): {})
-    monkeypatch.setattr(ee_replay, "materialize_pit", lambda timelines, as_of, base: base)
+    monkeypatch.setattr(
+        ee_replay,
+        "compile_timelines_ex",
+        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
+            timelines={}, absence_admission_context=None
+        ),
+    )
+    monkeypatch.setattr(
+        ee_replay,
+        "materialize_pit",
+        lambda timelines, as_of, base, **kwargs: base,
+    )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *a, **kw: [])
 
@@ -604,8 +614,18 @@ def test_replay_ee_to_pit_propagates_partial_adjudications_on_apply_raise(monkey
         lambda ops, *, refs, amendment_xml_by_ref: (ops, ()),
     )
     monkeypatch.setattr(ee_replay, "apply_ee_ops_conserved", spy_apply_ee_ops_conserved)
-    monkeypatch.setattr(ee_replay, "compile_timelines", lambda base_ir, lo_ops_out, temporal_events=(): {})
-    monkeypatch.setattr(ee_replay, "materialize_pit", lambda timelines, as_of, base: base)
+    monkeypatch.setattr(
+        ee_replay,
+        "compile_timelines_ex",
+        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
+            timelines={}, absence_admission_context=None
+        ),
+    )
+    monkeypatch.setattr(
+        ee_replay,
+        "materialize_pit",
+        lambda timelines, as_of, base, **kwargs: base,
+    )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *a, **kw: [])
 

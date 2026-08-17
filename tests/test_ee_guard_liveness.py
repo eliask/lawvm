@@ -642,7 +642,7 @@ def _fire_drills_target_registered_codes() -> Dict[str, str]:
 
     The 26 `existing-tests-registered` entries were cross-referenced
     manually against the EE test corpus via the
-    ``notes_internal/_cross_ref_drills.py`` AST scan (2026-06-26): each
+     AST scan (2026-06-26): each
     selected test drives a known-violator input through the production
     path (``apply_ee_ops`` / ``parse_ee_amendment_ops`` /
     ``replay_ee_to_pit`` / ``_ee_filter_cancelled_pending_refs`` etc.)
@@ -1104,8 +1104,18 @@ def _patch_replay_for_crash_drill(
     )
     monkeypatch.setattr(ee_replay, "parse_ee_amendment_ops", lambda *a, **kw: [])
     monkeypatch.setattr(ee_replay, "apply_ee_ops", lambda statute, ops, **kw: statute)
-    monkeypatch.setattr(ee_replay, "compile_timelines", lambda base_ir, lo_ops_out, temporal_events=(): {})
-    monkeypatch.setattr(ee_replay, "materialize_pit", lambda timelines, as_of, base: base)
+    monkeypatch.setattr(
+        ee_replay,
+        "compile_timelines_ex",
+        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
+            timelines={}, absence_admission_context=None
+        ),
+    )
+    monkeypatch.setattr(
+        ee_replay,
+        "materialize_pit",
+        lambda timelines, as_of, base, **kwargs: base,
+    )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", verify_consistency_fn)
 

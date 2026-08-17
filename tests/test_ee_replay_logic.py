@@ -3830,10 +3830,17 @@ def test_replay_ee_to_pit_threads_temporal_events_into_compile_timelines(
 
     def fake_compile_timelines(base_ir, lo_ops_out, temporal_events=()):
         seen["temporal_events"] = temporal_events
-        return {"seen": True}
+        return SimpleNamespace(
+            timelines={"seen": True},
+            absence_admission_context=None,
+        )
 
-    monkeypatch.setattr(ee_replay, "compile_timelines", fake_compile_timelines)
-    monkeypatch.setattr(ee_replay, "materialize_pit", lambda timelines, as_of, base: base)
+    monkeypatch.setattr(ee_replay, "compile_timelines_ex", fake_compile_timelines)
+    monkeypatch.setattr(
+        ee_replay,
+        "materialize_pit",
+        lambda timelines, as_of, base, **kwargs: base,
+    )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *args, **kwargs: [])
 
@@ -3874,8 +3881,18 @@ def _patch_minimal_ee_replay_pipeline(monkeypatch, ee_replay, *, pair_plan, fetc
     )
     monkeypatch.setattr(ee_replay, "parse_ee_amendment_ops", parse_amendment_ops)
     monkeypatch.setattr(ee_replay, "apply_ee_ops", lambda statute, ops, **kwargs: statute)
-    monkeypatch.setattr(ee_replay, "compile_timelines", lambda base_ir, lo_ops_out, temporal_events=(): {})
-    monkeypatch.setattr(ee_replay, "materialize_pit", lambda timelines, as_of, base: base)
+    monkeypatch.setattr(
+        ee_replay,
+        "compile_timelines_ex",
+        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
+            timelines={}, absence_admission_context=None
+        ),
+    )
+    monkeypatch.setattr(
+        ee_replay,
+        "materialize_pit",
+        lambda timelines, as_of, base, **kwargs: base,
+    )
     monkeypatch.setattr(ee_replay, "ingest_consolidated", lambda oracle, as_of: oracle)
     monkeypatch.setattr(ee_replay, "verify_consistency", lambda *args, **kwargs: [])
     return base

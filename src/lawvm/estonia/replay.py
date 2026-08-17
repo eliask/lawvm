@@ -34,7 +34,10 @@ from lawvm.replay_adjudication import CompileAdjudication, SourceAdjudication
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, ProvisionTimeline, StructuralAction
 from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.replay_contracts import ReplaySummary
-from lawvm.core.timeline import compile_timelines, materialize_pit
+from lawvm.core.timeline import (
+    compile_timelines_ex,
+    materialize_pit,
+)
 from lawvm.core.timeline_consistency import ingest_consolidated, verify_consistency
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.estonia.grafter import (
@@ -2177,12 +2180,18 @@ def replay_ee_to_pit(
             result.temporal_events,
             replay_base,
         )
-        timelines = compile_timelines(
+        compiled_timelines = compile_timelines_ex(
             replay_base,
             lo_ops_out,
             temporal_events=result.temporal_events,
         )
-        pit = materialize_pit(timelines, as_of=as_of, base=replay_base)
+        timelines = dict(compiled_timelines.timelines)
+        pit = materialize_pit(
+            timelines,
+            as_of=as_of,
+            base=replay_base,
+            admission_context=compiled_timelines.absence_admission_context,
+        )
         result.replayed = IRStatute(
             statute_id=replay_base.statute_id,
             title=replay_base.title,

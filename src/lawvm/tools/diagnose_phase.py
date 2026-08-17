@@ -202,6 +202,7 @@ def _timeline_diagnostic_explanation(
         materialization_as_of,
         base=base,
         query_type="governing",
+        admission_context=compiled.absence_admission_context,
     )
     compilation_issue_rule_ids = tuple(
         sorted(issue.rule_id for issue in compiled.issues)

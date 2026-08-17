@@ -703,7 +703,7 @@ def main(args: "argparse.Namespace") -> None:
     )
     from lawvm.uk_legislation import uk_amendment_replay as uk_replay_module
     from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
-    from lawvm.core.timeline import compile_timelines, materialize_pit
+    from lawvm.core.timeline import compile_timelines_ex, materialize_pit
     from lawvm.core.timeline_consistency import ingest_uk_snapshots
     from lawvm.tools.replay_payloads import build_uk_replay_payload
     from lawvm.tools.uk_replay_regime import normalize_uk_replay_regime
@@ -1263,18 +1263,20 @@ def main(args: "argparse.Namespace") -> None:
     enacted_year = parts[1] if len(parts) >= 3 else "1900"
     enacted_date = f"{enacted_year}-01-01"
 
+    compiled_timelines = None
     if use_timeline and lo_ops_out is not None and not enacted_only:
         # Ops-first path: compile_timelines from section snapshots
         temporal_events = _uk_temporal_events_from_ops(
             lo_ops_out,
             target_statute=statute_id,
         )
-        timelines = compile_timelines(
+        compiled_timelines = compile_timelines_ex(
             base_ir,
             lo_ops_out,
             base_date=enacted_date,
             temporal_events=temporal_events,
         )
+        timelines = dict(compiled_timelines.timelines)
         n_provisions = len(timelines)
         n_versions = sum(len(tl.versions) for tl in timelines.values())
         n_snapshots = len(lo_ops_out)
@@ -1312,7 +1314,16 @@ def main(args: "argparse.Namespace") -> None:
 
     # Materialize PIT if date given
     if pit_date and timelines:
-        pit_statute = materialize_pit(timelines, pit_date, base=base_ir)
+        pit_statute = materialize_pit(
+            timelines,
+            pit_date,
+            base=base_ir,
+            admission_context=(
+                compiled_timelines.absence_admission_context
+                if compiled_timelines is not None
+                else None
+            ),
+        )
         pit_eids = _get_all_eids([pit_statute.body], pit_date=pit_date)
         _out(f"Materialized PIT ({pit_date}): {len(pit_eids)} EIDs in body")
     else:

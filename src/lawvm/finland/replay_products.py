@@ -59,6 +59,7 @@ from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationLineageDecision,
     MaterializationLineagePlan,
+    TimelineAbsenceAdmissionContext,
     TimelineIssue,
     Timelines,
     TombstoneRecord,
@@ -666,6 +667,10 @@ class ReplayProducts:
     replay_fold_state: "ReplayState"
     materialized_state: "ReplayState"
     timelines: Optional[Timelines]
+    # Internal complete operation context used when a diagnostic or public
+    # read seam re-materializes these timelines.  It is not a durable/public
+    # product field and never grants replay authority.
+    absence_admission_context: TimelineAbsenceAdmissionContext | None = None
     # Evidence-only denominator emitted by the materialization owner before
     # any finite-selection adapter runs.  ``None`` is retained for legacy
     # manually assembled products; production builders emit an available or
@@ -3494,7 +3499,11 @@ def build_replay_products(
             source_adjudication=source_adjudication,
         )
 
-    from lawvm.core.timeline import compile_timelines, materialize_pit_ex
+    from lawvm.core.timeline import (
+        compile_timelines,
+        compile_timelines_ex,
+        materialize_pit_ex,
+    )
     from lawvm.core.timeline_results import materialization_result_to_stage_account
 
     base_ir = IRStatute(
@@ -3683,6 +3692,21 @@ def build_replay_products(
         bridge_classification=bridge_classification,
     )
     materialize_timelines = lineage_decision.timelines
+    # The absence context is the out-product of the same compile-owned
+    # operation population.  Lineage-projected rows deliberately do not mint
+    # replacement write authority; only native compile addresses remain
+    # admissible in this bounded sourced-repeal seam.
+    compiled_absence = compile_timelines_ex(
+        base_ir,
+        lo_ops,
+        base_enacted_date=_base_enacted_date,
+        label_norm=fi_label_norm,
+        temporal_events=resolved_temporal_events,
+        migration_events=migration_events,
+    )
+    if compiled_absence.absence_admission_context is None:
+        raise RuntimeError("FI timeline compile did not emit absence admission context")
+    absence_admission_context = compiled_absence.absence_admission_context
     pit_input_adjustment: Literal[
         "none", "oracle_reflected_section_versions"
     ] = "none"
@@ -3702,6 +3726,7 @@ def build_replay_products(
         label_norm=fi_label_norm,
         expires_as_of=expires_as_of,
         lineage_plan=lineage_decision.lineage_plan,
+        admission_context=absence_admission_context,
     )
     # StageResult-endgame: surface the materialization coverage account as the
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of
@@ -3803,6 +3828,7 @@ def build_replay_products(
         replay_fold_state=replay_fold_state,
         materialized_state=materialized_state,
         timelines=timelines,
+        absence_admission_context=absence_admission_context,
         materialized_timeline_population=materialized_timeline_population,
         temporal_events=resolved_temporal_events,
         migration_events=migration_events,
@@ -3922,6 +3948,7 @@ def validate_replay_products(
                 query_type=spec.query_type,
                 label_norm=fi_label_norm,
                 lineage_plan=spec.lineage_plan,
+                admission_context=products.absence_admission_context,
             )
             remat = dc_replace(remat, body=_resort_children(remat.body))
             if products.vts_repeal_placeholder_projection_proofs or products.tombstones:

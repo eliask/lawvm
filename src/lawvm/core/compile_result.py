@@ -55,7 +55,10 @@ from lawvm.core.projection_rows import (
     require_string_sequence,
 )
 from lawvm.core.temporal import TemporalEvent
-from lawvm.core.timeline_results import MaterializationLineagePlan
+from lawvm.core.timeline_results import (
+    MaterializationLineagePlan,
+    TimelineAbsenceAdmissionContext,
+)
 from lawvm.core.timeline import (
     materialize_pit as _materialize_pit,
     materialize_pit_ex as _materialize_pit_ex,
@@ -937,6 +940,7 @@ class CanonicalBundle:
         query_type: Literal["governing", "in_force"] = "governing",
         label_norm: Optional[Callable[[str], str]] = None,
         expires_as_of: str = "",
+        admission_context: TimelineAbsenceAdmissionContext | None = None,
     ) -> "IRStatute":
         """Materialize PIT using the bundle's emitted lineage migrations."""
         return _materialize_pit(
@@ -951,6 +955,7 @@ class CanonicalBundle:
                 mode="raw_with_migrations",
                 migration_events=self.migration_events,
             ),
+            admission_context=admission_context,
         )
 
     def materialize_pit_ex(
@@ -963,6 +968,7 @@ class CanonicalBundle:
         query_type: Literal["governing", "in_force"] = "governing",
         label_norm: Optional[Callable[[str], str]] = None,
         expires_as_of: str = "",
+        admission_context: TimelineAbsenceAdmissionContext | None = None,
     ) -> "MaterializationResult":
         """Materialize PIT with explicit degradation metadata and lineage migrations."""
         return _materialize_pit_ex(
@@ -977,6 +983,7 @@ class CanonicalBundle:
                 mode="raw_with_migrations",
                 migration_events=self.migration_events,
             ),
+            admission_context=admission_context,
         )
 
 

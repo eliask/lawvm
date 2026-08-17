@@ -498,6 +498,7 @@ def replay_section_matches_text_at_cutoff(
         # convention the plain horizon at the cutoff gives exactly that.
         expires_as_of=cutoff_iso,
         migration_events=migration_events,
+        admission_context=replay_result.products.absence_admission_context,
     )
     witness_sections = extract_ir_sections(witness.statute.body)
     witness_node = witness_sections.get(section_key)

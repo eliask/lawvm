@@ -425,8 +425,14 @@ def _retarget_version_content(
         variant_kind=version.variant_kind,
         content=content,
         source=version.source,
+        operation_sequence=version.operation_sequence,
         applicability=list(version.applicability),
         content_hash=irnode_content_hash(content),
+        replay_origin=(
+            version.replay_origin._retarget_for_compilation(address)
+            if version.replay_origin is not None
+            else None
+        ),
     )
 
 

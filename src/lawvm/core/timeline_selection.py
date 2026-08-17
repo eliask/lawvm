@@ -13,6 +13,7 @@ from lawvm.core.ir import (
     LegalAddress,
     ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -330,6 +331,7 @@ class VersionSelectionCandidateState:
     content_hash: str
     expires: str
     applicability: tuple[ScopePredicate, ...]
+    replay_origin: ProvisionWriteOrigin | None = None
 
     def __post_init__(self) -> None:
         if self.source is not None and not isinstance(self.source, OperationSource):
@@ -357,6 +359,11 @@ class VersionSelectionCandidateState:
         ):
             raise TypeError(
                 "VersionSelectionCandidateState.applicability must contain ScopePredicate"
+            )
+        if self.replay_origin is not None and type(self.replay_origin) is not ProvisionWriteOrigin:
+            raise TypeError(
+                "VersionSelectionCandidateState.replay_origin must be "
+                "ProvisionWriteOrigin or None"
             )
 
     @property
@@ -612,6 +619,40 @@ def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateStat
                 ),
             )
         ),
+        replay_origin=version.replay_origin,
+    )
+
+
+def _replay_origin_sort_key(
+    origin: ProvisionWriteOrigin | None,
+) -> tuple[object, ...]:
+    if origin is None:
+        return ("", "", "", (), (), "", (), ())
+    return (
+        origin.op_id,
+        origin.action.value,
+        origin.original_target.root or "",
+        origin.original_target.path,
+        origin.original_target.ordinals,
+        origin.landed_target.root or "",
+        origin.landed_target.path,
+        origin.landed_target.ordinals,
+        (
+            ""
+            if origin.declared_destination is None
+            else origin.declared_destination.root or ""
+        ),
+        (
+            ()
+            if origin.declared_destination is None
+            else origin.declared_destination.path
+        ),
+        (
+            ()
+            if origin.declared_destination is None
+            else origin.declared_destination.ordinals
+        ),
+        origin.resolved_effective,
     )
 
 
@@ -624,6 +665,7 @@ def _candidate_state_sort_key(
     str,
     tuple[tuple[str, tuple[str, ...]], ...],
     str,
+    tuple[object, ...],
 ]:
     return (
         state.source_statute,
@@ -635,6 +677,7 @@ def _candidate_state_sort_key(
             for predicate in state.applicability
         ),
         _operation_source_sort_key(state.source),
+        _replay_origin_sort_key(state.replay_origin),
     )
 
 

@@ -32,15 +32,21 @@ from lawvm.core.ir import (
     IRNode,
     IRStatute,
     LegalAddress,
+    LegalOperation,
     ProvisionTimeline,
     OperationSource,
     ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
 )
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline import (
+    build_timeline_absence_admission_context,
     compile_timelines,
+    compile_timelines_ex,
     materialize_pit,
     materialize_pit_ex,
     materialize_pit_staged,
@@ -65,6 +71,7 @@ from lawvm.tools.certificate_bundle import (
     canonical_json_bytes,
     verify_bundle,
 )
+from lawvm.tools.timeline import _cmd_as_of, _cmd_provision
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
@@ -164,6 +171,390 @@ def test_selected_typed_repeal_placeholder_emits_sourced_tombstone() -> None:
         {address: None},
         {address: dc_replace(version, source=None)},
     ) == ()
+
+
+@pytest.mark.parametrize("action", [StructuralAction.RENUMBER, StructuralAction.REPLACE])
+def test_unowned_or_non_repeal_absence_never_mints_repeal_tombstone(
+    action: StructuralAction,
+) -> None:
+    address = LegalAddress(path=(("section", "31"),))
+    version = ProvisionVersion(
+        effective="2009-01-01",
+        source=OperationSource(statute_id="2008/886", effective="2009-01-01"),
+        replay_origin=ProvisionWriteOrigin(
+            op_id=f"{action.value}-2008-886-31",
+            action=action,
+            original_target=address,
+            landed_target=address,
+        ),
+    )
+    assert collect_tombstones({address: None}, {address: version}) == ()
+    assert collect_tombstones(
+        {address: None},
+        {address: dc_replace(version, replay_origin=None)},
+    ) == ()
+
+
+@pytest.mark.parametrize(
+    ("origin", "issue_kind"),
+    [
+        (None, "selected_absence_missing_replay_origin"),
+        ("non_repeal", "selected_absence_unchecked_replay_origin"),
+        ("wrong_target", "selected_absence_unchecked_replay_origin"),
+        ("renumber", "selected_absence_unchecked_replay_origin"),
+        ("correct_repeal", "selected_absence_operation_context_missing"),
+        ("sealed_target_tamper", "selected_absence_replay_origin_target_mismatch"),
+    ],
+)
+def test_materialization_guard_liveness_rejects_unbound_absence(
+    origin: object,
+    issue_kind: str,
+) -> None:
+    """A forged absence must not suppress base text on the production lane."""
+
+    base = _small_statute()
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="repeal-guard-liveness",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(
+            statute_id="2009/1",
+            effective="2009-01-01",
+        ),
+        group_id="repeal-guard-liveness-group",
+    )
+    event = TemporalEvent(
+        event_id="repeal-guard-liveness-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2009-01-01",
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    timelines = compile_timelines(base, [operation], temporal_events=(event,))
+    version = timelines[address].versions[-1]
+    if origin == "non_repeal":
+        forged_origin = ProvisionWriteOrigin(
+            op_id="repeal-guard-liveness",
+            action=StructuralAction.REPLACE,
+            original_target=address,
+            landed_target=address,
+        )
+    elif origin == "renumber":
+        forged_origin = ProvisionWriteOrigin(
+            op_id="repeal-guard-liveness",
+            action=StructuralAction.RENUMBER,
+            original_target=address,
+            landed_target=address,
+        )
+    elif origin == "wrong_target":
+        forged_origin = ProvisionWriteOrigin(
+            op_id="repeal-guard-liveness",
+            action=StructuralAction.REPEAL,
+            original_target=address,
+            landed_target=LegalAddress(path=(("section", "2"),)),
+        )
+    elif origin == "correct_repeal":
+        forged_origin = ProvisionWriteOrigin(
+            op_id="repeal-guard-liveness",
+            action=StructuralAction.REPEAL,
+            original_target=address,
+            landed_target=address,
+        )
+    elif origin == "sealed_target_tamper":
+        stamped_origin = version.replay_origin
+        assert stamped_origin is not None
+        with pytest.raises(ValueError, match="immutable compile seal"):
+            dc_replace(
+                stamped_origin,
+                landed_target=LegalAddress(path=(("section", "2"),)),
+            )
+        return
+    else:
+        forged_origin = None
+    forged_timeline = dc_replace(
+        timelines[address],
+        versions=(
+            *timelines[address].versions[:-1],
+            dc_replace(version, replay_origin=forged_origin),
+        ),
+    )
+    tampered_timelines = dict(timelines)
+    tampered_timelines[address] = forged_timeline
+
+    admission_context = (
+        None
+        if origin == "correct_repeal"
+        else build_timeline_absence_admission_context(
+            base,
+            (operation,),
+            temporal_events=(event,),
+        )
+    )
+    result = materialize_pit_ex(
+        tampered_timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=admission_context,
+    )
+
+    assert any(issue.kind == issue_kind for issue in result.issues)
+    assert any(
+        child.kind is IRNodeKind.SECTION and child.label == "1"
+        for child in result.statute.body.children
+    )
+    assert not any(
+        tomb.address == address and tomb.disposition == "repeal"
+        for tomb in result.tombstones
+    )
+
+
+def test_absence_context_rejects_curated_or_altered_operation_population() -> None:
+    """A compile-owned absence context cannot be narrowed or sequence-edited."""
+
+    base = _small_statute()
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="repeal-context-population",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+        group_id="repeal-context-population-group",
+    )
+    event = TemporalEvent(
+        event_id="repeal-context-population-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date", effective_date="2009-01-01"
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    context = compiled.absence_admission_context
+    assert context is not None
+    with pytest.raises(ValueError, match="accepted operation root"):
+        dc_replace(context, operations=(), accepted_operation_root=context.accepted_operation_root)
+    altered = dc_replace(operation, sequence=2)
+    with pytest.raises(ValueError, match="accepted operation root"):
+        dc_replace(
+            context,
+            operations=(altered,),
+            accepted_operation_root=context.accepted_operation_root,
+        )
+
+
+def test_post_compile_retarget_cannot_authorize_absence_at_unrelated_address() -> None:
+    """A lineage/presentation copy must not mint a new repeal occurrence."""
+
+    base = _small_statute()
+    section_one = LegalAddress(path=(("section", "1"),))
+    section_two = LegalAddress(path=(("section", "2"),))
+    operation = LegalOperation(
+        op_id="repeal-retarget-guard",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=section_one,
+        source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+        group_id="repeal-retarget-guard-group",
+    )
+    event = TemporalEvent(
+        event_id="repeal-retarget-guard-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2009-01-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(event,))
+    context = compiled.absence_admission_context
+    assert context is not None
+    original = compiled.timelines[section_one].versions[-1]
+    origin = original.replay_origin
+    assert origin is not None and origin.compile_context_root
+
+    retargeted_origin = origin._retarget_for_compilation(section_two)
+    assert retargeted_origin.compile_context_root == ""
+    forged_version = dc_replace(original, replay_origin=retargeted_origin)
+    forged_timelines = dict(compiled.timelines)
+    forged_timelines[section_two] = ProvisionTimeline(
+        address=section_two,
+        versions=(forged_version,),
+    )
+
+    result = materialize_pit_ex(
+        forged_timelines,
+        "2010-01-01",
+        base=base,
+        admission_context=context,
+    )
+
+    assert any(
+        issue.kind in {
+            "selected_absence_unchecked_replay_origin",
+            "selected_absence_replay_origin_target_mismatch",
+        }
+        and issue.address == section_two
+        for issue in result.issues
+    )
+    assert any(
+        child.kind is IRNodeKind.SECTION and child.label == "2"
+        for child in result.statute.body.children
+    )
+
+
+def test_absence_binding_rejects_selection_state_tampering() -> None:
+    """Applicability and other selection fields are bound by the write row."""
+
+    base = _small_statute()
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="repeal-selection-state-guard",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+        group_id="repeal-selection-state-guard-group",
+    )
+    event = TemporalEvent(
+        event_id="repeal-selection-state-guard-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2009-01-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(event,))
+    context = compiled.absence_admission_context
+    assert context is not None
+    version = compiled.timelines[address].versions[-1]
+    tampered = dc_replace(
+        version,
+        applicability=(
+            # The original compile row has no scope predicate.  Adding one
+            # after the fold must invalidate its immutable version-state root.
+            ScopePredicate(dimension="territory", includes=frozenset({"FI"})),
+        ),
+    )
+    tampered_timelines = dict(compiled.timelines)
+    tampered_timelines[address] = ProvisionTimeline(
+        address=address,
+        versions=(*compiled.timelines[address].versions[:-1], tampered),
+    )
+
+    result = materialize_pit_ex(
+        tampered_timelines,
+        "2010-01-01",
+        base=base,
+        territory="FI",
+        admission_context=context,
+    )
+
+    assert any(
+        issue.kind == "selected_absence_write_binding_mismatch"
+        and issue.address == address
+        for issue in result.issues
+    )
+    assert any(
+        child.kind is IRNodeKind.SECTION and child.label == "1"
+        for child in result.statute.body.children
+    )
+
+
+def test_timeline_cli_as_of_requires_checked_repeal_context(capsys: pytest.CaptureFixture[str]) -> None:
+    """The CLI must not print stale base text when absence authority is missing."""
+
+    base = _small_statute()
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="timeline-cli-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+        group_id="timeline-cli-repeal-group",
+    )
+    event = TemporalEvent(
+        event_id="timeline-cli-repeal-event",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2009-01-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2009-01-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(event,))
+    context = compiled.absence_admission_context
+    assert context is not None
+
+    _cmd_as_of(
+        compiled.timelines,
+        "2010-01-01",
+        base,
+        lambda node: node.text,
+        materialize_pit_ex,
+        admission_context=context,
+    )
+    assert "Ensimmainen" not in capsys.readouterr().out
+
+    with pytest.raises(SystemExit, match="2"):
+        _cmd_as_of(
+            compiled.timelines,
+            "2010-01-01",
+            base,
+            lambda node: node.text,
+            materialize_pit_ex,
+        )
+    assert "selected_absence_operation_context_missing" in capsys.readouterr().err
+
+
+def test_timeline_cli_provision_does_not_call_every_absence_repealed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Raw absence display distinguishes renumber vacancy from repeal."""
+
+    address = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="timeline-cli-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=address,
+        destination=LegalAddress(path=(("section", "2"),)),
+        source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+    )
+    timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(
+                    effective="2009-01-01",
+                    content=None,
+                    source=operation.source,
+                    operation_sequence=1,
+                    replay_origin=ProvisionWriteOrigin.from_operation(
+                        operation,
+                        address,
+                        resolved_effective="2009-01-01",
+                    ),
+                ),
+            ),
+        ),
+    }
+
+    _cmd_provision(timelines, "section:1")
+    output = capsys.readouterr().out
+    assert "VACANCY (renumber; not a repeal)" in output
+    assert "TOMBSTONE (repeal)" not in output
 
 
 # ---------------------------------------------------------------------------

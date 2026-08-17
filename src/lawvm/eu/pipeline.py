@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from lawvm.core.apply_seam import (
     AppliedOp,
@@ -32,7 +32,46 @@ from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_identity_pruned
 from lawvm.core.temporal import TemporalEvent
-from lawvm.core.timeline import Timelines, compile_timelines, materialize_pit
+from lawvm.core.timeline import (
+    Timelines,
+    compile_timelines as _CORE_COMPILE_TIMELINES,
+    compile_timelines_ex,
+    materialize_pit,
+)
+from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
+
+# Kept as a module-level compatibility seam for existing EU pipeline tests and
+# downstream diagnostics that monkeypatch the legacy symbol.  The production
+# identity below always uses ``compile_timelines_ex`` so a checked absence
+# context is available; a patched legacy seam is observation-only and receives
+# no replay-authorizing context.
+compile_timelines = _CORE_COMPILE_TIMELINES
+
+
+def _compile_eu_timelines(
+    base: IRStatute,
+    ops: list[LegalOperation],
+    *,
+    temporal_events: tuple[TemporalEvent, ...],
+) -> tuple[Timelines | str, TimelineAbsenceAdmissionContext | None]:
+    if compile_timelines is not _CORE_COMPILE_TIMELINES:
+        legacy_timelines = compile_timelines(
+            base,
+            ops,
+            temporal_events=temporal_events,
+        )
+        if not isinstance(legacy_timelines, (dict, str)):
+            raise TypeError(
+                "patched EU compile_timelines seam must return Timelines or a "
+                "string test sentinel"
+            )
+        return legacy_timelines, None
+    compiled = compile_timelines_ex(
+        base,
+        ops,
+        temporal_events=temporal_events,
+    )
+    return compiled.timelines, compiled.absence_admission_context
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.core import tree_ops
 from lawvm.eu.totalization_table import EU_TOTALIZATION_TABLE
@@ -1847,13 +1886,26 @@ class EUReplayPipeline:
         adjudications.extend(_eu_adjudication_from_finding(finding) for finding in replay_text_duplication_findings)
 
         # Compile timelines and materialize PIT
-        timelines = compile_timelines(
+        timelines_value, absence_admission_context = _compile_eu_timelines(
             baseline,
             ops,
             temporal_events=temporal_events,
         )
+        timelines = (
+            dict(timelines_value)
+            if isinstance(timelines_value, dict)
+            else cast(Timelines, timelines_value)
+        )
         as_of = cutoff_date or "9999-12-31"
-        pit = materialize_pit(timelines, as_of=as_of, base=baseline)
+        if absence_admission_context is None:
+            pit = materialize_pit(timelines, as_of=as_of, base=baseline)
+        else:
+            pit = materialize_pit(
+                timelines,
+                as_of=as_of,
+                base=baseline,
+                admission_context=absence_admission_context,
+            )
 
         # Use PIT body as the canonical replayed body (timeline-primary,
         # same pattern as Finnish pipeline)

@@ -16,7 +16,13 @@ from datetime import date
 from enum import StrEnum
 from typing import ClassVar
 
-from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion, ScopePredicate
+from lawvm.core.ir import (
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
+)
 from lawvm.core.ir_helpers import irnode_content_hash, structural_subtree_hash
 from lawvm.core.provenance import OperationSource
 from lawvm.substrate.canonical_json import JsonValue
@@ -714,6 +720,34 @@ def _scope_projection(predicate: ScopePredicate) -> dict[str, JsonValue]:
     return {"dimension": predicate.dimension, "includes": sorted(predicate.includes)}
 
 
+def _replay_origin_projection(
+    origin: ProvisionWriteOrigin | None,
+) -> dict[str, JsonValue] | None:
+    if origin is None:
+        return None
+    return {
+        "op_id": origin.op_id,
+        "action": origin.action.value,
+        "original_target": _address_projection(origin.original_target),
+        "landed_target": _address_projection(origin.landed_target),
+        "declared_destination": (
+            None
+            if origin.declared_destination is None
+            else _address_projection(origin.declared_destination)
+        ),
+        "resolved_effective": origin.resolved_effective,
+    }
+
+
+def _replay_origin_root(origin: ProvisionWriteOrigin | None) -> str:
+    if origin is None:
+        return ""
+    return leaf_hash(
+        "timeline_selection_replay_origin",
+        _replay_origin_projection(origin),
+    )
+
+
 def _candidate_identity_projection(
     *,
     address: LegalAddress,
@@ -896,6 +930,7 @@ def _version_identity(version: ProvisionVersion) -> str:
             "declared_content_hash": version.content_hash,
             "source": _source_projection(version.source),
             "applicability": [_scope_projection(item) for item in version.applicability],
+            "replay_origin_root": _replay_origin_root(version.replay_origin),
         },
     )
 

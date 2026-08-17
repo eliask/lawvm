@@ -290,6 +290,7 @@ class CompileFacade:
             query_type=query_type,
             territory=territory,
             label_norm=label_norm,
+            admission_context=compiled.absence_admission_context,
         )
         if compiled.issues:
             combined_issues = compiled.issues + result.issues

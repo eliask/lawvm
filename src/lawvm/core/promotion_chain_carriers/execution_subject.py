@@ -269,8 +269,23 @@ def closed_address_projection(address: LegalAddress | None) -> JsonValue:
         return None
     if not isinstance(address, LegalAddress):
         raise TypeError("closed_address_projection requires a LegalAddress or None")
+
+    def _kind_wire(kind: object) -> str:
+        # A few legacy frontend snapshot constructors put the owning
+        # ``IRNodeKind`` enum in the path even though LegalAddress's canonical
+        # waist is string-valued.  Normalize that typed enum at this closed
+        # projection boundary so compile-account hashing remains total; reject
+        # any other shape instead of stringifying an unknown semantic value.
+        if isinstance(kind, str):
+            return kind
+        if isinstance(kind, IRNodeKind):
+            return kind.value
+        raise TypeError(
+            "closed_address_projection path kinds must be strings or IRNodeKind"
+        )
+
     return {
-        "path": [[kind, label] for kind, label in address.path],
+        "path": [[_kind_wire(kind), label] for kind, label in address.path],
         "special": None if address.special is None else address.special.value,
         "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
         "root": address.root,

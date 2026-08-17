@@ -2806,6 +2806,7 @@ def build_certificate_bundle(
                 query_type="governing",
                 territory=None,
                 title=bundle.title,
+                admission_context=bundle.result.products.absence_admission_context,
             )
             # §3.4: only the payload's hash view is hashed (run-provenance
             # excluded); parentage is a wrapper member.

@@ -708,6 +708,262 @@ class LegalOperation:
                 )
 
 @dataclass(frozen=True, slots=True)
+class _ProvisionWriteOriginSeal:
+    """Private compile-time binding to the exact LegalOperation occurrence.
+
+    The seal is an integrity commitment carried in memory from the compile
+    fold.  It is deliberately not a replay capability and is excluded from
+    every wire/root projection; materialization still needs the complete
+    accepted-operation context before it can authorize an absence.
+    """
+
+    operation: LegalOperation
+    original_target: LegalAddress
+    landed_target: LegalAddress
+    declared_destination: LegalAddress | None
+    resolved_effective: str
+    compile_context_root: str
+    accepted_operation_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.operation) is not LegalOperation:
+            raise TypeError(
+                "_ProvisionWriteOriginSeal.operation must be LegalOperation"
+            )
+        for field_name, value in (
+            ("original_target", self.original_target),
+            ("landed_target", self.landed_target),
+        ):
+            if type(value) is not LegalAddress:
+                raise TypeError(
+                    f"_ProvisionWriteOriginSeal.{field_name} must be LegalAddress"
+                )
+        if self.declared_destination is not None and type(self.declared_destination) is not LegalAddress:
+            raise TypeError(
+                "_ProvisionWriteOriginSeal.declared_destination must be LegalAddress or None"
+            )
+        if type(self.resolved_effective) is not str:
+            raise TypeError("_ProvisionWriteOriginSeal.resolved_effective must be a string")
+        if type(self.compile_context_root) is not str:
+            raise TypeError("_ProvisionWriteOriginSeal.compile_context_root must be a string")
+        if type(self.accepted_operation_root) is not str:
+            raise TypeError("_ProvisionWriteOriginSeal.accepted_operation_root must be a string")
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisionWriteOrigin:
+    """Exact typed origin of one timeline write.
+
+    This is provenance for a version write, not a replay permit.  The
+    operation id and original target bind the source occurrence; the landed
+    target records the address after a typed resolver or migration retarget.
+    An empty ``op_id`` is retained as an explicitly non-authoritative legacy
+    witness so callers can surface the missing identity rather than inventing
+    one.
+    """
+
+    op_id: str
+    action: StructuralAction
+    original_target: LegalAddress
+    landed_target: LegalAddress
+    declared_destination: LegalAddress | None = None
+    resolved_effective: str = ""
+    _seal: _ProvisionWriteOriginSeal | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+
+    @classmethod
+    def from_operation(
+        cls,
+        operation: LegalOperation,
+        landed_target: LegalAddress,
+        *,
+        original_target: LegalAddress | None = None,
+        declared_destination: LegalAddress | None = None,
+        resolved_effective: str = "",
+    ) -> "ProvisionWriteOrigin":
+        """Carry caller evidence without minting a compile-owned seal.
+
+        The public constructor is intentionally non-authoritative.  Only the
+        timeline compiler's private ``_from_compilation`` factory receives a
+        non-empty compile-context root.  An unsealed value can never authorize
+        an absence by itself: materialization still requires an exact match to
+        the compile-owned operation population and write binding.  This keeps
+        caller-selected landed targets/effective dates from becoming replay
+        provenance.
+        """
+
+        if type(operation) is not LegalOperation:
+            raise TypeError("ProvisionWriteOrigin.from_operation requires LegalOperation")
+        if original_target is None:
+            original_target = operation.target
+        if declared_destination is None and operation.action is StructuralAction.RENUMBER:
+            declared_destination = operation.destination
+        return cls(
+            op_id=operation.op_id,
+            action=operation.action,
+            original_target=original_target,
+            landed_target=landed_target,
+            declared_destination=declared_destination,
+            resolved_effective=resolved_effective,
+        )
+
+    @classmethod
+    def _from_compilation(
+        cls,
+        operation: LegalOperation,
+        landed_target: LegalAddress,
+        *,
+        original_target: LegalAddress | None = None,
+        declared_destination: LegalAddress | None = None,
+        resolved_effective: str = "",
+        compile_context_root: str,
+        accepted_operation_root: str,
+    ) -> "ProvisionWriteOrigin":
+        """Create the immutable origin stamped by one compile invocation."""
+
+        if not compile_context_root:
+            raise ValueError("compile_context_root must be non-empty")
+        if not accepted_operation_root:
+            raise ValueError("accepted_operation_root must be non-empty")
+        if original_target is None:
+            original_target = operation.target
+        if declared_destination is None and operation.action is StructuralAction.RENUMBER:
+            declared_destination = operation.destination
+        return cls(
+            op_id=operation.op_id,
+            action=operation.action,
+            original_target=original_target,
+            landed_target=landed_target,
+            declared_destination=declared_destination,
+            resolved_effective=resolved_effective,
+            _seal=_ProvisionWriteOriginSeal(
+                operation=operation,
+                original_target=original_target,
+                landed_target=landed_target,
+                declared_destination=declared_destination,
+                resolved_effective=resolved_effective,
+                compile_context_root=compile_context_root,
+                accepted_operation_root=accepted_operation_root,
+            ),
+        )
+
+    @property
+    def compile_context_root(self) -> str:
+        """Return the compile invocation root, or empty for caller evidence."""
+
+        return self._seal.compile_context_root if self._seal is not None else ""
+
+    @property
+    def accepted_operation_root(self) -> str:
+        """Return the compile-owned accepted operation population root."""
+
+        return self._seal.accepted_operation_root if self._seal is not None else ""
+
+    def _retarget_for_compilation(
+        self,
+        landed_target: LegalAddress,
+    ) -> "ProvisionWriteOrigin":
+        """Copy an origin onto a projected address without granting authority.
+
+        A post-fold retarget is only an observation of where a version was
+        projected (for example by lineage or a descendant payload).  It is not
+        a compile occurrence and therefore must not mint a new seal.  Keeping
+        the original operation fields while dropping the seal makes any such
+        projected absence fail closed unless a later, independently checked
+        lineage account supplies its own authority.
+        """
+
+        if landed_target == self.landed_target:
+            return self
+        return ProvisionWriteOrigin(
+            op_id=self.op_id,
+            action=self.action,
+            original_target=self.original_target,
+            landed_target=landed_target,
+            declared_destination=self.declared_destination,
+            resolved_effective=self.resolved_effective,
+        )
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.op_id, str):
+            raise TypeError("ProvisionWriteOrigin.op_id must be a string")
+        if not isinstance(self.action, StructuralAction):
+            raise TypeError(
+                "ProvisionWriteOrigin.action must be StructuralAction"
+            )
+        if type(self.original_target) is not LegalAddress:
+            raise TypeError(
+                "ProvisionWriteOrigin.original_target must be LegalAddress"
+            )
+        if type(self.landed_target) is not LegalAddress:
+            raise TypeError(
+                "ProvisionWriteOrigin.landed_target must be LegalAddress"
+            )
+        if self.declared_destination is not None and type(self.declared_destination) is not LegalAddress:
+            raise TypeError(
+                "ProvisionWriteOrigin.declared_destination must be LegalAddress or None"
+            )
+        if type(self.resolved_effective) is not str:
+            raise TypeError("ProvisionWriteOrigin.resolved_effective must be a string")
+        if self._seal is not None and type(self._seal) is not _ProvisionWriteOriginSeal:
+            raise TypeError(
+                "ProvisionWriteOrigin._seal must be the private compile seal or None"
+            )
+        if self._seal is not None:
+            operation = self._seal.operation
+            if (
+                self.original_target != self._seal.original_target
+                or self.landed_target != self._seal.landed_target
+                or self.declared_destination != self._seal.declared_destination
+                or self.resolved_effective != self._seal.resolved_effective
+            ):
+                raise ValueError(
+                    "ProvisionWriteOrigin fields do not match the immutable "
+                    "compile seal"
+                )
+            expected_destination = (
+                operation.destination
+                if operation.range_migration is None
+                and operation.action is StructuralAction.RENUMBER
+                else self.declared_destination
+                if operation.action is StructuralAction.RENUMBER
+                else None
+            )
+            if (
+                self.op_id != operation.op_id
+                or self.action is not operation.action
+                or self.declared_destination != expected_destination
+            ):
+                raise ValueError(
+                    "ProvisionWriteOrigin fields do not match the sealed operation"
+                )
+            if self.original_target != operation.target:
+                range_migration = operation.range_migration
+                if range_migration is None or not any(
+                    step.source == self.original_target
+                    for step in range_migration.steps
+                ):
+                    raise ValueError(
+                        "ProvisionWriteOrigin.original_target does not match the "
+                        "sealed operation target or range source"
+                    )
+            if self.declared_destination is not None:
+                range_migration = operation.range_migration
+                if range_migration is not None and not any(
+                    step.source == self.original_target
+                    and step.destination == self.declared_destination
+                    for step in range_migration.steps
+                ):
+                    raise ValueError(
+                        "ProvisionWriteOrigin.declared_destination does not match "
+                        "the sealed range migration step"
+                    )
+
+
+@dataclass(frozen=True, slots=True)
 class ProvisionVersion:
     """A single version of a provision in the temporal graph."""
 
@@ -725,6 +981,7 @@ class ProvisionVersion:
     # or a tuple while stored mutation is impossible (§1.9 immutable carriers).
     applicability: Sequence[ScopePredicate] = field(default_factory=list)
     content_hash: str = ""
+    replay_origin: Optional[ProvisionWriteOrigin] = None
 
     def __post_init__(self) -> None:
         _validate_provision_version_date(
@@ -746,6 +1003,10 @@ class ProvisionVersion:
         if self.operation_sequence < 0:
             raise ValueError("ProvisionVersion.operation_sequence must be non-negative")
         object.__setattr__(self, "applicability", tuple(self.applicability))
+        if self.replay_origin is not None and type(self.replay_origin) is not ProvisionWriteOrigin:
+            raise TypeError(
+                "ProvisionVersion.replay_origin must be ProvisionWriteOrigin or None"
+            )
 
 @dataclass(frozen=True, slots=True)
 class ProvisionTimeline:
