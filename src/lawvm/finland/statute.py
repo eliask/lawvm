@@ -28,6 +28,9 @@ from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry,
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.xml_ir import fi_xml_to_ir_node, detect_unnumbered_paragraph_peers, detect_label_eid_divergence
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceRevisionPhysicalOccurrence,
+)
 from lawvm.xml_ingest import _IngestSink
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
@@ -204,6 +207,12 @@ class StatuteContext:
     # replay fold. Per SDOC-13 projections include attachments unless scoped
     # out (``lawvm show --no-attachments``).
     attachment_supplements: tuple = field(default_factory=tuple)
+    # Detached source-plane observations are opt-in and remain empty on the
+    # incumbent replay route.  They are never copied into IR attrs or legal
+    # identity carriers.
+    source_revision_physical_occurrences: tuple[
+        FinlandSourceRevisionPhysicalOccurrence, ...
+    ] = field(default_factory=tuple)
 
     @classmethod
     def from_xml(
@@ -212,6 +221,9 @@ class StatuteContext:
         label_postprocessor=None,
         *,
         normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
+        source_revision_physical_occurrences: tuple[
+            FinlandSourceRevisionPhysicalOccurrence, ...
+        ] = (),
     ) -> "StatuteContext":
         """Construct a StatuteContext by parsing base XML bytes.
 
@@ -232,6 +244,7 @@ class StatuteContext:
             body_xml_bytes=xml_bytes,
             label_postprocessor=label_postprocessor,
             normalization_profile=normalization_profile,
+            source_revision_physical_occurrences=source_revision_physical_occurrences,
         )
 
     @classmethod
@@ -242,6 +255,9 @@ class StatuteContext:
         label_postprocessor=None,
         *,
         normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
+        source_revision_physical_occurrences: tuple[
+            FinlandSourceRevisionPhysicalOccurrence, ...
+        ] = (),
     ) -> "StatuteContext":
         """Build a context from separate metadata and operative body sources.
 
@@ -262,6 +278,7 @@ class StatuteContext:
             body_xml_bytes=body_xml_bytes,
             label_postprocessor=label_postprocessor,
             normalization_profile=normalization_profile,
+            source_revision_physical_occurrences=source_revision_physical_occurrences,
         )
 
     @classmethod
@@ -274,6 +291,9 @@ class StatuteContext:
         body_xml_bytes: bytes,
         label_postprocessor=None,
         normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
+        source_revision_physical_occurrences: tuple[
+            FinlandSourceRevisionPhysicalOccurrence, ...
+        ] = (),
     ) -> "StatuteContext":
         """Construct the immutable context from already-separated sources."""
 
@@ -342,6 +362,9 @@ class StatuteContext:
             source_normalization_facts=tuple(norm_facts),
             issue_date=_base_issue_date_iso(metadata_tree),
             ingest_metadata=ingest_metadata,
+            source_revision_physical_occurrences=tuple(
+                source_revision_physical_occurrences
+            ),
         )
 
     @property
