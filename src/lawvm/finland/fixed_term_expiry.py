@@ -34,6 +34,10 @@ from lawvm.core.statute_validity import (
     BoundKind,
     EpistemicStatus,
     StatuteValidityBound,
+    StatuteValidityResidual,
+    StatuteValidityAccount,
+    ValiditySubjectState,
+    build_statute_validity_account,
     expires_on_from_valid_until,
 )
 from lawvm.finland.fi_dates import (
@@ -889,10 +893,6 @@ def extract_fixed_term_bounds(
     )
 
 
-def has_ambiguity(extraction: FixedTermExtraction) -> bool:
-    return any(d.code == FIXED_TERM_EXPIRY_AMBIGUOUS for d in extraction.diagnostics)
-
-
 @dataclass(frozen=True)
 class FixedTermCorpusReport:
     """Aggregate counts for a fixed-term extraction soak (Pro §10 step 5)."""
@@ -970,37 +970,47 @@ def build_corpus_report(
     )
 
 
-def governing_unparseable(
+def build_validity_account(
     extraction: FixedTermExtraction,
     *,
     as_of: str,
     query_type: str,
-) -> Optional[FixedTermDiagnostic]:
-    """Return a blocking diagnostic when the bound that WOULD govern at
-    ``as_of`` is a recognised whole-law expiry clause whose date could not be
-    determined (unparseable, or anaphorically ambiguous).
+    subject_state: ValiditySubjectState = ValiditySubjectState.LIVE,
+) -> StatuteValidityAccount:
+    """Adapt typed Finnish extraction into the core validity account.
 
-    A bound that fails to parse has no ``effective`` recorded in ``bounds``; we
-    reconstruct eligibility from the diagnostic's effective date. This is what
-    makes "detected but unparseable, and it governs" block rather than silently
-    returning a live answer.
+    This adapter carries every extraction diagnostic into the account.  It does
+    not reread source text or recompute a semantic decision from a provenance
+    string; the core account/checker consumes only these typed bounds/residuals.
     """
-    candidates = [
-        d
-        for d in extraction.diagnostics
-        if d.code in BLOCKING_UNRESOLVED_EXPIRY_CODES and d.effective <= as_of
-    ]
-    if not candidates:
-        return None
-    latest_unparseable = max(candidates, key=lambda d: d.effective)
-    # If a parseable bound takes effect at or after the unparseable one and is
-    # itself eligible at as_of, the parseable bound governs and we do not block.
-    for bound in extraction.bounds:
-        if bound.effective < latest_unparseable.effective:
-            continue
-        if bound.effective > as_of:
-            continue
-        if query_type == "in_force" and bound.enacted and bound.enacted > as_of:
-            continue
-        return None
-    return latest_unparseable
+
+    blocking_codes = BLOCKING_UNRESOLVED_EXPIRY_CODES | {
+        FIXED_TERM_EXPIRY_AMBIGUOUS,
+    }
+    residuals = tuple(
+        StatuteValidityResidual(
+            statute_id=diagnostic.statute_id,
+            code=diagnostic.code,
+            address=diagnostic.address,
+            effective=diagnostic.effective,
+            detail=diagnostic.detail,
+            clause_text=diagnostic.clause_text,
+            blocking=diagnostic.code in blocking_codes,
+        )
+        for diagnostic in extraction.diagnostics
+    )
+    # ``extraction.has_candidate`` is a surface/corpus signal.  Only typed
+    # bounds or blocking typed residue can own a validity-account candidate;
+    # commencement-only, scoped, and suppressed clauses remain non-computed.
+    candidate_present = bool(
+        extraction.bounds or any(residual.blocking for residual in residuals)
+    )
+    return build_statute_validity_account(
+        statute_id=extraction.statute_id,
+        candidate_present=candidate_present,
+        bounds=extraction.bounds,
+        residuals=residuals,
+        as_of=as_of,
+        query_type=query_type,
+        subject_state=subject_state,
+    )

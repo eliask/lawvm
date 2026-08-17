@@ -8,6 +8,7 @@ in the tests that assert the expired/blocked behaviour.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,11 +20,13 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_validity import (
     StatuteValidityBound,
+    ValidityDisposition,
     expires_on_from_valid_until,
     governing_bound,
     is_expired_at,
     late_extension_gap,
 )
+from lawvm.core.statute_validity_checker import check_statute_validity_account
 from lawvm.finland.fixed_term_expiry import (
     DECREE_SET_COMMENCEMENT_UNRESOLVED,
     DURATION_ARITHMETIC_AUTHORITY_MISSING,
@@ -39,9 +42,9 @@ from lawvm.finland.fixed_term_expiry import (
     SOURCE_IMPOSSIBLE_DATE,
     START_ONLY_NOT_EXPIRY_BOUND,
     _scan_statute_commencements,
+    build_validity_account,
     build_corpus_report,
     extract_fixed_term_bounds,
-    governing_unparseable,
 )
 from lawvm.tools.provision_state import (
     FIXED_TERM_BOUNDS_FLAG,
@@ -436,9 +439,11 @@ def test_anaphoric_year_with_multiple_antecedents_blocks_as_ambiguous() -> None:
     assert "1987" in diags[0].detail and "1988" in diags[0].detail
     assert "sanotun vuoden loppuun" in diags[0].clause_text
     # The ambiguity blocks at the seam: it is a governing no-answer, not a skip.
-    blocking = governing_unparseable(extraction, as_of="1987-06-01", query_type="governing")
-    assert blocking is not None
-    assert blocking.code == FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS
+    blocking = build_validity_account(
+        extraction, as_of="1987-06-01", query_type="governing"
+    )
+    assert blocking.disposition is ValidityDisposition.UNRESOLVED
+    assert blocking.diagnostic_code == FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS
 
 
 def test_voimaantulo_heading_overrides_commencement_guard() -> None:
@@ -474,7 +479,10 @@ def test_duration_without_concrete_commencement_blocks_with_clause_text() -> Non
     diags = [d for d in extraction.diagnostics if d.code == DURATION_COMMENCEMENT_UNRESOLVED]
     assert len(diags) == 1
     assert "kahden vuoden ajan" in diags[0].clause_text
-    assert governing_unparseable(extraction, as_of="1995-01-01", query_type="governing") is not None
+    account = build_validity_account(
+        extraction, as_of="1995-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.UNRESOLVED
 
 
 def test_start_only_clause_is_nonblocking_non_candidate() -> None:
@@ -488,7 +496,12 @@ def test_start_only_clause_is_nonblocking_non_candidate() -> None:
     assert extraction.bounds == ()
     codes = [d.code for d in extraction.diagnostics]
     assert START_ONLY_NOT_EXPIRY_BOUND in codes
-    assert governing_unparseable(extraction, as_of="2019-01-01", query_type="governing") is None
+    account = build_validity_account(
+        extraction, as_of="2019-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.NOT_COMPUTED
+    assert account.complete is False
+    assert check_statute_validity_account(account).valid
 
 
 def test_decree_set_commencement_is_not_expiry_residue() -> None:
@@ -508,7 +521,12 @@ def test_decree_set_commencement_is_not_expiry_residue() -> None:
     assert extraction.bounds == ()
     codes = [d.code for d in extraction.diagnostics]
     assert DECREE_SET_COMMENCEMENT_UNRESOLVED in codes
-    assert governing_unparseable(extraction, as_of="2010-01-01", query_type="governing") is None
+    account = build_validity_account(
+        extraction, as_of="2010-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.NOT_COMPUTED
+    assert account.complete is False
+    assert check_statute_validity_account(account).valid
 
 
 def test_out_of_doctrine_event_bound_blocks() -> None:
@@ -526,7 +544,10 @@ def test_out_of_doctrine_event_bound_blocks() -> None:
     assert extraction.bounds == ()
     codes = [d.code for d in extraction.diagnostics]
     assert EVENT_BOUND_OUT_OF_DOCTRINE in codes
-    assert governing_unparseable(extraction, as_of="1995-06-01", query_type="governing") is not None
+    account = build_validity_account(
+        extraction, as_of="1995-06-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.UNRESOLVED
 
 
 def test_referential_voimassa_is_suppressed_non_candidate() -> None:
@@ -547,7 +568,12 @@ def test_referential_voimassa_is_suppressed_non_candidate() -> None:
     assert extraction.bounds == ()
     codes = [d.code for d in extraction.diagnostics]
     assert NON_EXPIRY_VALIDITY_TEXT_SUPPRESSED in codes
-    assert governing_unparseable(extraction, as_of="1960-01-01", query_type="governing") is None
+    account = build_validity_account(
+        extraction, as_of="1960-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.NOT_COMPUTED
+    assert account.complete is False
+    assert check_statute_validity_account(account).valid
 
 
 def test_other_subject_voimassa_in_aggregate_text_is_suppressed() -> None:
@@ -568,7 +594,12 @@ def test_other_subject_voimassa_in_aggregate_text_is_suppressed() -> None:
     assert extraction.bounds == ()
     codes = [d.code for d in extraction.diagnostics]
     assert NON_EXPIRY_VALIDITY_TEXT_SUPPRESSED in codes
-    assert governing_unparseable(extraction, as_of="2020-01-01", query_type="governing") is None
+    account = build_validity_account(
+        extraction, as_of="2020-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.NOT_COMPUTED
+    assert account.complete is False
+    assert check_statute_validity_account(account).valid
 
 
 def test_month_end_forms_parse_to_last_day_of_month() -> None:
@@ -727,7 +758,10 @@ def test_duration_years_genitive_form_computes() -> None:
         ("1994-12-14", "1994-12-15")
     ]
     assert extraction.bounds[0].duration_spec == "P2Y"
-    assert governing_unparseable(extraction, as_of="1995-01-01", query_type="governing") is None
+    account = build_validity_account(
+        extraction, as_of="1995-01-01", query_type="governing"
+    )
+    assert account.disposition is not ValidityDisposition.UNRESOLVED
 
 
 def test_duration_months_computes_into_leap_year() -> None:
@@ -912,7 +946,10 @@ def test_decree_set_commencement_with_duration_bound_blocks() -> None:
     diags = [d for d in extraction.diagnostics if d.code == DURATION_COMMENCEMENT_UNRESOLVED]
     assert len(diags) == 1
     assert "asetuksella" in diags[0].clause_text
-    assert governing_unparseable(extraction, as_of="2010-01-01", query_type="governing") is not None
+    account = build_validity_account(
+        extraction, as_of="2010-01-01", query_type="governing"
+    )
+    assert account.disposition is ValidityDisposition.UNRESOLVED
 
 
 def test_non_commencement_anchored_duration_stays_residue() -> None:
@@ -1143,6 +1180,7 @@ def test_seam_live_on_valid_until_then_expired(monkeypatch: pytest.MonkeyPatch) 
     assert after["expiry"]["scope"] == "whole_statute"
     assert after["expiry"]["source"] == "2099/368"
     assert after["expiry"]["source_version_effective"] == "2025-07-01"
+    assert len(after["expiry"]["governing_bound_id"]) == 64
     assert after["text"]["available"] is False
 
 
@@ -1229,6 +1267,29 @@ def test_seam_ambiguous_governing_bound_blocks(monkeypatch: pytest.MonkeyPatch) 
     )
     assert state["provision_status"] == "expiry_unverified"
     assert state["expiry"]["diagnostic"] == FIXED_TERM_EXPIRY_AMBIGUOUS
+
+
+def test_seam_rejects_tampered_validity_account_from_production_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_flag(monkeypatch)
+    import lawvm.finland.fixed_term_expiry as fixed_term_expiry
+
+    original = fixed_term_expiry.build_validity_account
+
+    def tampered_account(*args: Any, **kwargs: Any) -> Any:
+        account = original(*args, **kwargs)
+        return replace(account, account_root="0" * 64)
+
+    monkeypatch.setattr(
+        fixed_term_expiry, "build_validity_account", tampered_account
+    )
+    state = _state(_extension_timelines(), as_of="2027-01-01")
+
+    assert state["provision_status"] == "expiry_unverified"
+    assert state["expiry"]["diagnostic"] == "TEMPORAL.STATUTE_VALIDITY_ACCOUNT_INVALID"
+    assert state["expiry"]["blocking"] is True
+    assert state["text"]["available"] is False
 
 
 def test_seam_repeal_before_expiry_wins(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -23,7 +23,16 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.source_witness import DigestWitness, SourceWitness
-from lawvm.core.statute_validity import StatuteValidityBound, is_expired_at
+from lawvm.core.statute_validity import (
+    VALIDITY_ACCOUNT_CONFLICT,
+    VALIDITY_ACCOUNT_INVALID,
+    StatuteValidityAccount,
+    StatuteValidityBound,
+    ValidityDisposition,
+    ValiditySubjectState,
+    is_expired_at,
+)
+from lawvm.core.statute_validity_checker import check_statute_validity_account
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
 from lawvm.core.timeline import materialize_pit, materialize_pit_ex
 from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
@@ -87,20 +96,18 @@ def _timeline_integrity_enabled() -> bool:
 class FixedTermSeamOverlay:
     """Computed fixed-term outcome for one PIT query, applied at the seam.
 
-    ``kind`` is one of:
-      - "expired": a governing whole-law bound has lapsed at as_of.
-      - "blocked_unparseable": a recognised whole-law expiry clause governs but
-        its date is unparseable — a live answer would be unsafe.
-      - "blocked_ambiguous": conflicting whole-law bounds at the governing
-        effective date.
+    The typed disposition is shared with the checked validity account.  UK's
+    still-independent extractor maps its two blocking residual forms into the
+    same ``unresolved`` disposition; Finland carries the checked account.
     """
 
-    kind: str
+    disposition: ValidityDisposition
     diagnostic_code: str
     valid_until: str = ""
     expires_on: str = ""
     bound: StatuteValidityBound | None = None
     late_extension_gap: bool = False
+    validity_account: StatuteValidityAccount | None = None
 
 
 @dataclass(frozen=True)
@@ -813,9 +820,8 @@ def _fixed_term_overlay(
         # absent / tombstone / repealed — ordinary selection wins.
         return None
 
-    from lawvm.core.statute_validity import governing_bound, late_extension_gap
-
     if jurisdiction == "uk":
+        from lawvm.core.statute_validity import governing_bound, late_extension_gap
         from lawvm.uk_legislation.fixed_term_expiry import (
             UK_FIXED_TERM_EXPIRY_AMBIGUOUS as fixed_term_expiry_ambiguous,
             extract_fixed_term_bounds as extract_uk_fixed_term_bounds,
@@ -832,52 +838,88 @@ def _fixed_term_overlay(
             extraction, as_of=as_of, query_type=query_type
         )
         extraction_bounds = extraction.bounds
-    else:
-        from lawvm.finland.fixed_term_expiry import (
-            FIXED_TERM_EXPIRY_AMBIGUOUS as fixed_term_expiry_ambiguous,
-            extract_fixed_term_bounds as extract_fi_fixed_term_bounds,
-            governing_unparseable as fi_governing_unparseable,
-            has_ambiguity as fi_has_ambiguity,
+        if not extraction_has_candidate:
+            return None
+        if extraction_is_ambiguous:
+            return FixedTermSeamOverlay(
+                disposition=ValidityDisposition.UNRESOLVED,
+                diagnostic_code=fixed_term_expiry_ambiguous,
+            )
+        if unresolved is not None:
+            return FixedTermSeamOverlay(
+                disposition=ValidityDisposition.UNRESOLVED,
+                diagnostic_code=unresolved.code,
+            )
+        bound = governing_bound(
+            extraction_bounds, as_of=as_of, query_type=query_type
         )
-
-        extraction = extract_fi_fixed_term_bounds(
-            statute_id=statute_id, timelines=timelines
-        )
-        extraction_has_candidate = extraction.has_candidate
-        extraction_is_ambiguous = fi_has_ambiguity(extraction)
-        unresolved = fi_governing_unparseable(
-            extraction, as_of=as_of, query_type=query_type
-        )
-        extraction_bounds = extraction.bounds
-
-    if not extraction_has_candidate:
-        return None
-
-    if extraction_is_ambiguous:
+        if bound is None or not is_expired_at(bound, as_of):
+            return None
         return FixedTermSeamOverlay(
-            kind="blocked_ambiguous",
-            diagnostic_code=fixed_term_expiry_ambiguous,
+            disposition=ValidityDisposition.EXPIRED,
+            diagnostic_code="",
+            valid_until=bound.valid_until,
+            expires_on=bound.expires_on,
+            bound=bound,
+            late_extension_gap=late_extension_gap(extraction_bounds, bound),
         )
 
-    if unresolved is not None:
-        return FixedTermSeamOverlay(
-            kind="blocked_unparseable",
-            diagnostic_code=unresolved.code,
-        )
-
-    bound = governing_bound(
-        extraction_bounds, as_of=as_of, query_type=query_type
+    from lawvm.finland.fixed_term_expiry import (
+        FIXED_TERM_EXPIRY_AMBIGUOUS,
+        build_validity_account,
+        extract_fixed_term_bounds,
     )
-    if bound is None or not is_expired_at(bound, as_of):
-        return None
 
+    extraction = extract_fixed_term_bounds(
+        statute_id=statute_id, timelines=timelines
+    )
+    account = build_validity_account(
+        extraction,
+        as_of=as_of,
+        query_type=query_type,
+        subject_state=ValiditySubjectState.LIVE,
+    )
+    check = check_statute_validity_account(account)
+    if not check.valid:
+        return FixedTermSeamOverlay(
+            disposition=ValidityDisposition.UNRESOLVED,
+            diagnostic_code=VALIDITY_ACCOUNT_INVALID,
+            validity_account=account,
+        )
+    if account.disposition in {
+        ValidityDisposition.NOT_YET_EFFECTIVE,
+        ValidityDisposition.ACTIVE,
+        ValidityDisposition.NOT_COMPUTED,
+    }:
+        return None
+    if account.disposition is ValidityDisposition.UNRESOLVED:
+        diagnostic_code = account.diagnostic_code
+        if diagnostic_code == VALIDITY_ACCOUNT_CONFLICT:
+            # The core account owns the conflict fact; only the FI producer
+            # owns the jurisdiction-local diagnostic namespace.
+            diagnostic_code = FIXED_TERM_EXPIRY_AMBIGUOUS
+        return FixedTermSeamOverlay(
+            disposition=account.disposition,
+            diagnostic_code=diagnostic_code,
+            validity_account=account,
+        )
+    if account.disposition is not ValidityDisposition.EXPIRED:
+        return None
+    bound = account.governing_bound
+    if bound is None:
+        return FixedTermSeamOverlay(
+            disposition=ValidityDisposition.UNRESOLVED,
+            diagnostic_code=VALIDITY_ACCOUNT_INVALID,
+            validity_account=account,
+        )
     return FixedTermSeamOverlay(
-        kind="expired",
+        disposition=account.disposition,
         diagnostic_code="",
         valid_until=bound.valid_until,
         expires_on=bound.expires_on,
         bound=bound,
-        late_extension_gap=late_extension_gap(extraction_bounds, bound),
+        late_extension_gap=account.late_extension_gap,
+        validity_account=account,
     )
 
 
@@ -1324,8 +1366,8 @@ def _selected_response(
     version = selection.version
     # Fixed-term overlay only fires when a live version would otherwise be
     # selected, so past the bound the seam must not expose live content.
-    expired = overlay is not None and overlay.kind == "expired"
-    blocked = overlay is not None and overlay.kind in ("blocked_unparseable", "blocked_ambiguous")
+    expired = overlay is not None and overlay.disposition is ValidityDisposition.EXPIRED
+    blocked = overlay is not None and overlay.disposition is ValidityDisposition.UNRESOLVED
     payload_version = None if (expired or blocked or timeline_blocking) else version
     content_derivation: dict[str, Any] | None = None
     if payload_version is not None:
@@ -1846,7 +1888,7 @@ def _expiry_block(
     """Build the seam ``expiry`` provenance/diagnostic block, or None."""
     if overlay is None:
         return None
-    if overlay.kind == "expired":
+    if overlay.disposition is ValidityDisposition.EXPIRED:
         bound = overlay.bound
         block: dict[str, Any] = {
             "kind": "fixed_term_statute",
@@ -1862,7 +1904,15 @@ def _expiry_block(
             block["source_text"] = bound.source_text
             block["source_hash"] = bound.source_hash
             block["rule_id"] = bound.rule_id
-            block["governing_bound_id"] = bound.bound_id
+            # Finland's checked account owns an intrinsic row identity.  Do
+            # not project the legacy ``source_version@effective`` token, which
+            # collides when two source rows share those fields; the UK lane
+            # remains on its existing narrow owner until its own account cutover.
+            block["governing_bound_id"] = (
+                overlay.validity_account.governing_row_id
+                if overlay.validity_account is not None
+                else bound.bound_id
+            )
             if bound.bound_kind != "stated_expiry":
                 # Non-default bound kinds (toistaiseksi outer cap, computed
                 # duration): status is still expired past the bound (no weaker
