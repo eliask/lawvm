@@ -689,6 +689,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Qualification-only payload-less section-range selection census; it
         # drives the real apply seam without changing replay authority.
         "test_ee_section_range_selection_qualification.py",
+        # Qualification-only payload-less subsection label-range selection
+        # census; it drives the real apply seam without changing authority.
+        "test_ee_subsection_label_range_selection_qualification.py",
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
