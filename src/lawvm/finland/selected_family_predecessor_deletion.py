@@ -718,6 +718,12 @@ _PROJECTION_ROW_PERMIT_KEYS = (
     "source_pathology_rows_release_serving",
     "finding_projection_authorizes_mutation",
 )
+_FIND_SECTION_PERMIT_KEYS = (
+    "replay_result_find_section_is_serving_permit",
+    "replay_result_find_section_is_replacement_owner",
+    "section_lookup_releases_serving",
+    "find_section_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2615,6 +2621,33 @@ def _refuse_projection_row_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _PROJECTION_ROW_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_find_section_permit_claims(
+    findings: object,
+    *,
+    message: str = "ReplayResult.find_section is not a serving permit",
+) -> None:
+    """Fail loud if findings treat find_section as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _FIND_SECTION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -4746,6 +4779,73 @@ def refuse_selected_family_projection_rows(
         message="projection rows are not a serving permit",
     )
     _refuse_projection_row_permit_claims(findings)
+
+
+def refuse_selected_family_find_section(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if ReplayResult.find_section acts as a serving permit.
+
+    ``ReplayResult.find_section`` is a retained convenience lookup into
+    the PIT IR. A located section is not executable serving authority
+    and does not replace Packet 3 serving. The method must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        lookup: object = None
+        require_lookup = True
+        if type(product) is ReplayResult:
+            lookup = getattr(product, "find_section", None)
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                lookup = getattr(output, "find_section", None)
+            else:
+                require_lookup = False
+        elif type(product) is ReplayState:
+            lookup = getattr(product, "find_section", None)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, or None"
+            )
+        if require_lookup and not callable(lookup):
+            raise TypeError("find_section must remain callable")
+    _refuse_grant_shaped_findings(
+        findings,
+        message="ReplayResult.find_section is not a serving permit",
+    )
+    _refuse_find_section_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -7317,6 +7417,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("projection rows are not a serving permit")
     for name in (
+        "replay_result_find_section_is_serving_permit",
+        "replay_result_find_section_is_replacement_owner",
+        "section_lookup_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ReplayResult.find_section is not a serving permit"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -8334,6 +8443,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_find_section(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -8605,6 +8720,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_projection_rows(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_find_section(
         product=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
