@@ -15,7 +15,7 @@ delegation sets for the same corpus. The legacy nine-regex
 oracle (see its docstring) but is no longer the source on any path.
 
 Entry points used by core/graph.py dispatch:
-    build_statute_graph_fi(sid)             -> StatuteGraph  (with timelines)
+    build_statute_graph_fi(sid)             -> StatuteGraph  (replay-owned timelines)
     build_statute_graph_fi_lightweight(sid) -> StatuteGraph  (no timelines)
 
 Entry points used by tools/build.py:
@@ -34,23 +34,17 @@ from lawvm.core.named_swallow import log_emitter, named_swallow
 async def build_statute_graph_fi(sid: str) -> StatuteGraph:
     """Build a StatuteGraph for one Finnish statute, including provision timelines.
 
-    Replays all amendments via grafter, compiles timelines, and extracts
-    delegation + citation edges from the consolidated corpus ZIP.
+    Replays all amendments via grafter, consumes the replay-owned timelines,
+    and extracts delegation + citation edges from the consolidated corpus ZIP.
     """
-    from lxml import etree
-
-    from lawvm.core.ir import IRStatute, LegalOperation
-    from lawvm.xml_ingest import xml_to_ir_node
-    from lawvm.core.timeline import compile_timelines
     from lawvm.finland.amendment_index import get_amendment_children
     from lawvm.finland.references.cross_refs import extract_cross_refs
     from lawvm.finland.legal_surface.delegation_edge_adapter import (
         extract_delegations_canonical,
     )
     from lawvm.finland.corpus import get_corpus
-    from lawvm.finland.helpers import _fi_label_postprocessor
     from lawvm.finland.replay_entrypoint import replay_xml
-    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
     from lawvm.finland.statute_id import engine_statute_id
 
     # Normalize the säädös id to engine 'year/num' form at this boundary so the
@@ -59,26 +53,17 @@ async def build_statute_graph_fi(sid: str) -> StatuteGraph:
     # silently resolve to an empty amendment chain (base-only degradation).
     sid = engine_statute_id(sid)
 
-    # 1. Replay amendments, collect LegalOperations
-    lo_ops_out: list[LegalOperation] = []
+    # 1. Replay amendments; consume replay-owned products, not a rebuilt op list.
     master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(parent_id=sid),
-        sinks=ReplayXmlSinks(lo_ops_out=lo_ops_out),
     )
 
-    # 2. Build base IRStatute from original (unamended) XML
+    # 2. Read base XML for statute_type and citation authority bytes.
     cs = get_corpus()
     base_xml = cs.read_source(sid)
     if base_xml is None:
         raise KeyError(f"statute {sid} not found in corpus")
-    base_el = etree.fromstring(base_xml)
-    body_el = base_el.find(".//{*}body")
-    body_ir = xml_to_ir_node(
-        body_el if body_el is not None else base_el,
-        _fi_label_postprocessor,
-    )
-    base_ir = IRStatute(statute_id=sid, title=master.title, body=body_ir)
 
     # Extract statute_type from base XML bytes
     statute_type = "statute"
@@ -87,15 +72,15 @@ async def build_statute_graph_fi(sid: str) -> StatuteGraph:
     if m2:
         statute_type = m2.group(1).decode("utf-8", errors="replace")
 
-    # 3. Compile provision timelines
-    # Prefer replay-owned timelines so this graph path does not silently drop
-    # Finland temporal_events by rebuilding from bare structural ops.
+    # 3. Consume replay-owned timelines. Graph is a projection consumer, not
+    # a second compile of the same legal_ops population. Missing timelines
+    # are a contract hole, not permission to rebuild from bare ops.
     timelines = master.timelines
     if timelines is None:
-        timelines = compile_timelines(
-            base_ir,
-            lo_ops_out,
-            temporal_events=master.temporal_events,
+        raise ValueError(
+            f"build_statute_graph_fi requires replay-owned timelines for {sid}; "
+            "replay products must compile timelines; graph does not rebuild "
+            "from legal_ops"
         )
 
     # 4. Delegation + citation edges from consolidated ZIP

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 import types
 
 import pytest
@@ -194,64 +193,76 @@ def test_corpus_graph_wire_artifact_projects_stable_summary() -> None:
     assert artifact.payload["build_failures"] == ({"statute_id": "fi/z", "error": "boom"},)
 
 
+def _install_graph_build_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    timelines: object,
+) -> None:
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    class _Corpus:
+        def read_source(self, sid: str):
+            assert sid == "fi/test"
+            return (
+                b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+                b"<act><docTitle>Test</docTitle><meta><identification>"
+                b'<FRBRWork><FRBRalias name="typeStatute" refersTo="#act"/></FRBRWork>'
+                b"</identification></meta><body/></act></akomaNtoso>"
+            )
+
+        def read_oracle(self, sid: str):
+            assert sid == "fi/test"
+            return None
+
+    def fake_replay_xml(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None):
+        assert request.parent_id == "fi/test"
+        assert request.build_full_products is True
+        del sinks
+        return types.SimpleNamespace(
+            title="Test",
+            timelines=timelines,
+            temporal_events=("should-not-matter",),
+        )
+
+    import lawvm.core.timeline as timeline_mod
+    import lawvm.finland.corpus as corpus_mod
+    import lawvm.finland.replay_entrypoint as replay_entrypoint
+
+    monkeypatch.setattr(corpus_mod, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", fake_replay_xml)
+    monkeypatch.setattr(
+        "lawvm.finland.amendment_index.get_amendment_children",
+        lambda: {},
+    )
+    monkeypatch.setattr(
+        timeline_mod,
+        "compile_timelines",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("graph must not compile timelines from legal_ops")
+        ),
+    )
+
+
 def test_build_statute_graph_fi_prefers_replay_owned_timelines(monkeypatch) -> None:
-    async def _run() -> StatuteGraph:
-        from lawvm.finland.graph import build_statute_graph_fi
+    import inspect
 
-        class _Corpus:
-            def read_source(self, sid: str):
-                assert sid == "fi/test"
-                return (
-                    b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-                    b"<act><docTitle>Test</docTitle><meta><identification>"
-                    b'<FRBRWork><FRBRalias name="typeStatute" refersTo="#act"/></FRBRWork>'
-                    b"</identification></meta><body/></act></akomaNtoso>"
-                )
+    from lawvm.finland import graph as graph_mod
+    from lawvm.finland.graph import build_statute_graph_fi
 
-            def read_oracle(self, sid: str):
-                assert sid == "fi/test"
-                return None
+    replay_timelines = {"owned": "timeline"}
+    _install_graph_build_fakes(monkeypatch, timelines=replay_timelines)
 
-        replay_timelines = {"owned": "timeline"}
-        fake_corpus = types.SimpleNamespace(
-            get_corpus=lambda: _Corpus(),
-            _fi_label_postprocessor=lambda kind, label: label,
-        )
-        fake_replay_entrypoint = types.SimpleNamespace(
-            replay_xml=lambda sid, lo_ops_out=None: types.SimpleNamespace(
-                title="Test",
-                timelines=replay_timelines,
-                temporal_events=("should-not-matter",),
-            ),
-        )
-        monkeypatch.setitem(sys.modules, "lawvm.finland.corpus", fake_corpus)
-        monkeypatch.setitem(sys.modules, "lawvm.finland.replay_entrypoint", fake_replay_entrypoint)
-        monkeypatch.setitem(
-            sys.modules,
-            "lawvm.finland.amendment_index",
-            types.SimpleNamespace(get_amendment_children=lambda: {}),
-        )
-        monkeypatch.setitem(
-            sys.modules,
-            "lawvm.finland.references.cross_refs",
-            types.SimpleNamespace(extract_cross_refs=lambda xml, sid: []),
-        )
-        monkeypatch.setitem(
-            sys.modules,
-            "lawvm.finland.legal_surface.delegation_edge_adapter",
-            types.SimpleNamespace(extract_delegations_canonical=lambda xml, sid: []),
-        )
+    assert "compile_timelines" not in inspect.getsource(graph_mod)
 
-        import lawvm.core.timeline as timeline_mod
+    graph = asyncio.run(build_statute_graph_fi("fi/test"))
 
-        monkeypatch.setattr(
-            timeline_mod,
-            "compile_timelines",
-            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("fallback timeline compile should not run")),
-        )
+    assert graph.timelines == replay_timelines
 
-        return await build_statute_graph_fi("fi/test")
 
-    graph = asyncio.run(_run())
+def test_build_statute_graph_fi_refuses_missing_replay_timelines(monkeypatch) -> None:
+    _install_graph_build_fakes(monkeypatch, timelines=None)
 
-    assert graph.timelines == {"owned": "timeline"}
+    from lawvm.finland.graph import build_statute_graph_fi
+
+    with pytest.raises(ValueError, match="requires replay-owned timelines"):
+        asyncio.run(build_statute_graph_fi("fi/test"))
