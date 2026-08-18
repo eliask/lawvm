@@ -210,6 +210,11 @@ def selected_family_serving_apply_fold_terminals(
         terminal = detail.get("serving_terminal")
         if label in SELECTED_FAMILY_LABELS and type(terminal) is str and terminal:
             terminals[str(label)] = terminal
+        if (
+            label in SELECTED_FAMILY_LABELS
+            and detail.get("disposition") == "APPLY_FAILED"
+        ):
+            terminals[str(label)] = "failed_after_write"
     return terminals
 
 
@@ -256,6 +261,23 @@ def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
         if audit.op_id in SELECTED_FAMILY_SERVING_OP_IDS:
             selected.append(audit)
     return tuple(selected)
+
+
+def _serving_violation_labels(write_audits: object) -> tuple[str, ...]:
+    """Return serving-section labels whose write audit is a violation."""
+
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+
+    labels: list[str] = []
+    for audit in _serving_write_audits(write_audits):
+        if type(audit) is not ObservedWriteAudit:
+            continue
+        if audit.audit_status != "violation":
+            continue
+        label = _serving_audit_label(audit)
+        if label is not None and label not in labels:
+            labels.append(label)
+    return tuple(labels)
 
 
 def _serving_audit_label(audit: object) -> str | None:
@@ -407,7 +429,8 @@ def refuse_selected_family_serving_release(
     proof. When both members are ADMITTED, both sequential writes must land.
     A strict serving write must carry EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED
     and is not a portable permit. Compile-time APPLIED is not a serving write;
-    failed_before_write and idempotent_no_write stay apply-fold terminals.
+    failed_before_write, failed_after_write, and idempotent_no_write stay
+    apply-fold terminals.
     INCUMBENT_UNAVAILABLE is not incumbent MATCHED. The default unpaid
     route must retain selected-family ResolvedOp identity; deleting it
     is not a serving cutover. ADMITTED is not a portable mutation permit.
@@ -462,6 +485,18 @@ def refuse_selected_family_serving_release(
         ):
             raise ValueError(
                 "CLEAR audit is not an admitted-target proof"
+            )
+    violation_labels = _serving_violation_labels(write_audits)
+    if opted_in and violation_labels:
+        terminals = selected_family_serving_apply_fold_terminals(
+            observations
+        )
+        if any(
+            terminals.get(label) != "failed_after_write"
+            for label in violation_labels
+        ):
+            raise ValueError(
+                "failed_after_write is not a process-fold terminal"
             )
     if (
         not opted_in
