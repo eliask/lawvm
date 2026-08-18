@@ -970,6 +970,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # remain evidence while the durable source-account/universe owner is
         # explicitly blocked.
         "test_fi_source_history_qualification.py",
+        # The explicit source-formula carriage exercises acquisition, parser,
+        # and the maintained physical-occurrence account on one process seam.
+        "test_fi_source_formula_carriage.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.

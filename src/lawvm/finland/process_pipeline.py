@@ -165,6 +165,17 @@ from lawvm.finland.source_history_qualification import (
     build_fi_2026_87_source_history_population,
 )
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.source_formula_carriage import (
+    attach_source_formula_cleanup_note,
+    build_finland_source_formula_occurrence_withheld_result,
+    complete_finland_source_formula_occurrence_slot,
+    observe_finland_source_formula_occurrence_into_sink,
+    validate_finland_source_formula_occurrence_request,
+)
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandPhysicalOccurrenceDisposition,
+    build_finland_source_formula_occurrence_terminal_account,
+)
 from lawvm.finland.transparent_store import (
     FiStagedSourceBindingInvalid,
     fi_source_bundle_admission,
@@ -496,9 +507,40 @@ def process_muutoslaki(
     """Process one amendment through the typed amendment-processing boundary."""
 
     with fi_amendment_cache_scope():
-        return process_muutoslaki_resolved(
-            resolve_process_amendment_call(request, sinks)
+        source_formula_request = request.source_formula_occurrence_request
+        source_formula_output = (
+            None if sinks is None else sinks.source_formula_occurrence_results_out
         )
+        terminal_detail = (
+            "source formula occurrence was not produced by the "
+            "completed process path"
+        )
+        try:
+            process_call = resolve_process_amendment_call(request, sinks)
+            result = process_muutoslaki_resolved(process_call)
+        except BaseException as upstream_error:
+            try:
+                complete_finland_source_formula_occurrence_slot(
+                    source_formula_request,
+                    source_formula_output,
+                    detail=terminal_detail,
+                )
+            except BaseException as cleanup_error:
+                attach_source_formula_cleanup_note(
+                    upstream_error,
+                    cleanup_error,
+                )
+            raise
+        try:
+            complete_finland_source_formula_occurrence_slot(
+                source_formula_request,
+                source_formula_output,
+                detail=terminal_detail,
+            )
+        except Exception:
+            # Observer cleanup cannot retract a completed legal result.
+            pass
+        return result
 
 
 # Pilot proof carriers are immutable and may be visited repeatedly by the
@@ -526,6 +568,32 @@ def process_muutoslaki_resolved(
     compiled_ops_out = process_call.compiled_ops_out
     lo_ops_out = process_call.lo_ops_out
     parent_id = process_call.parent_id
+    source_formula_request = process_call.source_formula_occurrence_request
+    source_formula_sink = process_call.source_formula_occurrence_sink
+    if source_formula_request is not None and source_formula_sink is not None:
+        validate_finland_source_formula_occurrence_request(source_formula_request)
+        source_formula_sink.seed(source_formula_request)
+    source_formula_request_for_route = (
+        source_formula_request
+        if source_formula_request is not None
+        and source_formula_request.matches_route(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+        )
+        else None
+    )
+    if (
+        source_formula_request is not None
+        and source_formula_request_for_route is None
+        and source_formula_sink is not None
+    ):
+        source_formula_sink.replace(
+            source_formula_request,
+            build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID,
+                detail="source formula request route does not match this process call",
+            ),
+        )
     strict_profile = process_call.strict_profile
     chapter_seed_skip = process_call.chapter_seed_skip
     corpus = process_call.corpus
@@ -1474,10 +1542,14 @@ def process_muutoslaki_resolved(
                 expression_source_pair=process_call.expression_source_pair,
                 source_read_witness=source_read_witness,
                 source_admission=source_admission,
+                source_formula_occurrence_request=source_formula_request_for_route,
             ).acquire(),
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
+        )
+        source_formula_observer_failure = (
+            acquired.source_formula_observer_failure
         )
         source_model = acquired.source_model
         if source_witness_projections_out is not None:
@@ -1490,6 +1562,18 @@ def process_muutoslaki_resolved(
         source_title = acquired.source_title
         acquisition = acquired.acquisition
         used_preamble_body_fallback = acquired.used_preamble_body_fallback
+        if (
+            source_formula_request_for_route is not None
+            and source_formula_sink is not None
+            and source_formula_observer_failure is not None
+        ):
+            source_formula_sink.replace(
+                source_formula_request_for_route,
+                build_finland_source_formula_occurrence_withheld_result(
+                    request=source_formula_request_for_route,
+                    failure=source_formula_observer_failure,
+                ).account,
+            )
 
         # Acquisition may apply an owned correction. Its pre-correction digest
         # (or source digest when unchanged) must still bind to the staged bytes.
@@ -1703,17 +1787,47 @@ def process_muutoslaki_resolved(
             and pilot_sink_requested
             else PARSE_TOTALITY_SAMPLED
         )
-        canonical_parse_result = _run_process_stage(
-            "fi.process.parse_operative_formula",
-            lambda: parse_clause(
+        def _parse_operative_formula() -> ClauseParseResult:
+            if source_formula_request_for_route is None:
+                return parse_clause(
+                    johto,
+                    statute_id=amendment_id,
+                    totality_policy=parse_totality_policy,
+                )
+            return parse_clause(
                 johto,
                 statute_id=amendment_id,
                 totality_policy=parse_totality_policy,
-            ),
+                source_expression_request=(
+                    source_formula_request_for_route.source_expression_request
+                ),
+            )
+
+        canonical_parse_result = _run_process_stage(
+            "fi.process.parse_operative_formula",
+            _parse_operative_formula,
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
+        if (
+            source_formula_request_for_route is not None
+            and source_formula_sink is not None
+            and source_formula_observer_failure is None
+        ):
+            observe_finland_source_formula_occurrence_into_sink(
+                request=source_formula_request_for_route,
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                raw_bytes=source_model.source_bytes,
+                source_witness=acquired.source_witness_projection.record,
+                selection=acquired.operative_clause_selection,
+                parser_evidence=canonical_parse_result.parser_evidence,
+                source_expression_population=(
+                    canonical_parse_result.source_expression_population
+                ),
+                sink=source_formula_sink,
+            )
         pilot_parse_result = canonical_parse_result
         target_version_recovery_bindings = build_target_version_recovery_binding_set(
             parse_result=canonical_parse_result,

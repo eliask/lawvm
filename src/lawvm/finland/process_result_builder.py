@@ -55,6 +55,9 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceResult,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -287,6 +290,11 @@ class ProcessAmendmentSinks:
     ] = None
     fi_creation_canonical_members_out: Optional[
         List["FiCreationCanonicalMember"]
+    ] = None
+    # Evidence-only carriage of the existing source formula occurrence account.
+    # The private process sink appends exactly one row when explicitly requested.
+    source_formula_occurrence_results_out: Optional[
+        List["FinlandSourceFormulaOccurrenceResult"]
     ] = None
 
 

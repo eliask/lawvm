@@ -1,0 +1,1651 @@
+"""Tests for the opt-in carriage of the fixed Finland source account."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import FrozenInstanceError, fields, replace
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any, Callable, cast
+
+import pytest
+
+from lawvm.finland.corpus import get_corpus
+from lawvm.corpus_store import CorpusStore
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.process_call import resolve_process_amendment_call
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
+from lawvm.finland.source_formula_carriage import (
+    FI_SOURCE_FORMULA_SINK_ALIAS,
+    FinlandSourceFormulaAccountInvalid,
+    FinlandSourceFormulaInvalidAnchor,
+    FinlandSourceFormulaOccurrenceRequest,
+    FinlandSourceFormulaOccurrenceResult,
+    bounded_exception_type_and_message,
+    build_finland_source_formula_occurrence_result,
+)
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionTerminal,
+    SourceExpressionTerminalCode,
+    SourceExpressionPopulationStatus,
+)
+from lawvm.finland.johtolause.api import ClauseParseResult
+from lawvm.finland.source_coordinate_provenance import FinlandSourceCoordinateCoverage
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandPhysicalOccurrenceDisposition,
+    FinlandSourceFormulaOccurrenceProfile,
+    build_finland_source_formula_occurrence,
+    build_finland_source_formula_occurrence_terminal_account,
+)
+from lawvm.finland.source_verb import SourceVerb
+from lawvm.finland.expression_lane import (
+    FinlandExpressionSourceGap,
+    FinlandExpressionSourcePair,
+)
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionPopulationRequest,
+)
+from lawvm.finland.statute import ReplayState, StatuteContext
+
+
+def _request() -> FinlandSourceFormulaOccurrenceRequest:
+    return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+
+
+def _terminal(
+    disposition: FinlandPhysicalOccurrenceDisposition = (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    ),
+):
+    return build_finland_source_formula_occurrence_terminal_account(
+        disposition=disposition,
+        detail="typed terminal for carriage test",
+    )
+
+
+def test_request_is_fixed_to_one_route_and_parser_profile() -> None:
+    request = _request()
+    assert request.source_expression_request.expected_action is SourceVerb.MUUTTAA
+    assert request.source_expression_request.expected_labels == ("3", "4")
+    assert request.profile.source_artifact_id == "2026/87"
+    assert request.matches_route(amendment_id="2026/87", parent_id="2023/127")
+    assert not request.matches_route(amendment_id="2026/87", parent_id="2023/128")
+
+    with pytest.raises(ValueError, match="route is fixed"):
+        replace(request, affected_work_id="2023/128")
+    with pytest.raises(ValueError, match="source expression request"):
+        replace(
+            request,
+            source_expression_request=SourceExpressionPopulationRequest(
+                statute_id="2026/87",
+                expected_action=SourceVerb.KUMOTA,
+                expected_labels=("3", "4"),
+            ),
+        )
+    with pytest.raises(ValueError, match="source artifact"):
+        replace(
+            request,
+            profile=replace(request.profile, source_artifact_id="2026/88"),
+        )
+
+
+def test_result_has_only_request_and_existing_account() -> None:
+    request = _request()
+    result = FinlandSourceFormulaOccurrenceResult(request, _terminal())
+    assert tuple(field.name for field in fields(result)) == ("request", "account")
+    assert copy.deepcopy(result) == result
+    assert hash(copy.deepcopy(request)) == hash(request)
+    with pytest.raises(FrozenInstanceError):
+        result.account = _terminal()  # ty: ignore[invalid-assignment]
+    assert result == FinlandSourceFormulaOccurrenceResult(request, _terminal())
+
+
+def test_terminal_constructor_cannot_manufacture_verified_row() -> None:
+    with pytest.raises(ValueError, match="cannot be verified"):
+        build_finland_source_formula_occurrence_terminal_account(
+            disposition=FinlandPhysicalOccurrenceDisposition.VERIFIED,
+            detail="forged",
+        )
+    account = _terminal(FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID)
+    assert account.occurrence is None
+    assert account.coverage.total == 1
+    assert account.coverage.owned == 0
+    assert account.coverage.residual == 1
+
+
+def test_result_builder_withheld_inputs_are_one_typed_result() -> None:
+    request = _request()
+    result = build_finland_source_formula_occurrence_result(
+        request=request,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        raw_bytes=None,
+        source_witness=None,
+        selection=None,
+        parser_evidence=None,
+        source_expression_population=None,
+    )
+    assert type(result) is FinlandSourceFormulaOccurrenceResult
+    assert result.request == request
+    assert result.account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE
+    assert result.account.coverage.residual == 1
+
+
+def test_result_builder_rejects_route_forgery_without_reusing_the_account() -> None:
+    request = _request()
+    result = build_finland_source_formula_occurrence_result(
+        request=request,
+        amendment_id="2026/87",
+        parent_id="2023/128",
+        raw_bytes=b"ignored",
+        source_witness=None,
+        selection=None,
+        parser_evidence=None,
+        source_expression_population=None,
+    )
+    assert result.request == request
+    assert result.account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
+    assert result.account.occurrence is None
+
+
+def test_process_call_rejects_explicit_request_without_typed_sink() -> None:
+    # The request boundary is intentionally not silently downgraded to an
+    # unobservable side effect when the caller did not provide its result sink.
+    with pytest.raises(ValueError, match="SINK_REQUIRED"):
+        resolve_process_amendment_call(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=_request(),
+            )
+        )
+
+
+def test_process_boundary_preserves_exception_and_completes_one_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    corpus = object()
+
+    def fail(_call: object) -> object:
+        raise RuntimeError("staged source profile")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail,
+    )
+    with pytest.raises(RuntimeError, match="staged source profile"):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                corpus=cast(CorpusStore, corpus),
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert len(rows) == 1
+    assert rows[0].request == request
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+
+
+def test_resolver_failure_after_request_validation_keeps_seeded_result() -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    with pytest.raises(ValueError, match="PAIR_GAP_CONFLICT"):
+        resolve_process_amendment_call(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                expression_source_pair=cast(FinlandExpressionSourcePair, object()),
+                expression_source_gap=cast(FinlandExpressionSourceGap, object()),
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_NOT_COMPUTED
+
+
+def test_resolver_constructor_failure_re_raises_after_seeding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail(**_kwargs: object) -> object:
+        raise RuntimeError("resolver constructor failed")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_call.ResolvedProcessAmendmentCall",
+        fail,
+    )
+    with pytest.raises(RuntimeError, match="resolver constructor failed"):
+        resolve_process_amendment_call(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert len(rows) == 1
+    assert rows[0].request == request
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_NOT_COMPUTED
+
+
+def test_process_boundary_closes_resolver_failure_after_seed() -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    with pytest.raises(ValueError, match="PAIR_GAP_CONFLICT"):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                expression_source_pair=cast(FinlandExpressionSourcePair, object()),
+                expression_source_gap=cast(FinlandExpressionSourceGap, object()),
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+
+
+def test_process_boundary_alias_rejection_does_not_seed() -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    sinks = ProcessAmendmentSinks(source_formula_occurrence_results_out=rows)
+    object.__setattr__(sinks, "compiled_ops_out", rows)
+    with pytest.raises(ValueError, match=FI_SOURCE_FORMULA_SINK_ALIAS):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            sinks,
+        )
+    assert rows == []
+
+
+_SOURCE_FORMULA_ALIAS_SINK_NAMES = (
+    "compiled_ops_out",
+    "lo_ops_out",
+    "failed_ops_out",
+    "source_pathologies_out",
+    "elaboration_observations_out",
+    "sparse_slot_bindings_out",
+    "sparse_leftovers_out",
+    "regex_recognition_coverage_out",
+    "commencement_expiry_overrides_out",
+    "mutation_events_out",
+    "mutation_invariant_reports_out",
+    "write_audits_out",
+    "write_receipts_out",
+    "migration_events_out",
+    "temporal_events_out",
+    "restructure_plans_out",
+    "canonical_op_stages",
+    "source_group_binding_results_out",
+    "ordinary_candidate_dossiers_out",
+    "fi_s2_member_accounts_out",
+    "source_witness_projections_out",
+    "source_read_results_out",
+    "pilot_occurrence_scopes_out",
+    "pilot_target_cue_accounts_out",
+    "pilot_candidate_accounts_out",
+    "pilot_closed_label_accounts_out",
+    "pilot_label_attestation_verifications_out",
+    "pilot_candidate_population_qualifications_out",
+    "pilot_candidate_apply_joins_out",
+    "pilot_repeated_shadows_out",
+    "promotion_dossier_projection_results_out",
+    "pilot_admitted_attempts_out",
+    "pilot_local_transition_commits_out",
+    "pilot_main_fold_publications_out",
+    "pilot_authorization_assessments_out",
+    "promotion_apply_occurrences_out",
+    "ordinary_apply_subject_crosswalk_rejections_out",
+    "promotion_apply_terminal_residuals_out",
+    "fi_creation_observations_out",
+    "fi_creation_canonical_members_out",
+)
+
+
+@pytest.mark.parametrize("sink_name", _SOURCE_FORMULA_ALIAS_SINK_NAMES)
+def test_resolver_rejects_source_formula_sink_alias_before_seeding(
+    sink_name: str,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    sinks = ProcessAmendmentSinks(source_formula_occurrence_results_out=rows)
+    object.__setattr__(sinks, sink_name, rows)
+
+    with pytest.raises(ValueError, match=FI_SOURCE_FORMULA_SINK_ALIAS):
+        resolve_process_amendment_call(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            sinks,
+        )
+    assert rows == []
+
+
+def test_request_revalidation_rejects_post_construction_nested_tampering() -> None:
+    mutations: tuple[Callable[[FinlandSourceFormulaOccurrenceRequest], None], ...] = (
+        lambda request: object.__setattr__(
+            request, "affecting_work_id", "2026/88"
+        ),
+        lambda request: object.__setattr__(
+            request, "affected_work_id", "2023/128"
+        ),
+        lambda request: object.__setattr__(
+            request.source_expression_request, "statute_id", "2026/88"
+        ),
+        lambda request: object.__setattr__(
+            request.source_expression_request,
+            "expected_action",
+            SourceVerb.KUMOTA,
+        ),
+        lambda request: object.__setattr__(
+            request.source_expression_request,
+            "expected_labels",
+            ("3", "5"),
+        ),
+        lambda request: object.__setattr__(
+            request.profile, "source_artifact_id", "2026/88"
+        ),
+    )
+    for mutate in mutations:
+        request = _request()
+        mutate(request)
+        rows: list[FinlandSourceFormulaOccurrenceResult] = []
+        with pytest.raises((TypeError, ValueError), match="FI_SOURCE_FORMULA"):
+            resolve_process_amendment_call(
+                ProcessAmendmentRequest(
+                    amendment_id="2026/87",
+                    state=cast(ReplayState, object()),
+                    ctx=cast(StatuteContext, object()),
+                    parent_id="2023/127",
+                    source_formula_occurrence_request=request,
+                ),
+                ProcessAmendmentSinks(
+                    source_formula_occurrence_results_out=rows,
+                ),
+            )
+        assert rows == []
+
+
+def test_result_and_builder_revalidate_post_construction_request_tampering() -> None:
+    request = _request()
+    object.__setattr__(request.profile, "source_artifact_id", "2026/88")
+    with pytest.raises(ValueError, match="FI_SOURCE_FORMULA_REQUEST_INVALID"):
+        FinlandSourceFormulaOccurrenceResult(request, _terminal())
+    with pytest.raises(ValueError, match="FI_SOURCE_FORMULA_REQUEST_INVALID"):
+        build_finland_source_formula_occurrence_result(
+            request=request,
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            raw_bytes=None,
+            source_witness=None,
+            selection=None,
+            parser_evidence=None,
+            source_expression_population=None,
+        )
+
+
+def test_request_revalidation_rejects_tampered_profile_construction_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    monkeypatch.setattr(
+        FinlandSourceFormulaOccurrenceProfile,
+        "construction_family",
+        "tampered_family",
+    )
+    with pytest.raises(ValueError, match="construction family"):
+        request.matches_route(amendment_id="2026/87", parent_id="2023/127")
+
+
+def test_cleanup_failure_does_not_mask_upstream_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail_process(_call: object) -> object:
+        raise RuntimeError("upstream process failure")
+
+    def fail_cleanup(
+        _sink: object,
+        _request: object,
+        *,
+        detail: str,
+    ) -> None:
+        del detail
+        raise ValueError("cleanup failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail_process,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage._FinlandSourceFormulaOccurrenceSink.ensure_terminal",
+        fail_cleanup,
+    )
+    with pytest.raises(RuntimeError, match="upstream process failure") as error:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=rows,
+            ),
+        )
+    assert any(
+        "FI_SOURCE_FORMULA_CLEANUP_FAILURE" in note
+        and "cleanup failure" in note
+        for note in (error.value.__notes__ or ())
+    )
+    assert len(rows) == 1
+
+
+def _real_verified_result() -> FinlandSourceFormulaOccurrenceResult:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI account path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    return rows[0]
+
+
+def test_result_rejects_stale_account_root() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "detail", "tampered account detail")
+    with pytest.raises(ValueError, match="STALE_ROOT"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_altered_occurrence_identity() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    object.__setattr__(account.occurrence, "physical_occurrence_id", "sha256:" + "0" * 64)
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(ValueError, match="OCCURRENCE_ID_MISMATCH"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_occurrence_profile_mismatch() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    object.__setattr__(account.occurrence, "construction_family", "tampered_family")
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(ValueError, match="PROFILE_MISMATCH"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_occurrence_source_artifact_mismatch() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    assert account.occurrence.source_anchor is not None
+    object.__setattr__(account.occurrence.source_anchor, "source_artifact_id", "2026/88")
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(ValueError, match="SOURCE_ARTIFACT_MISMATCH"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def _farchive_available() -> bool:
+    configured = os.environ.get("LAWVM_FARCHIVE_DB")
+    if configured:
+        return Path(configured).exists()
+    configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if configured_root:
+        return Path(configured_root, "data/finlex.farchive").exists()
+    return Path("data/finlex.farchive").exists()
+
+
+def test_selector_failure_withholds_one_row_without_changing_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI observer path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    baseline = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+        )
+    )
+
+    def fail_selector(_tree: object) -> object:
+        raise RuntimeError("selector observer failed")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_acquisition.get_johtolause_source_selection",
+        fail_selector,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+
+    assert observed == baseline
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    assert "RuntimeError" in rows[0].account.detail
+    assert "selector observer failed" in rows[0].account.detail
+
+
+def test_builder_failure_withholds_one_row_without_changing_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI observer path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    baseline = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+        )
+    )
+
+    def fail_builder(**_kwargs: object) -> object:
+        raise RuntimeError("builder observer failed")
+
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence_result",
+        fail_builder,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+
+    assert observed == baseline
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    assert "RuntimeError" in rows[0].account.detail
+    assert "builder observer failed" in rows[0].account.detail
+
+
+def test_typed_population_owns_residual_decision_over_raw_residual_dict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI observer path")
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    original_parse = cast(
+        Callable[..., ClauseParseResult], process_pipeline_module.parse_clause
+    )
+
+    def parse_with_raw_residual(*args: object, **kwargs: object) -> ClauseParseResult:
+        result = original_parse(*args, **kwargs)
+        if result.source_expression_population is not None:
+            result.residuals.append({"kind": "raw-only-disagreement"})
+        return result
+
+    monkeypatch.setattr(process_pipeline_module, "parse_clause", parse_with_raw_residual)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_typed_population_withheld_terminal_blocks_verified_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI observer path")
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    original_parse = cast(
+        Callable[..., ClauseParseResult], process_pipeline_module.parse_clause
+    )
+
+    def parse_with_typed_withheld(*args: object, **kwargs: object) -> ClauseParseResult:
+        result = original_parse(*args, **kwargs)
+        population = result.source_expression_population
+        if population is not None:
+            object.__setattr__(
+                population,
+                "population_status",
+                SourceExpressionPopulationStatus.WITHHELD,
+            )
+            object.__setattr__(
+                population,
+                "terminals",
+                (
+                    SourceExpressionTerminal(
+                        code=SourceExpressionTerminalCode.PARSER_RESULT_RESIDUAL,
+                        detail="typed source-expression residual terminal",
+                    ),
+                ),
+            )
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "parse_clause",
+        parse_with_typed_withheld,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+    assert len(rows) == 1
+    assert rows[0].account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+@pytest.mark.skipif(
+    not _farchive_available(),
+    reason="data/finlex.farchive not present; skipping real FI carriage path",
+)
+def test_real_process_path_carries_one_verified_formula_account() -> None:
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    amendment_xml = corpus.read_source("2026/87")
+    assert parent_xml is not None
+    assert amendment_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+
+    baseline_ops = []
+    baseline = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(lo_ops_out=baseline_ops),
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed_ops = []
+    observed = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(
+            lo_ops_out=observed_ops,
+            source_formula_occurrence_results_out=rows,
+        ),
+    )
+
+    assert observed.output.ir == baseline.output.ir
+    assert observed.findings() == baseline.findings()
+    assert observed_ops == baseline_ops
+    assert len(rows) == 1
+    account = rows[0].account
+    assert account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert account.coverage.total == 1
+    assert account.coverage.owned == 1
+    assert account.coverage.residual == 0
+    assert account.occurrence is not None
+    assert account.occurrence.source_anchor is not None
+    anchor = account.occurrence.source_anchor
+    assert (anchor.byte_offset, anchor.byte_len) == (3938, 9)
+    quoted = amendment_xml[anchor.byte_offset : anchor.byte_offset + anchor.byte_len]
+    assert quoted == b"3 ja 4 " + bytes((0xC2, 0xA7))
+    assert anchor.quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
+    assert account.source_witness_record_leaf_hash is not None
+    assert account.coordinate_observation_root is not None
+    assert account.evidence_root == account.recompute_evidence_root()
+
+
+def _parent_context():
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI process path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    return corpus, StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+
+
+def _process_with_request(
+    *,
+    corpus: CorpusStore,
+    context: StatuteContext,
+    request: FinlandSourceFormulaOccurrenceRequest | None = None,
+    rows: list[FinlandSourceFormulaOccurrenceResult] | None = None,
+):
+    sinks = ProcessAmendmentSinks(
+        source_formula_occurrence_results_out=rows,
+    )
+    return process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=request,
+        ),
+        sinks,
+    )
+
+
+def test_source_unavailable_successful_return_closes_seeded_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    unavailable = SourceReadResult.unavailable_for(
+        request_id="2026/87",
+        disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+        reason="synthetic source missing for carriage terminalization",
+        provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
+        producer_id="CorpusStore.read_source_staged",
+        producer_revision="lawvm.corpus_store.read_source_staged.v1",
+    )
+    original = corpus.read_source_staged
+
+    def staged(sid: str) -> object:
+        if sid == "2026/87":
+            return unavailable
+        return original(sid)
+
+    monkeypatch.setattr(corpus, "read_source_staged", staged)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    result = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert result.output.ir == context.base_ir or result.output is not None
+    assert len(rows) == 1
+    assert rows[0].request == _request()
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "not produced by the completed process path" in rows[0].account.detail
+
+
+def test_key_error_successful_return_closes_seeded_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+
+    def staged(_sid: str) -> object:
+        raise KeyError("2026/87")
+
+    monkeypatch.setattr(corpus, "read_source_staged", staged)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    result = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert result is not None
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "not produced by the completed process path" in rows[0].account.detail
+
+
+class _HostileStrError(RuntimeError):
+    def __str__(self) -> str:
+        raise ValueError("hostile __str__")
+
+
+class _HostileAddNoteError(RuntimeError):
+    def add_note(self, note: str) -> None:
+        raise RuntimeError("hostile add_note")
+
+
+def test_hostile_str_on_cleanup_preserves_upstream_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail_process(_call: object) -> object:
+        raise RuntimeError("upstream process failure")
+
+    def fail_cleanup(
+        _sink: object,
+        _request: object,
+        *,
+        detail: str,
+    ) -> None:
+        del detail
+        raise _HostileStrError("cleanup")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail_process,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage._FinlandSourceFormulaOccurrenceSink.ensure_terminal",
+        fail_cleanup,
+    )
+    with pytest.raises(RuntimeError, match="upstream process failure") as error:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    notes = error.value.__notes__ or ()
+    assert any("FI_SOURCE_FORMULA_CLEANUP_FAILURE" in note for note in notes)
+    assert any("_HostileStrError" in note for note in notes)
+    assert not any("hostile __str__" in note for note in notes)
+
+
+def test_hostile_add_note_cannot_replace_upstream_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail_process(_call: object) -> object:
+        raise _HostileAddNoteError("upstream process failure")
+
+    def fail_cleanup(
+        _sink: object,
+        _request: object,
+        *,
+        detail: str,
+    ) -> None:
+        del detail
+        raise ValueError("cleanup failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail_process,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage._FinlandSourceFormulaOccurrenceSink.ensure_terminal",
+        fail_cleanup,
+    )
+    with pytest.raises(_HostileAddNoteError, match="upstream process failure"):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert len(rows) == 1
+
+
+def test_hostile_str_selector_withholds_without_escaping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    baseline = _process_with_request(corpus=corpus, context=context)
+
+    def fail_selector(_xml_bytes: object) -> object:
+        raise _HostileStrError("selector")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_acquisition.get_johtolause_source_selection",
+        fail_selector,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert observed == baseline
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "_HostileStrError" in rows[0].account.detail
+    assert "hostile __str__" not in rows[0].account.detail
+
+
+def test_bounded_exception_helper_uses_type_only_fallback() -> None:
+    exception_type, message = bounded_exception_type_and_message(_HostileStrError())
+    assert exception_type == "_HostileStrError"
+    assert message == ""
+
+
+class _HostileKeyboardStr(RuntimeError):
+    def __str__(self) -> str:
+        raise KeyboardInterrupt("hostile keyboard str")
+
+
+class _HostileSystemExitNote(RuntimeError):
+    def add_note(self, note: str) -> None:
+        raise SystemExit("hostile system-exit add_note")
+
+
+def test_hostile_baseexception_str_cannot_replace_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail_process(_call: object) -> object:
+        raise RuntimeError("upstream process failure")
+
+    def fail_cleanup(
+        _sink: object,
+        _request: object,
+        *,
+        detail: str,
+    ) -> None:
+        del detail
+        raise _HostileKeyboardStr("cleanup")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail_process,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage._FinlandSourceFormulaOccurrenceSink.ensure_terminal",
+        fail_cleanup,
+    )
+    with pytest.raises(RuntimeError, match="upstream process failure") as error:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+    assert error.value is not None
+    assert type(error.value) is RuntimeError
+
+
+def test_hostile_baseexception_add_note_cannot_replace_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+
+    def fail_process(_call: object) -> object:
+        raise _HostileSystemExitNote("upstream process failure")
+
+    def fail_cleanup(
+        _sink: object,
+        _request: object,
+        *,
+        detail: str,
+    ) -> None:
+        del detail
+        raise ValueError("cleanup failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.process_muutoslaki_resolved",
+        fail_process,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage._FinlandSourceFormulaOccurrenceSink.ensure_terminal",
+        fail_cleanup,
+    )
+    with pytest.raises(_HostileSystemExitNote, match="upstream process failure"):
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=cast(ReplayState, object()),
+                ctx=cast(StatuteContext, object()),
+                parent_id="2023/127",
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        )
+
+
+def test_mutate_then_raise_selector_leaves_observer_off_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    baseline = _process_with_request(corpus=corpus, context=context)
+
+    def mutate_then_raise(tree: Any) -> object:
+        for element in tree.iter():
+            if element.text:
+                element.text = "MUTATED-SELECTOR-TREE"
+            if element.tail:
+                element.tail = "MUTATED-SELECTOR-TREE"
+        raise RuntimeError("mutate-then-raise selector")
+
+    monkeypatch.setattr(
+        "lawvm.finland.metadata.get_johtolause_source_selection_from_tree",
+        mutate_then_raise,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert observed == baseline
+    assert observed.output.ir == baseline.output.ir
+    assert observed.findings() == baseline.findings()
+    assert observed.temporal_events == baseline.temporal_events
+    assert observed.migration_events == baseline.migration_events
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+
+
+def test_wrong_carrier_builder_leaves_observer_off_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    baseline = _process_with_request(corpus=corpus, context=context)
+
+    def wrong_carrier(**_kwargs: object) -> object:
+        return object()
+
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence_result",
+        wrong_carrier,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert observed == baseline
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+
+
+def test_success_path_cleanup_failure_does_not_drop_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+
+    def fail_complete(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("success-path cleanup")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.complete_finland_source_formula_occurrence_slot",
+        fail_complete,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    result = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert result.output is not None
+    assert result.output.ir is not None
+
+
+def test_process_path_route_mismatch_is_profile_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    calls = {"selector": 0, "builder": 0}
+    original_selector = __import__(
+        "lawvm.finland.metadata",
+        fromlist=["get_johtolause_source_selection"],
+    ).get_johtolause_source_selection
+
+    def spy_selector(xml_bytes: bytes) -> object:
+        calls["selector"] += 1
+        return original_selector(xml_bytes)
+
+    def spy_builder(**kwargs: Any) -> object:
+        calls["builder"] += 1
+        raise AssertionError("builder must not run on a route mismatch")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_acquisition.get_johtolause_source_selection",
+        spy_selector,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence",
+        spy_builder,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="1999/1",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+    )
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
+    )
+    assert calls == {"selector": 0, "builder": 0}
+
+
+def test_observe_withholds_rerooted_verified_without_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    baseline = _process_with_request(corpus=corpus, context=context)
+    forged_account = _terminal()
+    object.__setattr__(
+        forged_account,
+        "disposition",
+        FinlandPhysicalOccurrenceDisposition.VERIFIED,
+    )
+    object.__setattr__(
+        forged_account,
+        "coverage",
+        FinlandSourceCoordinateCoverage(1, 1, 0),
+    )
+    object.__setattr__(
+        forged_account,
+        "evidence_root",
+        forged_account.recompute_evidence_root(),
+    )
+    forged = FinlandSourceFormulaOccurrenceResult(_request(), _terminal())
+    object.__setattr__(forged, "account", forged_account)
+
+    def return_forged(**_kwargs: object) -> object:
+        return forged
+
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence_result",
+        return_forged,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert observed == baseline
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+
+
+def test_wrong_projection_builder_leaves_observer_off_phase_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    baseline = _process_with_request(corpus=corpus, context=context)
+
+    def wrong_projection(**_kwargs: object) -> object:
+        return type("WrongProjection", (), {"account": "not-an-account"})()
+
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence_result",
+        wrong_projection,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert observed == baseline
+    assert len(rows) == 1
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+
+
+def test_result_rejects_rerooted_verified_account_without_occurrence() -> None:
+    account = _terminal()
+    object.__setattr__(
+        account,
+        "disposition",
+        FinlandPhysicalOccurrenceDisposition.VERIFIED,
+    )
+    object.__setattr__(account, "coverage", FinlandSourceCoordinateCoverage(1, 1, 0))
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="physical occurrence"):
+        FinlandSourceFormulaOccurrenceResult(_request(), account)
+
+
+def test_result_rejects_terminal_with_positive_coverage() -> None:
+    account = _terminal()
+    object.__setattr__(account, "coverage", FinlandSourceCoordinateCoverage(1, 1, 0))
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="residual unit"):
+        FinlandSourceFormulaOccurrenceResult(_request(), account)
+
+
+def test_result_rejects_invalid_anchor() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    assert account.occurrence.source_anchor is not None
+    object.__setattr__(account.occurrence.source_anchor, "byte_offset", -1)
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaInvalidAnchor, match="INVALID_ANCHOR"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_malformed_detail_and_hash() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "detail", "")
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="detail"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "detail", "x" * 401)
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="detail"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "evidence_root", "not-a-hash")
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="evidence_root"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    object.__setattr__(
+        account,
+        "source_witness_record_leaf_hash",
+        "sha256:" + ("g" * 64),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="source_witness"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_nested_occurrence_tampering() -> None:
+    result = _real_verified_result()
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    assert account.occurrence.source_anchor is not None
+    object.__setattr__(
+        account.occurrence.source_anchor,
+        "quote_hash",
+        "sha256:" + ("z" * 64),
+    )
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaInvalidAnchor, match="INVALID_ANCHOR"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    assert account.occurrence.source_anchor is not None
+    object.__setattr__(account.occurrence.source_anchor, "byte_len", 0)
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaInvalidAnchor, match="INVALID_ANCHOR"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_result_rejects_rerooted_well_formed_evidence_ref_mismatch() -> None:
+    result = _real_verified_result()
+    other_hash = "sha256:" + ("ab" * 32)
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "source_witness_record_leaf_hash", other_hash)
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="witness leaf"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    object.__setattr__(account, "coordinate_observation_root", other_hash)
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="coordinate root"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+    account = copy.deepcopy(result.account)
+    assert account.occurrence is not None
+    object.__setattr__(
+        account.occurrence,
+        "source_evidence_refs",
+        (other_hash, other_hash),
+    )
+    object.__setattr__(
+        account.occurrence,
+        "physical_occurrence_id",
+        account.occurrence.recompute_physical_occurrence_id(),
+    )
+    object.__setattr__(account, "evidence_root", account.recompute_evidence_root())
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="evidence ref"):
+        FinlandSourceFormulaOccurrenceResult(result.request, account)
+
+
+def test_default_route_does_not_pass_source_expression_request_to_parser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    original = process_pipeline_module.parse_clause
+
+    def spy(text: str, **kwargs: Any) -> object:
+        assert "source_expression_request" not in kwargs
+        return original(text, **kwargs)
+
+    monkeypatch.setattr(process_pipeline_module, "parse_clause", spy)
+    observed = _process_with_request(corpus=corpus, context=context)
+    assert observed is not None
+
+
+def test_default_route_does_not_run_selection_or_builder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    calls = {"selector": 0, "builder": 0}
+    original_selector = __import__(
+        "lawvm.finland.metadata",
+        fromlist=["get_johtolause_source_selection"],
+    ).get_johtolause_source_selection
+    original_builder = build_finland_source_formula_occurrence
+
+    def spy_selector(xml_bytes: bytes) -> object:
+        calls["selector"] += 1
+        return original_selector(xml_bytes)
+
+    def spy_builder(**kwargs: Any) -> object:
+        calls["builder"] += 1
+        return original_builder(**kwargs)
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_acquisition.get_johtolause_source_selection",
+        spy_selector,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.source_formula_carriage.build_finland_source_formula_occurrence",
+        spy_builder,
+    )
+    observed = _process_with_request(corpus=corpus, context=context)
+    assert observed is not None
+    assert calls == {"selector": 0, "builder": 0}
+
+
+def test_production_path_calls_the_existing_formula_builder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence as producer_builder,
+    )
+    import lawvm.finland.source_formula_carriage as carriage
+
+    assert carriage.build_finland_source_formula_occurrence is producer_builder
+    calls: list[object] = []
+
+    def spy(**kwargs: Any) -> object:
+        calls.append(kwargs)
+        return producer_builder(**kwargs)
+
+    monkeypatch.setattr(
+        carriage,
+        "build_finland_source_formula_occurrence",
+        spy,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert len(calls) == 1
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_opted_in_carriage_is_repeatable() -> None:
+    corpus, context = _parent_context()
+    first_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    second_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    first = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=first_rows,
+    )
+    second = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=second_rows,
+    )
+    assert first == second
+    assert first_rows == second_rows
+    assert first_rows[0].account.evidence_root == second_rows[0].account.evidence_root
+    assert first_rows[0].account.evidence_root == first_rows[0].account.recompute_evidence_root()
+
+
+def test_opted_in_account_does_not_retain_parser_trees() -> None:
+    result = _real_verified_result()
+    account = result.account
+    assert account.occurrence is not None
+    payload = account.to_canonical_dict()
+    serialized = repr(payload) + repr(account) + repr(result.request)
+    assert "lxml" not in serialized
+    assert "_Element" not in serialized
+    assert "etree" not in serialized
+    assert not hasattr(account, "raw_bytes")
+    assert not hasattr(account.occurrence, "raw_bytes")
+    assert not hasattr(account, "source_tree")
+    assert type(account.occurrence.source_anchor).__name__ == "SourceAnchor"
+
+
+def test_hash_seed_does_not_change_formula_account_root() -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI hash-seed path")
+    script = r"""
+import copy
+import os
+from lawvm.finland.corpus import get_corpus
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
+from lawvm.finland.statute import ReplayState, StatuteContext
+corpus = get_corpus()
+parent_xml = corpus.read_source("2023/127")
+context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+rows = []
+process_muutoslaki(
+    ProcessAmendmentRequest(
+        amendment_id="2026/87",
+        state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+        ctx=context,
+        replay_mode="legal_pit",
+        parent_id="2023/127",
+        corpus=corpus,
+        source_formula_occurrence_request=FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127(),
+    ),
+    ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+)
+print("ROOT", rows[0].account.evidence_root)
+"""
+    roots: list[str] = []
+    for seed in ("0", "1"):
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = seed
+        env["LAWVM_CANONICAL_DATA_ROOT"] = os.environ.get(
+            "LAWVM_CANONICAL_DATA_ROOT",
+            str(Path(__file__).resolve().parents[1]),
+        )
+        process = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert process.returncode == 0, process.stderr
+        printed = [line for line in process.stdout.splitlines() if line.startswith("ROOT ")]
+        assert len(printed) == 1, process.stdout
+        roots.append(printed[0].split(" ", 1)[1])
+    assert roots[0] == roots[1]
+    assert roots[0].startswith("sha256:")

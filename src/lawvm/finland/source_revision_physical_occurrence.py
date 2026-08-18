@@ -341,6 +341,11 @@ class FinlandSourceRevisionPhysicalOccurrence:
     def _compute_id(self) -> str:
         return leaf_hash("fi.source_revision_physical_occurrence.v1", self._commitment())
 
+    def recompute_physical_occurrence_id(self) -> str:
+        """Recompute the intrinsic occurrence identity from its fields."""
+
+        return self._compute_id()
+
     @property
     def is_verified(self) -> bool:
         return self.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
@@ -1153,6 +1158,37 @@ def _formula_account(
         source_witness_record_leaf_hash=source_witness_record_leaf_hash,
         coordinate_observation_root=coordinate_observation_root,
         detail=failure.detail[:400],
+    )
+
+
+def build_finland_source_formula_occurrence_terminal_account(
+    *,
+    disposition: FinlandPhysicalOccurrenceDisposition,
+    detail: str,
+    source_witness_record_leaf_hash: str | None = None,
+    coordinate_observation_root: str | None = None,
+) -> FinlandSourceFormulaOccurrenceAccount:
+    """Build one residual account before a physical row can be verified.
+
+    This constructor is intentionally incapable of manufacturing a verified
+    occurrence.  It is the typed terminal seam for acquisition/process
+    callers that have one requested source unit but no independently checked
+    byte span yet.
+    """
+
+    if not isinstance(disposition, FinlandPhysicalOccurrenceDisposition):
+        raise TypeError("disposition must be FinlandPhysicalOccurrenceDisposition")
+    if disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        raise ValueError("a terminal source formula account cannot be verified")
+    if type(detail) is not str or not detail.strip():
+        raise ValueError("terminal source formula account requires non-empty detail")
+    return FinlandSourceFormulaOccurrenceAccount(
+        occurrence=None,
+        disposition=disposition,
+        coverage=FinlandSourceCoordinateCoverage(1, 0, 1),
+        source_witness_record_leaf_hash=source_witness_record_leaf_hash,
+        coordinate_observation_root=coordinate_observation_root,
+        detail=detail[:400],
     )
 
 

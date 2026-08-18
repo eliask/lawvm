@@ -22,6 +22,9 @@ if TYPE_CHECKING:
         FiPilotClosedLabelAttestation,
         FiPilotLabelTrustPolicy,
     )
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import StrictProfile
@@ -86,4 +89,10 @@ class ProcessAmendmentRequest:
     # the process path never synthesizes current-head authority from a checkpoint.
     pilot_local_namespace_owner: Optional[
         "FiPilotLocalNamespaceHeadOwner"
+    ] = None
+    # Explicit evidence-only opt-in for the existing source-formula account.
+    # The request is fixed to one producer-owned route and does not authorize
+    # replay or create a second source/effect owner.
+    source_formula_occurrence_request: Optional[
+        "FinlandSourceFormulaOccurrenceRequest"
     ] = None

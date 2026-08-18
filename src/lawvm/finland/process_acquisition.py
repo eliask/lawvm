@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import TYPE_CHECKING, Callable, Sequence
 
 import lxml.etree as etree
 
@@ -27,6 +27,14 @@ from lawvm.finland.citation_routing import (
     johtolause_cited_target_ids,
     title_targets_pending_amendment_title,
 )
+from lawvm.finland.metadata import (
+    FinlandOperativeClauseSelection,
+    get_johtolause_source_selection,
+)
+from lawvm.finland.source_formula_carriage import (
+    FinlandSourceFormulaObserverFailure,
+    validate_finland_source_formula_occurrence_request,
+)
 from lawvm.finland.corrigendum import (
     AmendmentSourceCorrectionEvidence,
     AmendmentSourceCorrectionInvariantError,
@@ -45,6 +53,11 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionLane,
     FinlandExpressionSourcePair,
 )
+
+if TYPE_CHECKING:
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
 )
@@ -365,6 +378,8 @@ class ProcessAcquisitionResult:
     used_preamble_body_fallback: bool
     sec1_text: str
     source_anchor: "SourceAnchor | None" = None
+    operative_clause_selection: FinlandOperativeClauseSelection | None = None
+    source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
 
 
 @dataclass(slots=True)
@@ -386,8 +401,15 @@ class ProcessAcquisitionContext:
     source_read_witness: SourceWitness | DigestWitness | None = None
     source_admission: SourceBundleAdmission | None = None
     expression_source_pair: FinlandExpressionSourcePair | None = None
+    source_formula_occurrence_request: (
+        "FinlandSourceFormulaOccurrenceRequest | None"
+    ) = None
 
     def acquire(self) -> ProcessAcquisitionResult:
+        if self.source_formula_occurrence_request is not None:
+            validate_finland_source_formula_occurrence_request(
+                self.source_formula_occurrence_request
+            )
         pre_correction_bytes = self.xml_bytes
         correction_application = self._apply_source_corrections(pre_correction_bytes)
         xml_bytes = correction_application.source_bytes
@@ -397,6 +419,20 @@ class ProcessAcquisitionContext:
             else ()
         )
         muutos_tree = etree.fromstring(xml_bytes)
+        source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
+        operative_clause_selection: FinlandOperativeClauseSelection | None = None
+        if self.source_formula_occurrence_request is not None:
+            try:
+                operative_clause_selection = get_johtolause_source_selection(
+                    xml_bytes
+                )
+            except Exception as error:
+                source_formula_observer_failure = (
+                    FinlandSourceFormulaObserverFailure.from_exception(
+                        boundary="selector",
+                        error=error,
+                    )
+                )
         payload_tree: etree._Element | None = None
         payload_source_bytes: bytes | None = None
         payload_pre_correction_bytes: bytes | None = None
@@ -527,6 +563,8 @@ class ProcessAcquisitionContext:
             ),
             sec1_text=sec1_text,
             source_anchor=acquisition.source_anchor,
+            operative_clause_selection=operative_clause_selection,
+            source_formula_observer_failure=source_formula_observer_failure,
         )
 
     def _record_expression_pair_finding(

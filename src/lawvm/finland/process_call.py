@@ -83,6 +83,12 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionSourcePair,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.source_formula_carriage import (
+    FI_SOURCE_FORMULA_SINK_ALIAS,
+    FinlandSourceFormulaOccurrenceRequest,
+    _FinlandSourceFormulaOccurrenceSink,
+    validate_finland_source_formula_occurrence_request,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +194,12 @@ class ResolvedProcessAmendmentCall:
     ]
     fi_creation_observations_out: Optional[list["FiCreationApplyObservation"]]
     fi_creation_canonical_members_out: Optional[list["FiCreationCanonicalMember"]]
+    source_formula_occurrence_request: Optional[
+        "FinlandSourceFormulaOccurrenceRequest"
+    ] = None
+    source_formula_occurrence_sink: Optional[
+        "_FinlandSourceFormulaOccurrenceSink"
+    ] = None
 
 
 def resolve_process_amendment_call(
@@ -196,6 +208,132 @@ def resolve_process_amendment_call(
 ) -> ResolvedProcessAmendmentCall:
     """Project the public typed boundary into the internal runtime carrier."""
     sinks = sinks or ProcessAmendmentSinks()
+    source_formula_request = request.source_formula_occurrence_request
+    source_formula_sink: _FinlandSourceFormulaOccurrenceSink | None = None
+    if source_formula_request is not None:
+        validate_finland_source_formula_occurrence_request(source_formula_request)
+        if sinks.source_formula_occurrence_results_out is None:
+            raise ValueError(
+                "FI_SOURCE_FORMULA_SINK_REQUIRED: explicit source formula "
+                "carriage requires its typed result sink"
+            )
+        if type(sinks.source_formula_occurrence_results_out) is not list:
+            raise TypeError(
+                "source_formula_occurrence_results_out must be exactly list"
+            )
+        source_formula_output = sinks.source_formula_occurrence_results_out
+        other_sinks = (
+            ("compiled_ops_out", sinks.compiled_ops_out),
+            ("lo_ops_out", sinks.lo_ops_out),
+            ("failed_ops_out", sinks.failed_ops_out),
+            ("source_pathologies_out", sinks.source_pathologies_out),
+            (
+                "elaboration_observations_out",
+                sinks.elaboration_observations_out,
+            ),
+            ("sparse_slot_bindings_out", sinks.sparse_slot_bindings_out),
+            ("sparse_leftovers_out", sinks.sparse_leftovers_out),
+            (
+                "regex_recognition_coverage_out",
+                sinks.regex_recognition_coverage_out,
+            ),
+            (
+                "commencement_expiry_overrides_out",
+                sinks.commencement_expiry_overrides_out,
+            ),
+            ("mutation_events_out", sinks.mutation_events_out),
+            (
+                "mutation_invariant_reports_out",
+                sinks.mutation_invariant_reports_out,
+            ),
+            ("write_audits_out", sinks.write_audits_out),
+            ("write_receipts_out", sinks.write_receipts_out),
+            ("migration_events_out", sinks.migration_events_out),
+            ("temporal_events_out", sinks.temporal_events_out),
+            ("restructure_plans_out", sinks.restructure_plans_out),
+            ("canonical_op_stages", sinks.canonical_op_stages),
+            (
+                "source_group_binding_results_out",
+                sinks.source_group_binding_results_out,
+            ),
+            (
+                "ordinary_candidate_dossiers_out",
+                sinks.ordinary_candidate_dossiers_out,
+            ),
+            ("fi_s2_member_accounts_out", sinks.fi_s2_member_accounts_out),
+            (
+                "source_witness_projections_out",
+                sinks.source_witness_projections_out,
+            ),
+            ("source_read_results_out", sinks.source_read_results_out),
+            ("pilot_occurrence_scopes_out", sinks.pilot_occurrence_scopes_out),
+            (
+                "pilot_target_cue_accounts_out",
+                sinks.pilot_target_cue_accounts_out,
+            ),
+            ("pilot_candidate_accounts_out", sinks.pilot_candidate_accounts_out),
+            (
+                "pilot_closed_label_accounts_out",
+                sinks.pilot_closed_label_accounts_out,
+            ),
+            (
+                "pilot_label_attestation_verifications_out",
+                sinks.pilot_label_attestation_verifications_out,
+            ),
+            (
+                "pilot_candidate_population_qualifications_out",
+                sinks.pilot_candidate_population_qualifications_out,
+            ),
+            (
+                "pilot_candidate_apply_joins_out",
+                sinks.pilot_candidate_apply_joins_out,
+            ),
+            ("pilot_repeated_shadows_out", sinks.pilot_repeated_shadows_out),
+            (
+                "promotion_dossier_projection_results_out",
+                sinks.promotion_dossier_projection_results_out,
+            ),
+            ("pilot_admitted_attempts_out", sinks.pilot_admitted_attempts_out),
+            (
+                "pilot_local_transition_commits_out",
+                sinks.pilot_local_transition_commits_out,
+            ),
+            (
+                "pilot_main_fold_publications_out",
+                sinks.pilot_main_fold_publications_out,
+            ),
+            (
+                "pilot_authorization_assessments_out",
+                sinks.pilot_authorization_assessments_out,
+            ),
+            (
+                "promotion_apply_occurrences_out",
+                sinks.promotion_apply_occurrences_out,
+            ),
+            (
+                "ordinary_apply_subject_crosswalk_rejections_out",
+                sinks.ordinary_apply_subject_crosswalk_rejections_out,
+            ),
+            (
+                "promotion_apply_terminal_residuals_out",
+                sinks.promotion_apply_terminal_residuals_out,
+            ),
+            ("fi_creation_observations_out", sinks.fi_creation_observations_out),
+            (
+                "fi_creation_canonical_members_out",
+                sinks.fi_creation_canonical_members_out,
+            ),
+        )
+        for sink_name, sink in other_sinks:
+            if sink is source_formula_output:
+                raise ValueError(
+                    f"{FI_SOURCE_FORMULA_SINK_ALIAS}: source formula result "
+                    f"sink aliases {sink_name}"
+                )
+        source_formula_sink = _FinlandSourceFormulaOccurrenceSink(
+            source_formula_output
+        )
+        source_formula_sink.seed(source_formula_request)
     if request.expression_source_pair is not None and request.expression_source_gap is not None:
         raise ValueError(
             "FI_EXPRESSION_SOURCE_PAIR_GAP_CONFLICT: an amendment may carry "
@@ -287,4 +425,6 @@ def resolve_process_amendment_call(
         fi_creation_canonical_members_out=(
             sinks.fi_creation_canonical_members_out
         ),
+        source_formula_occurrence_request=source_formula_request,
+        source_formula_occurrence_sink=source_formula_sink,
     )
