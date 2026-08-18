@@ -33,6 +33,7 @@ from lawvm.finland.amendment_member_effect_check import (
 )
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.selected_family_predecessor_deletion import (
+    FinlandSelectedFamilyProcessGateAccount,
     selected_family_predecessor_deletion,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -155,7 +156,7 @@ class FinlandMemberParityAccount:
 
 @dataclass(frozen=True, slots=True)
 class FinlandSelectedFamilyCutoverAssessment:
-    """Named cutover checks. Serving write stays withheld."""
+    """Named cutover checks. Live serving write is not a portable permit."""
 
     parity_matched: bool
     route_live: bool
@@ -476,13 +477,23 @@ def assess_selected_family_cutover(
     default_unpaid: bool,
     apply_account: FinlandMemberApplyAccount,
     hidden_reader_absent: bool,
+    process_gates: FinlandSelectedFamilyProcessGateAccount,
 ) -> FinlandSelectedFamilyCutoverAssessment:
-    """Record cutover checks without releasing serving mutation."""
+    """Record cutover checks from process-path deletion and serving facts."""
 
+    if type(process_gates) is not FinlandSelectedFamilyProcessGateAccount:
+        raise TypeError("process_gates must be FinlandSelectedFamilyProcessGateAccount")
     deletion = selected_family_predecessor_deletion()
-    compile_apply_unwritten = apply_account.wrote_serving_state is False
+    compile_apply_unwritten = (
+        apply_account.wrote_serving_state is False
+        and process_gates.compile_apply_unwritten
+    )
     parity_matched = parity.coverage_matched == 2
-    serving_reads_deleted = deletion.incumbent_resolved_op_retained is False
+    serving_reads_deleted = (
+        deletion.incumbent_resolved_op_retained is False
+        and process_gates.selected_resolved_op_identity_absent
+        and process_gates.default_resolved_op_identity_present
+    )
     if (
         parity_matched
         and route_live
@@ -490,12 +501,16 @@ def assess_selected_family_cutover(
         and compile_apply_unwritten
         and serving_reads_deleted
         and hidden_reader_absent
+        and process_gates.serving_write_observed
+        and process_gates.default_serving_write_absent
         and deletion.generic_phase_result_retained
         and deletion.replay_xml_retained
+        and process_gates.releases_serving is False
+        and process_gates.authorizes_mutation is False
     ):
         detail = (
-            "parity, route-liveness, default-unpaid, and no-hidden-reader "
-            "checks passed; selected-family serving apply consumes Replace"
+            "cutover checks passed; opted-in serving write is live; selected-"
+            "family ResolvedOp identity is deleted; this is not a portable permit"
         )
     else:
         detail = (
@@ -506,7 +521,7 @@ def assess_selected_family_cutover(
         parity_matched=parity_matched,
         route_live=route_live,
         default_unpaid=default_unpaid,
-        serving_write_withheld=compile_apply_unwritten,
+        serving_write_withheld=process_gates.serving_write_withheld,
         incumbent_resolved_op_retained=deletion.incumbent_resolved_op_retained,
         hidden_reader_absent=hidden_reader_absent,
         detail=detail,

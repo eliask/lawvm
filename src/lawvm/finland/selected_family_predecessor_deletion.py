@@ -80,3 +80,110 @@ def selected_family_predecessor_deletion() -> SelectedFamilyPredecessorDeletion:
         provision_timeline_retained=True,
         materialize_pit_ex_retained=True,
     )
+
+
+_SERVING_RECEIPT_HELPER = "fi.amendment_member_serving_replace"
+
+
+def selected_family_compiled_replace_labels(
+    compiled_ops: object,
+) -> tuple[str, ...]:
+    """Return selected-family replace labels present in compiled-op rows."""
+
+    if compiled_ops is None:
+        return ()
+    if type(compiled_ops) is not list and type(compiled_ops) is not tuple:
+        raise TypeError("compiled_ops must be a sequence of row mappings")
+    labels: list[str] = []
+    for row in compiled_ops:
+        if type(row) is not dict:
+            raise TypeError("compiled_ops rows must be mappings")
+        payload = dict(row)
+        action = payload.get("action")
+        label = payload.get("target_norm")
+        if action == "replace" and label in SELECTED_FAMILY_LABELS:
+            labels.append(str(label))
+    return tuple(labels)
+
+
+def process_path_has_serving_receipt(receipts: object) -> bool:
+    """True when the process path recorded a selected-family serving write."""
+
+    if receipts is None:
+        return False
+    if type(receipts) is not list and type(receipts) is not tuple:
+        raise TypeError("receipts must be a sequence")
+    return any(
+        getattr(receipt, "helper", None) == _SERVING_RECEIPT_HELPER
+        for receipt in receipts
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSelectedFamilyProcessGateAccount:
+    """Process-path deletion/release and serving-activation facts.
+
+    This account observes one opted-in process call against the default
+    unpaid route.  It does not authorize mutation or release a permit.
+    """
+
+    serving_write_observed: bool
+    default_serving_write_absent: bool
+    selected_resolved_op_identity_absent: bool
+    default_resolved_op_identity_present: bool
+    compile_apply_unwritten: bool
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        for name in (
+            "serving_write_observed",
+            "default_serving_write_absent",
+            "selected_resolved_op_identity_absent",
+            "default_resolved_op_identity_present",
+            "compile_apply_unwritten",
+            "replay_authorized",
+        ):
+            value = getattr(self, name)
+            if type(value) is not bool:
+                raise TypeError(f"{name} must be bool")
+        if self.replay_authorized:
+            raise ValueError(
+                "FinlandSelectedFamilyProcessGateAccount.replay_authorized is fixed false"
+            )
+
+    @property
+    def serving_write_withheld(self) -> bool:
+        return not self.serving_write_observed
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def releases_serving(self) -> bool:
+        return False
+
+
+def observe_selected_family_process_gates(
+    *,
+    opted_in_receipts: object,
+    default_receipts: object,
+    opted_in_compiled_ops: object,
+    default_compiled_ops: object,
+    compile_apply_unwritten: bool,
+) -> FinlandSelectedFamilyProcessGateAccount:
+    """Observe deletion and serving-activation facts from process artifacts."""
+
+    if type(compile_apply_unwritten) is not bool:
+        raise TypeError("compile_apply_unwritten must be bool")
+    opted_in_labels = selected_family_compiled_replace_labels(opted_in_compiled_ops)
+    default_labels = selected_family_compiled_replace_labels(default_compiled_ops)
+    return FinlandSelectedFamilyProcessGateAccount(
+        serving_write_observed=process_path_has_serving_receipt(opted_in_receipts),
+        default_serving_write_absent=not process_path_has_serving_receipt(
+            default_receipts
+        ),
+        selected_resolved_op_identity_absent=opted_in_labels == (),
+        default_resolved_op_identity_present=default_labels == SELECTED_FAMILY_LABELS,
+        compile_apply_unwritten=compile_apply_unwritten,
+    )
