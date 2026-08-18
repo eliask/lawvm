@@ -1574,6 +1574,12 @@ def test_replay_xml_2016_258_section_3_matches_oracle_version_anchor() -> None:
 
 
 def test_replay_xml_2016_769_keeps_replacements_after_same_wave_chapter_migration() -> None:
+    """Migrated chapter-2a snapshots own completeness on the operation field.
+
+    2017/52 rehomes §§14–16 into chapter 2a.  The uncovered migrated-section
+    snapshots must keep those replacements and name ``complete_subtree`` on
+    ``LegalOperation.snapshot_ownership`` rather than stamping payload attrs.
+    """
     lo_ops: list[LegalOperation] = []
     replay = pinned_replay(
         "2016/769",
@@ -1605,9 +1611,9 @@ def test_replay_xml_2016_769_keeps_replacements_after_same_wave_chapter_migratio
     }
     assert all(
         op.payload is not None
-        and op.payload.attrs.get("lawvm_tail_policy")
-        == "replace_if_target_scope_requires"
-        and op.payload.attrs.get("lawvm_payload_completeness_kind") == "complete"
+        and op.snapshot_ownership == "complete_subtree"
+        and "lawvm_tail_policy" not in op.payload.attrs
+        and "lawvm_payload_completeness_kind" not in op.payload.attrs
         for op in migrated_snapshots.values()
     )
 
