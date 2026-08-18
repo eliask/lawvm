@@ -12,12 +12,13 @@ import contextvars
 from contextlib import contextmanager
 from collections.abc import Iterator
 from dataclasses import dataclass
+from enum import StrEnum
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.tree_ops import replace_at_required
+from lawvm.core.tree_ops import replace_at_required, resolve
 from lawvm.finland.amendment_member_admission import (
     FinlandMemberAdmissionAccount,
     FinlandMemberAdmissionDisposition,
@@ -40,18 +41,45 @@ SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
 SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"
 
 
+class FinlandMemberServingDisposition(StrEnum):
+    """One serving-write terminal for an admitted selected-family Replace."""
+
+    APPLIED = "applied"
+    IDEMPOTENT_NO_WRITE = "idempotent_no_write"
+    FAILED_BEFORE_WRITE = "failed_before_write"
+    FAILED_AFTER_WRITE = "failed_after_write"
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandMemberServingWrite:
-    """One landed selected-family serving write."""
+    """One selected-family serving-write account."""
 
     label: str
+    disposition: FinlandMemberServingDisposition
+    detail: str
     state: ReplayState
-    landed_path: tuple[tuple[str, str], ...]
-    legal_operation: LegalOperation
+    landed_path: tuple[tuple[str, str], ...] | None
+    legal_operation: LegalOperation | None
+
+    def __post_init__(self) -> None:
+        if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
+            raise ValueError("serving detail must be non-empty text of at most 400 characters")
+        if self.disposition is FinlandMemberServingDisposition.APPLIED:
+            if self.landed_path is None or self.legal_operation is None:
+                raise ValueError("an applied serving write must name the landed Replace")
+        elif self.disposition is FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE:
+            if self.landed_path is None or self.legal_operation is not None:
+                raise ValueError("an idempotent serving row names the slot and does not emit an operation")
+        elif self.disposition is FinlandMemberServingDisposition.FAILED_BEFORE_WRITE:
+            if self.legal_operation is not None:
+                raise ValueError("a failed-before serving row cannot carry a landed operation")
+        elif self.disposition is FinlandMemberServingDisposition.FAILED_AFTER_WRITE:
+            if self.landed_path is None or self.legal_operation is None:
+                raise ValueError("a failed-after serving row must keep the landed Replace")
 
     @property
     def wrote_serving_state(self) -> bool:
-        return True
+        return self.disposition is FinlandMemberServingDisposition.APPLIED
 
     @property
     def authorizes_mutation(self) -> bool:
@@ -210,8 +238,27 @@ def apply_selected_family_serving_replace(
         affected_tree=state.ir,
     )
     if facts.disposition is not FinlandMemberPrestateDisposition.VERIFIED or facts.resolved_path is None:
-        raise ValueError("serving write cannot resolve unique occupancy for the admitted member")
+        return FinlandMemberServingWrite(
+            label=member.label,
+            disposition=FinlandMemberServingDisposition.FAILED_BEFORE_WRITE,
+            detail="serving write cannot resolve unique occupancy for the admitted member",
+            state=state,
+            landed_path=None,
+            legal_operation=None,
+        )
     landed_path = facts.resolved_path
+    occupant = resolve(state.ir, landed_path)
+    if occupant is not None and structural_subtree_hash(occupant) == structural_subtree_hash(
+        payload
+    ):
+        return FinlandMemberServingWrite(
+            label=member.label,
+            disposition=FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE,
+            detail="admitted Replace payload already occupies the unique slot",
+            state=state,
+            landed_path=landed_path,
+            legal_operation=None,
+        )
     new_ir = replace_at_required(state.ir, landed_path, payload)
     new_state = state.with_ir(new_ir)
     legal_operation = LegalOperation(
@@ -223,6 +270,8 @@ def apply_selected_family_serving_replace(
     )
     return FinlandMemberServingWrite(
         label=member.label,
+        disposition=FinlandMemberServingDisposition.APPLIED,
+        detail="wrote admitted CanonicalIntent.Replace at the unique occupied slot",
         state=new_state,
         landed_path=landed_path,
         legal_operation=legal_operation,

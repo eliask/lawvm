@@ -1217,6 +1217,7 @@ def _try_apply_selected_family_serving_replace(
 
     from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
     from lawvm.finland.amendment_member_serving import (
+        FinlandMemberServingDisposition,
         apply_selected_family_serving_replace,
         current_selected_family_serving_scope,
         selected_family_serving_member,
@@ -1261,6 +1262,54 @@ def _try_apply_selected_family_serving_replace(
         op_id=rop.op_id or "",
         sequence=sequence,
     )
+    if write.disposition is FinlandMemberServingDisposition.FAILED_BEFORE_WRITE:
+        return ApplyResolvedOpResult(
+            state=request.state,
+            disposition="APPLY_FAILED",
+            audit=ApplyResolvedOpAudit(
+                source_statute=request.amendment_id,
+                source_effective="",
+                source_expires="",
+                op_id=rop.op_id or "",
+                action_type="REPLACE",
+                description=write.detail,
+                target_unit_kind="section",
+                target_norm=member.label,
+                target_chapter="",
+                target_part="",
+                target_paragraph="",
+                target_item="",
+                target_special="",
+                disposition="APPLY_FAILED",
+            ),
+            landed_evidence=None,
+            migration_events=(),
+        )
+    if write.disposition is FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE:
+        return ApplyResolvedOpResult(
+            state=request.state,
+            disposition="NO_APPLY_PASS",
+            audit=ApplyResolvedOpAudit(
+                source_statute=request.amendment_id,
+                source_effective="",
+                source_expires="",
+                op_id=rop.op_id or "",
+                action_type="REPLACE",
+                description=write.detail,
+                target_unit_kind="section",
+                target_norm=member.label,
+                target_chapter="",
+                target_part="",
+                target_paragraph="",
+                target_item="",
+                target_special="",
+                disposition="NO_APPLY_PASS",
+            ),
+            landed_evidence=None,
+            migration_events=(),
+        )
+    if write.legal_operation is None or write.landed_path is None:
+        raise ValueError("selected-family serving replace did not land a Replace")
     receipt = receipt_from_diff(
         request.state.ir,
         write.state.ir,
@@ -1275,6 +1324,7 @@ def _try_apply_selected_family_serving_replace(
         write.state.ir,
         receipt,
     )
+    failed_after = audit.audit_status == "violation"
     sinks.write_receipts_out.append(receipt)
     sinks.write_audits_out.append(audit)
     if sinks.lo_ops_out is not None:
@@ -1282,7 +1332,7 @@ def _try_apply_selected_family_serving_replace(
     _emit_apply_mutation_event_from_receipt(
         sinks.mutation_events_out,
         receipt=receipt,
-        outcome="applied",
+        outcome="failed_after_write" if failed_after else "applied",
         rop=rop,
     )
     observed_paths = tuple(receipt.declared_footprint)
@@ -1312,20 +1362,29 @@ def _try_apply_selected_family_serving_replace(
         receipt=receipt,
         audit=audit,
         boundary_account=FiMutationBoundaryAccount(
-            disposition=FiMutationBoundaryDisposition.CLEAR
+            disposition=(
+                FiMutationBoundaryDisposition.VIOLATION
+                if failed_after
+                else FiMutationBoundaryDisposition.CLEAR
+            )
         ),
         path_states=path_states,
         exact_target_state=exact_target_state,
         full_tree_before=request.state.ir,
         full_tree_after=write.state.ir,
     )
+    apply_disposition = "APPLY_FAILED" if failed_after else "APPLIED"
     apply_audit = ApplyResolvedOpAudit(
         source_statute=request.amendment_id,
         source_effective="",
         source_expires="",
         op_id=write.legal_operation.op_id,
         action_type="REPLACE",
-        description=f"selected-family serving Replace for section {member.label}",
+        description=(
+            "selected-family serving Replace failed audit after write"
+            if failed_after
+            else f"selected-family serving Replace for section {member.label}"
+        ),
         target_unit_kind="section",
         target_norm=member.label,
         target_chapter="",
@@ -1333,11 +1392,11 @@ def _try_apply_selected_family_serving_replace(
         target_paragraph="",
         target_item="",
         target_special="",
-        disposition="APPLIED",
+        disposition=apply_disposition,
     )
     return ApplyResolvedOpResult(
         state=write.state,
-        disposition="APPLIED",
+        disposition=apply_disposition,
         audit=apply_audit,
         landed_evidence=landed_evidence,
         migration_events=(),
