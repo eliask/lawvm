@@ -92,10 +92,14 @@ from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
+    TimelineBindingWorkDisposition,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
+    TimelineTargetBindingAccount,
     assign_timeline_input_occurrence_refs,
+    bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
+    bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
     unique_timeline_input_occurrence_ref,
 )
@@ -1050,6 +1054,7 @@ def compile_timelines(
     plan_input_account_root: str = "",
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
+    target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1096,6 +1101,11 @@ def compile_timelines(
                     Optional sink for the typed consumer of that seed input.
                     The account names binding work; it does not resolve live
                     targets, seed versions, or authorize writes.
+        target_binding_account_out:
+                    Optional sink for the live owned-key binder over that
+                    work account.  The account binds named source targets to
+                    already-owned timeline keys; it does not seed versions
+                    or authorize writes.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -1306,29 +1316,14 @@ def compile_timelines(
             address_cache[effective] = selected
         return selected
 
-    def _resolve_target(t: LegalAddress) -> Optional[LegalAddress]:
-        """Return the canonical base address for op target t."""
-        if t in timelines:
-            return t
-        normalized = _norm_addr(t)
-        if normalized in timelines:
-            return normalized
-        # A schedule replacement can seed descendants into the historical
-        # rootless timeline waist after the base alias index was built.  Bind
-        # an explicit supplements-root target to that exact already-owned
-        # rootless key before consulting the base-only presentation alias
-        # search; this is an identity-preserving root compatibility seam, not
-        # a live-tree target search or a cross-compartment fallback.
-        if (
-            normalized.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
-            and normalized.special is None
-            and normalized.path
-            and normalized.path[0][0].casefold() == "schedule"
-        ):
-            legacy_target = dc_replace(normalized, root=None)
-            if legacy_target in timelines:
-                return legacy_target
-        return _schedule_root_alias_target(normalized)
+    def _bind_named_target(named: LegalAddress):
+        """Bind a named source target to an owned timeline key."""
+        return bind_timeline_named_source_target(
+            named,
+            owned_addresses=timelines,
+            normalize=_norm_addr,
+            schedule_root_alias=_schedule_root_alias_target(_norm_addr(named)),
+        )
 
     def _base_target_exists(target: LegalAddress) -> bool:
         """Prove an ordinal-bearing target names one node in the base forest.
@@ -1828,11 +1823,11 @@ def compile_timelines(
     def _resolved_touched_addresses(op: LegalOperation) -> Tuple[LegalAddress, ...]:
         addresses: list[LegalAddress] = []
         addresses.append(op.target)
-        resolved_target = _resolve_target(op.target)
+        resolved_target = _bind_named_target(op.target).bound_target
         if resolved_target is not None and resolved_target not in addresses:
             addresses.append(resolved_target)
         if op.destination is not None:
-            resolved_destination = _resolve_target(op.destination)
+            resolved_destination = _bind_named_target(op.destination).bound_target
             destination = resolved_destination if resolved_destination is not None else op.destination
             if destination not in addresses:
                 addresses.append(destination)
@@ -3066,10 +3061,33 @@ def compile_timelines(
         or binding_work_account.authorizes_mutation
     ):
         raise RuntimeError("timeline binding-work account must not bind, seed, or authorize")
+    target_binding_account = bind_timeline_binding_work_account(
+        binding_work_account,
+        owned_addresses=timelines,
+        normalize=_norm_addr,
+        schedule_root_alias_for=lambda addr: _schedule_root_alias_target(
+            _norm_addr(addr)
+        ),
+    )
+    if (
+        not target_binding_account.binds_targets
+        or target_binding_account.seeds_versions
+        or target_binding_account.authorizes_mutation
+    ):
+        raise RuntimeError(
+            "timeline target-binding account must bind owned keys without seeding or authorizing"
+        )
     if binding_seed_input_out is not None:
         binding_seed_input_out.append(binding_seed_input)
     if binding_work_account_out is not None:
         binding_work_account_out.append(binding_work_account)
+    if target_binding_account_out is not None:
+        target_binding_account_out.append(target_binding_account)
+    accepted_work_by_coordinate = {
+        item.occurrence_ref.occurrence_coordinate: item
+        for item in binding_work_account.operation_items
+        if item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
+    }
     selected_row_by_ops_index = {
         _ops_occurrence_index_for(row): row
         for row in execution_selection.operation_rows
@@ -3122,11 +3140,19 @@ def compile_timelines(
                 emit_warnings=emit_warnings,
             )
             continue
-        target = _resolve_target(op.target)
+        work_item = accepted_work_by_coordinate.get(
+            _ops_occurrence_index_for(selection_row)
+        )
+        named_target = (
+            work_item.named_source_target
+            if work_item is not None and work_item.named_source_target is not None
+            else op.target
+        )
+        target = _bind_named_target(named_target).bound_target
         if (
             target is not None
-            and target != op.target
-            and op.target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+            and target != named_target
+            and named_target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
             and op.target.path
             and op.target.path[0][0].casefold() == "schedule"
         ):
@@ -3137,9 +3163,9 @@ def compile_timelines(
                     "compile_timelines: bound an explicit supplements-root "
                     "schedule target to its unique legacy rootless enacted "
                     f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
-                    f"(target={op.target}, bound={target})"
+                    f"(target={named_target}, bound={target})"
                 ),
-                address=op.target,
+                address=named_target,
                 source_statute=op.source.statute_id if op.source else "",
                 emit_warnings=emit_warnings,
             )
@@ -3670,7 +3696,7 @@ def compile_timelines(
                     emit_warnings=emit_warnings,
                 )
                 continue
-            resolved_destination = _resolve_target(op.destination)
+            resolved_destination = _bind_named_target(op.destination).bound_target
             destination = resolved_destination or op.destination
             if (
                 resolved_destination is not None
@@ -4239,6 +4265,7 @@ def compile_timelines_ex(
     include_plan: bool = False,
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
+    target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4248,7 +4275,9 @@ def compile_timelines_ex(
     the result.  It does not reconstruct a second post-write plan.
     ``binding_seed_input_out`` is the later typed-binding / pure-seeding
     input over that same pre-write plan.  ``binding_work_account_out`` is
-    the typed consumer of that seed.  Neither binds nor seeds.
+    the typed consumer of that seed.  ``target_binding_account_out`` is
+    the live owned-key binder over that work account.  The work account
+    does not bind; the target-binding account does not seed or authorize.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4281,6 +4310,7 @@ def compile_timelines_ex(
         plan_input_account_root=input_account.account_root,
         binding_seed_input_out=binding_seed_input_out,
         binding_work_account_out=binding_work_account_out,
+        target_binding_account_out=target_binding_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )

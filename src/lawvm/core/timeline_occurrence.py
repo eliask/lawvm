@@ -2,20 +2,23 @@
 
 ``TimelineInputOccurrenceRef`` names one input-account occurrence.
 ``TimelineBindingSeedInput`` names the pre-write plan and occurrence
-populations the binding-work consumer must read.  The consumer names every
-occurrence's binding work from that seed.  None of these resolve live
-targets, seed versions, or authorize mutation.
+populations the binding-work consumer must read.  The work-account
+consumer names every occurrence's binding work from that seed.
+``bind_timeline_binding_work_account`` binds those named source targets
+to already-owned timeline keys.  Seeding versions and authorizing
+mutation remain forbidden.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import LegalAddress
+from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
@@ -488,4 +491,281 @@ def consume_timeline_binding_seed_input(
         input_account_root=seed_input.input_account_root,
         operation_items=operation_items,
         event_items=event_items,
+    )
+
+
+class TimelineTargetBindingMethod(StrEnum):
+    """How a named source target met one owned timeline key."""
+
+    EXACT = "exact"
+    NORMALIZED = "normalized"
+    ROOT_COMPATIBLE = "root_compatible"
+    SCHEDULE_ROOT_ALIAS = "schedule_root_alias"
+    NONE = "none"
+
+
+class TimelineTargetBindingDisposition(StrEnum):
+    """Live-binding outcome for one work item."""
+
+    BOUND = "bound"
+    UNBOUND = "unbound"
+    WITHHELD = "withheld"
+    EXCLUDED = "excluded"
+    PLAN_UNAVAILABLE = "plan_unavailable"
+    NOT_REQUIRED = "not_required"
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineNamedTargetBinding:
+    """One named source target bound to an owned timeline key, or unbound.
+
+    This looks up already-owned timeline keys.  It does not search a live
+    tree, seed versions, or authorize mutation.
+    """
+
+    named_source_target: LegalAddress
+    bound_target: LegalAddress | None
+    method: TimelineTargetBindingMethod
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.named_source_target) is not LegalAddress:
+            raise TypeError("named_source_target must be LegalAddress")
+        if self.bound_target is not None and type(self.bound_target) is not LegalAddress:
+            raise TypeError("bound_target must be LegalAddress or None")
+        if type(self.method) is not TimelineTargetBindingMethod:
+            raise TypeError("method must be TimelineTargetBindingMethod")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineNamedTargetBinding.replay_authorized is fixed false")
+        if self.method is TimelineTargetBindingMethod.NONE:
+            if self.bound_target is not None:
+                raise ValueError("unbound named target cannot carry a bound key")
+            return
+        if self.bound_target is None:
+            raise ValueError("bound named target must carry the owned key")
+        if (
+            self.method is TimelineTargetBindingMethod.EXACT
+            and self.bound_target != self.named_source_target
+        ):
+            raise ValueError("exact binding must reuse the named source target")
+
+    @property
+    def binds_targets(self) -> bool:
+        return self.method is not TimelineTargetBindingMethod.NONE
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineWorkTargetBinding:
+    """Live-binding outcome conserved from one work item."""
+
+    work_item: TimelineBindingWorkItem
+    disposition: TimelineTargetBindingDisposition
+    named_binding: TimelineNamedTargetBinding | None = None
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.work_item) is not TimelineBindingWorkItem:
+            raise TypeError("work_item must be an exact TimelineBindingWorkItem")
+        if type(self.disposition) is not TimelineTargetBindingDisposition:
+            raise TypeError("disposition must be TimelineTargetBindingDisposition")
+        if self.named_binding is not None and type(self.named_binding) is not TimelineNamedTargetBinding:
+            raise TypeError("named_binding must be TimelineNamedTargetBinding or None")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineWorkTargetBinding.replay_authorized is fixed false")
+        if self.disposition is TimelineTargetBindingDisposition.BOUND:
+            if self.named_binding is None or not self.named_binding.binds_targets:
+                raise ValueError("bound work must carry a live named-target binding")
+        elif self.disposition is TimelineTargetBindingDisposition.UNBOUND:
+            if self.named_binding is None or self.named_binding.binds_targets:
+                raise ValueError("unbound work must carry a failed named-target lookup")
+        elif self.named_binding is not None:
+            raise ValueError("non-live work cannot carry a named-target binding")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return self.disposition is TimelineTargetBindingDisposition.BOUND
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineTargetBindingAccount:
+    """Live consumer of ``TimelineBindingWorkAccount``.
+
+    Binds each named source target to an owned timeline key.  It does not
+    seed versions or authorize mutation.
+    """
+
+    work_account: TimelineBindingWorkAccount
+    input_account_root: str
+    operation_bindings: tuple[TimelineWorkTargetBinding, ...]
+    event_bindings: tuple[TimelineWorkTargetBinding, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.work_account) is not TimelineBindingWorkAccount:
+            raise TypeError("work_account must be an exact TimelineBindingWorkAccount")
+        _require_account_root(self.input_account_root)
+        if self.input_account_root != self.work_account.input_account_root:
+            raise ValueError("target-binding account must reuse the work-account root")
+        if type(self.operation_bindings) is not tuple or any(
+            type(item) is not TimelineWorkTargetBinding for item in self.operation_bindings
+        ):
+            raise TypeError("operation_bindings must contain exact TimelineWorkTargetBinding values")
+        if type(self.event_bindings) is not tuple or any(
+            type(item) is not TimelineWorkTargetBinding for item in self.event_bindings
+        ):
+            raise TypeError("event_bindings must contain exact TimelineWorkTargetBinding values")
+        if tuple(item.work_item for item in self.operation_bindings) != self.work_account.operation_items:
+            raise ValueError("operation bindings must conserve work items in work order")
+        if tuple(item.work_item for item in self.event_bindings) != self.work_account.event_items:
+            raise ValueError("event bindings must conserve work items in work order")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineTargetBindingAccount.replay_authorized is fixed false")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return True
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+
+def bind_timeline_named_source_target(
+    named_source_target: LegalAddress,
+    *,
+    owned_addresses: Mapping[LegalAddress, object],
+    normalize: Callable[[LegalAddress], LegalAddress] | None = None,
+    schedule_root_alias: LegalAddress | None = None,
+) -> TimelineNamedTargetBinding:
+    """Bind one named source target to an owned timeline key."""
+
+    if type(named_source_target) is not LegalAddress:
+        raise TypeError("named_source_target must be LegalAddress")
+    if named_source_target in owned_addresses:
+        return TimelineNamedTargetBinding(
+            named_source_target=named_source_target,
+            bound_target=named_source_target,
+            method=TimelineTargetBindingMethod.EXACT,
+        )
+    normalized = normalize(named_source_target) if normalize is not None else named_source_target
+    if type(normalized) is not LegalAddress:
+        raise TypeError("normalize must return LegalAddress")
+    if normalized != named_source_target and normalized in owned_addresses:
+        return TimelineNamedTargetBinding(
+            named_source_target=named_source_target,
+            bound_target=normalized,
+            method=TimelineTargetBindingMethod.NORMALIZED,
+        )
+    if (
+        normalized.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+        and normalized.special is None
+        and normalized.path
+        and normalized.path[0][0].casefold() == "schedule"
+    ):
+        legacy_target = dc_replace(normalized, root=None)
+        if legacy_target in owned_addresses:
+            return TimelineNamedTargetBinding(
+                named_source_target=named_source_target,
+                bound_target=legacy_target,
+                method=TimelineTargetBindingMethod.ROOT_COMPATIBLE,
+            )
+    if schedule_root_alias is not None:
+        if type(schedule_root_alias) is not LegalAddress:
+            raise TypeError("schedule_root_alias must be LegalAddress or None")
+        if schedule_root_alias in owned_addresses:
+            return TimelineNamedTargetBinding(
+                named_source_target=named_source_target,
+                bound_target=schedule_root_alias,
+                method=TimelineTargetBindingMethod.SCHEDULE_ROOT_ALIAS,
+            )
+    return TimelineNamedTargetBinding(
+        named_source_target=named_source_target,
+        bound_target=None,
+        method=TimelineTargetBindingMethod.NONE,
+    )
+
+
+def bind_timeline_binding_work_account(
+    work_account: TimelineBindingWorkAccount,
+    *,
+    owned_addresses: Mapping[LegalAddress, object],
+    normalize: Callable[[LegalAddress], LegalAddress] | None = None,
+    schedule_root_alias_for: Callable[[LegalAddress], LegalAddress | None] | None = None,
+) -> TimelineTargetBindingAccount:
+    """Bind every work item against the current owned timeline keys."""
+
+    if type(work_account) is not TimelineBindingWorkAccount:
+        raise TypeError("work_account must be an exact TimelineBindingWorkAccount")
+
+    def _live_bind(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
+        named = item.named_source_target
+        if named is None:
+            raise ValueError("live binding requires a named source target")
+        alias = schedule_root_alias_for(named) if schedule_root_alias_for is not None else None
+        named_binding = bind_timeline_named_source_target(
+            named,
+            owned_addresses=owned_addresses,
+            normalize=normalize,
+            schedule_root_alias=alias,
+        )
+        return TimelineWorkTargetBinding(
+            work_item=item,
+            disposition=(
+                TimelineTargetBindingDisposition.BOUND
+                if named_binding.binds_targets
+                else TimelineTargetBindingDisposition.UNBOUND
+            ),
+            named_binding=named_binding,
+        )
+
+    def _operation_binding(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
+        if item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING:
+            return _live_bind(item)
+        disposition = {
+            TimelineBindingWorkDisposition.WITHHELD: TimelineTargetBindingDisposition.WITHHELD,
+            TimelineBindingWorkDisposition.EXCLUDED: TimelineTargetBindingDisposition.EXCLUDED,
+            TimelineBindingWorkDisposition.PLAN_UNAVAILABLE: (
+                TimelineTargetBindingDisposition.PLAN_UNAVAILABLE
+            ),
+        }[item.disposition]
+        return TimelineWorkTargetBinding(work_item=item, disposition=disposition)
+
+    def _event_binding(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
+        if item.disposition is TimelineBindingWorkDisposition.EXCLUDED:
+            return TimelineWorkTargetBinding(
+                work_item=item,
+                disposition=TimelineTargetBindingDisposition.EXCLUDED,
+            )
+        return TimelineWorkTargetBinding(
+            work_item=item,
+            disposition=TimelineTargetBindingDisposition.NOT_REQUIRED,
+        )
+
+    return TimelineTargetBindingAccount(
+        work_account=work_account,
+        input_account_root=work_account.input_account_root,
+        operation_bindings=tuple(
+            _operation_binding(item) for item in work_account.operation_items
+        ),
+        event_bindings=tuple(_event_binding(item) for item in work_account.event_items),
     )

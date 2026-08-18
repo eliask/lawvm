@@ -15,8 +15,13 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingWorkItem,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
+    TimelineTargetBindingAccount,
+    TimelineTargetBindingDisposition,
+    TimelineTargetBindingMethod,
     assign_timeline_input_occurrence_refs,
+    bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
+    bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
     unique_timeline_input_occurrence_ref,
 )
@@ -190,6 +195,16 @@ def test_binding_seed_input_does_not_bind_or_seed() -> None:
     assert work_account.seeds_versions is False
     assert work_account.operation_items == ()
     assert work_account.event_items == ()
+    binding_account = bind_timeline_binding_work_account(
+        work_account,
+        owned_addresses={},
+    )
+    assert type(binding_account) is TimelineTargetBindingAccount
+    assert binding_account.binds_targets is True
+    assert binding_account.seeds_versions is False
+    assert binding_account.authorizes_mutation is False
+    assert binding_account.operation_bindings == ()
+    assert binding_account.event_bindings == ()
 
 
 def test_unique_occurrence_lookup_rejects_repeats_and_copies() -> None:
@@ -306,12 +321,14 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert events["t1-event-draft"].excluded_authority_context is True
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
+    target_binding_accounts: list[TimelineTargetBindingAccount] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
         temporal_events=(enacted_event, draft_event),
         binding_seed_input_out=binding_seed_inputs,
         binding_work_account_out=binding_work_accounts,
+        target_binding_account_out=target_binding_accounts,
     )
     assert len(binding_seed_inputs) == 1
     seed_input = binding_seed_inputs[0]
@@ -334,6 +351,27 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert [item.disposition for item in work_account.event_items] == [
         TimelineBindingWorkDisposition.REQUIRES_BINDING,
         TimelineBindingWorkDisposition.EXCLUDED,
+    ]
+    assert len(target_binding_accounts) == 1
+    target_account = target_binding_accounts[0]
+    assert target_account.binds_targets is True
+    assert target_account.seeds_versions is False
+    assert target_account.authorizes_mutation is False
+    assert [
+        item.disposition for item in target_account.operation_bindings
+    ] == [
+        TimelineTargetBindingDisposition.BOUND,
+        TimelineTargetBindingDisposition.BOUND,
+    ]
+    assert [
+        None if item.named_binding is None else item.named_binding.bound_target
+        for item in target_account.operation_bindings
+    ] == [first_address, second_address]
+    assert [
+        item.disposition for item in target_account.event_bindings
+    ] == [
+        TimelineTargetBindingDisposition.NOT_REQUIRED,
+        TimelineTargetBindingDisposition.EXCLUDED,
     ]
     assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
         ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
@@ -463,6 +501,38 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     assert account.binds_targets is False
     assert account.seeds_versions is False
     assert account.authorizes_mutation is False
+    owned = {named_target: object()}
+    missing = LegalAddress(path=(("section", "100"),))
+    exact = bind_timeline_named_source_target(
+        named_target,
+        owned_addresses=owned,
+    )
+    assert exact.method is TimelineTargetBindingMethod.EXACT
+    assert exact.bound_target == named_target
+    assert exact.binds_targets is True
+    assert exact.seeds_versions is False
+    assert exact.authorizes_mutation is False
+    unbound = bind_timeline_named_source_target(
+        missing,
+        owned_addresses=owned,
+    )
+    assert unbound.method is TimelineTargetBindingMethod.NONE
+    assert unbound.bound_target is None
+    live = bind_timeline_binding_work_account(
+        account,
+        owned_addresses=owned,
+    )
+    assert live.binds_targets is True
+    assert live.seeds_versions is False
+    assert live.authorizes_mutation is False
+    assert live.operation_bindings[0].disposition is TimelineTargetBindingDisposition.BOUND
+    assert live.operation_bindings[0].named_binding is not None
+    assert live.operation_bindings[0].named_binding.bound_target == named_target
+    missing_live = bind_timeline_binding_work_account(
+        account,
+        owned_addresses={},
+    )
+    assert missing_live.operation_bindings[0].disposition is TimelineTargetBindingDisposition.UNBOUND
 
 
 def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None:
@@ -486,6 +556,13 @@ def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None
         TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
         TimelineBindingWorkDisposition.EXCLUDED,
     ]
+    live = bind_timeline_binding_work_account(account, owned_addresses={})
+    assert [item.disposition for item in live.operation_bindings] == [
+        TimelineTargetBindingDisposition.PLAN_UNAVAILABLE,
+        TimelineTargetBindingDisposition.WITHHELD,
+        TimelineTargetBindingDisposition.EXCLUDED,
+    ]
+    assert all(item.named_binding is None for item in live.operation_bindings)
 
 
 def test_binding_work_rejects_plan_seed_disagreement() -> None:
