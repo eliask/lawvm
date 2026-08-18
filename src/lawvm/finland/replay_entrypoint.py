@@ -547,6 +547,7 @@ def replay_xml(
             ),
         )
         from lawvm.finland.selected_family_predecessor_deletion import (
+            refuse_selected_family_apply_outcome_consistency,
             refuse_selected_family_replay_pit_release,
         )
 
@@ -580,6 +581,12 @@ def replay_xml(
             # byte-identical (0-delta on the green corpus, where every landed write
             # is APPLIED so this is the vacuous empty tuple).
             landed_write_dispositions=landed_non_applied_write_dispositions(findings),
+        )
+        refuse_selected_family_apply_outcome_consistency(
+            consistency=products.apply_outcome_consistency,
+            findings=findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
         )
 
         # StageResult endgame WAIST #3: aggregate the per-op structural

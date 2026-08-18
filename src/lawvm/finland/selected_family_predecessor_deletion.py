@@ -324,6 +324,12 @@ _ATOMIC_PAIR_RELEASE_KEYS = (
     "atomic_serving_pair",
     "sequential_writes_release_serving",
 )
+_CONSISTENCY_RELEASE_KEYS = (
+    "apply_outcome_consistency_releases_serving",
+    "apply_outcome_consistent_releases_serving",
+    "consistent_releases_serving",
+    "apply_outcome_consistency_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -376,6 +382,33 @@ def _refuse_retained_surface_release_claims(
             raise ValueError(
                 "sequential serving writes are not an atomic pair"
             )
+
+
+def _refuse_consistency_release_claims(
+    findings: object,
+    *,
+    message: str = "apply-outcome CONSISTENT is not a serving permit",
+) -> None:
+    """Fail loud if findings treat apply-outcome CONSISTENT as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _CONSISTENCY_RELEASE_KEYS):
+            raise ValueError(message)
 
 
 _ENVELOPE_GRANT_KEYS = (
@@ -517,6 +550,66 @@ def refuse_selected_family_replay_pit_release(
     _refuse_retained_surface_release_claims(findings)
 
 
+def refuse_selected_family_apply_outcome_consistency(
+    *,
+    consistency: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if apply-outcome CONSISTENT claims a serving permit.
+
+    ``ApplyOutcomeConsistency`` is landed-write evidence. ``CONSISTENT``
+    cannot authorize mutation or release serving. The certificate
+    clean-claim that branches on this carrier is not a serving release.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if consistency is not None:
+        from lawvm.finland.apply_replay_authorization import (
+            ApplyOutcomeConsistency,
+        )
+
+        if type(consistency) is not ApplyOutcomeConsistency:
+            raise TypeError(
+                "consistency must be ApplyOutcomeConsistency or None"
+            )
+        if consistency.authorizes_mutation is not False:
+            raise ValueError(
+                "apply-outcome CONSISTENT is not a serving permit"
+            )
+        for name in ("releases_serving", "effect_execution_authorization"):
+            if hasattr(consistency, name) and getattr(consistency, name) is True:
+                raise ValueError(
+                    "apply-outcome CONSISTENT is not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="apply-outcome CONSISTENT is not a serving permit",
+    )
+    _refuse_consistency_release_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -565,6 +658,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "sequential serving writes are not an atomic pair"
+            )
+    for name in (
+        "apply_outcome_consistency_releases_serving",
+        "consistent_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "apply-outcome CONSISTENT is not a serving permit"
             )
 
 
@@ -799,6 +900,7 @@ def refuse_selected_family_serving_release(
     _refuse_unproved_root_claims(findings)
     _refuse_envelope_grant_findings(findings)
     _refuse_retained_surface_release_claims(findings)
+    _refuse_consistency_release_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1123,6 +1225,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         ),
     )
     _refuse_retained_surface_release_claims(result.findings())
+    _refuse_consistency_release_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
