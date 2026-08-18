@@ -582,6 +582,8 @@ def process_muutoslaki_resolved(
         )
         else None
     )
+    member_effect_populations_out = process_call.member_effect_populations_out
+    member_admission_accounts_out = process_call.member_admission_accounts_out
     if (
         source_formula_request is not None
         and source_formula_request_for_route is None
@@ -1968,6 +1970,13 @@ def process_muutoslaki_resolved(
             if canonical_stage_capture is not None
             else canonical_op_stages
         )
+        member_effect_populations_out = process_call.member_effect_populations_out
+        member_admission_accounts_out = process_call.member_admission_accounts_out
+        if member_effect_inputs is not None:
+            if member_effect_populations_out is None:
+                member_effect_populations_out = []
+            if member_admission_accounts_out is None:
+                member_admission_accounts_out = []
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
@@ -1984,12 +1993,8 @@ def process_muutoslaki_resolved(
                 upstream_findings=frontend_normalization_findings,
                 parse_result=canonical_parse_result,
                 member_effect_inputs=member_effect_inputs,
-                member_effect_populations_out=(
-                    process_call.member_effect_populations_out
-                ),
-                member_admission_accounts_out=(
-                    process_call.member_admission_accounts_out
-                ),
+                member_effect_populations_out=member_effect_populations_out,
+                member_admission_accounts_out=member_admission_accounts_out,
                 member_apply_accounts_out=process_call.member_apply_accounts_out,
                 member_parity_accounts_out=(
                     process_call.member_parity_accounts_out
@@ -2496,6 +2501,16 @@ def process_muutoslaki_resolved(
                 fi_s2_member_account=fi_s2_member_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
+                selected_family_population=(
+                    member_effect_populations_out[-1]
+                    if member_effect_populations_out
+                    else None
+                ),
+                selected_family_admission=(
+                    member_admission_accounts_out[-1]
+                    if member_admission_accounts_out
+                    else None
+                ),
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,

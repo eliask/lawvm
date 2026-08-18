@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 104,
-    "live": 1559,
+    "live": 1560,
     "test_only_live": 71
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 278,
-    "in_scope": 516
+    "cold": 279,
+    "in_scope": 517
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -199,6 +199,7 @@
     "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.amendment_member_parity",
     "lawvm.finland.amendment_member_prestate",
+    "lawvm.finland.amendment_member_serving",
     "lawvm.finland.authority_basis",
     "lawvm.finland.bench_bundle_proof_projector",
     "lawvm.finland.bench_run_manifest",
@@ -568,6 +569,7 @@
     "lawvm.finland.amendment_member_effect_check": false,
     "lawvm.finland.amendment_member_parity": false,
     "lawvm.finland.amendment_member_prestate": false,
+    "lawvm.finland.amendment_member_serving": false,
     "lawvm.finland.amendment_payload_lookup": true,
     "lawvm.finland.amendment_selection": true,
     "lawvm.finland.apply": true,

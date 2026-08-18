@@ -1063,6 +1063,8 @@ def _apply_ops_to_tree_typed(
                     temporal_target_statute=request.temporal_target_statute,
                     ordinary_candidate_dossier=request.ordinary_candidate_dossier,
                     fi_s2_member_account=request.fi_s2_member_account,
+                    selected_family_population=request.selected_family_population,
+                    selected_family_admission=request.selected_family_admission,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,

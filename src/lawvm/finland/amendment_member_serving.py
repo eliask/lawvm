@@ -1,0 +1,157 @@
+"""Serving write for admitted selected-family CanonicalIntent.Replace bodies.
+
+This is the opted-in 2026/87 -> 2023/127 source-order apply branch.  It
+consumes ``member.action`` after an ``ADMITTED`` row and writes through
+``tree_ops``.  It does not reconstruct the Replace from late-waist
+intent or amendment ``lo`` action/target/payload fields.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.tree_ops import replace_at_required
+from lawvm.finland.amendment_member_admission import (
+    FinlandMemberAdmissionAccount,
+    FinlandMemberAdmissionDisposition,
+)
+from lawvm.finland.amendment_member_effect import (
+    SEEDED_MEMBER_LABELS,
+    FinlandAmendmentMemberDisposition,
+    FinlandAmendmentMemberEffect,
+    FinlandAmendmentMemberEffectPopulation,
+)
+from lawvm.finland.amendment_member_prestate import (
+    FinlandMemberPrestateDisposition,
+    build_finland_member_exact_prestate,
+)
+from lawvm.finland.statute import ReplayState
+from lawvm.finland.statute_id import engine_statute_id
+
+
+SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
+SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberServingWrite:
+    """One landed selected-family serving write."""
+
+    label: str
+    state: ReplayState
+    landed_path: tuple[tuple[str, str], ...]
+    legal_operation: LegalOperation
+
+    @property
+    def wrote_serving_state(self) -> bool:
+        return True
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+
+def selected_family_serving_is_active(
+    *,
+    amendment_id: str,
+    target_statute_id: str,
+    population: FinlandAmendmentMemberEffectPopulation | None,
+    admission: FinlandMemberAdmissionAccount | None,
+) -> bool:
+    """True when the opted-in selected family may write at apply."""
+
+    if population is None or admission is None:
+        return False
+    if engine_statute_id(amendment_id) != SELECTED_FAMILY_AFFECTING_WORK_ID:
+        return False
+    if engine_statute_id(target_statute_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return False
+    if (
+        population.request.affecting_work_id != SELECTED_FAMILY_AFFECTING_WORK_ID
+        or population.request.affected_work_id != SELECTED_FAMILY_AFFECTED_WORK_ID
+    ):
+        return False
+    return admission.coverage_admitted == 2
+
+
+def selected_family_serving_member(
+    *,
+    section_label: str,
+    is_section_replace: bool,
+    population: FinlandAmendmentMemberEffectPopulation,
+    admission: FinlandMemberAdmissionAccount,
+) -> FinlandAmendmentMemberEffect | None:
+    """Return the admitted member for one serving section replace, or None."""
+
+    if not is_section_replace or section_label not in SEEDED_MEMBER_LABELS:
+        return None
+    member = next(
+        (item for item in population.members if item.label == section_label),
+        None,
+    )
+    if member is None:
+        return None
+    if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
+        return None
+    row = next((item for item in admission.rows if item.label == section_label), None)
+    if row is None or row.member_identity != member.member_identity:
+        return None
+    if row.disposition is not FinlandMemberAdmissionDisposition.ADMITTED:
+        return None
+    return member
+
+
+def apply_selected_family_serving_replace(
+    state: ReplayState,
+    member: FinlandAmendmentMemberEffect,
+    *,
+    op_id: str,
+    sequence: int,
+) -> FinlandMemberServingWrite:
+    """Write one admitted Replace onto the live tree from member action."""
+
+    if type(state) is not ReplayState:
+        raise TypeError("serving write requires ReplayState")
+    action = member.action
+    if (
+        type(action) is not Replace
+        or action.kind is not IntentKind.REPLACE
+        or type(action.target) is not NodeTarget
+        or action.target.address.leaf_kind() != "section"
+        or action.target.address.leaf_label() != member.label
+    ):
+        raise ValueError("serving write requires a closed section CanonicalIntent.Replace")
+    payload = action.payload
+    if type(payload) is not IRNode:
+        raise TypeError("serving Replace payload must be exactly IRNode")
+    facts = build_finland_member_exact_prestate(
+        member=member,
+        affected_work_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        affected_tree=state.ir,
+    )
+    if (
+        facts.disposition is not FinlandMemberPrestateDisposition.VERIFIED
+        or facts.resolved_path is None
+    ):
+        raise ValueError(
+            "serving write cannot resolve unique occupancy for the admitted member"
+        )
+    landed_path = facts.resolved_path
+    new_ir = replace_at_required(state.ir, landed_path, payload)
+    new_state = state.with_ir(new_ir)
+    legal_operation = LegalOperation(
+        op_id=op_id,
+        sequence=sequence,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=landed_path),
+        payload=payload,
+    )
+    return FinlandMemberServingWrite(
+        label=member.label,
+        state=new_state,
+        landed_path=landed_path,
+        legal_operation=legal_operation,
+    )

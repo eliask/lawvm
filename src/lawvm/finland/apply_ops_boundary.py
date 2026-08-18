@@ -62,6 +62,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
 
 
@@ -122,6 +126,10 @@ class ApplyOpsRequest:
     # When the selected expression payload is absent, supplemental recovery
     # must not mine Finnish source text for replacement bodies.
     expression_source_gap: Optional[FinlandExpressionSourceGap] = None
+    selected_family_population: Optional[
+        "FinlandAmendmentMemberEffectPopulation"
+    ] = None
+    selected_family_admission: Optional["FinlandMemberAdmissionAccount"] = None
 
 
 @dataclass(frozen=True, slots=True)

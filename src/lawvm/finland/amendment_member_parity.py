@@ -422,30 +422,33 @@ def assess_selected_family_cutover(
     """Record cutover checks without releasing serving mutation."""
 
     deletion = selected_family_predecessor_deletion()
-    serving_write_withheld = apply_account.wrote_serving_state is False
+    compile_apply_unwritten = apply_account.wrote_serving_state is False
     parity_matched = parity.coverage_matched == 2
+    serving_reads_deleted = deletion.incumbent_resolved_op_retained is False
     if (
         parity_matched
         and route_live
         and default_unpaid
-        and serving_write_withheld
-        and deletion.incumbent_resolved_op_retained
+        and compile_apply_unwritten
+        and serving_reads_deleted
         and hidden_reader_absent
+        and deletion.generic_phase_result_retained
+        and deletion.replay_xml_retained
     ):
         detail = (
-            "parity, route-liveness, default-unpaid, no-hidden-reader, and "
-            "retained-incumbent checks passed; serving write remains withheld"
+            "parity, route-liveness, default-unpaid, and no-hidden-reader "
+            "checks passed; selected-family serving apply consumes Replace"
         )
     else:
         detail = (
-            "selected-family cutover remains withheld; serving ResolvedOp reads "
-            "are retained and no serving write is released"
+            "selected-family cutover checks are incomplete; serving Replace "
+            "write is not released as a portable permit"
         )
     return FinlandSelectedFamilyCutoverAssessment(
         parity_matched=parity_matched,
         route_live=route_live,
         default_unpaid=default_unpaid,
-        serving_write_withheld=serving_write_withheld,
+        serving_write_withheld=compile_apply_unwritten,
         incumbent_resolved_op_retained=deletion.incumbent_resolved_op_retained,
         hidden_reader_absent=hidden_reader_absent,
         detail=detail,

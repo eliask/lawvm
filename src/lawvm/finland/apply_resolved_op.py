@@ -322,6 +322,10 @@ def _part_container_scope_repeal_host(
     return target[:-1] if target is not None else None
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
     )
@@ -496,6 +500,8 @@ class ApplyResolvedOpRequest:
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
     fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
+    selected_family_population: "FinlandAmendmentMemberEffectPopulation | None" = None
+    selected_family_admission: "FinlandMemberAdmissionAccount | None" = None
 
     def __post_init__(self) -> None:
         if type(self.rop) is not ResolvedOp:
@@ -1209,6 +1215,119 @@ _APPLY_PATH_RESOLUTION_SCOPE: contextvars.ContextVar[
 )
 
 
+def _try_apply_selected_family_serving_replace(
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+) -> ApplyResolvedOpResult | None:
+    """Apply an admitted selected-family Replace without predecessor reads."""
+
+    from lawvm.finland.amendment_member_serving import (
+        apply_selected_family_serving_replace,
+        selected_family_serving_is_active,
+        selected_family_serving_member,
+    )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiLandedPathState,
+        FiLandedWriteEvidence,
+        FiMutationBoundaryAccount,
+        FiMutationBoundaryDisposition,
+    )
+
+    if not selected_family_serving_is_active(
+        amendment_id=request.amendment_id,
+        target_statute_id=request.ctx.id,
+        population=request.selected_family_population,
+        admission=request.selected_family_admission,
+    ):
+        return None
+    population = request.selected_family_population
+    admission = request.selected_family_admission
+    assert population is not None
+    assert admission is not None
+    rop = request.rop
+    member = selected_family_serving_member(
+        section_label=rop.resolved_target_label,
+        is_section_replace=(
+            rop.target_unit_kind == "section" and rop.is_replace_action
+        ),
+        population=population,
+        admission=admission,
+    )
+    if member is None:
+        return None
+    sequence = 0 if sinks.lo_ops_out is None else len(sinks.lo_ops_out) + 1
+    write = apply_selected_family_serving_replace(
+        request.state,
+        member,
+        op_id=rop.op_id or member.member_identity,
+        sequence=sequence,
+    )
+    receipt = receipt_from_diff(
+        request.state.ir,
+        write.state.ir,
+        op_id=write.legal_operation.op_id,
+        helper="fi.amendment_member_serving_replace",
+        action="replace",
+        bound_target_path=write.landed_path,
+        landed_primary_path=write.landed_path,
+    )
+    audit = build_observed_write_audit(
+        request.state.ir,
+        write.state.ir,
+        receipt,
+    )
+    sinks.write_receipts_out.append(receipt)
+    sinks.write_audits_out.append(audit)
+    if sinks.lo_ops_out is not None:
+        sinks.lo_ops_out.append(write.legal_operation)
+    path_states = tuple(
+        FiLandedPathState(
+            path=path,
+            before_node=resolve(request.state.ir, path),
+            after_node=resolve(write.state.ir, path),
+        )
+        for path in receipt.declared_footprint
+    )
+    exact_target_state = next(
+        (state for state in path_states if state.path == write.landed_path),
+        path_states[0] if path_states else None,
+    )
+    landed_evidence = FiLandedWriteEvidence(
+        receipt=receipt,
+        audit=audit,
+        boundary_account=FiMutationBoundaryAccount(
+            disposition=FiMutationBoundaryDisposition.CLEAR
+        ),
+        path_states=path_states,
+        exact_target_state=exact_target_state,
+        full_tree_before=request.state.ir,
+        full_tree_after=write.state.ir,
+    )
+    apply_audit = ApplyResolvedOpAudit(
+        source_statute=request.amendment_id,
+        source_effective="",
+        source_expires="",
+        op_id=write.legal_operation.op_id,
+        action_type="REPLACE",
+        description=f"selected-family serving Replace for section {member.label}",
+        target_unit_kind="section",
+        target_norm=member.label,
+        target_chapter="",
+        target_part="",
+        target_paragraph="",
+        target_item="",
+        target_special="",
+        disposition="APPLIED",
+    )
+    return ApplyResolvedOpResult(
+        state=write.state,
+        disposition="APPLIED",
+        audit=apply_audit,
+        landed_evidence=landed_evidence,
+        migration_events=(),
+    )
+
+
 def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
@@ -1239,6 +1358,9 @@ def apply_resolved_op_with_audit(
         else 0
     )
     before_ir = request.state.ir
+    serving_result = _try_apply_selected_family_serving_replace(request, sinks)
+    if serving_result is not None:
+        return serving_result
     token = _APPLY_PATH_RESOLUTION_SCOPE.set({})
     try:
         result = _apply_resolved_op_with_audit(request, sinks)
