@@ -551,6 +551,7 @@ def replay_xml(
             refuse_selected_family_certificate_clean_claim,
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_replay_result,
+            refuse_selected_family_retained_route,
             refuse_selected_family_stage_result,
             refuse_selected_family_transition_account_totality,
         )
@@ -1089,6 +1090,12 @@ def replay_xml(
             result=result,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_retained_route(
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+            timelines=result.products.timelines,
         )
         refuse_selected_family_certificate_clean_claim(
             findings=result.findings,
