@@ -3292,6 +3292,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_effect_relations,
             refuse_selected_family_expression_source_pair,
             refuse_selected_family_expression_payload_source_ir,
+            refuse_selected_family_absence_admission_context,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3359,6 +3360,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_expression_payload_source_ir(
                 payload_ir=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_absence_admission_context(
+                context=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
