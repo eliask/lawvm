@@ -602,8 +602,66 @@ def test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes(
     assert mutation_event_outcome_family("source_column_table_rows_replaced") == "applied"
     assert mutation_event_outcome_family("skipped") == "skipped"
     assert mutation_event_outcome_family("failed") == "failed"
-    assert mutation_event_outcome_family("failed_after_write") == "failed"
+    assert mutation_event_outcome_family("failed_after_write") == "failed_after_write"
     assert mutation_event_outcome_family("local_observation") == "unknown"
+
+
+def test_core_mutation_accounting_treats_failed_after_write_as_landed() -> None:
+    landed = MutationEvent(
+        op_id="fi.selected-family.replace.3",
+        source_statute="2026/87",
+        action="replace",
+        helper="fi.amendment_member_serving_replace",
+        outcome="failed_after_write",
+        resolved_target_path=(("section", "3"),),
+        replaced_paths=((("section", "3"),),),
+    )
+    failed_before = MutationEvent(
+        op_id="fi.selected-family.replace.3",
+        source_statute="2026/87",
+        action="replace",
+        helper="fi.amendment_member_serving_replace",
+        outcome="failed",
+        resolved_target_path=(("section", "3"),),
+        replaced_paths=((("section", "3"),),),
+    )
+    outside = MutationEvent(
+        op_id="fi.selected-family.replace.3",
+        source_statute="2026/87",
+        action="replace",
+        helper="fi.amendment_member_serving_replace",
+        outcome="failed_after_write",
+        resolved_target_path=(("section", "3"),),
+        replaced_paths=((("section", "9"),),),
+    )
+
+    landed_report = build_mutation_invariant_reports([landed])[0]
+    assert landed_report.outcome == "failed_after_write"
+    assert check_mutation_accounting([landed]) == []
+    assert all(
+        result.code
+        not in {
+            "REPLAY_UNKNOWN_MUTATION_OUTCOME",
+            "REPLAY_FAILED_OP_MUTATED_TREE",
+        }
+        for result in landed_report.results
+    )
+
+    assert check_mutation_accounting([failed_before]) == [
+        "REPLAY_FAILED_OP_MUTATED_TREE op_id=fi.selected-family.replace.3 "
+        "helper=fi.amendment_member_serving_replace touched=1"
+    ]
+
+    outside_violations = check_mutation_accounting([outside])
+    assert any(
+        violation.startswith("REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET")
+        for violation in outside_violations
+    )
+    assert all(
+        "REPLAY_UNKNOWN_MUTATION_OUTCOME" not in violation
+        and "REPLAY_FAILED_OP_MUTATED_TREE" not in violation
+        for violation in outside_violations
+    )
 
 
 def test_core_mutation_accounting_checks_specific_applied_outcomes() -> None:

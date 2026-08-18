@@ -84,7 +84,8 @@ APPLIED_MUTATION_OUTCOMES = frozenset(
         "whole_act_text_patch_applied",
     }
 )
-FAILED_MUTATION_OUTCOMES = frozenset({"failed", "failed_after_write"})
+FAILED_MUTATION_OUTCOMES = frozenset({"failed"})
+FAILED_AFTER_WRITE_MUTATION_OUTCOMES = frozenset({"failed_after_write"})
 SKIPPED_MUTATION_OUTCOMES = frozenset({"skipped"})
 
 
@@ -94,11 +95,15 @@ def mutation_event_outcome_family(outcome: str) -> str:
     The original ``MutationEvent.outcome`` remains the evidence surface. This
     adapter only lets shared invariant checks reason over specific applied
     outcomes without forcing frontends to erase their local outcome labels.
+    ``failed_after_write`` is a landed write that failed audit: it is not
+    unknown and not a failed-before no-write.
     """
 
     normalized = str(outcome or "")
     if normalized in APPLIED_MUTATION_OUTCOMES:
         return "applied"
+    if normalized in FAILED_AFTER_WRITE_MUTATION_OUTCOMES:
+        return "failed_after_write"
     if normalized in FAILED_MUTATION_OUTCOMES:
         return "failed"
     if normalized in SKIPPED_MUTATION_OUTCOMES:
@@ -387,7 +392,7 @@ def build_mutation_invariant_reports(
                         touched_count=len(touched_paths),
                     )
                 )
-        elif outcome_family == "applied":
+        elif outcome_family in {"applied", "failed_after_write"}:
             if not touched_paths:
                 results.append(
                     MutationAccountingResult(

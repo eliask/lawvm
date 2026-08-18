@@ -1152,8 +1152,8 @@ def _validate_mutation_event(
     outcome_family = mutation_event_outcome_family(event.outcome)
     if outcome_family == "unknown":
         return "mutation event outcome is outside the registered accounting families"
-    if outcome_family == "applied" and not touched_paths:
-        return "applied mutation event carries no touched paths"
+    if outcome_family in {"applied", "failed_after_write"} and not touched_paths:
+        return "landed mutation event carries no touched paths"
     if outcome_family in {"failed", "skipped"} and touched_paths:
         return "failed or skipped mutation event carries touched paths"
     return ""
