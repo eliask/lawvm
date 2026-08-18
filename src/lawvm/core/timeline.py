@@ -89,6 +89,10 @@ from lawvm.core.timeline_materialization import (
     top_level_supplement_active as _top_level_supplement_active,
 )
 from lawvm.core.stage_result import StageResult
+from lawvm.core.timeline_occurrence import (
+    TimelineInputPopulationKind,
+    assign_timeline_input_occurrence_refs,
+)
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationLineagePlan,
@@ -236,6 +240,7 @@ class _TimelineExecutionSelection:
     """
 
     selection_account: TemporalEventSelectionAccount
+    input_account_root: str
     operation_rows: tuple[TemporalOperationSelectionRow, ...]
     withheld_operation_rows: tuple[TemporalOperationSelectionRow, ...]
     standalone_events: tuple[TemporalStandaloneEvent, ...]
@@ -266,15 +271,36 @@ class _TimelineExecutionSelection:
                 "_TimelineExecutionSelection.standalone_events must contain "
                 "exact TemporalStandaloneEvent values"
             )
-        account_row_ids = {id(row) for row in self.selection_account.operation_rows}
-        executable_row_ids = {id(row) for row in self.operation_rows}
-        withheld_row_ids = {id(row) for row in self.withheld_operation_rows}
-        if executable_row_ids.intersection(withheld_row_ids):
+        account_refs = frozenset(
+            assign_timeline_input_occurrence_refs(
+                input_account_root=self.input_account_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                population=self.selection_account.operation_rows,
+                occurrences=self.selection_account.operation_rows,
+            )
+        )
+        executable_refs = frozenset(
+            assign_timeline_input_occurrence_refs(
+                input_account_root=self.input_account_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                population=self.selection_account.operation_rows,
+                occurrences=self.operation_rows,
+            )
+        )
+        withheld_refs = frozenset(
+            assign_timeline_input_occurrence_refs(
+                input_account_root=self.input_account_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                population=self.selection_account.operation_rows,
+                occurrences=self.withheld_operation_rows,
+            )
+        )
+        if executable_refs.intersection(withheld_refs):
             raise ValueError(
                 "_TimelineExecutionSelection cannot execute and withhold the "
                 "same planner row"
             )
-        if executable_row_ids | withheld_row_ids != account_row_ids:
+        if executable_refs | withheld_refs != account_refs:
             raise ValueError(
                 "_TimelineExecutionSelection must account for every planner row"
             )
@@ -1781,7 +1807,7 @@ def compile_timelines(
             f"scenario_id={context.scenario_id!r}"
         )
 
-    plan_ref_cache: dict[tuple[int, int], TimelinePlanOperationRef] = {}
+    plan_ref_cache: dict[int, TimelinePlanOperationRef] = {}
 
     def _plan_ref(
         operation: LegalOperation,
@@ -1797,7 +1823,7 @@ def compile_timelines(
                 "timeline planner occurrence coordinate does not identify the "
                 "supplied operation occurrence"
             )
-        cache_key = (id(operation), occurrence_index)
+        cache_key = occurrence_index
         cached = plan_ref_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -2530,6 +2556,22 @@ def compile_timelines(
             sorted_operation_rows.append(same_moment_rows[index])
     execution_selection = _TimelineExecutionSelection(
         selection_account=temporal_selection_account,
+        input_account_root=(
+            plan_input_account_root
+            if plan_input_account_root.startswith("sha256:")
+            else _build_timeline_compilation_input_account(
+                base,
+                tuple(ops),
+                base_date=effective_base,
+                base_enacted_date=base_enacted_date,
+                label_norm=label_norm,
+                label_normalization_policy_id=None,
+                temporal_events=tuple(temporal_events),
+                authority_context=authority_context,
+                authorizations=tuple(authorizations),
+                migration_events=tuple(migration_events),
+            ).account_root
+        ),
         operation_rows=tuple(sorted_operation_rows),
         withheld_operation_rows=tuple(withheld_operation_rows),
         standalone_events=standalone_events,
