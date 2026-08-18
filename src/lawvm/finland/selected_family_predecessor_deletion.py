@@ -670,6 +670,12 @@ _WORK_IDENTITY_BINDING_PERMIT_KEYS = (
     "work_identity_binding_releases_serving",
     "base_work_identity_authorizes_mutation",
 )
+_ORIGINAL_BODY_TREE_PERMIT_KEYS = (
+    "replay_result_tree_is_serving_permit",
+    "replay_result_tree_is_replacement_owner",
+    "original_body_lxml_releases_serving",
+    "last_resort_source_tree_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2342,6 +2348,35 @@ def _refuse_work_identity_binding_permit_claims(
             raise ValueError(message)
 
 
+def _refuse_original_body_tree_permit_claims(
+    findings: object,
+    *,
+    message: str = "original-body source tree is not a serving permit",
+) -> None:
+    """Fail loud if findings treat the last-resort lxml parse as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _ORIGINAL_BODY_TREE_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -3840,6 +3875,93 @@ def refuse_selected_family_work_identity_binding(
         message="base work identity binding is not a serving permit",
     )
     _refuse_work_identity_binding_permit_claims(findings)
+
+
+def refuse_selected_family_original_body_tree(
+    *,
+    tree: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if the last-resort original-body parse acts as a permit.
+
+    ``ReplayResult.tree`` is a retained lxml parse of the original body
+    source used only when IRNode search fails. That parse is not
+    executable serving authority and does not replace Packet 3 serving.
+    It must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if tree is not None:
+        from lxml import etree
+
+        from lawvm.finland.statute import ReplayResult, StatuteContext
+
+        carriers: list[object] = []
+        if type(tree) is ReplayResult:
+            source = tree.ctx.operative_body_xml_bytes
+            if type(source) is not bytes or not source:
+                raise TypeError(
+                    "ReplayResult original-body source must be nonempty bytes"
+                )
+            try:
+                cached = object.__getattribute__(tree, "_tree_cache")
+            except AttributeError:
+                cached = None
+            if cached is not None:
+                carriers.append(cached)
+        elif type(tree) is StatuteContext:
+            source = tree.operative_body_xml_bytes
+            if type(source) is not bytes or not source:
+                raise TypeError(
+                    "StatuteContext original-body source must be nonempty bytes"
+                )
+        elif isinstance(tree, etree._Element):
+            carriers.append(tree)
+        else:
+            raise TypeError(
+                "tree must be ReplayResult, StatuteContext, "
+                "an lxml element, or None"
+            )
+        for carrier in carriers:
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(carrier, name) and getattr(carrier, name) is not False:
+                    raise ValueError(
+                        "original-body source tree is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="original-body source tree is not a serving permit",
+    )
+    _refuse_original_body_tree_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -6347,6 +6469,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "base work identity binding is not a serving permit"
             )
     for name in (
+        "replay_result_tree_is_serving_permit",
+        "replay_result_tree_is_replacement_owner",
+        "original_body_lxml_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "original-body source tree is not a serving permit"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -7316,6 +7447,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_original_body_tree(
+        tree=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -7540,6 +7677,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_work_identity_binding(
         binding=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_original_body_tree(
+        tree=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),

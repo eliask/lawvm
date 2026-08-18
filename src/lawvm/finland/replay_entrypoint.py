@@ -592,6 +592,7 @@ def replay_xml(
             refuse_selected_family_migration_events,
             refuse_selected_family_statute_context,
             refuse_selected_family_work_identity_binding,
+            refuse_selected_family_original_body_tree,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1412,6 +1413,12 @@ def replay_xml(
         )
         refuse_selected_family_work_identity_binding(
             binding=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_original_body_tree(
+            tree=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

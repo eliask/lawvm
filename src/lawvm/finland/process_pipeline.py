@@ -3299,6 +3299,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_migration_events,
             refuse_selected_family_statute_context,
             refuse_selected_family_work_identity_binding,
+            refuse_selected_family_original_body_tree,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3408,6 +3409,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_work_identity_binding(
                 binding=ctx,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_original_body_tree(
+                tree=ctx,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
