@@ -553,6 +553,7 @@ def replay_xml(
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_materialize_pit_permit,
             refuse_selected_family_cnf_replay_dossier,
+            refuse_selected_family_source_history_qualification,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1133,6 +1134,12 @@ def replay_xml(
         )
         refuse_selected_family_cnf_replay_dossier(
             dossier=result.cnf_replay_dossier,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_source_history_qualification(
+            qualification=result.source_history_qualification,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
