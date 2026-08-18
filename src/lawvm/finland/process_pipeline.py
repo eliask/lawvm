@@ -570,7 +570,8 @@ def process_muutoslaki_resolved(
     - ``output`` is the updated replay state after applying this amendment;
     - ``findings`` carry source pathologies, elaboration observations, replay
       warnings/rejections, and failed-op obligations;
-    - ``temporal_events`` carry executable amendment temporal authority.
+    - ``temporal_events`` carry timeline/PIT selection evidence, not a
+      serving permit.
     """
 
     amendment_id = process_call.amendment_id
@@ -1952,6 +1953,23 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_amendment_temporal_authority,
+        )
+
+        if (
+            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(parent_id or ctx.id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        ):
+            refuse_selected_family_amendment_temporal_authority(
+                authority=temporal_authority,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
         amendment_effective_date = temporal_authority.effective_date
         amendment_expiry_date = temporal_authority.expiry_date
         amendment_issue_date = temporal_authority.issue_date
