@@ -249,6 +249,63 @@ def _refuse_grant_shaped_findings(
             raise ValueError(message)
 
 
+_UNPROVED_ROOT_CLAIM_KEYS = (
+    "branch_root_proved",
+    "transaction_root_proved",
+    "after_state_root_proved",
+    "branch_root_owner",
+    "transaction_root_owner",
+    "after_state_root_owner",
+)
+
+
+def _refuse_unproved_root_claims(
+    findings: object,
+    *,
+    message: str = (
+        "unproved branch, transaction, and after-state roots "
+        "are not serving owners"
+    ),
+) -> None:
+    """Fail loud if findings treat unproved roots as owners or permits."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _UNPROVED_ROOT_CLAIM_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_unproved_account_roots(account: object) -> None:
+    """Fail loud if an account claims unproved roots as first-class owners."""
+
+    if account is None:
+        return
+    for name in (
+        "branch_root_proved",
+        "transaction_root_proved",
+        "after_state_root_proved",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "unproved branch, transaction, and after-state roots "
+                "are not serving owners"
+            )
+
+
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
     """Return write audits whose op_id is a selected-family serving id."""
 
@@ -346,6 +403,9 @@ class FinlandSelectedFamilyProcessGateAccount:
     default_resolved_op_identity_present: bool
     compile_apply_unwritten: bool
     replay_authorized: bool = False
+    branch_root_proved: bool = False
+    transaction_root_proved: bool = False
+    after_state_root_proved: bool = False
 
     def __post_init__(self) -> None:
         for name in (
@@ -355,6 +415,9 @@ class FinlandSelectedFamilyProcessGateAccount:
             "default_resolved_op_identity_present",
             "compile_apply_unwritten",
             "replay_authorized",
+            "branch_root_proved",
+            "transaction_root_proved",
+            "after_state_root_proved",
         ):
             value = getattr(self, name)
             if type(value) is not bool:
@@ -362,6 +425,15 @@ class FinlandSelectedFamilyProcessGateAccount:
         if self.replay_authorized:
             raise ValueError(
                 "FinlandSelectedFamilyProcessGateAccount.replay_authorized is fixed false"
+            )
+        if (
+            self.branch_root_proved
+            or self.transaction_root_proved
+            or self.after_state_root_proved
+        ):
+            raise ValueError(
+                "unproved branch, transaction, and after-state roots "
+                "are not serving owners"
             )
 
     @property
@@ -444,8 +516,9 @@ def refuse_selected_family_serving_release(
     action owner or portable permit. Timeline admission of those
     operations is still B-history publication, not a serving permit.
     The process PhaseResult product is not a serving permit.
-    Account flags cannot grant a portable permit. This check does not
-    require a cutover sink.
+    Branch, transaction, and after-state roots remain unproved and
+    cannot act as serving owners. Account flags cannot grant a portable
+    permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -460,6 +533,7 @@ def refuse_selected_family_serving_release(
         ):
             raise ValueError("ADMITTED is not a portable mutation permit")
     _refuse_grant_shaped_findings(findings)
+    _refuse_unproved_root_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -696,6 +770,10 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
             )
+        _refuse_unproved_account_roots(cutover)
+    _refuse_unproved_account_roots(admission)
+    _refuse_unproved_account_roots(apply_account)
+    _refuse_unproved_account_roots(parity)
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -764,6 +842,13 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_grant_shaped_findings(
         result.findings(),
         message="process PhaseResult is not a serving permit",
+    )
+    _refuse_unproved_root_claims(
+        result.findings(),
+        message=(
+            "unproved branch, transaction, and after-state roots "
+            "are not serving owners"
+        ),
     )
 
 

@@ -169,12 +169,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     detail: str
     releases_serving: bool = field(init=False, default=False)
     authorizes_mutation: bool = field(init=False, default=False)
+    branch_root_proved: bool = field(init=False, default=False)
+    transaction_root_proved: bool = field(init=False, default=False)
+    after_state_root_proved: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
             raise ValueError("cutover detail must be non-empty text of at most 400 characters")
         object.__setattr__(self, "releases_serving", False)
         object.__setattr__(self, "authorizes_mutation", False)
+        object.__setattr__(self, "branch_root_proved", False)
+        object.__setattr__(self, "transaction_root_proved", False)
+        object.__setattr__(self, "after_state_root_proved", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:
