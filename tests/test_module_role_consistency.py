@@ -599,7 +599,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     ),
     FrontierOwnership(
         module="lawvm.finland.source_coordinate_provenance",
-        classification="dead",
+        classification="live",
         owner="finland/source-coordinate-evidence",
         expires_on=date(2026, 10, 31),
         stop_condition=(

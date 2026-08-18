@@ -16,14 +16,39 @@ tree remains the semantic parse; this module retains only detached scalars.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
+from enum import Enum, StrEnum
 import hashlib
-from typing import Iterable, Mapping, cast
+from typing import ClassVar, Iterable, Mapping, cast
 from xml.parsers import expat
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.provenance import SourceAnchor
+from lawvm.core.text_instruction_scope import canonical_text_hash
+from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionPopulation,
+)
+from lawvm.finland.source_coordinate_provenance import (
+    FinlandSourceCoordinateCoverage,
+    FinlandSourceCoordinateObservation,
+    FinlandSourceCoordinateStatus,
+    FinlandSourceCoordinateTerminalCode,
+    build_finland_source_coordinate_provenance,
+)
+from lawvm.finland.metadata import (
+    FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+    FinlandOperativeClauseSelection,
+)
+from lawvm.substrate.source import (
+    Availability,
+    LogicalKind,
+    SourceManifestation,
+    SourceRecord,
+    SourceRole,
+    SourceUnit,
+)
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -52,6 +77,11 @@ class FinlandPhysicalOccurrenceDisposition(StrEnum):
     SOURCE_OCCURRENCE_WITHHELD = "source_occurrence_withheld"
     SOURCE_OCCURRENCE_RESOURCE_LIMIT = "source_occurrence_resource_limit"
     SOURCE_PROFILE_INVALID = "source_profile_invalid"
+    SOURCE_FORMULA_PROFILE_MISMATCH = "source_formula_profile_mismatch"
+    SOURCE_WITNESS_RESIDUAL = "source_witness_residual"
+    SOURCE_WITNESS_TAMPERED = "source_witness_tampered"
+    SOURCE_COORDINATE_WITHHELD = "source_coordinate_withheld"
+    SOURCE_COORDINATE_TAMPERED = "source_coordinate_tampered"
     NOT_ONE_TO_ONE = "not_one_to_one"
     CONTRADICTION = "contradiction"
 
@@ -66,6 +96,11 @@ FINLAND_SOURCE_MAX_SPANS = 4096
 FINLAND_SOURCE_MAX_CROSSWALK_NODES = 4096
 FINLAND_SOURCE_MAX_CROSSWALK_TARGETS = 4096
 FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID = "fi.source_body_root_or_hcontainer.v1"
+FINLAND_SOURCE_FORMULA_EXTRACTION_PROFILE = "fi.source_formula_coordinate.v1"
+FINLAND_SOURCE_FORMULA_CONSTRUCTION_FAMILY = "operative_formula_source_expression"
+FINLAND_SOURCE_FORMULA_OCCURRENCE_DISCRIMINATOR = (
+    "operative-formula-source-expression"
+)
 
 
 def _source_label_key(value: str) -> str:
@@ -536,6 +571,171 @@ class FinlandSourcePhysicalOccurrenceProfileValidation:
 
 
 @dataclass(frozen=True, slots=True)
+class FinlandSourceFormulaOccurrenceProfile:
+    """Fixed source-plane profile for one operative formula observation.
+
+    The profile names the source proposition and construction vocabulary. The
+    source revision, manifestation, coordinate, and byte span are derived only
+    after the acquisition witness and parser-owned coordinate observation have
+    been independently checked. This row is evidence-only and never carries a
+    member effect, legal target, operation identity, or replay permission.
+    """
+
+    source_artifact_id: str
+
+    extraction_profile_id: ClassVar[str] = FINLAND_SOURCE_FORMULA_EXTRACTION_PROFILE
+    construction_family: ClassVar[str] = FINLAND_SOURCE_FORMULA_CONSTRUCTION_FAMILY
+    occurrence_discriminator: ClassVar[str] = (
+        FINLAND_SOURCE_FORMULA_OCCURRENCE_DISCRIMINATOR
+    )
+    expected_logical_kind: ClassVar[str] = LogicalKind.ACT_XML.value
+    expected_source_role: ClassVar[str] = SourceRole.AMENDMENT.value
+    expected_artifact_kind: ClassVar[str] = "amendment_xml"
+    expected_media_type: ClassVar[str] = "application/xml"
+    expected_selection_rule_id: ClassVar[str] = FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID
+
+    def __post_init__(self) -> None:
+        _require_nonblank(self.source_artifact_id, "source_artifact_id")
+
+
+@dataclass(frozen=True, slots=True)
+class _FormulaFailure:
+    disposition: FinlandPhysicalOccurrenceDisposition
+    detail: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.disposition, FinlandPhysicalOccurrenceDisposition):
+            raise TypeError("formula failure disposition is invalid")
+        if type(self.detail) is not str or not self.detail.strip():
+            raise ValueError("formula failure detail must be non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class _FormulaWitnessBinding:
+    source_record_id: str
+    source_unit_id: str
+    manifestation_id: str
+    source_revision_id: str
+    source_artifact_id: str
+    record_leaf_hash: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_record_id",
+            "source_unit_id",
+            "manifestation_id",
+            "source_revision_id",
+            "record_leaf_hash",
+        ):
+            _require_hash(getattr(self, field_name), field_name)
+        _require_nonblank(self.source_artifact_id, "source_artifact_id")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSourceFormulaOccurrenceAccount:
+    """Total account for one requested operative formula source unit.
+
+    A verified account contains one detached physical occurrence. A terminal
+    may retain a source-keyed row when the witness metadata is closed, or may
+    retain only this account when the metadata itself is not safely bindable.
+    Both forms account for the one requested unit; neither form authorizes a
+    legal mutation.
+    """
+
+    occurrence: FinlandSourceRevisionPhysicalOccurrence | None
+    disposition: FinlandPhysicalOccurrenceDisposition
+    coverage: FinlandSourceCoordinateCoverage
+    source_witness_record_leaf_hash: str | None
+    coordinate_observation_root: str | None
+    detail: str
+    evidence_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.occurrence is not None and type(self.occurrence) is not FinlandSourceRevisionPhysicalOccurrence:
+            raise TypeError("occurrence must be FinlandSourceRevisionPhysicalOccurrence or None")
+        if not isinstance(self.disposition, FinlandPhysicalOccurrenceDisposition):
+            raise TypeError("disposition must be FinlandPhysicalOccurrenceDisposition")
+        if type(self.coverage) is not FinlandSourceCoordinateCoverage:
+            raise TypeError("coverage must be FinlandSourceCoordinateCoverage")
+        if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
+            raise ValueError("detail must be non-empty text of at most 400 characters")
+        for name in ("source_witness_record_leaf_hash", "coordinate_observation_root"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_hash(value, name)
+        if self.occurrence is not None and self.occurrence.disposition is not self.disposition:
+            raise ValueError("account disposition must match its retained occurrence")
+        if self.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED:
+            if (
+                self.occurrence is None
+                or not self.occurrence.is_verified
+                or self.occurrence.source_anchor is None
+                or self.source_witness_record_leaf_hash is None
+                or self.coordinate_observation_root is None
+                or self.coverage != FinlandSourceCoordinateCoverage(1, 1, 0)
+            ):
+                raise ValueError("verified formula account must own its physical occurrence")
+        elif self.coverage != FinlandSourceCoordinateCoverage(1, 0, 1):
+            raise ValueError("formula terminal account must retain one residual unit")
+        object.__setattr__(self, "evidence_root", self._compute_evidence_root())
+
+    def _compute_evidence_root(self) -> str:
+        return leaf_hash(
+            "fi.source_formula_occurrence_account.v1",
+            {
+                "occurrence_evidence_root": (
+                    self.occurrence.evidence_root if self.occurrence is not None else None
+                ),
+                "disposition": self.disposition.value,
+                "coverage": {
+                    "total": self.coverage.total,
+                    "owned": self.coverage.owned,
+                    "residual": self.coverage.residual,
+                    "benign": self.coverage.benign,
+                    "violation": self.coverage.violation,
+                },
+                "source_witness_record_leaf_hash": self.source_witness_record_leaf_hash,
+                "coordinate_observation_root": self.coordinate_observation_root,
+                "detail": self.detail,
+            },
+        )
+
+    def recompute_evidence_root(self) -> str:
+        """Recompute the account root from current detached evidence."""
+
+        return self._compute_evidence_root()
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.source_formula_occurrence_account.v1",
+            "occurrence": (
+                {
+                    "physical_occurrence_id": self.occurrence.physical_occurrence_id,
+                    "evidence": self.occurrence._evidence_commitment(),
+                }
+                if self.occurrence is not None
+                else None
+            ),
+            "disposition": self.disposition.value,
+            "coverage": {
+                "total": self.coverage.total,
+                "owned": self.coverage.owned,
+                "residual": self.coverage.residual,
+                "benign": self.coverage.benign,
+                "violation": self.coverage.violation,
+            },
+            "source_witness_record_leaf_hash": self.source_witness_record_leaf_hash,
+            "coordinate_observation_root": self.coordinate_observation_root,
+            "detail": self.detail,
+            "evidence_root": self.evidence_root,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class _CrosswalkNodeObservation:
     """Transient parser observation; never retained in a context or sidecar."""
 
@@ -921,6 +1121,531 @@ def _terminal_occurrence(
         detail=detail,
     )
 
+
+def _source_enum_text(value: object, field_name: str) -> str:
+    if isinstance(value, Enum):
+        value = value.value
+    if type(value) is not str or not value:
+        raise TypeError(f"{field_name} must be an enum value or non-empty string")
+    return value
+
+
+def _valid_hash_ref(value: object, field_name: str = "evidence_ref") -> str | None:
+    if type(value) is not str:
+        return None
+    try:
+        return _require_hash(value, field_name)
+    except (TypeError, ValueError):
+        return None
+
+
+def _formula_account(
+    *,
+    occurrence: FinlandSourceRevisionPhysicalOccurrence | None,
+    failure: _FormulaFailure,
+    source_witness_record_leaf_hash: str | None,
+    coordinate_observation_root: str | None,
+) -> FinlandSourceFormulaOccurrenceAccount:
+    return FinlandSourceFormulaOccurrenceAccount(
+        occurrence=occurrence,
+        disposition=failure.disposition,
+        coverage=FinlandSourceCoordinateCoverage(1, 0, 1),
+        source_witness_record_leaf_hash=source_witness_record_leaf_hash,
+        coordinate_observation_root=coordinate_observation_root,
+        detail=failure.detail[:400],
+    )
+
+
+def _formula_terminal_occurrence(
+    *,
+    profile: FinlandSourceFormulaOccurrenceProfile,
+    binding: _FormulaWitnessBinding,
+    disposition: FinlandPhysicalOccurrenceDisposition,
+    detail: str,
+    source_evidence_refs: tuple[str, ...],
+) -> FinlandSourceRevisionPhysicalOccurrence:
+    return FinlandSourceRevisionPhysicalOccurrence(
+        source_coordinate_id=binding.source_unit_id,
+        source_revision_id=binding.source_revision_id,
+        manifestation_id=binding.manifestation_id,
+        source_anchor=None,
+        structural_anchor=None,
+        extraction_profile_id=profile.extraction_profile_id,
+        construction_family=profile.construction_family,
+        occurrence_discriminator=profile.occurrence_discriminator,
+        disposition=disposition,
+        source_evidence_refs=source_evidence_refs,
+        detail=detail[:400],
+        source_xml_path=(),
+        crosswalk_observation=None,
+    )
+
+
+def _formula_witness_failure(
+    *,
+    profile: FinlandSourceFormulaOccurrenceProfile,
+    source_witness: SourceWitnessRecord,
+    raw_bytes: bytes | None,
+) -> tuple[_FormulaWitnessBinding | None, _FormulaFailure | None]:
+    try:
+        recomputed_residuals = source_witness.recompute_residuals()
+        recomputed_leaf = source_witness.recompute_leaf_hash()
+    except (AttributeError, TypeError, ValueError) as error:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            f"source witness cannot be recomputed: {type(error).__name__}",
+        )
+    if (
+        recomputed_residuals != source_witness.residuals
+        or recomputed_leaf != source_witness.record_leaf_hash
+    ):
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            "source witness live fields disagree with its stored evidence",
+        )
+    if recomputed_residuals:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_RESIDUAL,
+            "source witness carries blocking source-link residuals",
+        )
+
+    try:
+        record = source_witness.source_record
+        unit = source_witness.source_unit
+        manifestation = source_witness.manifestation
+        if (
+            type(record) is not SourceRecord
+            or type(unit) is not SourceUnit
+            or type(manifestation) is not SourceManifestation
+        ):
+            raise TypeError("source witness contains an unexpected source carrier")
+        source_record_id = record.source_record_id
+        source_unit_id = unit.source_unit_id
+        manifestation_id = manifestation.manifestation_id
+        _require_hash(source_record_id, "source_record_id")
+        _require_hash(source_unit_id, "source_unit_id")
+        _require_hash(manifestation_id, "manifestation_id")
+        _require_hash(manifestation.raw_witness_hash, "raw_witness_hash")
+        source_locator = unit.source_locator
+        source_artifact_id = source_locator.source_id
+        _require_nonblank(source_artifact_id, "source_artifact_id")
+        _require_hash(source_locator.quote_hash, "source_locator.quote_hash")
+    except (AttributeError, TypeError, ValueError) as error:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            f"source witness carrier fields are malformed: {type(error).__name__}",
+        )
+
+    try:
+        logical_kind = _source_enum_text(record.logical_kind, "source_record.logical_kind")
+        source_role = _source_enum_text(unit.source_role, "source_unit.source_role")
+        availability = _source_enum_text(
+            manifestation.availability,
+            "source_manifestation.availability",
+        )
+    except TypeError as error:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            str(error),
+        )
+    try:
+        source_locator_jurisdiction = source_locator.jurisdiction
+    except AttributeError:
+        source_locator_jurisdiction = ""
+    if (
+        record.jurisdiction != "fi"
+        or logical_kind != profile.expected_logical_kind
+        or record.logical_key != profile.source_artifact_id
+        or unit.work_id != profile.source_artifact_id
+        or source_role != profile.expected_source_role
+        or source_artifact_id != profile.source_artifact_id
+        or source_locator_jurisdiction != "fi"
+        or source_locator.artifact_kind != profile.expected_artifact_kind
+        or unit.source_record_id != source_record_id
+        or unit.manifestation_id != manifestation_id
+        or manifestation.source_record_id != source_record_id
+    ):
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source record, unit, manifestation, or artifact binding is not the requested FI source",
+        )
+    if manifestation.media_type != profile.expected_media_type:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source manifestation media type is not the bounded XML source type",
+        )
+    if availability != Availability.AVAILABLE_IN_BUNDLE.value:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source manifestation is not available from the retained source bundle",
+        )
+    if source_locator.byte_span is not None:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source unit locator is not a whole-artifact witness",
+        )
+    try:
+        source_revision_id = manifestation.raw_witness_hash
+        binding = _FormulaWitnessBinding(
+            source_record_id=source_record_id,
+            source_unit_id=source_unit_id,
+            manifestation_id=manifestation_id,
+            source_revision_id=source_revision_id,
+            source_artifact_id=source_artifact_id,
+            record_leaf_hash=source_witness.record_leaf_hash,
+        )
+    except (TypeError, ValueError) as error:
+        return None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            f"source witness binding is not hash-closed: {type(error).__name__}",
+        )
+    if raw_bytes is None:
+        return (
+            binding,
+            _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE,
+                "the source manifestation has no corresponding acquired bytes",
+            ),
+        )
+    if type(raw_bytes) is not bytes:
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            "source revision bytes are not a detached bytes value",
+        )
+    if len(raw_bytes) > FINLAND_SOURCE_MAX_BYTES:
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_RESOURCE_LIMIT,
+            f"source bytes exceed the bounded {FINLAND_SOURCE_MAX_BYTES}-byte limit",
+        )
+    actual_revision_id = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    if actual_revision_id != manifestation.raw_witness_hash:
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_DIGEST_MISMATCH,
+            "source manifestation digest does not match the supplied source bytes",
+        )
+    if manifestation.locator.byte_count != len(raw_bytes):
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source manifestation byte count does not match the supplied source bytes",
+        )
+    try:
+        expected_locator_quote_hash = canonical_text_hash(unit.canonical_text)
+    except (TypeError, ValueError) as error:
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_WITNESS_TAMPERED,
+            f"source unit canonical text cannot be committed: {type(error).__name__}",
+        )
+    if source_locator.quote_hash != expected_locator_quote_hash:
+        return binding, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_MANIFESTATION_MISMATCH,
+            "source locator quote does not match the source unit canonical text",
+        )
+    return binding, None
+
+
+def _formula_coordinate_failure(
+    *,
+    profile: FinlandSourceFormulaOccurrenceProfile,
+    binding: _FormulaWitnessBinding,
+    observation: FinlandSourceCoordinateObservation,
+    raw_bytes: bytes | None,
+) -> tuple[str | None, str | None, _FormulaFailure | None]:
+    """Validate coordinate roots and source bindings without deriving meaning."""
+
+    try:
+        outer_root = observation.evidence_root
+        if observation.recompute_evidence_root() != outer_root:
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "coordinate observation root is stale or not reproducible",
+            )
+        if observation.observation_status is not FinlandSourceCoordinateStatus.VERIFIED:
+            withheld_disposition = FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_WITHHELD
+            terminal_codes = {terminal.code for terminal in observation.terminals}
+            if terminal_codes & {
+                FinlandSourceCoordinateTerminalCode.FORMULA_CONTEXT_AMBIGUOUS,
+                FinlandSourceCoordinateTerminalCode.NORMALIZATION_AMBIGUOUS,
+            }:
+                withheld_disposition = FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_COLLISION
+            elif FinlandSourceCoordinateTerminalCode.XML_RESOURCE_LIMIT in terminal_codes:
+                withheld_disposition = FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_RESOURCE_LIMIT
+            elif terminal_codes & {
+                FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
+                FinlandSourceCoordinateTerminalCode.MEMBER_SPAN_MISMATCH,
+                FinlandSourceCoordinateTerminalCode.SOURCE_SPAN_MISMATCH,
+                FinlandSourceCoordinateTerminalCode.NORMALIZATION_NONREVERSIBLE,
+            }:
+                withheld_disposition = FinlandPhysicalOccurrenceDisposition.CONTRADICTION
+            return outer_root, None, _FormulaFailure(
+                withheld_disposition,
+                "source coordinate observation is withheld",
+            )
+        provenance = observation.provenance
+        if provenance is None or observation.terminals:
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "verified coordinate observation is not terminal-free",
+            )
+        if observation.coverage != FinlandSourceCoordinateCoverage(1, 1, 0):
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "verified coordinate observation has non-closed coverage",
+            )
+        if provenance.recompute_evidence_root() != provenance.evidence_root:
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "coordinate provenance root is stale or not reproducible",
+            )
+        if provenance.authorizes_mutation:
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "coordinate provenance is marked as mutation-authorizing",
+            )
+        if (
+            provenance.selection_rule_id != profile.expected_selection_rule_id
+            or _source_enum_text(provenance.formula_role, "formula_role")
+            != "enacting_clause"
+            or _source_enum_text(provenance.source_relation, "source_relation")
+            != "selected_formula_substitutions_block"
+        ):
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "coordinate provenance does not describe the selected operative formula",
+            )
+        expected_ids = {
+            "source_record_id": binding.source_record_id,
+            "source_unit_id": binding.source_unit_id,
+            "manifestation_id": binding.manifestation_id,
+            "source_revision_id": binding.source_revision_id,
+            "source_artifact_id": profile.source_artifact_id,
+        }
+        for field_name, expected in expected_ids.items():
+            if getattr(provenance, field_name) != expected:
+                return None, None, _FormulaFailure(
+                    FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                    f"coordinate {field_name} does not bind the source witness",
+                )
+        expression_span = provenance.expression_source_byte_span_contiguous
+        if expression_span is None:
+            return outer_root, provenance.evidence_root, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                "operative formula coordinates are non-contiguous",
+            )
+        start, end = expression_span
+        if start < 0 or end <= start:
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_OUT_OF_RANGE,
+                "operative formula coordinates are not a non-empty interval",
+            )
+        if raw_bytes is not None and end > len(raw_bytes):
+            return None, None, _FormulaFailure(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+                "operative formula coordinates exceed the source revision",
+            )
+        return outer_root, provenance.evidence_root, None
+    except (AttributeError, TypeError, ValueError) as error:
+        return None, None, _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+            f"coordinate observation cannot be validated: {type(error).__name__}",
+        )
+
+
+def _formula_coordinate_revalidation_failure(
+    *,
+    profile: FinlandSourceFormulaOccurrenceProfile,
+    source_witness: SourceWitnessRecord,
+    raw_bytes: bytes,
+    selection: FinlandOperativeClauseSelection,
+    parser_evidence: ClauseParserEvidenceTape,
+    source_expression_population: SourceExpressionPopulation,
+    observation: FinlandSourceCoordinateObservation,
+) -> _FormulaFailure | None:
+    """Re-run the coordinate producer and reject detached-object re-rooting.
+
+    The coordinate observation is a detached evidence value, not a trust root.
+    Recomputing its hash only proves self-consistency of the submitted object;
+    the retained producer inputs are the validation authority for this source
+    adapter. They are consumed here for equality checking and never retained in
+    the physical occurrence.
+    """
+
+    try:
+        rebuilt = build_finland_source_coordinate_provenance(
+            raw_bytes=raw_bytes,
+            statute_id=profile.source_artifact_id,
+            source_witness=source_witness,
+            selection=selection,
+            parser_evidence=parser_evidence,
+            source_expression_population=source_expression_population,
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        return _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+            f"coordinate producer inputs cannot be revalidated: {type(error).__name__}",
+        )
+    if rebuilt != observation:
+        return _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_COORDINATE_TAMPERED,
+            "coordinate observation differs from its producer-owned revalidation",
+        )
+    return None
+
+
+def build_finland_source_formula_occurrence(
+    *,
+    profile: FinlandSourceFormulaOccurrenceProfile,
+    source_witness: SourceWitnessRecord,
+    coordinate_observation: FinlandSourceCoordinateObservation,
+    raw_bytes: bytes | None,
+    selection: FinlandOperativeClauseSelection,
+    parser_evidence: ClauseParserEvidenceTape,
+    source_expression_population: SourceExpressionPopulation,
+) -> FinlandSourceFormulaOccurrenceAccount:
+    """Build one detached physical row from checked source-plane evidence.
+
+    This is deliberately downstream of acquisition and coordinate production.
+    It does not search source text, parse XML, inspect payload crosswalks, or
+    infer member effects. If the witness metadata cannot safely supply stable
+    source IDs, the result is an account-only terminal rather than a fabricated
+    occurrence row.
+    """
+
+    if type(profile) is not FinlandSourceFormulaOccurrenceProfile:
+        raise TypeError("profile must be FinlandSourceFormulaOccurrenceProfile")
+    if type(source_witness) is not SourceWitnessRecord:
+        raise TypeError("source_witness must be SourceWitnessRecord")
+    if type(coordinate_observation) is not FinlandSourceCoordinateObservation:
+        raise TypeError(
+            "coordinate_observation must be FinlandSourceCoordinateObservation"
+        )
+    if type(selection) is not FinlandOperativeClauseSelection:
+        raise TypeError("selection must be FinlandOperativeClauseSelection")
+    if type(parser_evidence) is not ClauseParserEvidenceTape:
+        raise TypeError("parser_evidence must be ClauseParserEvidenceTape")
+    if type(source_expression_population) is not SourceExpressionPopulation:
+        raise TypeError(
+            "source_expression_population must be SourceExpressionPopulation"
+        )
+    binding, witness_failure = _formula_witness_failure(
+        profile=profile,
+        source_witness=source_witness,
+        raw_bytes=raw_bytes,
+    )
+    if binding is None:
+        if witness_failure is None:
+            raise AssertionError("witness validation returned no binding or failure")
+        return _formula_account(
+            occurrence=None,
+            failure=witness_failure,
+            source_witness_record_leaf_hash=None,
+            coordinate_observation_root=None,
+        )
+    coordinate_root, provenance_root, coordinate_failure = _formula_coordinate_failure(
+        profile=profile,
+        binding=binding,
+        observation=coordinate_observation,
+        raw_bytes=raw_bytes,
+    )
+    evidence_refs = tuple(
+        value
+        for value in (binding.record_leaf_hash, coordinate_root, provenance_root)
+        if value is not None
+    )
+    failure = coordinate_failure or witness_failure
+    if failure is None and type(raw_bytes) is bytes:
+        failure = _formula_coordinate_revalidation_failure(
+            profile=profile,
+            source_witness=source_witness,
+            raw_bytes=raw_bytes,
+            selection=selection,
+            parser_evidence=parser_evidence,
+            source_expression_population=source_expression_population,
+            observation=coordinate_observation,
+        )
+    if failure is not None:
+        occurrence = _formula_terminal_occurrence(
+            profile=profile,
+            binding=binding,
+            disposition=failure.disposition,
+            detail=failure.detail,
+            source_evidence_refs=evidence_refs,
+        )
+        return _formula_account(
+            occurrence=occurrence,
+            failure=failure,
+            source_witness_record_leaf_hash=binding.record_leaf_hash,
+            coordinate_observation_root=coordinate_root,
+        )
+    assert type(raw_bytes) is bytes
+    assert coordinate_observation.provenance is not None
+    expression_span = coordinate_observation.provenance.expression_source_byte_span_contiguous
+    assert expression_span is not None
+    start, end = expression_span
+    if end > len(raw_bytes):
+        failure = _FormulaFailure(
+            FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_OUT_OF_RANGE,
+            "operative formula coordinates exceed the source revision",
+        )
+        occurrence = _formula_terminal_occurrence(
+            profile=profile,
+            binding=binding,
+            disposition=failure.disposition,
+            detail=failure.detail,
+            source_evidence_refs=evidence_refs,
+        )
+        return _formula_account(
+            occurrence=occurrence,
+            failure=failure,
+            source_witness_record_leaf_hash=binding.record_leaf_hash,
+            coordinate_observation_root=coordinate_root,
+        )
+    anchor = SourceAnchor(
+        source_artifact_id=profile.source_artifact_id,
+        byte_offset=start,
+        byte_len=end - start,
+        quote_hash="sha256:" + hashlib.sha256(raw_bytes[start:end]).hexdigest(),
+    )
+    occurrence = FinlandSourceRevisionPhysicalOccurrence(
+        source_coordinate_id=binding.source_unit_id,
+        source_revision_id=binding.source_revision_id,
+        manifestation_id=binding.manifestation_id,
+        source_anchor=anchor,
+        structural_anchor=None,
+        extraction_profile_id=profile.extraction_profile_id,
+        construction_family=profile.construction_family,
+        occurrence_discriminator=profile.occurrence_discriminator,
+        disposition=FinlandPhysicalOccurrenceDisposition.VERIFIED,
+        source_evidence_refs=evidence_refs,
+        source_xml_path=(),
+        crosswalk_observation=None,
+    )
+    verified = verify_physical_occurrence(occurrence, raw_bytes=raw_bytes)
+    if verified is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
+        failure = _FormulaFailure(
+            verified,
+            "physical occurrence failed independent source-byte verification",
+        )
+        terminal = _formula_terminal_occurrence(
+            profile=profile,
+            binding=binding,
+            disposition=failure.disposition,
+            detail=failure.detail,
+            source_evidence_refs=evidence_refs,
+        )
+        return _formula_account(
+            occurrence=terminal,
+            failure=failure,
+            source_witness_record_leaf_hash=binding.record_leaf_hash,
+            coordinate_observation_root=coordinate_root,
+        )
+    return FinlandSourceFormulaOccurrenceAccount(
+        occurrence=occurrence,
+        disposition=FinlandPhysicalOccurrenceDisposition.VERIFIED,
+        coverage=FinlandSourceCoordinateCoverage(1, 1, 0),
+        source_witness_record_leaf_hash=binding.record_leaf_hash,
+        coordinate_observation_root=coordinate_root,
+        detail="source formula physical occurrence verified",
+    )
 
 def _local_name(name: str) -> str:
     return name.rsplit("}", 1)[-1].split(":", 1)[-1]

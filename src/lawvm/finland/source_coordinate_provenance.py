@@ -198,6 +198,7 @@ class FinlandSourceCoordinateProvenance:
     expression_parser_token_span: tuple[int, int]
     expression_parser_char_span: tuple[int, int]
     expression_source_byte_span: FinlandSourceByteSpan
+    expression_last_separator_is_conjunction: bool
     members: tuple[FinlandSourceCoordinateMember, ...]
     parser_normalization_rule_ids: tuple[str, ...]
     parser_witness_rule_ids: tuple[str, ...]
@@ -236,6 +237,8 @@ class FinlandSourceCoordinateProvenance:
             _validate_interval(getattr(self, name), name)
         if not isinstance(self.expression_source_byte_span, FinlandSourceByteSpan):
             raise TypeError("expression_source_byte_span must be FinlandSourceByteSpan")
+        if type(self.expression_last_separator_is_conjunction) is not bool:
+            raise TypeError("expression_last_separator_is_conjunction must be bool")
         if type(self.members) is not tuple or not self.members:
             raise ValueError("coordinate provenance must retain at least one member")
         if not all(isinstance(member, FinlandSourceCoordinateMember) for member in self.members):
@@ -271,6 +274,7 @@ class FinlandSourceCoordinateProvenance:
             "expression_source_byte_span": [
                 list(segment) for segment in self.expression_source_byte_span.segments
             ],
+            "expression_last_separator_is_conjunction": self.expression_last_separator_is_conjunction,
             "members": [
                 {
                     "source_order": member.source_order,
@@ -1345,6 +1349,7 @@ def build_finland_source_coordinate_provenance(
             expression_parser_token_span=expression_span,
             expression_parser_char_span=expression_char_span,
             expression_source_byte_span=expression_source_span,
+            expression_last_separator_is_conjunction=expression.last_separator_is_conjunction,
             members=tuple(members),
             parser_normalization_rule_ids=parser_evidence.normalization_rule_ids,
             parser_witness_rule_ids=(expression.witness_rule_id,),
