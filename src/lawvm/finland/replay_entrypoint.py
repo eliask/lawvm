@@ -604,6 +604,7 @@ def replay_xml(
             refuse_selected_family_indexed_snapshot,
             refuse_selected_family_replay_state_indexes,
             refuse_selected_family_replay_result_identity,
+            refuse_selected_family_replay_state_lookups,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1495,6 +1496,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_replay_result_identity(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_replay_state_lookups(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
