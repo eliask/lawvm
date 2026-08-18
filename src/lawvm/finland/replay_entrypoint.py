@@ -564,6 +564,7 @@ def replay_xml(
             refuse_selected_family_amendment_temporal_authority,
             refuse_selected_family_fixed_entry_into_force_authority,
             refuse_selected_family_cross_source_commencement_trigger,
+            refuse_selected_family_activation_rule,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1213,6 +1214,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_cross_source_commencement_trigger(
+            authority=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_activation_rule(
             authority=None,
             findings=result.findings,
             parent_id=plan.parent_id,
