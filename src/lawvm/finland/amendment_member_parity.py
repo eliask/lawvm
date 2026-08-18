@@ -204,6 +204,8 @@ class FinlandSelectedFamilyCutoverAssessment:
     )
     compile_facade_releases_serving: bool = field(init=False, default=False)
     compile_facade_is_replacement_owner: bool = field(init=False, default=False)
+    stage_result_releases_serving: bool = field(init=False, default=False)
+    stage_result_is_replacement_owner: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -243,6 +245,8 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(self, "compile_facade_releases_serving", False)
         object.__setattr__(self, "compile_facade_is_replacement_owner", False)
+        object.__setattr__(self, "stage_result_releases_serving", False)
+        object.__setattr__(self, "stage_result_is_replacement_owner", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:

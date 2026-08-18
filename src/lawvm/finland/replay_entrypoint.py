@@ -551,6 +551,7 @@ def replay_xml(
             refuse_selected_family_certificate_clean_claim,
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_replay_result,
+            refuse_selected_family_stage_result,
             refuse_selected_family_transition_account_totality,
         )
 
@@ -622,6 +623,16 @@ def replay_xml(
         # The decline VERDICT stays on the existing #6 single-channel.
         products.canonical_op_stage = aggregate_canonical_op_stage(
             tuple(signals.canonical_op_stages),
+        )
+        refuse_selected_family_stage_result(
+            stages=(
+                products.structural_stage,
+                products.canonical_op_stage,
+                products.materialization_stage,
+            ),
+            findings=findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
         )
 
         source_compilation = FiSourceCompilationProduct(
