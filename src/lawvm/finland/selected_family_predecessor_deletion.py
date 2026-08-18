@@ -616,6 +616,12 @@ _EFFECT_RELATION_PERMIT_KEYS = (
     "effect_relations_release_serving",
     "effect_relation_authorizes_mutation",
 )
+_EXPRESSION_SOURCE_PAIR_PERMIT_KEYS = (
+    "expression_source_pair_is_serving_permit",
+    "expression_source_pair_is_replacement_owner",
+    "expression_source_pair_releases_serving",
+    "paired_expression_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2023,6 +2029,35 @@ def _refuse_effect_relation_permit_claims(
             raise ValueError(message)
 
 
+def _refuse_expression_source_pair_permit_claims(
+    findings: object,
+    *,
+    message: str = "expression source pair is not a serving permit",
+) -> None:
+    """Fail loud if findings treat the expression pair as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _EXPRESSION_SOURCE_PAIR_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -2817,6 +2852,70 @@ def refuse_selected_family_effect_relations(
         message="effect relations are not a serving permit",
     )
     _refuse_effect_relation_permit_claims(findings)
+
+
+def refuse_selected_family_expression_source_pair(
+    *,
+    pair: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if the expression source pair acts as a serving permit.
+
+    ``FinlandExpressionSourcePair`` is a retained paired-expression
+    evidence carrier. It is not executable serving authority and does
+    not replace Packet 3 serving. It must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if pair is not None:
+        from lawvm.finland.expression_lane import FinlandExpressionSourcePair
+        from lawvm.finland.statute import ReplayResult
+
+        carrier: object = pair
+        if type(pair) is ReplayResult:
+            carrier = pair.base_expression_source_pair
+        if carrier is not None:
+            if type(carrier) is not FinlandExpressionSourcePair:
+                raise TypeError(
+                    "pair must be FinlandExpressionSourcePair, "
+                    "ReplayResult, or None"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(carrier, name) and getattr(carrier, name) is not False:
+                    raise ValueError(
+                        "expression source pair is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="expression source pair is not a serving permit",
+    )
+    _refuse_expression_source_pair_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -5248,6 +5347,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("effect relations are not a serving permit")
     for name in (
+        "expression_source_pair_is_serving_permit",
+        "expression_source_pair_is_replacement_owner",
+        "expression_source_pair_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("expression source pair is not a serving permit")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -6163,6 +6269,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_expression_source_pair(
+        pair=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -6333,6 +6445,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_effect_relations(
         relations=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_expression_source_pair(
+        pair=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
