@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import copy
 import os
+from typing import Literal
 
 import pytest
 
 from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
+    TimelineBindingWorkAccount,
+    TimelineBindingWorkDisposition,
+    TimelineBindingWorkItem,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
     bind_timeline_input_occurrence,
+    consume_timeline_binding_seed_input,
     unique_timeline_input_occurrence_ref,
 )
 
@@ -178,6 +183,13 @@ def test_binding_seed_input_does_not_bind_or_seed() -> None:
             excluded_event_refs=(),
             replay_authorized=True,
         )
+    work_account = consume_timeline_binding_seed_input(seed_input)
+    assert type(work_account) is TimelineBindingWorkAccount
+    assert work_account.authorizes_mutation is False
+    assert work_account.binds_targets is False
+    assert work_account.seeds_versions is False
+    assert work_account.operation_items == ()
+    assert work_account.event_items == ()
 
 
 def test_unique_occurrence_lookup_rejects_repeats_and_copies() -> None:
@@ -293,33 +305,232 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert events["t1-event-enacted"].excluded_authority_context is False
     assert events["t1-event-draft"].excluded_authority_context is True
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
+    binding_work_accounts: list[TimelineBindingWorkAccount] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
         temporal_events=(enacted_event, draft_event),
         binding_seed_input_out=binding_seed_inputs,
+        binding_work_account_out=binding_work_accounts,
     )
     assert len(binding_seed_inputs) == 1
     seed_input = binding_seed_inputs[0]
     assert seed_input.binds_targets is False
     assert seed_input.seeds_versions is False
-    assert tuple(
-        ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
-    ) == (0, 1)
+    assert tuple(ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs) == (0, 1)
     assert seed_input.excluded_operation_refs == ()
-    assert tuple(
-        ref.occurrence_coordinate for ref in seed_input.executable_event_refs
-    ) == (0,)
-    assert tuple(
-        ref.occurrence_coordinate for ref in seed_input.excluded_event_refs
-    ) == (1,)
-    assert tuple(
-        item.occurrence_index
-        for item in result.timeline_plan.selected_operation_order
-    ) == tuple(
+    assert tuple(ref.occurrence_coordinate for ref in seed_input.executable_event_refs) == (0,)
+    assert tuple(ref.occurrence_coordinate for ref in seed_input.excluded_event_refs) == (1,)
+    assert len(binding_work_accounts) == 1
+    work_account = binding_work_accounts[0]
+    assert work_account.binds_targets is False
+    assert work_account.seeds_versions is False
+    assert work_account.authorizes_mutation is False
+    assert [item.disposition for item in work_account.operation_items] == [
+        TimelineBindingWorkDisposition.REQUIRES_BINDING,
+        TimelineBindingWorkDisposition.REQUIRES_BINDING,
+    ]
+    assert [item.named_source_target for item in work_account.operation_items] == [first_address, second_address]
+    assert [item.disposition for item in work_account.event_items] == [
+        TimelineBindingWorkDisposition.REQUIRES_BINDING,
+        TimelineBindingWorkDisposition.EXCLUDED,
+    ]
+    assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
         ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
     )
-    assert result.timelines[first_address].versions[-1].content is not None
-    assert result.timelines[first_address].versions[-1].content.text == "new-1"
-    assert result.timelines[second_address].versions[-1].content is not None
-    assert result.timelines[second_address].versions[-1].content.text == "new-2"
+    first_content = result.timelines[first_address].versions[-1].content
+    second_content = result.timelines[second_address].versions[-1].content
+    assert first_content is not None
+    assert first_content.text == "new-1"
+    assert second_content is not None
+    assert second_content.text == "new-2"
+
+
+def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+    unavailable = observation_status == "unavailable"
+    return TimelineCompilationPlan(
+        input_account_root=_ROOT_A,
+        observation_status=observation_status,
+        declared_population_status="complete",
+        identity_capture_status="unavailable" if unavailable else "complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+
+
+def _operation_ref(coordinate: int = 0) -> TimelineInputOccurrenceRef:
+    return TimelineInputOccurrenceRef(
+        input_account_root=_ROOT_A,
+        population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+        occurrence_coordinate=coordinate,
+    )
+
+
+def _event_ref(coordinate: int = 0) -> TimelineInputOccurrenceRef:
+    return TimelineInputOccurrenceRef(
+        input_account_root=_ROOT_A,
+        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+        occurrence_coordinate=coordinate,
+    )
+
+
+def test_binding_seed_rejects_overlapping_and_wrong_kind_partitions() -> None:
+    plan = _empty_plan()
+    accepted = _operation_ref(0)
+    with pytest.raises(ValueError, match="disjoint"):
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=_ROOT_A,
+            accepted_operation_refs=(accepted,),
+            withheld_operation_refs=(accepted,),
+            excluded_operation_refs=(),
+            executable_event_refs=(),
+            excluded_event_refs=(),
+        )
+    with pytest.raises(ValueError, match="operation_row"):
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=_ROOT_A,
+            accepted_operation_refs=(_event_ref(0),),
+            withheld_operation_refs=(),
+            excluded_operation_refs=(),
+            executable_event_refs=(),
+            excluded_event_refs=(),
+        )
+
+
+def test_binding_work_names_planned_source_target_without_live_binding() -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.timeline_plan import (
+        TimelineCompilationPlan,
+        TimelinePlanOperation,
+        TimelinePlanOperationRef,
+    )
+
+    named_target = LegalAddress(path=(("section", "99"),))
+    reference = TimelinePlanOperationRef(
+        source_statute="2026/87",
+        operation_id="op-99",
+        sequence=0,
+        target=named_target,
+        occurrence_index=0,
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=_ROOT_A,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(
+            TimelinePlanOperation(
+                reference=reference,
+                action="replace",
+                effective="2026-01-01",
+                disposition="planned",
+            ),
+        ),
+        events=(),
+        migrations=(),
+        selected_operation_order=(reference,),
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+    seed_input = TimelineBindingSeedInput(
+        prewrite_plan=plan,
+        input_account_root=_ROOT_A,
+        accepted_operation_refs=(_operation_ref(0),),
+        withheld_operation_refs=(),
+        excluded_operation_refs=(),
+        executable_event_refs=(),
+        excluded_event_refs=(),
+    )
+    account = consume_timeline_binding_seed_input(seed_input)
+    assert len(account.operation_items) == 1
+    item = account.operation_items[0]
+    assert type(item) is TimelineBindingWorkItem
+    assert item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
+    assert item.named_source_target == named_target
+    assert item.binds_targets is False
+    assert item.seeds_versions is False
+    assert item.authorizes_mutation is False
+    assert account.binds_targets is False
+    assert account.seeds_versions is False
+    assert account.authorizes_mutation is False
+
+
+def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None:
+    seed_input = TimelineBindingSeedInput(
+        prewrite_plan=_empty_plan(observation_status="unavailable"),
+        input_account_root=_ROOT_A,
+        accepted_operation_refs=(_operation_ref(0),),
+        withheld_operation_refs=(_operation_ref(1),),
+        excluded_operation_refs=(_operation_ref(2),),
+        executable_event_refs=(_event_ref(0),),
+        excluded_event_refs=(_event_ref(1),),
+    )
+    account = consume_timeline_binding_seed_input(seed_input)
+    assert [item.disposition for item in account.operation_items] == [
+        TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
+        TimelineBindingWorkDisposition.WITHHELD,
+        TimelineBindingWorkDisposition.EXCLUDED,
+    ]
+    assert all(item.named_source_target is None for item in account.operation_items)
+    assert [item.disposition for item in account.event_items] == [
+        TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
+        TimelineBindingWorkDisposition.EXCLUDED,
+    ]
+
+
+def test_binding_work_rejects_plan_seed_disagreement() -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.timeline_plan import (
+        TimelineCompilationPlan,
+        TimelinePlanOperation,
+        TimelinePlanOperationRef,
+    )
+
+    reference = TimelinePlanOperationRef(
+        source_statute="2026/87",
+        operation_id="op-1",
+        sequence=0,
+        target=LegalAddress(path=(("section", "1"),)),
+        occurrence_index=0,
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=_ROOT_A,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(
+            TimelinePlanOperation(
+                reference=reference,
+                action="replace",
+                effective="2026-01-01",
+                disposition="withheld",
+            ),
+        ),
+        events=(),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+    seed_input = TimelineBindingSeedInput(
+        prewrite_plan=plan,
+        input_account_root=_ROOT_A,
+        accepted_operation_refs=(_operation_ref(0),),
+        withheld_operation_refs=(),
+        excluded_operation_refs=(),
+        executable_event_refs=(),
+        excluded_event_refs=(),
+    )
+    with pytest.raises(ValueError, match="does not match the seed partition"):
+        consume_timeline_binding_seed_input(seed_input)

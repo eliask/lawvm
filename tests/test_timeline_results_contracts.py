@@ -25,7 +25,11 @@ from lawvm.core.timeline import (
     compile_timelines_ex,
     materialize_pit_ex,
 )
-from lawvm.core.timeline_occurrence import TimelineBindingSeedInput
+from lawvm.core.timeline_occurrence import (
+    TimelineBindingSeedInput,
+    TimelineBindingWorkAccount,
+    TimelineBindingWorkDisposition,
+)
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
@@ -218,6 +222,8 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "_build_prewrite_compilation_plan" in source
     assert "planner_input_out" not in source
     assert "binding_seed_input_out" in source
+    assert "consume_timeline_binding_seed_input" in source
+    assert "binding_work_account_out" in source
 
 
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
@@ -247,12 +253,14 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         group_id="q2-group",
     )
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
+    binding_work_accounts: list[TimelineBindingWorkAccount] = []
 
     result = compile_timelines_ex(
         base,
         [operation],
         temporal_events=(event,),
         binding_seed_input_out=binding_seed_inputs,
+        binding_work_account_out=binding_work_accounts,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -277,6 +285,22 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert seed_input.excluded_operation_refs == ()
     assert len(seed_input.executable_event_refs) == 1
     assert seed_input.excluded_event_refs == ()
+    assert len(binding_work_accounts) == 1
+    work_account = binding_work_accounts[0]
+    assert work_account.binds_targets is False
+    assert work_account.seeds_versions is False
+    assert work_account.authorizes_mutation is False
+    assert len(work_account.operation_items) == 1
+    assert (
+        work_account.operation_items[0].disposition
+        is TimelineBindingWorkDisposition.REQUIRES_BINDING
+    )
+    assert work_account.operation_items[0].named_source_target == address
+    assert len(work_account.event_items) == 1
+    assert (
+        work_account.event_items[0].disposition
+        is TimelineBindingWorkDisposition.REQUIRES_BINDING
+    )
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"

@@ -58,7 +58,11 @@ from lawvm.core.duplicate_child_classification import (
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address
-from lawvm.core.timeline_occurrence import TimelineBindingSeedInput
+from lawvm.core.timeline_occurrence import (
+    TimelineBindingSeedInput,
+    TimelineBindingWorkAccount,
+    TimelineBindingWorkDisposition,
+)
 from lawvm.core.timeline import (
     current_address_from_migration_events,
     compile_timelines,
@@ -11266,6 +11270,7 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
     )
     issues: list[TimelineIssue] = []
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
+    binding_work_accounts: list[TimelineBindingWorkAccount] = []
     timelines = compile_timelines(
         base,
         ops,
@@ -11273,6 +11278,7 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         temporal_events=events,
         issue_sink=issues,
         binding_seed_input_out=binding_seed_inputs,
+        binding_work_account_out=binding_work_accounts,
     )
 
     assert any(
@@ -11291,6 +11297,16 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
     assert seed_input.seeds_versions is False
     assert len(seed_input.withheld_operation_refs) == 2
     assert seed_input.accepted_operation_refs == ()
+    assert len(binding_work_accounts) == 1
+    work_account = binding_work_accounts[0]
+    assert work_account.binds_targets is False
+    assert work_account.seeds_versions is False
+    assert [
+        item.disposition for item in work_account.operation_items
+    ] == [
+        TimelineBindingWorkDisposition.WITHHELD,
+        TimelineBindingWorkDisposition.WITHHELD,
+    ]
     withheld_ids = {
         operation.reference.operation_id
         for operation in seed_input.prewrite_plan.operations

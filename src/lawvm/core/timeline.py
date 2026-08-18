@@ -91,10 +91,12 @@ from lawvm.core.timeline_materialization import (
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
+    TimelineBindingWorkAccount,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
     bind_timeline_input_occurrence,
+    consume_timeline_binding_seed_input,
     unique_timeline_input_occurrence_ref,
 )
 from lawvm.core.timeline_results import (
@@ -1047,6 +1049,7 @@ def compile_timelines(
     plan_out: Optional[List[TimelineCompilationPlan]] = None,
     plan_input_account_root: str = "",
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
+    binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1089,6 +1092,10 @@ def compile_timelines(
                     Optional sink for the later typed-binding / pure-seeding
                     input over the already-built pre-write plan.  The carrier
                     does not bind targets, seed versions, or authorize writes.
+        binding_work_account_out:
+                    Optional sink for the typed consumer of that seed input.
+                    The account names binding work; it does not resolve live
+                    targets, seed versions, or authorize writes.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -3043,18 +3050,26 @@ def compile_timelines(
             input_root=occurrence_account_root,
             residual_code="TIMELINE_PLAN_OBSERVER_UNAVAILABLE",
         )
+    binding_seed_input = TimelineBindingSeedInput(
+        prewrite_plan=prewrite_plan,
+        input_account_root=occurrence_account_root,
+        accepted_operation_refs=execution_selection.accepted_operation_refs,
+        withheld_operation_refs=execution_selection.withheld_operation_refs,
+        excluded_operation_refs=execution_selection.excluded_operation_refs,
+        executable_event_refs=execution_selection.executable_event_refs,
+        excluded_event_refs=execution_selection.excluded_event_refs,
+    )
+    binding_work_account = consume_timeline_binding_seed_input(binding_seed_input)
+    if (
+        binding_work_account.binds_targets
+        or binding_work_account.seeds_versions
+        or binding_work_account.authorizes_mutation
+    ):
+        raise RuntimeError("timeline binding-work account must not bind, seed, or authorize")
     if binding_seed_input_out is not None:
-        binding_seed_input_out.append(
-            TimelineBindingSeedInput(
-                prewrite_plan=prewrite_plan,
-                input_account_root=occurrence_account_root,
-                accepted_operation_refs=execution_selection.accepted_operation_refs,
-                withheld_operation_refs=execution_selection.withheld_operation_refs,
-                excluded_operation_refs=execution_selection.excluded_operation_refs,
-                executable_event_refs=execution_selection.executable_event_refs,
-                excluded_event_refs=execution_selection.excluded_event_refs,
-            )
-        )
+        binding_seed_input_out.append(binding_seed_input)
+    if binding_work_account_out is not None:
+        binding_work_account_out.append(binding_work_account)
     selected_row_by_ops_index = {
         _ops_occurrence_index_for(row): row
         for row in execution_selection.operation_rows
@@ -4223,6 +4238,7 @@ def compile_timelines_ex(
     migration_events: Tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
+    binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4231,7 +4247,8 @@ def compile_timelines_ex(
     ``include_plan`` attaches the already-built pre-write compilation plan to
     the result.  It does not reconstruct a second post-write plan.
     ``binding_seed_input_out`` is the later typed-binding / pure-seeding
-    input over that same pre-write plan.  It does not bind or seed.
+    input over that same pre-write plan.  ``binding_work_account_out`` is
+    the typed consumer of that seed.  Neither binds nor seeds.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4263,6 +4280,7 @@ def compile_timelines_ex(
         plan_out=plan_out,
         plan_input_account_root=input_account.account_root,
         binding_seed_input_out=binding_seed_input_out,
+        binding_work_account_out=binding_work_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )
