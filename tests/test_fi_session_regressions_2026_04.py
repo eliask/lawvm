@@ -2499,6 +2499,7 @@ def test_2019_571_2025_863_chapter_heading_migration_orders_existing_sections() 
 
 def test_2011_948_2021_546_chapter_5a_boundary_and_later_inserts() -> None:
     """Real corpus anchor for chapter insert + heading anchor + later section inserts."""
+    lo_ops: list[LegalOperation] = []
     replay = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -2506,6 +2507,7 @@ def test_2011_948_2021_546_chapter_5a_boundary_and_later_inserts() -> None:
             mode="official_consolidation",
             quiet=True,
         ),
+        sinks=ReplayXmlSinks(lo_ops_out=lo_ops),
     )
     root = replay.materialized_state.ir
     chapters = {
@@ -2531,6 +2533,18 @@ def test_2011_948_2021_546_chapter_5a_boundary_and_later_inserts() -> None:
     assert chapters["6"][:8] == ["45", "46", "47", "47a", "48", "49", "49a", "49b"]
     assert [event.witness.get("section_label") for event in migrations] == ["44"]
     assert tree_invariant_findings == []
+    occupied_inserts = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2021/546"
+        and op.action is StructuralAction.INSERT
+        and op.target.path == (("chapter", "5a"),)
+        and op.witness_rule_id
+        == "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
+    ]
+    assert occupied_inserts
+    assert all(op.snapshot_ownership == "unresolved" for op in occupied_inserts)
 
 
 def test_1990_650_2003_127_chapter_11a_does_not_absorb_voimaantulo_section() -> None:

@@ -725,6 +725,32 @@ def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
     return payload
 
 
+def _named_history_export_snapshot_ownership(
+    payload: IRNode | None,
+    rop: ResolvedOp,
+    *,
+    named_ownership: str = "unresolved",
+) -> str:
+    """Name export ownership from the typed completeness witness.
+
+    Occupied new-chapter inserts are left unresolved even when the witness
+    says complete: their payload can omit members that later arrive by
+    migration (2011/948 chapter 5a omits §44).
+    """
+
+    from lawvm.core.timeline_occurrence import name_timeline_snapshot_ownership
+
+    witness = rop.payload_completeness
+    if payload is None or witness is None:
+        return named_ownership
+    return name_timeline_snapshot_ownership(
+        content=payload,
+        completeness_kind=str(witness.kind or ""),
+        tail_policy=str(witness.tail_policy or ""),
+        named_ownership=named_ownership,
+    ).value
+
+
 def _stamp_complete_container_payload_from_witness(
     payload: IRNode,
     rop: ResolvedOp,
@@ -9259,6 +9285,10 @@ def emit_landed_exact_timeline_ops(
                     source=proof.source,
                     group_id=f"finland-johto:{amendment_id}",
                     witness_rule_id=proof.rule_id,
+                    snapshot_ownership=_named_history_export_snapshot_ownership(
+                        proof.payload,
+                        rop,
+                    ),
                     provenance_tags=tuple(
                         dict.fromkeys(
                             (
@@ -9319,6 +9349,10 @@ def emit_landed_exact_timeline_ops(
                     source=proof.source,
                     group_id=f"finland-johto:{amendment_id}",
                     witness_rule_id=proof.rule_id,
+                    snapshot_ownership=_named_history_export_snapshot_ownership(
+                        proof.payload,
+                        rop,
+                    ),
                     provenance_tags=tuple(
                         dict.fromkeys(
                             (*proof.template.provenance_tags, proof.rule_id)
@@ -9471,6 +9505,10 @@ def emit_landed_exact_timeline_ops(
                     source=proof.source,
                     group_id=f"finland-johto:{amendment_id}",
                     witness_rule_id=proof.rule_id,
+                    snapshot_ownership=_named_history_export_snapshot_ownership(
+                        proof.payload,
+                        rop,
+                    ),
                     provenance_tags=tuple(
                         dict.fromkeys(
                             (
@@ -9919,6 +9957,19 @@ def emit_landed_exact_timeline_ops(
                 timeline_payload,
                 rop,
             )
+        named_export_ownership = (
+            _named_history_export_snapshot_ownership(
+                timeline_payload,
+                rop,
+                named_ownership=rop.op.lo.snapshot_ownership,
+            )
+            if (
+                timeline_payload is not None
+                and rop.target_unit_kind in {"chapter", "part"}
+                and _semantic_ir_equal(canonical_payload, timeline_payload)
+            )
+            else rop.op.lo.snapshot_ownership
+        )
         rows.append(
             dc_replace(
                 rop.op.lo,
@@ -10002,6 +10053,7 @@ def emit_landed_exact_timeline_ops(
                         else rop.op.lo.witness_rule_id
                     )
                 ),
+                snapshot_ownership=named_export_ownership,
                 execution_authorization=rop.op.lo.execution_authorization,
             )
         )

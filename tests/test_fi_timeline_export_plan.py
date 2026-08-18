@@ -1418,6 +1418,9 @@ def test_complete_chapter_replace_projects_omitted_child_from_exact_landing() ->
     assert parent_rows[0].witness_rule_id == (
         FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID
     )
+    assert parent_rows[0].snapshot_ownership == "complete_subtree"
+    assert parent_rows[0].payload is not None
+    assert "lawvm_tail_policy" not in parent_rows[0].payload.attrs
     assert pathologies == []
 
 
@@ -2166,6 +2169,7 @@ def test_complete_chapter_insert_base_merge_projects_qualified_insert() -> None:
     assert rows[0].action is StructuralAction.INSERT
     assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
     assert rows[0].payload is not None
+    assert rows[0].snapshot_ownership == "complete_subtree"
     assert "lawvm_tail_policy" not in rows[0].payload.attrs
     assert "lawvm_payload_completeness_kind" not in rows[0].payload.attrs
     assert rows[0].witness_rule_id == (
@@ -2204,6 +2208,7 @@ def test_landed_exact_complete_chapter_snapshot_names_snapshot_ownership() -> No
     assert len(rows) == 1
     assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
     assert rows[0].payload is not None
+    assert rows[0].snapshot_ownership == "complete_subtree"
     assert "lawvm_tail_policy" not in rows[0].payload.attrs
     assert "lawvm_payload_completeness_kind" not in rows[0].payload.attrs
 
@@ -2383,6 +2388,9 @@ def test_complete_chapter_insert_occupied_projects_authored_insert() -> None:
     assert rows[0].witness_rule_id == (
         FI_SOURCE_COMPLETE_CHAPTER_INSERT_OCCUPIED_REPLACEMENT_RULE_ID
     )
+    assert rows[0].snapshot_ownership == "unresolved"
+    assert rows[0].payload is not None
+    assert "lawvm_tail_policy" not in rows[0].payload.attrs
     assert pathologies == []
 
 

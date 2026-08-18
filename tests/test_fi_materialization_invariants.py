@@ -635,6 +635,7 @@ class TestNoDuplicatesInPIT:
         assert insert_rows[0].witness_rule_id == (
             "fi.timeline.source_complete_chapter_insert_base_merge.v1"
         )
+        assert insert_rows[0].snapshot_ownership == "complete_subtree"
 
     def test_1868_31_section_85_missing_chapter_is_accounted_not_materialized(self) -> None:
         """An absent base chapter must remain a typed PIT residual, not become an insert.
