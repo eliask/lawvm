@@ -569,6 +569,7 @@ def replay_xml(
             refuse_selected_family_effect_lifecycle_override,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
+            refuse_selected_family_source_anchor,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1249,6 +1250,12 @@ def replay_xml(
         )
         refuse_selected_family_primary_timeline_ownership(
             ownership=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_source_anchor(
+            anchor=None,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
