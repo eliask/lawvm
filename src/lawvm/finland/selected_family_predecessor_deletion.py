@@ -427,6 +427,12 @@ _CNF_OWNER_FRONTIER_PERMIT_KEYS = (
     "cnf_owner_frontier_releases_serving",
     "cnf_owner_frontier_authorizes_mutation",
 )
+_SOURCE_READ_RESULT_PERMIT_KEYS = (
+    "source_read_result_is_serving_permit",
+    "source_read_result_is_replacement_owner",
+    "source_read_results_release_serving",
+    "source_acquisition_owner_is_serving_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -922,6 +928,33 @@ def _refuse_cnf_owner_frontier_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _CNF_OWNER_FRONTIER_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_source_read_result_permit_claims(
+    findings: object,
+    *,
+    message: str = "source-read results are not a serving permit",
+) -> None:
+    """Fail loud if findings treat source-read accounts as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _SOURCE_READ_RESULT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1917,6 +1950,73 @@ def refuse_selected_family_cnf_owner_frontier(
     _refuse_cnf_owner_frontier_permit_claims(findings)
 
 
+def refuse_selected_family_source_read_results(
+    *,
+    source_read_results: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if source-read accounts act as a serving permit or owner.
+
+    ``SourceReadResult`` is a staged acquisition account. The source-read
+    waist is evidence only and cannot authorize mutation or replace Packet 3.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if source_read_results is not None:
+        if type(source_read_results) is str or type(source_read_results) is bytes:
+            raise TypeError("source_read_results must be a sequence")
+        if not isinstance(source_read_results, Iterable):
+            raise TypeError("source_read_results must be a sequence")
+        from lawvm.core.source_read_result import SourceReadResult
+
+        for result in tuple(source_read_results):
+            if type(result) is not SourceReadResult:
+                raise TypeError(
+                    "source_read_results must contain SourceReadResult values"
+                )
+            authority = result.account.authority
+            if authority.authorization is not None:
+                raise ValueError("source-read results are not a serving permit")
+            if authority.effect_execution_authorization is not False:
+                raise ValueError("source-read results are not a serving permit")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(result, name) and getattr(result, name) is not False:
+                    raise ValueError(
+                        "source-read results are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="source-read results are not a serving permit",
+    )
+    _refuse_source_read_result_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -2089,6 +2189,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("CNFReplayOwnerFrontier is not a serving permit")
+    for name in (
+        "source_read_result_is_serving_permit",
+        "source_read_result_is_replacement_owner",
+        "source_read_results_release_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("source-read results are not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -2338,6 +2445,7 @@ def refuse_selected_family_serving_release(
     _refuse_source_history_qualification_permit_claims(findings)
     _refuse_source_compilation_permit_claims(findings)
     _refuse_cnf_owner_frontier_permit_claims(findings)
+    _refuse_source_read_result_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -2679,6 +2787,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_source_history_qualification_permit_claims(result.findings())
     _refuse_source_compilation_permit_claims(result.findings())
     _refuse_cnf_owner_frontier_permit_claims(result.findings())
+    _refuse_source_read_result_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

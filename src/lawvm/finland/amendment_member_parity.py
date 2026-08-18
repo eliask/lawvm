@@ -251,6 +251,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     cnf_owner_frontier_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    source_read_result_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    source_read_result_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -318,6 +324,10 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "cnf_owner_frontier_is_serving_permit", False)
         object.__setattr__(
             self, "cnf_owner_frontier_is_replacement_owner", False
+        )
+        object.__setattr__(self, "source_read_result_is_serving_permit", False)
+        object.__setattr__(
+            self, "source_read_result_is_replacement_owner", False
         )
 
     @property
