@@ -4518,14 +4518,22 @@ def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> No
         base_xml_bytes=b"<body/>",
     )
     compile_calls = 0
+    compile_ex_calls = 0
     real_compile_timelines = timeline_mod.compile_timelines
+    real_compile_timelines_ex = timeline_mod.compile_timelines_ex
 
     def counting_compile_timelines(*args, **kwargs):
         nonlocal compile_calls
         compile_calls += 1
         return real_compile_timelines(*args, **kwargs)
 
+    def counting_compile_timelines_ex(*args, **kwargs):
+        nonlocal compile_ex_calls
+        compile_ex_calls += 1
+        return real_compile_timelines_ex(*args, **kwargs)
+
     monkeypatch.setattr(timeline_mod, "compile_timelines", counting_compile_timelines)
+    monkeypatch.setattr(timeline_mod, "compile_timelines_ex", counting_compile_timelines_ex)
     monkeypatch.setattr(backfill_mod, "compile_timelines", counting_compile_timelines)
 
     products = build_replay_products(
@@ -4535,6 +4543,7 @@ def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> No
         lo_ops_out=[],
     )
 
+    assert compile_ex_calls == 1
     assert compile_calls == 1
     assert products.fold_timeline_authority_residuals == ()
     assert products.materialized_state.find_section("1") is not None

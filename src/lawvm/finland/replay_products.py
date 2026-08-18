@@ -3500,7 +3500,6 @@ def build_replay_products(
         )
 
     from lawvm.core.timeline import (
-        compile_timelines,
         compile_timelines_ex,
         materialize_pit_ex,
     )
@@ -3616,8 +3615,9 @@ def build_replay_products(
 
     preview_raw_timelines = fold_backfill_preview_raw_timelines
     preview_timeline_issues: tuple[TimelineIssue, ...] = ()
+    preview_cache_key: tuple[object, ...] | None = None
     if preview_raw_timelines is None and fold_backfill_preview_cache is not None:
-        cache_key = (
+        preview_cache_key = (
             "fold_backfill_preview_raw_timelines",
             statute_id,
             _base_enacted_date,
@@ -3628,8 +3628,8 @@ def build_replay_products(
             ),
             prefix_migration_event_signatures(migration_events),
         )
-        cached = fold_backfill_preview_cache.get(cache_key)
-        cached_issues = fold_backfill_preview_cache.get((*cache_key, "issues"))
+        cached = fold_backfill_preview_cache.get(preview_cache_key)
+        cached_issues = fold_backfill_preview_cache.get((*preview_cache_key, "issues"))
         if isinstance(cached, dict):
             preview_raw_timelines = cast(
                 dict[LegalAddress, ProvisionTimeline],
@@ -3643,20 +3643,21 @@ def build_replay_products(
                     tuple[TimelineIssue, ...],
                     cached_issues,
                 )
-        else:
-            issue_sink: list[TimelineIssue] = []
-            preview_raw_timelines = compile_timelines(
-                base_ir,
-                lo_ops,
-                base_enacted_date=_base_enacted_date,
-                label_norm=fi_label_norm,
-                temporal_events=resolved_temporal_events,
-                migration_events=migration_events,
-                issue_sink=issue_sink,
-            )
-            preview_timeline_issues = tuple(issue_sink)
-            fold_backfill_preview_cache[cache_key] = preview_raw_timelines
-            fold_backfill_preview_cache[(*cache_key, "issues")] = (
+    compiled_absence = None
+    if preview_raw_timelines is None:
+        compiled_absence = compile_timelines_ex(
+            base_ir,
+            lo_ops,
+            base_enacted_date=_base_enacted_date,
+            label_norm=fi_label_norm,
+            temporal_events=resolved_temporal_events,
+            migration_events=migration_events,
+        )
+        preview_raw_timelines = compiled_absence.timelines
+        preview_timeline_issues = compiled_absence.issues
+        if fold_backfill_preview_cache is not None and preview_cache_key is not None:
+            fold_backfill_preview_cache[preview_cache_key] = preview_raw_timelines
+            fold_backfill_preview_cache[(*preview_cache_key, "issues")] = (
                 preview_timeline_issues
             )
 
@@ -3695,15 +3696,18 @@ def build_replay_products(
     # The absence context is the out-product of the same compile-owned
     # operation population.  Lineage-projected rows deliberately do not mint
     # replacement write authority; only native compile addresses remain
-    # admissible in this bounded sourced-repeal seam.
-    compiled_absence = compile_timelines_ex(
-        base_ir,
-        lo_ops,
-        base_enacted_date=_base_enacted_date,
-        label_norm=fi_label_norm,
-        temporal_events=resolved_temporal_events,
-        migration_events=migration_events,
-    )
+    # admissible in this bounded sourced-repeal seam.  When the fold preview
+    # had to compile, reuse that compile_timelines_ex result instead of
+    # compiling the same population a second time.
+    if compiled_absence is None:
+        compiled_absence = compile_timelines_ex(
+            base_ir,
+            lo_ops,
+            base_enacted_date=_base_enacted_date,
+            label_norm=fi_label_norm,
+            temporal_events=resolved_temporal_events,
+            migration_events=migration_events,
+        )
     if compiled_absence.absence_admission_context is None:
         raise RuntimeError("FI timeline compile did not emit absence admission context")
     absence_admission_context = compiled_absence.absence_admission_context
