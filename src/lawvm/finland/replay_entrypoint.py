@@ -546,6 +546,15 @@ def replay_xml(
                 else ""
             ),
         )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            refuse_selected_family_replay_pit_release,
+        )
+
+        refuse_selected_family_replay_pit_release(
+            findings=findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
 
         # StageResult endgame WAIST #7: assess the per-replay apply-outcome
         # CONSISTENCY over every landed write (authority containment S0: EVIDENCE,

@@ -305,6 +305,14 @@ _HIDDEN_READER_RELEASE_KEYS = (
     "hidden_reader_deletion_releases_serving",
     "claimed_hidden_reader_absent_releases_serving",
 )
+_PIT_RELEASE_KEYS = (
+    "compile_timelines_releases_serving",
+    "compile_timelines_ex_releases_serving",
+    "materialize_pit_ex_releases_serving",
+    "pit_materialization_releases_serving",
+    "compile_timelines_is_replacement_owner",
+    "materialize_pit_ex_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -343,6 +351,11 @@ def _refuse_retained_surface_release_claims(
         if any(detail.get(key) is True for key in _HIDDEN_READER_RELEASE_KEYS):
             raise ValueError(
                 "claimed hidden-reader deletion is not a serving release"
+            )
+        if any(detail.get(key) is True for key in _PIT_RELEASE_KEYS):
+            raise ValueError(
+                "retained compile_timelines and materialize_pit_ex "
+                "are not a serving release"
             )
 
 
@@ -443,6 +456,46 @@ def refuse_selected_family_replay_xml_route(
         raise ValueError(
             "replay_xml must retain selected-family ResolvedOp identity"
         )
+
+
+def refuse_selected_family_replay_pit_release(
+    *,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if replay PIT/timeline products claim a serving release.
+
+    ``compile_timelines`` / ``compile_timelines_ex`` / ``materialize_pit_ex``
+    remain the B-history owners. Product assembly after process is not a
+    serving release and not a Packet 3 replacement owner.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    try:
+        ids = tuple(amendment_ids)
+    except TypeError as exc:
+        raise TypeError("amendment_ids must be a sequence") from exc
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    _refuse_grant_shaped_findings(
+        findings,
+        message="replay PIT products are not a serving permit",
+    )
+    _refuse_retained_surface_release_claims(findings)
 
 
 def _refuse_unproved_account_roots(account: object) -> None:
