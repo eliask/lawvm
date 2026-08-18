@@ -1958,6 +1958,7 @@ def process_muutoslaki_resolved(
             SELECTED_FAMILY_AFFECTING_WORK_ID,
             refuse_selected_family_amendment_temporal_authority,
             refuse_selected_family_fixed_entry_into_force_authority,
+            refuse_selected_family_cross_source_commencement_trigger,
         )
 
         if (
@@ -1972,6 +1973,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_fixed_entry_into_force_authority(
+                authority=temporal_authority,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_cross_source_commencement_trigger(
                 authority=temporal_authority,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

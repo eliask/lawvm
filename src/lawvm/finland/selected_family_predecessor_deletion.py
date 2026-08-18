@@ -469,6 +469,12 @@ _FIXED_ENTRY_INTO_FORCE_AUTHORITY_PERMIT_KEYS = (
     "admitted_commencement_authority_releases_serving",
     "fixed_entry_into_force_authorizes_mutation",
 )
+_CROSS_SOURCE_COMMENCEMENT_TRIGGER_PERMIT_KEYS = (
+    "cross_source_commencement_trigger_is_serving_permit",
+    "cross_source_commencement_trigger_is_replacement_owner",
+    "later_instrument_trigger_releases_serving",
+    "cross_source_commencement_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1160,6 +1166,38 @@ def _refuse_fixed_entry_into_force_authority_permit_claims(
         if any(
             detail.get(key) is True
             for key in _FIXED_ENTRY_INTO_FORCE_AUTHORITY_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_cross_source_commencement_trigger_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "cross-source commencement trigger is not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat a later-instrument trigger as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _CROSS_SOURCE_COMMENCEMENT_TRIGGER_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -2582,6 +2620,77 @@ def refuse_selected_family_fixed_entry_into_force_authority(
     _refuse_fixed_entry_into_force_authority_permit_claims(findings)
 
 
+def refuse_selected_family_cross_source_commencement_trigger(
+    *,
+    authority: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if a later-instrument trigger acts as a serving permit.
+
+    ``CrossSourceCommencementTrigger`` is a later source that fires one
+    pending commencement. It is not executable serving authority and does
+    not replace Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if authority is not None:
+        from lawvm.finland.effective_date_authority import (
+            CrossSourceCommencementTrigger,
+        )
+        from lawvm.finland.process_temporal_authority import (
+            AmendmentTemporalAuthority,
+        )
+
+        trigger = authority
+        if type(authority) is AmendmentTemporalAuthority:
+            trigger = authority.cross_source_commencement_trigger
+        if trigger is not None:
+            if type(trigger) is not CrossSourceCommencementTrigger:
+                raise TypeError(
+                    "authority must be CrossSourceCommencementTrigger, "
+                    "AmendmentTemporalAuthority, or None"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if (
+                    hasattr(trigger, name)
+                    and getattr(trigger, name) is not False
+                ):
+                    raise ValueError(
+                        "cross-source commencement trigger is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="cross-source commencement trigger is not a serving permit",
+    )
+    _refuse_cross_source_commencement_trigger_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -2806,6 +2915,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "fixed entry-into-force authority is not a serving permit"
+            )
+    for name in (
+        "cross_source_commencement_trigger_is_serving_permit",
+        "cross_source_commencement_trigger_is_replacement_owner",
+        "later_instrument_trigger_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "cross-source commencement trigger is not a serving permit"
             )
 
 
@@ -3063,6 +3181,7 @@ def refuse_selected_family_serving_release(
     _refuse_temporal_event_permit_claims(findings)
     _refuse_amendment_temporal_authority_permit_claims(findings)
     _refuse_fixed_entry_into_force_authority_permit_claims(findings)
+    _refuse_cross_source_commencement_trigger_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -3411,6 +3530,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_temporal_event_permit_claims(result.findings())
     _refuse_amendment_temporal_authority_permit_claims(result.findings())
     _refuse_fixed_entry_into_force_authority_permit_claims(result.findings())
+    _refuse_cross_source_commencement_trigger_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
