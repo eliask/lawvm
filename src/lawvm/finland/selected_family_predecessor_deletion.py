@@ -308,13 +308,16 @@ def refuse_selected_family_serving_release(
     apply_account: object = None,
     parity: object = None,
     cutover: object = None,
+    admission: object = None,
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
     The default unpaid route cannot land serving Replace receipts. An opted-in
     serving write cannot retain predecessor ResolvedOp identity or hidden
-    readers. Account flags cannot grant a portable permit. This check does
-    not require a cutover sink.
+    readers. A serving receipt or CLEAR audit is not an admitted-target
+    proof. When both members are ADMITTED, both sequential writes must land.
+    Account flags cannot grant a portable permit. This check does not
+    require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -346,6 +349,39 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "selected-family serving write cannot retain hidden "
                 "ResolvedOp readers"
+            )
+        from lawvm.finland.amendment_member_admission import (
+            FinlandMemberAdmissionAccount,
+            FinlandMemberAdmissionDisposition,
+        )
+
+        if type(admission) is not FinlandMemberAdmissionAccount:
+            raise ValueError(
+                "serving receipt is not an admitted-target proof"
+            )
+        admitted_labels = {
+            row.label
+            for row in admission.rows
+            if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+        }
+        for receipt in _serving_write_receipts(receipts):
+            path = receipt.landed_primary_path or receipt.bound_target_path
+            label = None
+            if type(path) is tuple:
+                for kind, value in path:
+                    if kind == "section" and value in SELECTED_FAMILY_LABELS:
+                        label = str(value)
+            if label is None or label not in admitted_labels:
+                raise ValueError(
+                    "serving receipt is not an admitted-target proof"
+                )
+        if (
+            admission.coverage_admitted == 2
+            and not process_path_has_serving_receipt(receipts)
+        ):
+            raise ValueError(
+                "selected-family serving writes must both land; "
+                "a receipt is not a sequential permit"
             )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount

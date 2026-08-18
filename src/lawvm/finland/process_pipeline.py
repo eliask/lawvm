@@ -2637,6 +2637,7 @@ def process_muutoslaki_resolved(
                 apply_account=apply_accounts[-1] if apply_accounts else None,
                 parity=parity_accounts[-1] if parity_accounts else None,
                 cutover=cutover_accounts[-1] if cutover_accounts else None,
+                admission=selected_family_admission,
             )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
