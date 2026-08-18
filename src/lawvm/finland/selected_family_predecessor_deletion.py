@@ -433,6 +433,12 @@ _SOURCE_READ_RESULT_PERMIT_KEYS = (
     "source_read_results_release_serving",
     "source_acquisition_owner_is_serving_permit",
 )
+_WRITE_RECEIPT_PERMIT_KEYS = (
+    "write_receipts_are_serving_permit",
+    "write_receipts_release_serving",
+    "landed_receipts_are_serving_permit",
+    "write_receipt_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -955,6 +961,33 @@ def _refuse_source_read_result_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _SOURCE_READ_RESULT_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_write_receipt_permit_claims(
+    findings: object,
+    *,
+    message: str = "write receipts are not a serving permit",
+) -> None:
+    """Fail loud if findings treat landed write receipts as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _WRITE_RECEIPT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2017,6 +2050,64 @@ def refuse_selected_family_source_read_results(
     _refuse_source_read_result_permit_claims(findings)
 
 
+def refuse_selected_family_write_receipts(
+    *,
+    receipts: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if landed write receipts act as a serving permit.
+
+    ``WriteReceipt`` records a landed write. That evidence is not a
+    portable permit and does not replace Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if receipts is not None:
+        if type(receipts) is str or type(receipts) is bytes:
+            raise TypeError("receipts must be a sequence")
+        if not isinstance(receipts, Iterable):
+            raise TypeError("receipts must be a sequence")
+        from lawvm.core.write_receipt import WriteReceipt
+
+        for receipt in tuple(receipts):
+            if type(receipt) is not WriteReceipt:
+                raise TypeError("receipts must contain WriteReceipt values")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(receipt, name) and getattr(receipt, name) is not False:
+                    raise ValueError("write receipts are not a serving permit")
+    _refuse_grant_shaped_findings(
+        findings,
+        message="write receipts are not a serving permit",
+    )
+    _refuse_write_receipt_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -2196,6 +2287,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("source-read results are not a serving permit")
+    for name in (
+        "write_receipts_are_serving_permit",
+        "write_receipts_release_serving",
+        "landed_receipts_are_serving_permit",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("write receipts are not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -2446,6 +2544,7 @@ def refuse_selected_family_serving_release(
     _refuse_source_compilation_permit_claims(findings)
     _refuse_cnf_owner_frontier_permit_claims(findings)
     _refuse_source_read_result_permit_claims(findings)
+    _refuse_write_receipt_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -2788,6 +2887,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_source_compilation_permit_claims(result.findings())
     _refuse_cnf_owner_frontier_permit_claims(result.findings())
     _refuse_source_read_result_permit_claims(result.findings())
+    _refuse_write_receipt_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
