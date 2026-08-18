@@ -666,6 +666,46 @@ def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
     )
 
 
+def _suppress_descendants_under_ancestor_tombstone(
+    active: dict[LegalAddress, Optional[IRNode]],
+    active_versions: dict[LegalAddress, ProvisionVersion],
+) -> tuple[dict[LegalAddress, Optional[IRNode]], dict[LegalAddress, ProvisionVersion]]:
+    """Drop selected descendants already owned by a selected ancestor repeal.
+
+    A selected ancestor with ``content=None`` is a sourced tombstone.
+    Descendants whose ``(effective, enacted)`` rank is at or before that
+    tombstone must not rehydrate the repealed container.  A later descendant
+    remains independently actionable.
+    """
+    filtered_active = dict(active)
+    filtered_versions = dict(active_versions)
+    tombstone_addresses = tuple(
+        address
+        for address, content in active.items()
+        if content is None and address in active_versions
+    )
+    for address in tuple(filtered_active):
+        if len(address.path) <= 1:
+            continue
+        descendant_version = filtered_versions.get(address)
+        if descendant_version is None:
+            continue
+        descendant_rank = (descendant_version.effective, descendant_version.enacted)
+        for depth in range(len(address.path) - 1, 0, -1):
+            ancestor = legal_address_prefix(address, depth)
+            if ancestor not in tombstone_addresses:
+                continue
+            ancestor_version = filtered_versions.get(ancestor)
+            if ancestor_version is None:
+                continue
+            ancestor_rank = (ancestor_version.effective, ancestor_version.enacted)
+            if descendant_rank <= ancestor_rank:
+                filtered_active.pop(address, None)
+                filtered_versions.pop(address, None)
+                break
+    return filtered_active, filtered_versions
+
+
 def _suppress_stale_descendant_overlays(
     active: dict[LegalAddress, Optional[IRNode]],
     active_versions: dict[LegalAddress, ProvisionVersion],
@@ -1560,6 +1600,10 @@ def materialize_body(
     record_issue: Callable[..., None],
 ) -> IRNode:
     """Build body from timeline entries, preserving unlabeled base content."""
+    active, active_versions = _suppress_descendants_under_ancestor_tombstone(
+        active,
+        active_versions,
+    )
     top_keys: set[LegalAddress] = {addr for addr in active if len(addr.path) == 1}
     for addr in list(active):
         if active.get(addr) is None:

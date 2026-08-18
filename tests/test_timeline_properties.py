@@ -1778,6 +1778,76 @@ def test_materialize_pit_keeps_child_tombstone_under_stale_parent_snapshot() -> 
     assert _find_node_by_label(result.body, IRNodeKind.SECTION, "27a") is None
 
 
+def test_materialize_pit_chapter_repeal_does_not_rehydrate_older_descendants() -> None:
+    """A selected chapter tombstone must not be rebuilt from older child versions."""
+    chapter_addr = LegalAddress(path=(("chapter", "2a"),))
+    section_addr = LegalAddress(path=(("chapter", "2a"), ("section", "6d")))
+    base = IRStatute(
+        statute_id="test/chapter-repeal-no-rehydrate",
+        title="Chapter repeal without descendant rehydration",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    insert_op = LegalOperation(
+        op_id="insert-chapter-2a",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=chapter_addr,
+        payload=IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2a",
+            children=(
+                IRNode(kind=IRNodeKind.HEADING, text="Inserted chapter"),
+                IRNode(kind=IRNodeKind.SECTION, label="6d", text="inserted section"),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="2000/1",
+            enacted="2000-12-01",
+            effective="2001-01-01",
+        ),
+    )
+    replace_op = LegalOperation(
+        op_id="replace-6d",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=section_addr,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="6d", text="later section"),
+        source=OperationSource(
+            statute_id="2009/1",
+            enacted="2009-12-01",
+            effective="2010-01-01",
+        ),
+    )
+    repeal_op = LegalOperation(
+        op_id="repeal-chapter-2a",
+        sequence=3,
+        action=StructuralAction.REPEAL,
+        target=chapter_addr,
+        source=OperationSource(
+            statute_id="2022/1",
+            enacted="2022-12-01",
+            effective="2023-01-01",
+        ),
+    )
+    compiled = _compile_explicit_timelines_ex(
+        base,
+        [insert_op, replace_op, repeal_op],
+        base_date="1990-01-01",
+    )
+    result = materialize_pit_ex(
+        compiled.timelines,
+        "2023-01-01",
+        base=base,
+        admission_context=compiled.absence_admission_context,
+    )
+    assert _find_node_by_label(result.statute.body, IRNodeKind.CHAPTER, "2a") is None
+    assert result.issues == ()
+    assert any(
+        tomb.address == chapter_addr and tomb.disposition == "repeal"
+        for tomb in result.tombstones
+    )
+
+
 def test_materialize_pit_keeps_repeal_placeholder_as_descendant_overlay_barrier() -> None:
     """A repealed parent must not rehydrate older active descendant timelines."""
     section_addr = LegalAddress(path=(("chapter", "1"), ("section", "10a")))
