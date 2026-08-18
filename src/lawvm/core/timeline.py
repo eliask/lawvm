@@ -5356,10 +5356,18 @@ def materialize_pit_ex(
                     break
                 continue
             if _content_is_repeal_placeholder(child_v.content):
-                # Same-source parent snapshots can carry structural children
-                # from sparse source payloads. An exact active child placeholder
-                # is the typed repeal witness for that address and must remain
-                # visible instead of being masked by the parent snapshot.
+                # A complete parent owns its omitted-child negative space.
+                # Rehydrating a same-or-older repeal placeholder (2010/76
+                # chapter 7 §3 after 2021/674) puts a shell back into PIT.
+                # Sparse parents still keep the child placeholder visible.
+                if (
+                    _parent_snapshot_ownership(parent_addr)
+                    is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+                    and (parent_v.effective, parent_v.enacted)
+                    >= (child_v.effective, child_v.enacted)
+                ):
+                    superseded.add(addr)
+                    break
                 continue
             if (
                 (

@@ -5267,6 +5267,16 @@ def test_replay_xml_2010_76_whole_chapter_replace_drops_omitted_section_3(
         section_3_ops[-1].witness_rule_id
         == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
     )
+    chapter_7_replaces = [
+        op
+        for op in lo_ops
+        if op.action is StructuralAction.REPLACE
+        and tuple(op.target.path) == (("chapter", "7"),)
+        and op.source is not None
+        and op.source.statute_id == "2021/674"
+    ]
+    assert chapter_7_replaces
+    assert chapter_7_replaces[-1].snapshot_ownership == "complete_subtree"
 
 
 @pytest.mark.slow

@@ -774,6 +774,150 @@ def test_materialize_pit_ex_complete_section_does_not_rehydrate_prior_siblings()
     ]
 
 
+def test_materialize_pit_ex_complete_chapter_does_not_rehydrate_omitted_placeholder() -> None:
+    """A complete chapter snapshot must not rehydrate an omitted section shell.
+
+    2010/76 chapter 7: 2021/674 replaces the chapter with sections 1 and 2 and
+    emits a same-wave repeal placeholder for omitted §3.  If that placeholder
+    stays selected beside the complete parent, PIT shows a hollow section 3.
+    """
+
+    chapter = LegalAddress(path=(("chapter", "7"),))
+    section_1 = LegalAddress(path=(("chapter", "7"), ("section", "1")))
+    section_2 = LegalAddress(path=(("chapter", "7"), ("section", "2")))
+    section_3 = LegalAddress(path=(("chapter", "7"), ("section", "3")))
+
+    def _section(label: str, text: str, *, placeholder: bool = False) -> IRNode:
+        attrs = (
+            {
+                "lawvm_repeal_placeholder": "1",
+                "lawvm_materialize_as_absent_under_detached_horizon": "1",
+            }
+            if placeholder
+            else {}
+        )
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label=label,
+            text="" if placeholder else text,
+            attrs=attrs,
+        )
+
+    prior_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(
+            _section("1", "prior 1"),
+            _section("2", "prior 2"),
+            _section("3", "prior 3"),
+        ),
+    )
+    complete_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(
+            _section("1", "complete 1"),
+            _section("2", "complete 2"),
+        ),
+    )
+    base = IRStatute(
+        statute_id="2010/76",
+        title="Complete chapter omission",
+        body=IRNode(kind=IRNodeKind.BODY, children=(prior_chapter,)),
+    )
+    prior_source = OperationSource(statute_id="2010/76", effective="2010-01-01")
+    complete_source = OperationSource(statute_id="2021/674", effective="2021-08-01")
+
+    def _version(
+        *,
+        effective: str,
+        content: IRNode,
+        source: OperationSource,
+        ownership: str = "unresolved",
+    ) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=effective,
+            enacted=effective,
+            content=content,
+            source=source,
+            snapshot_ownership=ownership,
+        )
+
+    timelines = {
+        chapter: ProvisionTimeline(
+            address=chapter,
+            versions=(
+                _version(
+                    effective="2010-01-01",
+                    content=prior_chapter,
+                    source=prior_source,
+                ),
+                _version(
+                    effective="2021-08-01",
+                    content=complete_chapter,
+                    source=complete_source,
+                    ownership="complete_subtree",
+                ),
+            ),
+        ),
+        section_1: ProvisionTimeline(
+            address=section_1,
+            versions=(
+                _version(
+                    effective="2010-01-01",
+                    content=_section("1", "prior 1"),
+                    source=prior_source,
+                ),
+                _version(
+                    effective="2021-08-01",
+                    content=_section("1", "complete 1"),
+                    source=complete_source,
+                ),
+            ),
+        ),
+        section_2: ProvisionTimeline(
+            address=section_2,
+            versions=(
+                _version(
+                    effective="2010-01-01",
+                    content=_section("2", "prior 2"),
+                    source=prior_source,
+                ),
+                _version(
+                    effective="2021-08-01",
+                    content=_section("2", "complete 2"),
+                    source=complete_source,
+                ),
+            ),
+        ),
+        section_3: ProvisionTimeline(
+            address=section_3,
+            versions=(
+                _version(
+                    effective="2010-01-01",
+                    content=_section("3", "prior 3"),
+                    source=prior_source,
+                ),
+                _version(
+                    effective="2021-08-01",
+                    content=_section("3", "", placeholder=True),
+                    source=complete_source,
+                    ownership="tombstone",
+                ),
+            ),
+        ),
+    }
+    result = materialize_pit_ex(timelines, "2021-08-01", base=base)
+    materialized = result.statute.body.children[0]
+    assert materialized.kind is IRNodeKind.CHAPTER
+    sections = [
+        (child.label, child.text, child.attrs.get("lawvm_repeal_placeholder"))
+        for child in materialized.children
+        if child.kind is IRNodeKind.SECTION
+    ]
+    assert sections == [("1", "complete 1", None), ("2", "complete 2", None)]
+
+
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
