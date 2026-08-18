@@ -2611,6 +2611,33 @@ def process_muutoslaki_resolved(
             )
             if cutover is not None:
                 process_call.selected_family_cutover_accounts_out.append(cutover)
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_serving_release,
+        )
+
+        if (
+            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(parent_id or ctx.id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        ):
+            apply_accounts = process_call.member_apply_accounts_out or []
+            parity_accounts = process_call.member_parity_accounts_out or []
+            cutover_accounts = (
+                process_call.selected_family_cutover_accounts_out or []
+            )
+            refuse_selected_family_serving_release(
+                receipts=apply_write_receipts,
+                compiled_ops=compiled_ops_out,
+                opted_in=(
+                    process_call.source_formula_occurrence_request is not None
+                ),
+                resolved_ops=resolved,
+                apply_account=apply_accounts[-1] if apply_accounts else None,
+                parity=parity_accounts[-1] if parity_accounts else None,
+                cutover=cutover_accounts[-1] if cutover_accounts else None,
+            )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
                 raise RuntimeError(

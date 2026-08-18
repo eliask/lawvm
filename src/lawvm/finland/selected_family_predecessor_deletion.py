@@ -299,6 +299,81 @@ def observe_selected_family_hidden_reader_absent() -> bool:
     return "member.action" in apply_source
 
 
+def refuse_selected_family_serving_release(
+    *,
+    receipts: object,
+    compiled_ops: object,
+    opted_in: bool,
+    resolved_ops: object = None,
+    apply_account: object = None,
+    parity: object = None,
+    cutover: object = None,
+) -> None:
+    """Fail loud if this process call would release serving or authorize mutation.
+
+    The default unpaid route cannot land serving Replace receipts. Account
+    flags cannot grant a portable permit. This check does not require a
+    cutover sink.
+    """
+
+    if type(opted_in) is not bool:
+        raise TypeError("opted_in must be bool")
+    gates = observe_selected_family_same_call_process_gates(
+        receipts=receipts,
+        compiled_ops=compiled_ops,
+        compile_apply_unwritten=True,
+        opted_in=opted_in,
+        resolved_ops=resolved_ops,
+    )
+    if (
+        gates.releases_serving is not False
+        or gates.authorizes_mutation is not False
+        or gates.replay_authorized is not False
+    ):
+        raise ValueError("selected-family serving is not a portable permit")
+    if not opted_in and process_path_has_any_serving_receipt(receipts):
+        raise ValueError(
+            "default unpaid process path cannot land serving Replace receipts"
+        )
+    if apply_account is not None:
+        from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
+
+        if type(apply_account) is not FinlandMemberApplyAccount:
+            raise TypeError("apply_account must be FinlandMemberApplyAccount")
+        if apply_account.authorizes_mutation is not False:
+            raise ValueError(
+                "selected-family apply account cannot authorize mutation"
+            )
+    if parity is not None:
+        from lawvm.finland.amendment_member_parity import FinlandMemberParityAccount
+
+        if type(parity) is not FinlandMemberParityAccount:
+            raise TypeError("parity must be FinlandMemberParityAccount")
+        if (
+            parity.releases_serving is not False
+            or parity.authorizes_mutation is not False
+        ):
+            raise ValueError(
+                "selected-family parity account cannot release serving"
+            )
+    if cutover is not None:
+        from lawvm.finland.amendment_member_parity import (
+            FinlandSelectedFamilyCutoverAssessment,
+        )
+
+        if type(cutover) is not FinlandSelectedFamilyCutoverAssessment:
+            raise TypeError(
+                "cutover must be FinlandSelectedFamilyCutoverAssessment"
+            )
+        if (
+            cutover.releases_serving is not False
+            or cutover.authorizes_mutation is not False
+        ):
+            raise ValueError(
+                "selected-family cutover cannot release serving"
+            )
+
+
 def observe_selected_family_same_call_process_gates(
     *,
     receipts: object,
