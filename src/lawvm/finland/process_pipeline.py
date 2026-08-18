@@ -2481,10 +2481,10 @@ def process_muutoslaki_resolved(
             call_member_admissions[-1] if call_member_admissions else None
         )
         from lawvm.finland.amendment_member_serving import (
-            bind_selected_family_serving_scope,
+            _bind_selected_family_serving_scope,
         )
 
-        with bind_selected_family_serving_scope(
+        with _bind_selected_family_serving_scope(
             amendment_id=amendment_id,
             target_statute_id=ctx.id,
             population=selected_family_population,

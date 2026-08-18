@@ -100,14 +100,19 @@ def selected_family_serving_is_active(
 
 
 @contextmanager
-def bind_selected_family_serving_scope(
+def _bind_selected_family_serving_scope(
     *,
     amendment_id: str,
     target_statute_id: str,
     population: FinlandAmendmentMemberEffectPopulation | None,
     admission: FinlandMemberAdmissionAccount | None,
 ) -> Iterator[_FinlandSelectedFamilyServingScope | None]:
-    """Activate serving only for the current process-pipeline apply call."""
+    """Process-pipeline serving activation for this apply call only.
+
+    This helper is not a public grant.  Saved admission accounts become
+    serving input only if a caller imports this private binder.  The shipped
+    ``process_muutoslaki`` path never rebinds caller-owned copies.
+    """
 
     if selected_family_serving_is_active(
         amendment_id=amendment_id,
