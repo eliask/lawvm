@@ -138,6 +138,46 @@ def test_unverified_formula_makes_both_members_unavailable() -> None:
     check_finland_amendment_member_effect_population(population)
 
 
+def test_real_payload_ir_correspondence_accepts_both_members() -> None:
+    account, a1, coordinate = _verified_formula_inputs()
+    from lawvm.finland.source_model import AmendmentSourceModel
+    import lxml.etree as etree
+
+    corpus = get_corpus()
+    amendment_xml = corpus.read_source("2026/87")
+    assert amendment_xml is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(amendment_xml),
+        source_ref="2026/87",
+        source_bytes=amendment_xml,
+    )
+    payload_nodes = {}
+    for label in ("3", "4"):
+        lookup = source_model.lookup_payload_ir("section", label)
+        assert lookup.lookup_status == "unique"
+        assert lookup.payload_ir is not None
+        payload_nodes[label] = lookup.payload_ir
+    population = build_finland_amendment_member_effect_population(
+        request=_request(),
+        formula_account=account,
+        source_expression_population=a1,
+        coordinate_observation=coordinate,
+        payload_nodes=payload_nodes,
+        source_bytes=amendment_xml,
+    )
+    assert population.coverage_total == 2
+    assert population.coverage_owned == 2
+    assert population.coverage_residual == 0
+    assert all(
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        for member in population.members
+    )
+    assert all(member.action is not None for member in population.members)
+    assert all(member.correspondence is not None for member in population.members)
+    assert population.members[0].member_identity != population.members[1].member_identity
+    check_finland_amendment_member_effect_population(population)
+
+
 def test_real_verified_formula_seeds_two_correspondence_residuals() -> None:
     account, a1, coordinate = _verified_formula_inputs()
     population = build_finland_amendment_member_effect_population(
@@ -158,6 +198,42 @@ def test_real_verified_formula_seeds_two_correspondence_residuals() -> None:
     assert population.members[0].member_identity != population.members[1].member_identity
     assert population.members[0].source_byte_span != population.members[1].source_byte_span
     assert population.authorizes_mutation is False
+    check_finland_amendment_member_effect_population(population)
+
+
+def test_process_path_lowering_seam_emits_accepted_member_effects() -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI member-effect path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=formula_rows,
+            member_effect_populations_out=populations,
+        ),
+    )
+    assert formula_rows
+    assert formula_rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert populations
+    population = populations[0]
+    assert population.coverage_owned == 2
+    assert all(
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        for member in population.members
+    )
     check_finland_amendment_member_effect_population(population)
 
 

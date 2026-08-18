@@ -332,6 +332,7 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "promotion_apply_terminal_residuals_out",
     "fi_creation_observations_out",
     "fi_creation_canonical_members_out",
+    "member_effect_populations_out",
 )
 
 

@@ -90,6 +90,11 @@ from lawvm.finland.source_formula_carriage import (
     validate_finland_source_formula_occurrence_request,
 )
 
+if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
@@ -199,6 +204,9 @@ class ResolvedProcessAmendmentCall:
     ] = None
     source_formula_occurrence_sink: Optional[
         "_FinlandSourceFormulaOccurrenceSink"
+    ] = None
+    member_effect_populations_out: Optional[
+        list["FinlandAmendmentMemberEffectPopulation"]
     ] = None
 
 
@@ -323,6 +331,10 @@ def resolve_process_amendment_call(
                 "fi_creation_canonical_members_out",
                 sinks.fi_creation_canonical_members_out,
             ),
+            (
+                "member_effect_populations_out",
+                sinks.member_effect_populations_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -427,4 +439,5 @@ def resolve_process_amendment_call(
         ),
         source_formula_occurrence_request=source_formula_request,
         source_formula_occurrence_sink=source_formula_sink,
+        member_effect_populations_out=sinks.member_effect_populations_out,
     )

@@ -57,6 +57,10 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+        FinlandMemberEffectCompileInputs,
+    )
     from lawvm.finland.johtolause.api import ClauseParseResult
 
 _NUMBERED_TABLE_CHILD_GROUP_SPLIT_RULE = "ELAB.NUMBERED_TABLE_CHILD_GROUP_SPLIT"
@@ -366,6 +370,10 @@ def compile_amendment_ops(
     upstream_findings: tuple[Finding, ...] = (),
     parse_result: "ClauseParseResult | None" = None,
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
+    member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
+    member_effect_populations_out: Optional[
+        list["FinlandAmendmentMemberEffectPopulation"]
+    ] = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -540,6 +548,7 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
+                    member_effect_inputs=member_effect_inputs,
                 ),
                 CompileGroupSinks(
                     compiled_ops_out=compiled_ops_out,
@@ -548,6 +557,7 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
+                    member_effect_populations_out=member_effect_populations_out,
                 ),
             )
             resolved.extend(group_result.output)

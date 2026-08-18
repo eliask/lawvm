@@ -28,6 +28,10 @@ from lawvm.finland.replace_closure import (
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+        FinlandMemberEffectCompileInputs,
+    )
     from lawvm.finland.scope import SourceDescendantScopeParse
 
 _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
@@ -90,6 +94,9 @@ class LowerGroupRequest:
     master: Optional[ReplayState] = None
     lookups: Optional[ReplayLookups] = None
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
+    member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None
+    member_effect_payload_nodes: dict[str, IRNode] | None = None
+    member_effect_source_bytes: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +104,9 @@ class LowerGroupSinks:
     """Mutable evidence/output channels for compile-group lowering."""
 
     compiled_ops_out: Optional[list[dict[str, object]]] = None
+    member_effect_populations_out: Optional[
+        list["FinlandAmendmentMemberEffectPopulation"]
+    ] = None
 
 
 def _classify_incumbent_legacy_whole_unit_payload_ownership(
@@ -244,6 +254,30 @@ def lower_group(
     sorted_ops = sort_group_ops_for_apply(sort_ctx, group_ops)
     sorted_ops = stabilize_insert_order(sorted_ops, sort_ctx)
 
+    member_effect_population = None
+    if request.member_effect_inputs is not None:
+        from lawvm.finland.amendment_member_effect import (
+            build_finland_amendment_member_effect_population,
+        )
+
+        member_effect_population = build_finland_amendment_member_effect_population(
+            request=request.member_effect_inputs.request,
+            formula_account=request.member_effect_inputs.formula_account,
+            source_expression_population=(
+                request.member_effect_inputs.source_expression_population
+            ),
+            coordinate_observation=(
+                request.member_effect_inputs.coordinate_observation
+            ),
+            payload_nodes=request.member_effect_payload_nodes,
+            source_bytes=request.member_effect_source_bytes,
+        )
+        if (
+            sinks is not None
+            and sinks.member_effect_populations_out is not None
+        ):
+            sinks.member_effect_populations_out.append(member_effect_population)
+
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:
         op = _bind_complete_whole_unit_payload(
@@ -285,6 +319,22 @@ def lower_group(
                 target_address = LegalAddress(path=tuple(source_path))
             if target_address is not None:
                 destination_address = op.lo.target
+        if member_effect_population is not None:
+            selected_member = next(
+                (
+                    member
+                    for member in member_effect_population.members
+                    if member.label == (target_view.section or "")
+                ),
+                None,
+            )
+            if (
+                selected_member is not None
+                and selected_member.action is not None
+            ):
+                # The selected-family Replace is already constructed.  Serving
+                # still consumes ResolvedOp until admission and deletion pass.
+                pass
         rop = ResolvedOp.from_amendment_op(
             op,
             muutos_ir=op_muutos_ir,

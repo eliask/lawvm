@@ -21,14 +21,12 @@ from lawvm.core.canonical_intent import (
     _IRNodeLike,
 )
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.occupancy import OccupancyPolicy
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionMemberReference,
     SourceExpressionPopulation,
-)
-from lawvm.finland.payload_realization_binding import (
-    PayloadRealizationBinding,
-    PayloadRealizationBindingStatus,
 )
 from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateMember,
@@ -43,11 +41,66 @@ from lawvm.finland.source_formula_carriage import (
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
     FinlandSourceFormulaOccurrenceAccount,
+    FinlandSourceOccurrenceError,
+    extract_xml_physical_spans,
 )
 from lawvm.substrate.roots import leaf_hash
 
 
 SEEDED_MEMBER_LABELS = FINLAND_SOURCE_FORMULA_LABELS
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberEffectCompileInputs:
+    """Detached inputs for proposing the member-effect population at lowering."""
+
+    request: FinlandSourceFormulaOccurrenceRequest
+    formula_account: FinlandSourceFormulaOccurrenceAccount
+    source_expression_population: SourceExpressionPopulation | None
+    coordinate_observation: FinlandSourceCoordinateObservation | None
+
+
+def member_effect_compile_inputs_from_formula_products(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    formula_account: FinlandSourceFormulaOccurrenceAccount,
+    source_expression_population: SourceExpressionPopulation | None,
+    raw_bytes: bytes | None,
+    source_witness: object | None,
+    selection: object | None,
+    parser_evidence: object | None,
+) -> FinlandMemberEffectCompileInputs:
+    """Rebuild the existing coordinate observation from Packet 1 products."""
+
+    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.metadata import FinlandOperativeClauseSelection
+    from lawvm.finland.source_coordinate_provenance import (
+        build_finland_source_coordinate_provenance,
+    )
+
+    coordinate_observation = None
+    if (
+        type(raw_bytes) is bytes
+        and type(source_witness) is SourceWitnessRecord
+        and type(selection) is FinlandOperativeClauseSelection
+        and type(parser_evidence) is ClauseParserEvidenceTape
+        and type(source_expression_population) is SourceExpressionPopulation
+    ):
+        coordinate_observation = build_finland_source_coordinate_provenance(
+            raw_bytes=raw_bytes,
+            statute_id=request.profile.source_artifact_id,
+            source_witness=source_witness,
+            selection=selection,
+            parser_evidence=parser_evidence,
+            source_expression_population=source_expression_population,
+        )
+    return FinlandMemberEffectCompileInputs(
+        request=request,
+        formula_account=formula_account,
+        source_expression_population=source_expression_population,
+        coordinate_observation=coordinate_observation,
+    )
 _IDENTITY_DOMAIN = "fi.amendment_member_identity.v1"
 _CORRESPONDENCE_DOMAIN = "fi.amendment_member_payload_correspondence.v1"
 _EFFECT_DOMAIN = "fi.amendment_member_effect.v1"
@@ -327,20 +380,93 @@ def _coordinate_members(
     return {member.label: member for member in observation.provenance.members}
 
 
-def _binding_for_label(
-    bindings: tuple[PayloadRealizationBinding, ...],
+def _hash_digest(value: str) -> str:
+    if value.startswith("sha256:"):
+        return value
+    return f"sha256:{value}"
+
+
+def prove_finland_member_payload_correspondence(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    formula_account: FinlandSourceFormulaOccurrenceAccount,
     label: str,
-) -> PayloadRealizationBinding | None:
-    expected = LegalAddress(path=(("section", label),))
-    matches = [
-        binding
-        for binding in bindings
-        if type(binding) is PayloadRealizationBinding
-        and binding.legal_target == expected
-    ]
-    if len(matches) != 1:
-        return None
-    return matches[0]
+    payload_node: IRNode | None,
+    source_bytes: bytes | None,
+) -> tuple[
+    FinlandMemberPayloadCorrespondence | None,
+    FinlandAmendmentMemberDisposition | None,
+    str,
+]:
+    """Prove source-coordinate to payload-IR correspondence for one member.
+
+    The payload IR must come from the existing amendment payload owner, not
+    from a reverse resolved-operation read.  B is used only for the source
+    revision identity, never as the payload witness.
+    """
+
+    if payload_node is None or type(payload_node) is not IRNode:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            "member payload IR is unavailable",
+        )
+    if payload_node.kind is not IRNodeKind.SECTION or str(payload_node.label or "") != label:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.CONTRADICTION,
+            "payload IR node does not match the seeded member label",
+        )
+    digest = structural_subtree_hash(payload_node)
+    if type(digest) is not str or not digest:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            "payload IR subtree hash is unavailable",
+        )
+    if type(source_bytes) is not bytes:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            "amendment source bytes are unavailable for payload coordinates",
+        )
+    try:
+        spans = extract_xml_physical_spans(source_bytes, labels=(label,))
+    except FinlandSourceOccurrenceError as error:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            f"payload source coordinates withheld: {error}"[:400],
+        )
+    if not spans:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            "no unique payload source span for the seeded member",
+        )
+    if len(spans) != 1:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.AMBIGUOUS,
+            "payload source span is ambiguous for the seeded member",
+        )
+    span = spans[0]
+    occurrence = formula_account.occurrence
+    if occurrence is None or not occurrence.source_revision_id:
+        return (
+            None,
+            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
+            "formula occurrence does not bind a source revision",
+        )
+    correspondence = FinlandMemberPayloadCorrespondence(
+        source_artifact_id=request.profile.source_artifact_id,
+        source_revision_id=occurrence.source_revision_id,
+        payload_source_path=span.xml_path,
+        semantic_ir_path=(("section", label),),
+        semantic_ir_hash=_hash_digest(digest),
+        producer_rule_id="fi.amendment_member_payload_ir_correspondence.v1",
+    )
+    return (correspondence, None, "member payload/IR correspondence proved")
 
 
 def build_finland_amendment_member_effect_population(
@@ -349,8 +475,8 @@ def build_finland_amendment_member_effect_population(
     formula_account: FinlandSourceFormulaOccurrenceAccount,
     source_expression_population: SourceExpressionPopulation | None,
     coordinate_observation: FinlandSourceCoordinateObservation | None,
-    payload_bindings: tuple[PayloadRealizationBinding, ...] = (),
     payload_nodes: dict[str, IRNode] | None = None,
+    source_bytes: bytes | None = None,
 ) -> FinlandAmendmentMemberEffectPopulation:
     """Propose the two-member effect population from detached producer facts."""
 
@@ -433,50 +559,37 @@ def build_finland_amendment_member_effect_population(
             )
             continue
         identity_seen[identity] = label
-        binding = _binding_for_label(payload_bindings, label)
-        payload_node = nodes.get(label)
-        if (
-            binding is None
-            or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
-            or payload_node is None
-            or type(payload_node) is not IRNode
-            or binding.payload_subtree_digest is None
-        ):
+        correspondence, residual, residual_detail = (
+            prove_finland_member_payload_correspondence(
+                request=request,
+                formula_account=formula_account,
+                label=label,
+                payload_node=nodes.get(label),
+                source_bytes=source_bytes,
+            )
+        )
+        if correspondence is None or residual is not None:
             members.append(
                 _terminal_member(
                     request=request,
                     label=label,
                     formula_account_root=formula_root,
                     disposition=(
-                        FinlandAmendmentMemberDisposition
+                        residual
+                        or FinlandAmendmentMemberDisposition
                         .MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE
                     ),
-                    detail="member payload/IR correspondence is unavailable",
+                    detail=residual_detail,
                     member_reference=member_reference,
                     coordinate_member=coordinate_member,
                 )
             )
             continue
-        correspondence = FinlandMemberPayloadCorrespondence(
-            source_artifact_id=request.profile.source_artifact_id,
-            source_revision_id=(
-                formula_account.occurrence.source_revision_id
-                if formula_account.occurrence is not None
-                else formula_root
-            ),
-            payload_source_path=tuple(binding.payload_source_address.path),
-            semantic_ir_path=tuple(binding.legal_target.path),
-            semantic_ir_hash=(
-                binding.payload_subtree_digest.digest
-                if binding.payload_subtree_digest.digest.startswith("sha256:")
-                else f"sha256:{binding.payload_subtree_digest.digest}"
-            ),
-            producer_rule_id=binding.validator_rule_id,
-        )
+        accepted_payload = nodes[label]
         action = Replace(
             kind=IntentKind.REPLACE,
             target=NodeTarget(LegalAddress(path=(("section", label),))),
-            payload=cast(_IRNodeLike, payload_node),
+            payload=cast(_IRNodeLike, accepted_payload),
             contract=_static_replace_contract(),
         )
         members.append(

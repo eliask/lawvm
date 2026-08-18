@@ -976,6 +976,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_member_effect.py",
         "test_fi_amendment_member_admission.py",
         "test_fi_amendment_member_apply.py",
+        "test_fi_selected_family_predecessor_deletion.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.

@@ -1828,6 +1828,27 @@ def process_muutoslaki_resolved(
                 ),
                 sink=source_formula_sink,
             )
+        member_effect_inputs = None
+        if (
+            source_formula_request_for_route is not None
+            and source_formula_sink is not None
+            and source_formula_sink.output
+        ):
+            from lawvm.finland.amendment_member_effect import (
+                member_effect_compile_inputs_from_formula_products,
+            )
+
+            member_effect_inputs = member_effect_compile_inputs_from_formula_products(
+                request=source_formula_request_for_route,
+                formula_account=source_formula_sink.output[0].account,
+                source_expression_population=(
+                    canonical_parse_result.source_expression_population
+                ),
+                raw_bytes=source_model.source_bytes,
+                source_witness=acquired.source_witness_projection.record,
+                selection=acquired.operative_clause_selection,
+                parser_evidence=canonical_parse_result.parser_evidence,
+            )
         pilot_parse_result = canonical_parse_result
         target_version_recovery_bindings = build_target_version_recovery_binding_set(
             parse_result=canonical_parse_result,
@@ -1962,6 +1983,10 @@ def process_muutoslaki_resolved(
                 canonical_op_stage_out=canonical_stage_sink,
                 upstream_findings=frontend_normalization_findings,
                 parse_result=canonical_parse_result,
+                member_effect_inputs=member_effect_inputs,
+                member_effect_populations_out=(
+                    process_call.member_effect_populations_out
+                ),
             )
         resolved = compile_result.output
         expression_source_gap = process_call.expression_source_gap

@@ -58,6 +58,9 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -295,6 +298,9 @@ class ProcessAmendmentSinks:
     # The private process sink appends exactly one row when explicitly requested.
     source_formula_occurrence_results_out: Optional[
         List["FinlandSourceFormulaOccurrenceResult"]
+    ] = None
+    member_effect_populations_out: Optional[
+        List["FinlandAmendmentMemberEffectPopulation"]
     ] = None
 
 
