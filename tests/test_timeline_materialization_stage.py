@@ -39,6 +39,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     ScopePredicate,
 )
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
@@ -623,6 +624,154 @@ def test_materialize_pit_ex_admits_move_event_source_vacancy() -> None:
         issue.kind == "selected_absence_migration_evidence_missing"
         for issue in result.issues
     )
+
+
+def test_materialize_pit_ex_complete_section_does_not_rehydrate_prior_siblings() -> None:
+    """A later complete section plus a later mom2 overlay must not revive mom3.
+
+    1989/819 §15: 1995/1595 is a source-complete whole-section replace;
+    1998/1103 overlays subsection 2 only.  If the 1995 version is not named
+    ``complete_subtree``, the older mom3 sibling rehydrates beside the new
+    heading and mom1.
+    """
+
+    section = LegalAddress(path=(("section", "15"),))
+    mom1 = LegalAddress(path=(("section", "15"), ("subsection", "1")))
+    mom2 = LegalAddress(path=(("section", "15"), ("subsection", "2")))
+    mom3 = LegalAddress(path=(("section", "15"), ("subsection", "3")))
+
+    def _subsection(label: str, text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SUBSECTION, label=label, text=text)
+
+    prior_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="15",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="prior heading"),
+            _subsection("1", "prior mom1"),
+            _subsection("2", "prior mom2"),
+            _subsection("3", "prior mom3"),
+        ),
+    )
+    complete_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="15",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="complete heading"),
+            _subsection("1", "complete mom1"),
+            _subsection("2", "complete mom2"),
+        ),
+    )
+    later_mom2 = _subsection("2", "later mom2 overlay")
+    base = IRStatute(
+        statute_id="1989/819",
+        title="Complete section residual",
+        body=IRNode(kind=IRNodeKind.BODY, children=(prior_section,)),
+    )
+    prior_source = OperationSource(statute_id="1993/7", effective="1993-01-15")
+    complete_source = OperationSource(statute_id="1995/1595", effective="1996-01-01")
+    later_source = OperationSource(statute_id="1998/1103", effective="1999-03-01")
+
+    def _version(
+        *,
+        effective: str,
+        content: IRNode,
+        source: OperationSource,
+        ownership: str = "unresolved",
+    ) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=effective,
+            enacted=effective,
+            content=content,
+            source=source,
+            snapshot_ownership=ownership,
+        )
+
+    timelines = {
+        section: ProvisionTimeline(
+            address=section,
+            versions=(
+                _version(
+                    effective="1993-01-15",
+                    content=prior_section,
+                    source=prior_source,
+                    ownership="complete_subtree",
+                ),
+                _version(
+                    effective="1996-01-01",
+                    content=complete_section,
+                    source=complete_source,
+                    ownership="complete_subtree",
+                ),
+            ),
+        ),
+        mom1: ProvisionTimeline(
+            address=mom1,
+            versions=(
+                _version(
+                    effective="1993-01-15",
+                    content=_subsection("1", "prior mom1"),
+                    source=prior_source,
+                ),
+                _version(
+                    effective="1996-01-01",
+                    content=_subsection("1", "complete mom1"),
+                    source=complete_source,
+                ),
+            ),
+        ),
+        mom2: ProvisionTimeline(
+            address=mom2,
+            versions=(
+                _version(
+                    effective="1993-01-15",
+                    content=_subsection("2", "prior mom2"),
+                    source=prior_source,
+                ),
+                _version(
+                    effective="1996-01-01",
+                    content=_subsection("2", "complete mom2"),
+                    source=complete_source,
+                ),
+                _version(
+                    effective="1999-03-01",
+                    content=later_mom2,
+                    source=later_source,
+                    ownership="node_only",
+                ),
+            ),
+        ),
+        mom3: ProvisionTimeline(
+            address=mom3,
+            versions=(
+                _version(
+                    effective="1993-01-15",
+                    content=_subsection("3", "prior mom3"),
+                    source=prior_source,
+                ),
+            ),
+        ),
+    }
+    result = materialize_pit_ex(timelines, "1999-06-01", base=base)
+    materialized = result.statute.body.children[0]
+    assert materialized.kind is IRNodeKind.SECTION
+    text = " ".join(irnode_to_text(materialized).split())
+    assert "complete heading" in text
+    assert "complete mom1" in text
+    assert "later mom2 overlay" in text
+    assert "prior mom1" not in text
+    assert "prior mom2" not in text
+    assert "prior mom3" not in text
+    assert "prior heading" not in text
+    children = [
+        (child.kind, child.label, child.text)
+        for child in materialized.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert children == [
+        (IRNodeKind.SUBSECTION, "1", "complete mom1"),
+        (IRNodeKind.SUBSECTION, "2", "later mom2 overlay"),
+    ]
 
 
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(

@@ -745,27 +745,43 @@ class TestNoDuplicatesInPIT:
         section_text = " ".join(irnode_to_text(section_12).split())
         assert "Tämä asetus tulee voimaan 1 päivänä tammikuuta 2008." in section_text
 
-    def test_1989_819_section_15_preserves_typed_amendment_payload(self) -> None:
-        """PIT follows the technical-register payload owned by 1991/722 and 1993/7.
+    def test_1989_819_section_15_complete_snapshot_does_not_rehydrate_prior_paragraphs(
+        self,
+    ) -> None:
+        """1995/1595 owns §15 as a complete snapshot; 1998/1103 overlays mom2.
 
-        The historical expectation for this regression came from a stale
-        consolidation surface: it described the later autokiinnitys wording as
-        subsection 1 even though the typed amendment payload retains the
-        technical-register section and puts that wording in subsection 2.  Keep
-        the source-faithful markers and reject the stale subsection-1 markers.
+        The 1995 johtolause amends ``11-16 §`` as whole sections and publishes
+        the autokiinnitys heading plus two subsections.  Naming that replace
+        ``complete_subtree`` is source-faithful: the later descendant-only
+        1998/1103 momentti-2 overlay must not rehydrate the pre-1995
+        technical-register heading, ten-item mom1, or mom3.
         """
-        replay = cast(ReplayResult, pinned_replay("1989/819", quiet=True))
+        lo_ops: list[LegalOperation] = []
+        replay = cast(
+            ReplayResult,
+            pinned_replay("1989/819", quiet=True, lo_ops_out=lo_ops),
+        )
         section_15 = replay.materialized_state.find_section("15")
         assert section_15 is not None
         section_text = " ".join(irnode_to_text(section_15).split())
-        assert "Tietojen luovutus teknisen käyttöyhteyden avulla ajoneuvorekisteristä" in section_text
-        assert "Ajoneuvorekisteristä saa luovuttaa tietoja teknisen käyttöyhteyden avulla seuraavasti" in section_text
-        assert "poliisiviranomaisille liikennevalvontaa" in section_text
-        assert "Ahvenanmaan maakuntahallitukselle" in section_text
-        assert "Autokiinnitysrekisteristä ei saa luovuttaa tietoja teknisen käyttöyhteyden avulla" in section_text
-        assert "Ajoneuvohallinnon yksikkö voi tietosuojavaltuutettua kuultuaan" in section_text
-        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" not in section_text
-        assert "muita tietoja siten kuin autokiinnityslaissa" not in section_text
+        assert "Tietojen luovutus autokiinnitysrekisteristä" in section_text
+        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" in section_text
+        assert "muita tietoja siten kuin autokiinnityslaissa" in section_text
+        assert "sopimusrekisteröijän sopimuksenmukaisissa rekisteröintitehtävissä" in section_text
+        assert "poliisiviranomaisille liikennevalvontaa" not in section_text
+        assert "Ahvenanmaan maakuntahallitukselle" not in section_text
+        assert "Ajoneuvohallinnon yksikkö voi tietosuojavaltuutettua kuultuaan" not in section_text
+        assert "Tietojen luovutus teknisen käyttöyhteyden avulla ajoneuvorekisteristä" not in section_text
+        section_replacements = [
+            operation
+            for operation in lo_ops
+            if operation.source is not None
+            and operation.source.statute_id == "1995/1595"
+            and operation.action is StructuralAction.REPLACE
+            and operation.target.path == (("section", "15"),)
+        ]
+        assert len(section_replacements) == 1
+        assert section_replacements[0].snapshot_ownership == "complete_subtree"
 
     @pytest.mark.slow
     def test_2014_917_section_265_no_duplicate_subsection(self) -> None:
