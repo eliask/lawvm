@@ -595,6 +595,7 @@ def replay_xml(
             refuse_selected_family_original_body_tree,
             refuse_selected_family_serialize_text,
             refuse_selected_family_replay_result_ir,
+            refuse_selected_family_attachment_supplements,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1433,6 +1434,12 @@ def replay_xml(
         )
         refuse_selected_family_replay_result_ir(
             product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_attachment_supplements(
+            supplements=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
