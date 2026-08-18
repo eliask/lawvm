@@ -564,6 +564,7 @@ def replay_xml(
             refuse_selected_family_amendment_temporal_authority,
             refuse_selected_family_fixed_entry_into_force_authority,
             refuse_selected_family_excluded_target_state_commencement,
+            refuse_selected_family_source_bundle_admission,
             refuse_selected_family_cross_source_commencement_trigger,
             refuse_selected_family_activation_rule,
             refuse_selected_family_temporal_postprocessing,
@@ -1222,6 +1223,12 @@ def replay_xml(
         )
         refuse_selected_family_excluded_target_state_commencement(
             authority=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_source_bundle_admission(
+            admission=None,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

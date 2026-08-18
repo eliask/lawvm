@@ -1959,6 +1959,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_amendment_temporal_authority,
             refuse_selected_family_fixed_entry_into_force_authority,
             refuse_selected_family_excluded_target_state_commencement,
+            refuse_selected_family_source_bundle_admission,
             refuse_selected_family_cross_source_commencement_trigger,
             refuse_selected_family_activation_rule,
         )
@@ -1982,6 +1983,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_excluded_target_state_commencement(
                 authority=temporal_authority,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_source_bundle_admission(
+                admission=source_admission,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
