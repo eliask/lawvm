@@ -451,6 +451,12 @@ _IDENTITY_LEDGER_PERMIT_KEYS = (
     "finland_lineage_releases_serving",
     "migration_events_are_serving_permit",
 )
+_TEMPORAL_EVENT_PERMIT_KEYS = (
+    "temporal_events_are_serving_permit",
+    "temporal_events_are_replacement_owner",
+    "temporal_authority_releases_serving",
+    "executable_temporal_authority_is_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1054,6 +1060,33 @@ def _refuse_identity_ledger_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _IDENTITY_LEDGER_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_temporal_event_permit_claims(
+    findings: object,
+    *,
+    message: str = "temporal events are not a serving permit",
+) -> None:
+    """Fail loud if findings treat temporal events as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _TEMPORAL_EVENT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2284,6 +2317,68 @@ def refuse_selected_family_identity_ledger(
     _refuse_identity_ledger_permit_claims(findings)
 
 
+def refuse_selected_family_temporal_events(
+    *,
+    temporal_events: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if temporal events act as a serving permit or owner.
+
+    Temporal events are timeline/PIT selection evidence. They are not
+    executable serving authority and do not replace Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if temporal_events is not None:
+        if type(temporal_events) is str or type(temporal_events) is bytes:
+            raise TypeError("temporal_events must be a sequence")
+        if not isinstance(temporal_events, Iterable):
+            raise TypeError("temporal_events must be a sequence")
+        from lawvm.core.temporal import TemporalEvent
+
+        for event in tuple(temporal_events):
+            if type(event) is not TemporalEvent:
+                raise TypeError(
+                    "temporal_events must contain TemporalEvent values"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(event, name) and getattr(event, name) is not False:
+                    raise ValueError(
+                        "temporal events are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="temporal events are not a serving permit",
+    )
+    _refuse_temporal_event_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -2484,6 +2579,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("identity ledger is not a serving permit")
+    for name in (
+        "temporal_events_are_serving_permit",
+        "temporal_events_are_replacement_owner",
+        "temporal_authority_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("temporal events are not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -2737,6 +2839,7 @@ def refuse_selected_family_serving_release(
     _refuse_write_receipt_permit_claims(findings)
     _refuse_oracle_selector_permit_claims(findings)
     _refuse_identity_ledger_permit_claims(findings)
+    _refuse_temporal_event_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -3082,6 +3185,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_write_receipt_permit_claims(result.findings())
     _refuse_oracle_selector_permit_claims(result.findings())
     _refuse_identity_ledger_permit_claims(result.findings())
+    _refuse_temporal_event_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

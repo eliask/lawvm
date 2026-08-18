@@ -560,6 +560,7 @@ def replay_xml(
             refuse_selected_family_write_receipts,
             refuse_selected_family_oracle_selector_info,
             refuse_selected_family_identity_ledger,
+            refuse_selected_family_temporal_events,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1186,6 +1187,12 @@ def replay_xml(
         )
         refuse_selected_family_identity_ledger(
             ledger=result.identity_ledger,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_temporal_events(
+            temporal_events=result.temporal_events,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

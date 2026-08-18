@@ -1713,7 +1713,11 @@ class ReplayResult:
 
     @property
     def temporal_events(self):
-        """Explicit temporal authority carried by replay products."""
+        """Temporal-selection events carried by replay products.
+
+        These events are timeline/PIT selection evidence. They are not a
+        serving permit and do not replace Packet 3 serving.
+        """
         return self.products.temporal_events
 
     @property
