@@ -7,7 +7,7 @@ import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Optional, Sequence, cast
 
 from lawvm.contracts import WireValue
 from lawvm.core.effect_lifecycle import (
@@ -185,10 +185,14 @@ class FiSourceCompilationProduct:
     in that compatibility aggregate.  Each nested stage carries its complete
     value/evidence/residual/finding/coverage/authority account; this product
     only binds those producer records to their source amendments and preserves
-    their production order.
+    their production order.  Binding those stages is not a serving permit
+    and does not replace Packet 3 serving.
     """
 
     stages: tuple[FiSourceCompilationStage, ...] = ()
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         if type(self.stages) is not tuple or not all(

@@ -415,6 +415,12 @@ _SOURCE_HISTORY_QUALIFICATION_PERMIT_KEYS = (
     "source_history_qualification_authorizes_mutation",
     "fi_source_history_qualification_is_permit",
 )
+_SOURCE_COMPILATION_PERMIT_KEYS = (
+    "source_compilation_is_serving_permit",
+    "source_compilation_is_replacement_owner",
+    "source_compilation_releases_serving",
+    "fi_source_compilation_product_is_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -856,6 +862,33 @@ def _refuse_source_history_qualification_permit_claims(
             detail.get(key) is True
             for key in _SOURCE_HISTORY_QUALIFICATION_PERMIT_KEYS
         ):
+            raise ValueError(message)
+
+
+def _refuse_source_compilation_permit_claims(
+    findings: object,
+    *,
+    message: str = "FiSourceCompilationProduct is not a serving permit",
+) -> None:
+    """Fail loud if findings treat source compilation as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _SOURCE_COMPILATION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1727,6 +1760,71 @@ def refuse_selected_family_source_history_qualification(
     _refuse_source_history_qualification_permit_claims(findings)
 
 
+def refuse_selected_family_source_compilation(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if source compilation acts as a serving permit or owner.
+
+    ``FiSourceCompilationProduct`` binds per-amendment compile stages.
+    That binding is not a serving permit and does not replace Packet 3.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if product is not None:
+        from lawvm.finland.replay_products import FiSourceCompilationProduct
+
+        if type(product) is not FiSourceCompilationProduct:
+            raise TypeError(
+                "product must be FiSourceCompilationProduct or None"
+            )
+        if product.authorizes_mutation is not False:
+            raise ValueError(
+                "FiSourceCompilationProduct is not a serving permit"
+            )
+        if product.replay_authorized is not False:
+            raise ValueError(
+                "FiSourceCompilationProduct is not a serving permit"
+            )
+        if product.grants_execution_permit is not False:
+            raise ValueError(
+                "FiSourceCompilationProduct is not a serving permit"
+            )
+        for name in ("releases_serving",):
+            if hasattr(product, name) and getattr(product, name) is not False:
+                raise ValueError(
+                    "FiSourceCompilationProduct is not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="FiSourceCompilationProduct is not a serving permit",
+    )
+    _refuse_source_compilation_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -1882,6 +1980,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "source-history qualification is not a serving permit"
+            )
+    for name in (
+        "source_compilation_is_serving_permit",
+        "source_compilation_is_replacement_owner",
+        "source_compilation_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "FiSourceCompilationProduct is not a serving permit"
             )
 
 
@@ -2130,6 +2237,7 @@ def refuse_selected_family_serving_release(
     _refuse_replay_run_account_permit_claims(findings)
     _refuse_cnf_replay_dossier_permit_claims(findings)
     _refuse_source_history_qualification_permit_claims(findings)
+    _refuse_source_compilation_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -2469,6 +2577,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_replay_run_account_permit_claims(result.findings())
     _refuse_cnf_replay_dossier_permit_claims(result.findings())
     _refuse_source_history_qualification_permit_claims(result.findings())
+    _refuse_source_compilation_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
