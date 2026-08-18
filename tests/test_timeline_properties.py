@@ -7601,14 +7601,39 @@ def test_omnibus_repeal_sec1_fallback_does_not_skip_parent_repeal(replay_1992_48
 
 
 def test_generic_preamble_sec1_repeal_recovers_shared_section_sign_list() -> None:
-    """sec_1 kumotaan fallback should still recover the targeted section labels."""
-    master = pinned_replay("1990/1039", mode="official_consolidation")
+    """2008/1145 sec_1 kumotaan repeals stay tombstone shells, not live 1995 bodies.
+
+    Official fin@20081145 still publishes §§2 and 3 as kumottu notices.  §2a
+    is omitted there, but the 1995/1240 insert plus 2008/1145 repeal is a
+    source-faithful tombstone address.  The pre-repeal pension-fee text must
+    not win.
+    """
+    lo_ops: list[LegalOperation] = []
+    master = pinned_replay("1990/1039", mode="official_consolidation", lo_ops_out=lo_ops)
     secs = _extract_sections_ir(master.ir)
 
     assert "1" in secs
-    assert "2" not in secs
-    assert "2a" not in secs
-    assert "3" not in secs
+    live_markers = {
+        "2": "Palkkioiden huomioon ottaminen kunnaneläinlääkärin",
+        "2a": "Kunnan on vahvistettava 2 §:n 1 momentissa tarkoitettu markkamäärä",
+        "3": "Kunnan 2 ja 2 a §:n mukaan vahvistamasta",
+    }
+    for label, live_marker in live_markers.items():
+        section = secs[label]
+        assert section.attrs.get("lawvm_repeal_placeholder") == "1", label
+        text = " ".join(irnode_to_text(section).split())
+        assert live_marker not in text
+    repeals = {
+        op.target.path[-1][1]
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2008/1145"
+        and op.action is StructuralAction.REPEAL
+        and op.target.path
+        and op.target.path[-1][0] == "section"
+        and op.target.path[-1][1] in live_markers
+    }
+    assert repeals == set(live_markers)
 
 
 def test_generic_preamble_sec1_repeal_uses_oracle_cutoff_without_detached_horizon() -> None:
@@ -8330,7 +8355,10 @@ def test_parent_scoped_sec1_repeals_are_applied() -> None:
         if c.kind == IRNodeKind.SUBSECTION and c.attrs.get("lawvm_repeal_placeholder") == "1"
     ]
     assert len(repeal_subs) > 0
-    assert "14" not in secs
+    section_14 = secs["14"]
+    assert section_14.attrs.get("lawvm_repeal_placeholder") == "1"
+    text14 = " ".join(irnode_to_text(section_14).split())
+    assert "Jos toimeentulotuen maksaminen henkilölle itselleen" not in text14
 
 
 def test_sparse_list_section_replace_merges_changed_items_in_place() -> None:
@@ -8699,11 +8727,17 @@ def test_sparse_list_section_replace_allows_later_item_updates() -> None:
 
 
 def test_generic_preamble_sec1_repealer_is_not_skipped() -> None:
-    """Generic enabling-clause preambles should still recover the targeted section."""
+    """1999/694 generic-preamble repeal of §18 is a tombstone shell.
+
+    Official fin@19990694 still publishes the kumottu notice.  The 1992 live
+    body must not win, and the address must not disappear.
+    """
     master = pinned_replay("1992/1282", mode="official_consolidation")
     secs = _extract_sections_ir(master.ir)
-
-    assert "18" not in secs
+    section = secs["18"]
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    text = " ".join(irnode_to_text(section).split())
+    assert "Eläinlääkintä- ja elintarvikelaitoksen virkamies tai 17 §:ssä" not in text
 
 
 def test_full_list_section_replace_does_not_preserve_old_tail_items() -> None:
