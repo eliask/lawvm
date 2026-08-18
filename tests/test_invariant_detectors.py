@@ -541,10 +541,6 @@ def test_descendant_sibling_loss_detector_ignores_complete_snapshot_with_omissio
     complete_snapshot = IRNode(
         kind=IRNodeKind.CHAPTER,
         label="10",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
     )
     parent = LegalOperation(
@@ -553,6 +549,7 @@ def test_descendant_sibling_loss_detector_ignores_complete_snapshot_with_omissio
         action=StructuralAction.REPLACE,
         target=LegalAddress(path=(("chapter", "10"),)),
         payload=complete_snapshot,
+        snapshot_ownership="complete_subtree",
     )
     omission = LegalOperation(
         op_id="source_complete_chapter_replace_omission_section_2",
@@ -562,6 +559,50 @@ def test_descendant_sibling_loss_detector_ignores_complete_snapshot_with_omissio
     )
 
     assert run_descendant_sibling_loss_detector(before, (parent, omission)) == []
+
+
+def test_descendant_sibling_loss_detector_does_not_treat_payload_attrs_as_complete() -> None:
+    """Payload lawvm_* attrs are not a complete-owner proof after the cutover."""
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="10",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1"),
+                    IRNode(kind=IRNodeKind.SECTION, label="2"),
+                    IRNode(kind=IRNodeKind.SECTION, label="3"),
+                ),
+            ),
+        ),
+    )
+    stamped = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="10",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+    )
+    parent = LegalOperation(
+        op_id="attr_stamped_chapter_replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "10"),)),
+        payload=stamped,
+    )
+    omission = LegalOperation(
+        op_id="attr_stamped_chapter_replace_omission_section_2",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("chapter", "10"), ("section", "2"))),
+    )
+
+    results = run_descendant_sibling_loss_detector(before, (parent, omission))
+    assert [result.kind for result in results] == ["descendant_sibling_loss"]
 
 
 def test_same_source_descendant_snapshot_shadow_detector_flags_conflicting_child_payload() -> None:

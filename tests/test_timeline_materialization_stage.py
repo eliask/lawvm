@@ -985,6 +985,122 @@ def test_materialize_pit_ex_same_day_marked_repeal_is_shell_not_prior_text() -> 
     assert indexed[0].snapshot_ownership is TimelineSnapshotOwnership.TOMBSTONE
 
 
+def test_materialize_pit_ex_complete_parent_keeps_owned_child_at_temporary_expiry() -> None:
+    """A named complete parent at a temporary child's expiry keeps its payload.
+
+    Attrs on the parent payload are not a complete-owner proof.  The compile
+    waist must carry ``snapshot_ownership=complete_subtree`` onto the version
+    that materialize_pit_ex consumes.
+    """
+
+    section = LegalAddress(path=(("section", "4"),))
+    child = LegalAddress(path=(("section", "4"), ("subsection", "2")))
+    base = IRStatute(
+        statute_id="test/complete-parent-handoff",
+        title="Complete parent handoff",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="4",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="base child"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    temp_op = LegalOperation(
+        op_id="temp-child",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=child,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="temporary child"),
+        source=OperationSource(
+            statute_id="2022/1018",
+            enacted="2022-12-08",
+            effective="2023-01-01",
+            expires="2026-01-01",
+        ),
+        group_id="temp-child-group",
+    )
+    complete_op = LegalOperation(
+        op_id="complete-parent",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=section,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="4",
+            attrs={
+                "lawvm_tail_policy": "replace_if_target_scope_requires",
+                "lawvm_payload_completeness_kind": "complete",
+            },
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="2",
+                    text="permanent replacement",
+                ),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="2025/1024",
+            enacted="2025-11-20",
+            effective="2026-01-01",
+        ),
+        group_id="complete-parent-group",
+        snapshot_ownership="complete_subtree",
+    )
+    events = (
+        TemporalEvent(
+            event_id="temp-commence",
+            group_id=temp_op.group_id,
+            kind="commence",
+            effective="2023-01-01",
+            activation_rule=ActivationRule(
+                kind="fixed_date",
+                effective_date="2023-01-01",
+            ),
+            scope=TemporalScope(target_statute=base.statute_id),
+        ),
+        TemporalEvent(
+            event_id="complete-commence",
+            group_id=complete_op.group_id,
+            kind="commence",
+            effective="2026-01-01",
+            activation_rule=ActivationRule(
+                kind="fixed_date",
+                effective_date="2026-01-01",
+            ),
+            scope=TemporalScope(target_statute=base.statute_id),
+        ),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [temp_op, complete_op],
+        temporal_events=events,
+    )
+    result = materialize_pit_ex(
+        compiled.timelines,
+        "2026-01-01",
+        base=base,
+        admission_context=compiled.absence_admission_context,
+        version_index_account=compiled.version_index_account,
+    )
+    text = " ".join(irnode_to_text(result.statute.body).split())
+    assert "permanent replacement" in text
+    assert "temporary child" not in text
+    parent_versions = compiled.timelines[section].versions
+    assert any(
+        version.snapshot_ownership == "complete_subtree"
+        and version.source is not None
+        and version.source.statute_id == "2025/1024"
+        for version in parent_versions
+    )
+
+
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

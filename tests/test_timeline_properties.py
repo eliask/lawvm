@@ -1238,10 +1238,6 @@ def test_exact_parent_replace_at_temporary_child_expiry_keeps_owned_child() -> N
     replacement_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="4",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(replacement_subsection,),
     )
     temporary_source = OperationSource(
@@ -1269,6 +1265,7 @@ def test_exact_parent_replace_at_temporary_child_expiry_keeps_owned_child() -> N
                     enacted="2025-11-20",
                     content=replacement_section,
                     source=replacement_source,
+                    snapshot_ownership="complete_subtree",
                 ),
             ),
         ),
@@ -6265,10 +6262,6 @@ def test_materialize_body_suppresses_stale_ordinal_child_snapshot() -> None:
     parent = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="snapshot"),),
     )
     stale_child = IRNode(
@@ -6285,6 +6278,7 @@ def test_materialize_body_suppresses_stale_ordinal_child_snapshot() -> None:
             effective="2022-01-01",
             enacted="2022-01-01",
             content=parent,
+            snapshot_ownership="complete_subtree",
         ),
         child_address: ProvisionVersion(
             effective="2021-01-01",

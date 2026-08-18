@@ -364,20 +364,14 @@ def _has_descendant_companion_op(
     )
 
 
-def _is_complete_snapshot_owner(payload: IRNode) -> bool:
-    """Return whether a payload owns the full child surface of its target.
+def _is_complete_snapshot_owner(op: LegalOperation) -> bool:
+    """Return whether an operation owns the full child surface of its target.
 
-    The replay/materialization core uses this typed marker pair to distinguish
-    a source-proven complete replacement from a sparse overlay.  A complete
-    replacement is allowed to omit older descendants; its omission account is
-    carried by the operation/timeline evidence rather than inferred as an
-    unexplained sibling loss by this diagnostic detector.
+    Completeness is named on ``LegalOperation.snapshot_ownership``.  Payload
+    ``lawvm_*`` attrs are not a complete-owner proof.
     """
 
-    return (
-        payload.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-        and payload.attrs.get("lawvm_payload_completeness_kind") == "complete"
-    )
+    return op.snapshot_ownership == "complete_subtree"
 
 
 def run_descendant_sibling_loss_detector(
@@ -403,7 +397,7 @@ def run_descendant_sibling_loss_detector(
         # descendant companions without making the parent snapshot sparse.
         # Keep this detector focused on the actual unsafe shape: an
         # unqualified broad replacement that silently drops siblings.
-        if _is_complete_snapshot_owner(op.payload):
+        if _is_complete_snapshot_owner(op):
             continue
         if not _has_descendant_companion_op(op, operations):
             continue
