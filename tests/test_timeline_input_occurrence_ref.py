@@ -250,6 +250,31 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     events = {item.event_id: item for item in result.timeline_plan.events}
     assert events["t1-event-enacted"].excluded_authority_context is False
     assert events["t1-event-draft"].excluded_authority_context is True
+    planner_input = []
+    compile_timelines_ex(
+        base,
+        [first_op, second_op],
+        temporal_events=(enacted_event, draft_event),
+        planner_input_out=planner_input,
+    )
+    assert len(planner_input) == 1
+    prewrite = planner_input[0]
+    assert tuple(
+        ref.occurrence_coordinate for ref in prewrite.accepted_operation_refs
+    ) == (0, 1)
+    assert prewrite.excluded_operation_refs == ()
+    assert tuple(
+        ref.occurrence_coordinate for ref in prewrite.executable_event_refs
+    ) == (0,)
+    assert tuple(
+        ref.occurrence_coordinate for ref in prewrite.excluded_event_refs
+    ) == (1,)
+    assert tuple(
+        item.occurrence_index
+        for item in result.timeline_plan.selected_operation_order
+    ) == tuple(
+        ref.occurrence_coordinate for ref in prewrite.accepted_operation_refs
+    )
     assert result.timelines[first_address].versions[-1].content is not None
     assert result.timelines[first_address].versions[-1].content.text == "new-1"
     assert result.timelines[second_address].versions[-1].content is not None

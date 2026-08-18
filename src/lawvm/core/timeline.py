@@ -90,6 +90,7 @@ from lawvm.core.timeline_materialization import (
 )
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
+    TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
     bind_timeline_input_occurrence,
@@ -246,6 +247,11 @@ class _TimelineExecutionSelection:
     operation_rows: tuple[TemporalOperationSelectionRow, ...]
     withheld_operation_rows: tuple[TemporalOperationSelectionRow, ...]
     standalone_events: tuple[TemporalStandaloneEvent, ...]
+    accepted_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    withheld_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    excluded_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    executable_event_refs: tuple[TimelineInputOccurrenceRef, ...]
+    excluded_event_refs: tuple[TimelineInputOccurrenceRef, ...]
     replay_authorized: bool = False
 
     def __post_init__(self) -> None:
@@ -315,6 +321,49 @@ class _TimelineExecutionSelection:
             raise ValueError(
                 "_TimelineExecutionSelection.replay_authorized is fixed false"
             )
+        for name, refs in (
+            ("accepted_operation_refs", self.accepted_operation_refs),
+            ("withheld_operation_refs", self.withheld_operation_refs),
+            ("excluded_operation_refs", self.excluded_operation_refs),
+            ("executable_event_refs", self.executable_event_refs),
+            ("excluded_event_refs", self.excluded_event_refs),
+        ):
+            if type(refs) is not tuple or any(
+                type(ref) is not TimelineInputOccurrenceRef for ref in refs
+            ):
+                raise TypeError(
+                    f"_TimelineExecutionSelection.{name} must contain exact "
+                    "TimelineInputOccurrenceRef values"
+                )
+            if any(ref.input_account_root != self.input_account_root for ref in refs):
+                raise ValueError(
+                    f"_TimelineExecutionSelection.{name} must bind this input account"
+                )
+        accepted_coords = tuple(
+            ref.occurrence_coordinate for ref in self.accepted_operation_refs
+        )
+        withheld_coords = tuple(
+            ref.occurrence_coordinate for ref in self.withheld_operation_refs
+        )
+        excluded_coords = tuple(
+            ref.occurrence_coordinate for ref in self.excluded_operation_refs
+        )
+        if len(accepted_coords) != len(set(accepted_coords)):
+            raise ValueError("accepted operation refs must be unique coordinates")
+        if len(withheld_coords) != len(set(withheld_coords)):
+            raise ValueError("withheld operation refs must be unique coordinates")
+        if set(accepted_coords).intersection(withheld_coords):
+            raise ValueError("accepted and withheld operation refs must be disjoint")
+        if set(accepted_coords).union(withheld_coords).intersection(excluded_coords):
+            raise ValueError("excluded operation refs must be outside accepted/withheld")
+        executable_event_coords = {
+            ref.occurrence_coordinate for ref in self.executable_event_refs
+        }
+        excluded_event_coords = {
+            ref.occurrence_coordinate for ref in self.excluded_event_refs
+        }
+        if executable_event_coords.intersection(excluded_event_coords):
+            raise ValueError("executable and excluded event refs must be disjoint")
 
 
 def _day_after_iso(iso_date: str) -> str:
@@ -2575,12 +2624,66 @@ def compile_timelines(
             if index in withheld_indexes:
                 continue
             sorted_operation_rows.append(same_moment_rows[index])
+    def _input_operation_ref(occurrence_index: int) -> TimelineInputOccurrenceRef:
+        return bind_timeline_input_occurrence(
+            input_account_root=occurrence_account_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            population=ops,
+            occurrence_coordinate=occurrence_index,
+            occurrence=ops[occurrence_index],
+        )
+
+    executed_operation_indexes = tuple(
+        _ops_occurrence_index_for(row) for row in sorted_operation_rows
+    )
+    withheld_operation_indexes = tuple(
+        _ops_occurrence_index_for(row) for row in withheld_operation_rows
+    )
+    executable_index_set = set(executable_operation_occurrence_indexes)
+    excluded_operation_indexes = tuple(
+        index
+        for index in range(len(ops))
+        if index not in executable_index_set
+    )
+    all_event_refs = tuple(
+        bind_timeline_input_occurrence(
+            input_account_root=occurrence_account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            population=temporal_events,
+            occurrence_coordinate=event_coordinate,
+            occurrence=event,
+        )
+        for event_coordinate, event in enumerate(temporal_events)
+    )
+    executable_event_ref_set = frozenset(
+        assign_timeline_input_occurrence_refs(
+            input_account_root=occurrence_account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            population=temporal_events,
+            occurrences=executable_temporal_events,
+        )
+    )
     execution_selection = _TimelineExecutionSelection(
         selection_account=temporal_selection_account,
         input_account_root=occurrence_account_root,
         operation_rows=tuple(sorted_operation_rows),
         withheld_operation_rows=tuple(withheld_operation_rows),
         standalone_events=standalone_events,
+        accepted_operation_refs=tuple(
+            _input_operation_ref(index) for index in executed_operation_indexes
+        ),
+        withheld_operation_refs=tuple(
+            _input_operation_ref(index) for index in withheld_operation_indexes
+        ),
+        excluded_operation_refs=tuple(
+            _input_operation_ref(index) for index in excluded_operation_indexes
+        ),
+        executable_event_refs=tuple(
+            ref for ref in all_event_refs if ref in executable_event_ref_set
+        ),
+        excluded_event_refs=tuple(
+            ref for ref in all_event_refs if ref not in executable_event_ref_set
+        ),
     )
     if planner_input_out is not None:
         planner_input_out.append(execution_selection)
@@ -3806,8 +3909,8 @@ def compile_timelines(
             for row in temporal_selection_account.operation_rows
         }
         planned_occurrence_indices = {
-            _ops_occurrence_index_for(row)
-            for row in execution_selection.operation_rows
+            ref.occurrence_coordinate
+            for ref in execution_selection.accepted_operation_refs
         }
         standalone_event_ids = tuple(
             sorted(event.event_id for event in standalone_events)
@@ -3815,13 +3918,8 @@ def compile_timelines(
         selected_event_ids = frozenset(
             temporal_selection_account.selected_event_ids
         )
-        executable_event_refs = frozenset(
-            assign_timeline_input_occurrence_refs(
-                input_account_root=occurrence_account_root,
-                population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
-                population=temporal_events,
-                occurrences=executable_temporal_events,
-            )
+        executable_event_ref_set = frozenset(
+            execution_selection.executable_event_refs
         )
 
         operation_rows: list[TimelinePlanOperation] = []
@@ -3989,7 +4087,7 @@ def compile_timelines(
                     ),
                     selected=event.event_id in selected_event_ids,
                     standalone=event.event_id in standalone_event_ids,
-                    excluded_authority_context=event_ref not in executable_event_refs,
+                    excluded_authority_context=event_ref not in executable_event_ref_set,
                     authority_context=branch_context_from_source(event.source),
                 )
             )
@@ -4094,10 +4192,10 @@ def compile_timelines(
                 migrations=migration_rows,
                 selected_operation_order=tuple(
                     _plan_ref(
-                        row.operation,
-                        occurrence_index=_ops_occurrence_index_for(row),
+                        ops[ref.occurrence_coordinate],
+                        occurrence_index=ref.occurrence_coordinate,
                     )
-                    for row in execution_selection.operation_rows
+                    for ref in execution_selection.accepted_operation_refs
                 ),
                 standalone_event_ids=standalone_event_ids,
                 dependencies=tuple(

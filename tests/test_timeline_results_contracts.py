@@ -258,6 +258,12 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert selection.withheld_operation_rows == ()
     assert selection.standalone_events == ()
     assert selection.replay_authorized is False
+    assert len(selection.accepted_operation_refs) == 1
+    assert selection.accepted_operation_refs[0].occurrence_coordinate == 0
+    assert selection.withheld_operation_refs == ()
+    assert selection.excluded_operation_refs == ()
+    assert len(selection.executable_event_refs) == 1
+    assert selection.excluded_event_refs == ()
     assert selection.selection_account.operation_rows == selection.operation_rows
     content = result.timelines[address].versions[-1].content
     assert content is not None
