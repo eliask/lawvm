@@ -208,6 +208,16 @@ def test_timeline_base_seed_account_binds_dates_and_base_forest() -> None:
     )
 
 
+def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
+    import inspect
+
+    source = inspect.getsource(compile_timelines)
+    assert "_append_observation_plan" not in source
+    assert "candidate is cited" not in source
+    assert "selected_iteration" in source
+    assert "_build_prewrite_compilation_plan" in source
+
+
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
     address = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
@@ -409,12 +419,11 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
 
     assert observed == ordinary
     assert len(observed_plan) == 1
-    assert observed_plan[0].observation_status == "unavailable"
-    assert observed_plan[0].declared_population_status == "unavailable"
+    assert observed_plan[0].input_account_root.startswith("sha256:")
+    assert observed_plan[0].declared_population_status == "complete"
     assert observed_plan[0].execution_observation_status == "not_observed"
-    assert [residual.code for residual in observed_plan[0].input_residuals] == [
-        "TIMELINE_PLAN_OBSERVER_UNAVAILABLE"
-    ]
+    assert observed_plan[0].selected_operation_order
+    assert observed_plan[0].selected_operation_order[0].occurrence_index == 0
 
 
 def test_compile_timelines_ex_isolates_observer_failure(
