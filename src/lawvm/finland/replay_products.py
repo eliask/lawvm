@@ -3679,6 +3679,22 @@ def build_replay_products(
         preview_timeline_issues=preview_timeline_issues,
         preview_rekeyed_timelines_cache=fold_backfill_preview_cache,
     )
+    from lawvm.finland.selected_family_predecessor_deletion import (
+        refuse_selected_family_fold_timeline_authority_audit,
+    )
+
+    amendment_ids: list[str] = []
+    for operation in lo_ops or ():
+        source = getattr(operation, "source", None)
+        mid = getattr(source, "statute_id", None) if source is not None else None
+        if type(mid) is str:
+            amendment_ids.append(mid)
+    refuse_selected_family_fold_timeline_authority_audit(
+        audit=fold_timeline_authority,
+        findings=(),
+        parent_id=statute_id,
+        amendment_ids=tuple(amendment_ids),
+    )
     _assert_finland_timeline_safe_ops(lo_ops)
     raw_timelines = fold_timeline_authority.raw_timelines
     timelines = fold_timeline_authority.rekeyed_timelines
