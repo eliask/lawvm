@@ -1421,7 +1421,7 @@ def _complete_schedule_parent_snapshot_projection(
     source_operation: LegalOperation,
     snapshot: LegalOperation,
 ) -> tuple[LegalOperation, UKTimelineCompleteParentSnapshotBinding] | None:
-    """Mark one exact UK schedule replacement snapshot as complete.
+    """Name one exact UK schedule replacement snapshot as a complete subtree.
 
     This is deliberately narrower than the generic parent-leaf projection:
     only a source-owned ``REPLACE`` of an explicitly supplements-rooted,
@@ -1487,15 +1487,7 @@ def _complete_schedule_parent_snapshot_projection(
     ):
         return None
 
-    stamped_payload = dc_replace(
-        snapshot.payload,
-        attrs={
-            **dict(snapshot.payload.attrs),
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
-    projected = dc_replace(snapshot, payload=stamped_payload)
+    projected = dc_replace(snapshot, snapshot_ownership="complete_subtree")
     return projected, UKTimelineCompleteParentSnapshotBinding(
         effective=source.effective,
         logical_target=source_operation.target,
@@ -1514,7 +1506,7 @@ def _definition_parent_snapshot_projection(
     source_operation: LegalOperation,
     snapshot: LegalOperation,
 ) -> tuple[LegalOperation, UKTimelineDefinitionParentSnapshotBinding] | None:
-    """Mark one typed definition-list parent snapshot as complete.
+    """Name one typed definition-list parent snapshot as a complete subtree.
 
     The source selector is the owner of the definition rewrite family.
     Admission also requires the existing Definition-list payload marker and
@@ -1651,15 +1643,7 @@ def _definition_parent_snapshot_projection(
         ):
             return None
 
-    stamped_payload = dc_replace(
-        payload,
-        attrs={
-            **dict(payload.attrs),
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
-    projected = dc_replace(snapshot, payload=stamped_payload)
+    projected = dc_replace(snapshot, snapshot_ownership="complete_subtree")
     source = source_operation.source
     snapshot_source = snapshot.source
     if (

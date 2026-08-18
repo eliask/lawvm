@@ -1303,10 +1303,6 @@ def test_exact_parent_replace_does_not_override_same_boundary_permanent_expiry()
     replacement_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="4",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(
             IRNode(
                 kind=IRNodeKind.SUBSECTION,
@@ -1333,6 +1329,7 @@ def test_exact_parent_replace_does_not_override_same_boundary_permanent_expiry()
                         enacted="2025-11-20",
                         effective="2026-01-01",
                     ),
+                    snapshot_ownership="complete_subtree",
                 ),
             ),
         ),
@@ -1868,15 +1865,12 @@ def test_materialize_pit_selects_chapter_repeal_on_detached_as_of_coordinate() -
         payload=IRNode(
             kind=IRNodeKind.CHAPTER,
             label="2a",
-            attrs={
-                "lawvm_tail_policy": "replace_if_target_scope_requires",
-                "lawvm_payload_completeness_kind": "complete",
-            },
             children=(
                 IRNode(kind=IRNodeKind.HEADING, text="Inserted chapter"),
                 IRNode(kind=IRNodeKind.SECTION, label="6d", text="inserted section"),
             ),
         ),
+        snapshot_ownership="complete_subtree",
         source=OperationSource(
             statute_id="2000/1282",
             enacted="2000-12-28",
@@ -2458,10 +2452,6 @@ def test_same_source_same_effective_child_overlay_is_not_silently_masked() -> No
     parent = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(
             IRNode(
                 kind=IRNodeKind.SUBSECTION,
@@ -5848,10 +5838,6 @@ def test_materialize_pit_complete_parent_suppresses_older_descendant_overlay() -
     )
     section_addr = LegalAddress(path=(("section", "55"),))
     subsection_addr = LegalAddress(path=(("section", "55"), ("subsection", "1")))
-    complete_snapshot_attrs = {
-        "lawvm_tail_policy": "replace_if_target_scope_requires",
-        "lawvm_payload_completeness_kind": "complete",
-    }
     timelines = {
         section_addr: ProvisionTimeline(
             address=section_addr,
@@ -5862,7 +5848,6 @@ def test_materialize_pit_complete_parent_suppresses_older_descendant_overlay() -
                     content=IRNode(
                         kind=IRNodeKind.SECTION,
                         label="55",
-                        attrs=complete_snapshot_attrs,
                         children=(
                             IRNode(kind=IRNodeKind.HEADING, text="New heading"),
                             IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="new subsection"),
@@ -5870,6 +5855,7 @@ def test_materialize_pit_complete_parent_suppresses_older_descendant_overlay() -
                         ),
                     ),
                     source=OperationSource(statute_id="2002/1", effective="2002-01-01"),
+                    snapshot_ownership="complete_subtree",
                 )
             ],
         ),
@@ -5913,10 +5899,6 @@ def test_materialize_pit_newer_descendant_overlay_overrides_complete_parent() ->
     )
     section_addr = LegalAddress(path=(("section", "55"),))
     subsection_addr = LegalAddress(path=(("section", "55"), ("subsection", "1")))
-    complete_snapshot_attrs = {
-        "lawvm_tail_policy": "replace_if_target_scope_requires",
-        "lawvm_payload_completeness_kind": "complete",
-    }
     timelines = {
         section_addr: ProvisionTimeline(
             address=section_addr,
@@ -5927,13 +5909,13 @@ def test_materialize_pit_newer_descendant_overlay_overrides_complete_parent() ->
                     content=IRNode(
                         kind=IRNodeKind.SECTION,
                         label="55",
-                        attrs=complete_snapshot_attrs,
                         children=(
                             IRNode(kind=IRNodeKind.HEADING, text="New heading"),
                             IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="parent subsection"),
                         ),
                     ),
                     source=OperationSource(statute_id="2002/1", effective="2002-01-01"),
+                    snapshot_ownership="complete_subtree",
                 )
             ],
         ),
@@ -6579,10 +6561,6 @@ def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot
             kind=IRNodeKind.SECTION,
             label="85",
             text="new exact section 85",
-            attrs={
-                "lawvm_tail_policy": "replace_if_target_scope_requires",
-                "lawvm_payload_completeness_kind": "complete",
-            },
         ),
     }
     issues: list[TimelineIssue] = []
@@ -9710,7 +9688,6 @@ def test_materialize_pit_keeps_older_section_child_absent_from_later_section_pay
                 payload=IRNode(
                     kind=IRNodeKind.SECTION,
                     label="32",
-                    attrs={"lawvm_tail_policy": "preserve_unstated_tail"},
                     children=(
                         IRNode(kind=IRNodeKind.NUM, text="32 §"),
                         IRNode(kind=IRNodeKind.HEADING, text="Updated heading"),
@@ -9718,6 +9695,7 @@ def test_materialize_pit_keeps_older_section_child_absent_from_later_section_pay
                         IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="New subsection 3"),
                     ),
                 ),
+                snapshot_ownership="sparse_overlay",
                 source=OperationSource(
                     statute_id="2022/283",
                     enacted="2022-04-13",
@@ -9797,13 +9775,13 @@ def test_materialize_pit_sparse_parent_overlay_preserves_base_snapshot_tail() ->
                 payload=IRNode(
                     kind=IRNodeKind.SECTION,
                     label="10",
-                    attrs={"lawvm_tail_policy": "preserve_unstated_tail"},
                     children=(
                         IRNode(kind=IRNodeKind.NUM, text="10 §"),
                         IRNode(kind=IRNodeKind.HEADING, text="Updated heading"),
                         IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="New second"),
                     ),
                 ),
+                snapshot_ownership="sparse_overlay",
                 source=OperationSource(
                     statute_id="2010/322",
                     enacted="2010-04-30",
@@ -9868,12 +9846,12 @@ def test_materialize_pit_sparse_parent_preserved_tail_does_not_mask_newer_child(
                 payload=IRNode(
                     kind=IRNodeKind.SECTION,
                     label="2",
-                    attrs={"lawvm_tail_policy": "preserve_unstated_tail"},
                     children=(
                         IRNode(kind=IRNodeKind.NUM, text="2 §"),
                         IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Sparse second"),
                     ),
                 ),
+                snapshot_ownership="sparse_overlay",
                 source=OperationSource(
                     statute_id="2010/1",
                     enacted="2010-01-01",
@@ -10071,7 +10049,6 @@ def test_materialize_pit_later_exact_parent_reenacts_tombstoned_descendant() -> 
                 payload=IRNode(
                     kind=IRNodeKind.SECTION,
                     label="52",
-                    attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
                     children=(
                         IRNode(
                             kind=IRNodeKind.SUBSECTION,
@@ -10080,6 +10057,7 @@ def test_materialize_pit_later_exact_parent_reenacts_tombstoned_descendant() -> 
                         ),
                     ),
                 ),
+                snapshot_ownership="complete_subtree",
                 source=OperationSource(
                     statute_id="2011/1",
                     enacted="2011-01-01",
@@ -10147,7 +10125,6 @@ def test_materialize_pit_later_descendant_tombstone_overrides_parent_snapshot() 
             payload=IRNode(
                 kind=IRNodeKind.SECTION,
                 label="52",
-                attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
                 children=(
                     IRNode(
                         kind=IRNodeKind.SUBSECTION,
@@ -10156,6 +10133,7 @@ def test_materialize_pit_later_descendant_tombstone_overrides_parent_snapshot() 
                     ),
                 ),
             ),
+            snapshot_ownership="complete_subtree",
             source=OperationSource(
                 statute_id="2011/1",
                 enacted="2011-01-01",

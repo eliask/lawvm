@@ -515,9 +515,9 @@ def test_real_ukpga_2020_17_top_level_schedule_inserts_have_timeline_rows(
         if operation.target == schedule_13_bindings[0].physical_target
     )
     assert schedule_13_projection.payload is not None
-    assert schedule_13_projection.payload.attrs["lawvm_payload_completeness_kind"] == (
-        "complete"
-    )
+    assert schedule_13_projection.snapshot_ownership == "complete_subtree"
+    assert "lawvm_payload_completeness_kind" not in schedule_13_projection.payload.attrs
+    assert "lawvm_tail_policy" not in schedule_13_projection.payload.attrs
     assert sum(
         issue.kind == "schedule_root_presentation_alias_bound"
         for issue in timeline_issues
@@ -810,14 +810,15 @@ def test_complete_schedule_parent_snapshot_owns_older_direct_children() -> None:
     assert bindings[0].rule_id == UK_TIMELINE_COMPLETE_PARENT_SNAPSHOT_BINDING_RULE_ID
     assert len(aliases) == 1
     assert projected[0].payload is not None
-    assert projected[0].payload.attrs["lawvm_tail_policy"] == (
-        "replace_if_target_scope_requires"
-    )
-    assert projected[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert projected[0].snapshot_ownership == "complete_subtree"
+    assert "lawvm_tail_policy" not in projected[0].payload.attrs
+    assert "lawvm_payload_completeness_kind" not in projected[0].payload.attrs
     assert operation.payload is not None
-    assert operation.payload.attrs.get("lawvm_payload_completeness_kind") is None
+    assert operation.snapshot_ownership == "unresolved"
+    assert "lawvm_payload_completeness_kind" not in operation.payload.attrs
     assert snapshot.payload is not None
-    assert snapshot.payload.attrs.get("lawvm_payload_completeness_kind") is None
+    assert snapshot.snapshot_ownership == "unresolved"
+    assert "lawvm_payload_completeness_kind" not in snapshot.payload.attrs
 
     timelines = compile_timelines(
         base,
@@ -827,6 +828,13 @@ def test_complete_schedule_parent_snapshot_owns_older_direct_children() -> None:
             projected,
             target_statute=base.statute_id,
         ),
+    )
+    assert any(
+        version.snapshot_ownership == "complete_subtree"
+        and version.source is not None
+        and version.source.statute_id == source.statute_id
+        for timeline in timelines.values()
+        for version in timeline.versions
     )
     materialized = materialize_pit_ex(timelines, "2022-01-01", base=base).statute
     typed = check_all_timeline_invariants_typed(
@@ -889,7 +897,8 @@ def test_complete_schedule_parent_snapshot_requires_exact_payload() -> None:
     assert bindings == []
     assert projected == [snapshot]
     assert projected[0].payload is not None
-    assert projected[0].payload.attrs.get("lawvm_payload_completeness_kind") is None
+    assert projected[0].snapshot_ownership == "unresolved"
+    assert "lawvm_payload_completeness_kind" not in projected[0].payload.attrs
 
 
 def test_definition_child_delete_marks_same_date_parent_snapshot_complete(monkeypatch) -> None:
@@ -982,9 +991,12 @@ def test_definition_child_delete_marks_same_date_parent_snapshot_complete(monkey
     assert bindings[0].definition_term == "relevant failure"
     assert bindings[0].definition_child_label == "c"
     assert projected[0].payload is not None
-    assert projected[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert projected[0].snapshot_ownership == "complete_subtree"
+    assert "lawvm_payload_completeness_kind" not in projected[0].payload.attrs
+    assert "lawvm_tail_policy" not in projected[0].payload.attrs
     assert operation.payload is None
     assert snapshot.payload is payload
+    assert snapshot.snapshot_ownership == "unresolved"
 
     import lawvm.uk_legislation.timeline_invariants_probe as probe_module
 
@@ -1100,7 +1112,8 @@ def test_definition_child_parent_snapshot_requires_typed_absence_witness() -> No
     assert bindings == []
     assert projected == [snapshot]
     assert projected[0].payload is payload
-    assert projected[0].payload.attrs.get("lawvm_payload_completeness_kind") is None
+    assert projected[0].snapshot_ownership == "unresolved"
+    assert "lawvm_payload_completeness_kind" not in projected[0].payload.attrs
 
 
 @pytest.mark.parametrize(
@@ -1217,7 +1230,9 @@ def test_definition_list_rewrite_parent_snapshot_marks_complete(
         "extended sentence" if family == "definition_child_tail" else "sentencing guidelines"
     )
     assert projected[0].payload is not None
-    assert projected[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert projected[0].snapshot_ownership == "complete_subtree"
+    assert "lawvm_payload_completeness_kind" not in projected[0].payload.attrs
+    assert "lawvm_tail_policy" not in projected[0].payload.attrs
 
 
 def _anonymous_container_fixture(
