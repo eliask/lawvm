@@ -44,6 +44,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
 from lawvm.core.timeline import (
     build_timeline_absence_admission_context,
     compile_timelines,
@@ -916,6 +917,72 @@ def test_materialize_pit_ex_complete_chapter_does_not_rehydrate_omitted_placehol
         if child.kind is IRNodeKind.SECTION
     ]
     assert sections == [("1", "complete 1", None), ("2", "complete 2", None)]
+
+
+def test_materialize_pit_ex_same_day_marked_repeal_is_shell_not_prior_text() -> None:
+    """A detached-horizon repeal on its effective day keeps a tombstone shell.
+
+    1998/461 §§16–19 and 1990/845 §31a sit on the official as_of day.  The
+    prior live body must not win, and the address must not disappear.
+    """
+
+    address = LegalAddress(path=(("section", "16"),))
+    prior = IRNode(kind=IRNodeKind.SECTION, label="16", text="Tukisopimus")
+    base = IRStatute(
+        statute_id="1998/461",
+        title="Same-day repeal shell",
+        body=IRNode(kind=IRNodeKind.BODY, children=(prior,)),
+    )
+    operation = LegalOperation(
+        op_id="repeal-16",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=OperationSource(
+            statute_id="2003/750",
+            enacted="2003-08-14",
+            effective="2003-09-01",
+        ),
+        group_id="repeal-16-group",
+        provenance_tags=("lawvm:materialize_as_absent_under_detached_horizon",),
+        snapshot_ownership="tombstone",
+    )
+    event = TemporalEvent(
+        event_id="repeal-16-commence",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2003-09-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2003-09-01",
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+    )
+    result = materialize_pit_ex(
+        compiled.timelines,
+        "2003-09-01",
+        base=base,
+        expires_as_of="2003-08-14",
+        admission_context=compiled.absence_admission_context,
+        version_index_account=compiled.version_index_account,
+    )
+    section = result.statute.body.children[0]
+    assert section.kind is IRNodeKind.SECTION
+    assert section.label == "16"
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert "Tukisopimus" not in irnode_to_text(section)
+    indexed = [
+        item
+        for item in (compiled.version_index_account.operation_items if compiled.version_index_account else ())
+        if item.address == address
+    ]
+    assert indexed
+    assert indexed[0].snapshot_ownership is TimelineSnapshotOwnership.TOMBSTONE
 
 
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(

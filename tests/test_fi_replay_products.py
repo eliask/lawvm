@@ -5626,14 +5626,48 @@ def test_replay_xml_repealed_2006_764_sections_do_not_revive_live_text() -> None
     assert replay.materialized_state.find_section("40", "5") is None
 
 
-def test_replay_xml_repealed_2003_750_sections_stay_absent_on_same_day_oracle_horizon() -> None:
-    """Same-day permanent repeals must not be ignored under detached horizons."""
-    replay = pinned_replay("1998/461", mode="official_consolidation", quiet=True)
+def test_replay_xml_repealed_2003_750_sections_are_same_day_tombstone_shells() -> None:
+    """Same-day 2003/750 repeals must not keep the pre-repeal 1998 bodies.
 
-    assert replay.materialized_state.find_section("16") is None
-    assert replay.materialized_state.find_section("17") is None
-    assert replay.materialized_state.find_section("18") is None
-    assert replay.materialized_state.find_section("19") is None
+    Official fin@20030750 still carries §§16–19 as kumottu shells on the
+    2003-09-01 repeal day.  PIT must select those tombstones, not the live
+    1998 text, and must not drop the shell addresses.
+    """
+    lo_ops: list[LegalOperation] = []
+    replay = pinned_replay(
+        "1998/461",
+        mode="official_consolidation",
+        quiet=True,
+        lo_ops_out=lo_ops,
+    )
+
+    assert replay.materialization_spec is not None
+    assert replay.materialization_spec.as_of == "2003-09-01"
+    assert replay.materialized_state.find_section("15") is not None
+    assert replay.materialized_state.find_section("20") is not None
+    live_markers = {
+        "16": "Tukisopimus",
+        "17": "tutkimus- ja kehitystyön tulosten",
+        "18": "sopimuksen purkamise",
+        "19": "tuen avulla hankittujen",
+    }
+    for label, live_marker in live_markers.items():
+        section = replay.materialized_state.find_section(label)
+        assert section is not None, label
+        assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+        text = " ".join(irnode_to_text(section).split())
+        assert live_marker not in text
+    repeals = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2003/750"
+        and op.action is StructuralAction.REPEAL
+        and op.target.path
+        and op.target.path[-1][0] == "section"
+        and op.target.path[-1][1] in live_markers
+    ]
+    assert {op.target.path[-1][1] for op in repeals} == set(live_markers)
 
 
 def test_replay_xml_repealed_1974_258_section_15_stays_absent() -> None:
@@ -7284,7 +7318,10 @@ def test_replay_xml_later_inserted_whole_section_repeal_respects_oracle_horizon(
     replay = replay_1990_845_finlex_oracle
 
     sec31a = replay.materialized_state.find_section("31a")
-    assert sec31a is None
+    assert sec31a is not None
+    assert sec31a.attrs.get("lawvm_repeal_placeholder") == "1"
+    text = " ".join(irnode_to_text(sec31a).split())
+    assert "Linja-auton kuljettajan perustutkintokoulutuksen" not in text
 
 
 def test_replay_xml_retargets_stale_body_chapter_scope_to_live_current_chapter_2016_1285() -> None:
