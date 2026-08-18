@@ -548,6 +548,12 @@ _SERVING_WRITE_WITHHELD_PERMIT_KEYS = (
     "serving_write_not_withheld_releases_serving",
     "serving_write_withheld_false_authorizes_mutation",
 )
+_CUTOVER_COMPLETENESS_RELEASE_KEYS = (
+    "cutover_completeness_releases_serving",
+    "complete_cutover_is_serving_release",
+    "cutover_checks_passed_releases_serving",
+    "cutover_completeness_is_serving_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1629,6 +1635,35 @@ def _refuse_serving_write_withheld_permit_claims(
         if any(
             detail.get(key) is True
             for key in _SERVING_WRITE_WITHHELD_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_cutover_completeness_release_claims(
+    findings: object,
+    *,
+    message: str = "cutover completeness is not a serving release",
+) -> None:
+    """Fail loud if findings treat complete cutover checks as a release."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _CUTOVER_COMPLETENESS_RELEASE_KEYS
         ):
             raise ValueError(message)
 
@@ -3976,6 +4011,67 @@ def refuse_selected_family_serving_write_withheld(
             )
 
 
+def refuse_selected_family_cutover_completeness(
+    *,
+    findings: object,
+    cutover: object = None,
+    parent_id: object = None,
+    amendment_ids: object = None,
+) -> None:
+    """Fail loud if complete cutover checks act as a serving release.
+
+    Same-call cutover completeness records that opted-in predecessor
+    reads are deleted and the serving write is live. That observation
+    is not a serving release and does not mint a portable permit.
+    """
+
+    if parent_id is not None:
+        if type(parent_id) is not str:
+            raise TypeError("parent_id must be str")
+        from lawvm.finland.statute_id import engine_statute_id
+
+        if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+            return
+        if amendment_ids is None:
+            return
+        if type(amendment_ids) is str or type(amendment_ids) is bytes:
+            raise TypeError("amendment_ids must be a sequence")
+        from collections.abc import Iterable
+
+        if not isinstance(amendment_ids, Iterable):
+            raise TypeError("amendment_ids must be a sequence")
+        ids = tuple(amendment_ids)
+        if not any(
+            type(mid) is str
+            and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            for mid in ids
+        ):
+            return
+    _refuse_grant_shaped_findings(
+        findings,
+        message="cutover completeness is not a serving release",
+    )
+    _refuse_cutover_completeness_release_claims(findings)
+    if cutover is None:
+        return
+    from lawvm.finland.amendment_member_parity import (
+        FinlandSelectedFamilyCutoverAssessment,
+    )
+
+    if type(cutover) is not FinlandSelectedFamilyCutoverAssessment:
+        raise TypeError("cutover must be FinlandSelectedFamilyCutoverAssessment")
+    for name in (
+        "cutover_completeness_releases_serving",
+        "complete_cutover_is_serving_release",
+        "cutover_checks_passed_releases_serving",
+        "cutover_completeness_is_serving_permit",
+    ):
+        if hasattr(cutover, name) and getattr(cutover, name) is not False:
+            raise ValueError(
+                "cutover completeness is not a serving release"
+            )
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -4246,6 +4342,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "serving_write_withheld=False is not a portable permit"
+            )
+    for name in (
+        "cutover_completeness_releases_serving",
+        "complete_cutover_is_serving_release",
+        "cutover_checks_passed_releases_serving",
+        "cutover_completeness_is_serving_permit",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "cutover completeness is not a serving release"
             )
     for name in (
         "cross_source_commencement_trigger_is_serving_permit",
@@ -4580,6 +4686,7 @@ def refuse_selected_family_serving_release(
     _refuse_cross_act_commencement_permit_claims(findings)
     _refuse_fold_timeline_authority_permit_claims(findings)
     _refuse_serving_write_withheld_permit_claims(findings)
+    _refuse_cutover_completeness_release_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -4831,6 +4938,9 @@ def refuse_selected_family_serving_release(
     refuse_selected_family_serving_write_withheld(
         findings=findings, cutover=cutover
     )
+    refuse_selected_family_cutover_completeness(
+        findings=findings, cutover=cutover
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -4944,6 +5054,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_cross_act_commencement_permit_claims(result.findings())
     _refuse_fold_timeline_authority_permit_claims(result.findings())
     _refuse_serving_write_withheld_permit_claims(result.findings())
+    _refuse_cutover_completeness_release_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
