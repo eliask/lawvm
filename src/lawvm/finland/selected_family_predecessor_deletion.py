@@ -240,6 +240,37 @@ def _refuse_grant_shaped_findings(findings: object) -> None:
             )
 
 
+def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
+    """Return write audits whose op_id is a selected-family serving id."""
+
+    if write_audits is None:
+        return ()
+    if type(write_audits) is not list and type(write_audits) is not tuple:
+        raise TypeError("write_audits must be a sequence")
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+
+    selected: list[ObservedWriteAudit] = []
+    for audit in write_audits:
+        if type(audit) is not ObservedWriteAudit:
+            continue
+        if audit.op_id in SELECTED_FAMILY_SERVING_OP_IDS:
+            selected.append(audit)
+    return tuple(selected)
+
+
+def _serving_audit_label(audit: object) -> str | None:
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+
+    if type(audit) is not ObservedWriteAudit:
+        return None
+    for serving_id, label in zip(
+        SELECTED_FAMILY_SERVING_OP_IDS, SELECTED_FAMILY_LABELS, strict=True
+    ):
+        if audit.op_id == serving_id:
+            return label
+    return None
+
+
 def process_path_has_any_serving_receipt(receipts: object) -> bool:
     """True when any exact serving WriteReceipt is present."""
 
@@ -366,6 +397,7 @@ def refuse_selected_family_serving_release(
     strict_profile: object = None,
     findings: object = None,
     observations: object = None,
+    write_audits: object = None,
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
@@ -409,10 +441,28 @@ def refuse_selected_family_serving_release(
         or gates.replay_authorized is not False
     ):
         raise ValueError("selected-family serving is not a portable permit")
+    serving_audits = _serving_write_audits(write_audits)
+    serving_receipts = _serving_write_receipts(receipts)
+    serving_receipt_ids = {receipt.op_id for receipt in serving_receipts}
     if not opted_in and process_path_has_any_serving_receipt(receipts):
         raise ValueError(
             "default unpaid process path cannot land serving Replace receipts"
         )
+    if not opted_in and serving_audits:
+        raise ValueError(
+            "CLEAR audit is not an admitted-target proof"
+        )
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+
+    for audit in serving_audits:
+        if (
+            type(audit) is ObservedWriteAudit
+            and audit.audit_status in {"clean", "qualified"}
+            and audit.op_id not in serving_receipt_ids
+        ):
+            raise ValueError(
+                "CLEAR audit is not an admitted-target proof"
+            )
     if (
         not opted_in
         and gates.default_resolved_op_identity_present is not True
@@ -446,6 +496,12 @@ def refuse_selected_family_serving_release(
             for row in admission.rows
             if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
         }
+        for audit in serving_audits:
+            label = _serving_audit_label(audit)
+            if label is None or label not in admitted_labels:
+                raise ValueError(
+                    "CLEAR audit is not an admitted-target proof"
+                )
         for receipt in _serving_write_receipts(receipts):
             path = receipt.landed_primary_path or receipt.bound_target_path
             label = None

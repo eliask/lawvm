@@ -2641,6 +2641,7 @@ def process_muutoslaki_resolved(
                 strict_profile=process_call.strict_profile,
                 findings=process_findings,
                 observations=compat_elaboration_observations,
+                write_audits=apply_write_audits,
             )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
