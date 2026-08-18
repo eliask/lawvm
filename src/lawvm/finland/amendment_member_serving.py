@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import replace_at_required
 from lawvm.finland.amendment_member_admission import (
     FinlandMemberAdmissionAccount,
@@ -127,6 +128,15 @@ def apply_selected_family_serving_replace(
     payload = action.payload
     if type(payload) is not IRNode:
         raise TypeError("serving Replace payload must be exactly IRNode")
+    if payload.kind is not IRNodeKind.SECTION or str(payload.label or "") != member.label:
+        raise ValueError("serving Replace payload does not match the admitted member")
+    if member.correspondence is not None:
+        digest = structural_subtree_hash(payload)
+        expected = member.correspondence.semantic_ir_hash
+        if expected.startswith("sha256:"):
+            expected = expected[7:]
+        if digest != expected:
+            raise ValueError("serving Replace payload digest does not match correspondence")
     facts = build_finland_member_exact_prestate(
         member=member,
         affected_work_id=SELECTED_FAMILY_AFFECTED_WORK_ID,

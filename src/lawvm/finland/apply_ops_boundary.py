@@ -130,6 +130,7 @@ class ApplyOpsRequest:
         "FinlandAmendmentMemberEffectPopulation"
     ] = None
     selected_family_admission: Optional["FinlandMemberAdmissionAccount"] = None
+    selected_family_unique_labels: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

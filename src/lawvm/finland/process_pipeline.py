@@ -584,6 +584,8 @@ def process_muutoslaki_resolved(
     )
     member_effect_populations_out = process_call.member_effect_populations_out
     member_admission_accounts_out = process_call.member_admission_accounts_out
+    call_member_effect_populations: list = []
+    call_member_admissions: list = []
     if (
         source_formula_request is not None
         and source_formula_request_for_route is None
@@ -1970,13 +1972,16 @@ def process_muutoslaki_resolved(
             if canonical_stage_capture is not None
             else canonical_op_stages
         )
-        member_effect_populations_out = process_call.member_effect_populations_out
-        member_admission_accounts_out = process_call.member_admission_accounts_out
-        if member_effect_inputs is not None:
-            if member_effect_populations_out is None:
-                member_effect_populations_out = []
-            if member_admission_accounts_out is None:
-                member_admission_accounts_out = []
+        call_member_effect_populations: list = []
+        call_member_admissions: list = []
+        member_effect_populations_out = (
+            call_member_effect_populations
+            if member_effect_inputs is not None
+            else None
+        )
+        member_admission_accounts_out = (
+            call_member_admissions if member_effect_inputs is not None else None
+        )
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
@@ -1999,6 +2004,14 @@ def process_muutoslaki_resolved(
                 member_parity_accounts_out=(
                     process_call.member_parity_accounts_out
                 ),
+            )
+        if process_call.member_effect_populations_out is not None:
+            process_call.member_effect_populations_out.extend(
+                call_member_effect_populations
+            )
+        if process_call.member_admission_accounts_out is not None:
+            process_call.member_admission_accounts_out.extend(
+                call_member_admissions
             )
         resolved = compile_result.output
         expression_source_gap = process_call.expression_source_gap
@@ -2459,6 +2472,38 @@ def process_muutoslaki_resolved(
                     ),
                 ),
             )
+        selected_family_population = (
+            call_member_effect_populations[-1]
+            if call_member_effect_populations
+            else None
+        )
+        selected_family_admission = (
+            call_member_admissions[-1] if call_member_admissions else None
+        )
+        selected_family_unique_labels: frozenset[str] = frozenset()
+        from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+        from lawvm.finland.amendment_member_serving import (
+            selected_family_serving_is_active,
+        )
+
+        if selected_family_serving_is_active(
+            amendment_id=amendment_id,
+            target_statute_id=ctx.id,
+            population=selected_family_population,
+            admission=selected_family_admission,
+        ):
+            label_counts: dict[str, int] = {}
+            for resolved_op in resolved:
+                if (
+                    resolved_op.target_unit_kind == "section"
+                    and resolved_op.is_replace_action
+                    and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
+                ):
+                    label_counts[resolved_op.resolved_target_label] = (
+                        label_counts.get(resolved_op.resolved_target_label, 0) + 1
+                    )
+            if label_counts and all(count == 1 for count in label_counts.values()):
+                selected_family_unique_labels = frozenset(label_counts)
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
                 state=state,
@@ -2501,16 +2546,9 @@ def process_muutoslaki_resolved(
                 fi_s2_member_account=fi_s2_member_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
-                selected_family_population=(
-                    member_effect_populations_out[-1]
-                    if member_effect_populations_out
-                    else None
-                ),
-                selected_family_admission=(
-                    member_admission_accounts_out[-1]
-                    if member_admission_accounts_out
-                    else None
-                ),
+                selected_family_population=selected_family_population,
+                selected_family_admission=selected_family_admission,
+                selected_family_unique_labels=selected_family_unique_labels,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,

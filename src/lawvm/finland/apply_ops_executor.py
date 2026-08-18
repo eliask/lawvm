@@ -1065,6 +1065,7 @@ def _apply_ops_to_tree_typed(
                     fi_s2_member_account=request.fi_s2_member_account,
                     selected_family_population=request.selected_family_population,
                     selected_family_admission=request.selected_family_admission,
+                    selected_family_unique_labels=request.selected_family_unique_labels,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,

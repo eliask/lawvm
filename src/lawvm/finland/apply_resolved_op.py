@@ -502,6 +502,7 @@ class ApplyResolvedOpRequest:
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
     selected_family_population: "FinlandAmendmentMemberEffectPopulation | None" = None
     selected_family_admission: "FinlandMemberAdmissionAccount | None" = None
+    selected_family_unique_labels: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if type(self.rop) is not ResolvedOp:
@@ -1221,11 +1222,13 @@ def _try_apply_selected_family_serving_replace(
 ) -> ApplyResolvedOpResult | None:
     """Apply an admitted selected-family Replace without predecessor reads."""
 
+    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
     from lawvm.finland.amendment_member_serving import (
         apply_selected_family_serving_replace,
         selected_family_serving_is_active,
         selected_family_serving_member,
     )
+    from lawvm.finland.apply_events import _emit_apply_mutation_event_from_receipt
     from lawvm.finland.promotion_apply_occurrence import (
         FiLandedPathState,
         FiLandedWriteEvidence,
@@ -1245,21 +1248,32 @@ def _try_apply_selected_family_serving_replace(
     assert population is not None
     assert admission is not None
     rop = request.rop
+    selected_section_replace = (
+        rop.target_unit_kind == "section"
+        and rop.is_replace_action
+        and rop.resolved_target_label in SEEDED_MEMBER_LABELS
+    )
+    if not selected_section_replace:
+        return None
+    if rop.resolved_target_label not in request.selected_family_unique_labels:
+        raise ValueError(
+            "selected-family serving replace is not uniquely bound for this label"
+        )
     member = selected_family_serving_member(
         section_label=rop.resolved_target_label,
-        is_section_replace=(
-            rop.target_unit_kind == "section" and rop.is_replace_action
-        ),
+        is_section_replace=True,
         population=population,
         admission=admission,
     )
     if member is None:
-        return None
+        raise ValueError(
+            "selected-family serving replace has no admitted member for this label"
+        )
     sequence = 0 if sinks.lo_ops_out is None else len(sinks.lo_ops_out) + 1
     write = apply_selected_family_serving_replace(
         request.state,
         member,
-        op_id=rop.op_id or member.member_identity,
+        op_id=rop.op_id or "",
         sequence=sequence,
     )
     receipt = receipt_from_diff(
@@ -1280,6 +1294,23 @@ def _try_apply_selected_family_serving_replace(
     sinks.write_audits_out.append(audit)
     if sinks.lo_ops_out is not None:
         sinks.lo_ops_out.append(write.legal_operation)
+    _emit_apply_mutation_event_from_receipt(
+        sinks.mutation_events_out,
+        receipt=receipt,
+        outcome="applied",
+        rop=rop,
+    )
+    observed_paths = tuple(receipt.declared_footprint)
+    _enforce_per_op_apply_authority(
+        request.state,
+        write.state,
+        rop=rop,
+        strict_profile=request.strict_profile,
+        source_statute=request.amendment_id,
+        findings_out=sinks.findings_out,
+        migration_ledger=request.migration_ledger,
+        observed_paths=observed_paths,
+    )
     path_states = tuple(
         FiLandedPathState(
             path=path,
