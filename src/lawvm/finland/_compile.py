@@ -955,6 +955,15 @@ def compile_fi_facade_from_replay(
             verdict=artifacts.verdict,
         )
     replay_result.compile_facade = facade
+    from lawvm.finland.selected_family_predecessor_deletion import (
+        refuse_selected_family_compile_facade,
+    )
+
+    refuse_selected_family_compile_facade(
+        facade=facade,
+        findings=replay_result.findings,
+        parent_id=parent_id,
+    )
     return facade
 
 

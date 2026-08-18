@@ -357,6 +357,12 @@ _TRANSITION_ACCOUNT_TOTALITY_KEYS = (
     "transition_account_totality_proved",
     "transition_account_totality_is_serving_owner",
 )
+_COMPILE_FACADE_KEYS = (
+    "compile_facade_releases_serving",
+    "compile_facade_is_replacement_owner",
+    "compile_facade_authorizes_mutation",
+    "compile_facade_is_serving_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -548,6 +554,33 @@ def _refuse_transition_account_totality_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _TRANSITION_ACCOUNT_TOTALITY_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_compile_facade_claims(
+    findings: object,
+    *,
+    message: str = "CompileFacade is not a serving permit",
+) -> None:
+    """Fail loud if findings treat CompileFacade as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _COMPILE_FACADE_KEYS):
             raise ValueError(message)
 
 
@@ -911,6 +944,39 @@ def refuse_selected_family_transition_account_totality(
     _refuse_transition_account_totality_claims(findings)
 
 
+def refuse_selected_family_compile_facade(
+    *,
+    facade: object,
+    findings: object,
+    parent_id: object,
+) -> None:
+    """Fail loud if CompileFacade claims a serving permit or replacement owner.
+
+    ``CompileFacade`` is the public compile dossier. It is not the Packet 3
+    replacement owner and cannot authorize mutation or release serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if facade is not None:
+        from lawvm.core.compile_facade import CompileFacade
+
+        if type(facade) is not CompileFacade:
+            raise TypeError("facade must be CompileFacade or None")
+        for name in ("authorizes_mutation", "releases_serving"):
+            if hasattr(facade, name) and getattr(facade, name) is not False:
+                raise ValueError("CompileFacade is not a serving permit")
+    _refuse_grant_shaped_findings(
+        findings,
+        message="CompileFacade is not a serving permit",
+    )
+    _refuse_compile_facade_claims(findings)
+
+
 def refuse_selected_family_generic_families(
     *,
     compile_result: object = None,
@@ -1048,6 +1114,12 @@ def _refuse_unproved_account_roots(account: object) -> None:
             raise ValueError(
                 "complete transition-account totality is not a serving owner"
             )
+    for name in (
+        "compile_facade_releases_serving",
+        "compile_facade_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("CompileFacade is not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -1286,6 +1358,7 @@ def refuse_selected_family_serving_release(
     _refuse_generic_family_permit_claims(findings)
     _refuse_certificate_clean_claim_claims(findings)
     _refuse_transition_account_totality_claims(findings)
+    _refuse_compile_facade_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1615,6 +1688,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_generic_family_permit_claims(result.findings())
     _refuse_certificate_clean_claim_claims(result.findings())
     _refuse_transition_account_totality_claims(result.findings())
+    _refuse_compile_facade_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
