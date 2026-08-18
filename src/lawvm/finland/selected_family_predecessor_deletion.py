@@ -218,6 +218,66 @@ class FinlandSelectedFamilyProcessGateAccount:
         return False
 
 
+def observe_selected_family_hidden_reader_absent() -> bool:
+    """True when selected-family owner modules do not read ResolvedOp."""
+
+    import inspect
+
+    from lawvm.finland import amendment_member_admission
+    from lawvm.finland import amendment_member_apply
+    from lawvm.finland import amendment_member_effect
+    from lawvm.finland import amendment_member_effect_check
+    from lawvm.finland import amendment_member_prestate
+    from lawvm.finland import amendment_member_serving
+
+    for module in (
+        amendment_member_effect,
+        amendment_member_effect_check,
+        amendment_member_admission,
+        amendment_member_apply,
+        amendment_member_prestate,
+        amendment_member_serving,
+    ):
+        source = inspect.getsource(module)
+        if (
+            "ResolvedOp" in source
+            or "from_amendment_op" in source
+            or "rop.intent" in source
+        ):
+            return False
+    apply_source = inspect.getsource(
+        amendment_member_apply.apply_selected_family_replace
+    )
+    return "member.action" in apply_source
+
+
+def observe_selected_family_same_call_process_gates(
+    *,
+    receipts: object,
+    compiled_ops: object,
+    compile_apply_unwritten: bool,
+    opted_in: bool,
+) -> FinlandSelectedFamilyProcessGateAccount:
+    """Observe deletion and serving facts from one process call."""
+
+    if type(opted_in) is not bool:
+        raise TypeError("opted_in must be bool")
+    labels = selected_family_compiled_replace_labels(compiled_ops)
+    any_serving = process_path_has_any_serving_receipt(receipts)
+    serving = process_path_has_serving_receipt(receipts)
+    return FinlandSelectedFamilyProcessGateAccount(
+        serving_write_observed=serving if opted_in else False,
+        default_serving_write_absent=(
+            True if opted_in else not any_serving
+        ),
+        selected_resolved_op_identity_absent=labels == () if opted_in else False,
+        default_resolved_op_identity_present=(
+            False if opted_in else labels == SELECTED_FAMILY_LABELS
+        ),
+        compile_apply_unwritten=compile_apply_unwritten,
+    )
+
+
 def observe_selected_family_process_gates(
     *,
     opted_in_receipts: object,

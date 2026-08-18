@@ -34,6 +34,8 @@ from lawvm.finland.amendment_member_effect_check import (
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.selected_family_predecessor_deletion import (
     FinlandSelectedFamilyProcessGateAccount,
+    observe_selected_family_hidden_reader_absent,
+    observe_selected_family_same_call_process_gates,
     selected_family_predecessor_deletion,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -418,13 +420,17 @@ def assess_selected_family_cutover(
     route_live: bool,
     default_unpaid: bool,
     apply_account: FinlandMemberApplyAccount,
-    hidden_reader_absent: bool,
     process_gates: FinlandSelectedFamilyProcessGateAccount,
+    hidden_reader_absent: bool | None = None,
 ) -> FinlandSelectedFamilyCutoverAssessment:
     """Record cutover checks from process-path deletion and serving facts."""
 
     if type(process_gates) is not FinlandSelectedFamilyProcessGateAccount:
         raise TypeError("process_gates must be FinlandSelectedFamilyProcessGateAccount")
+    if hidden_reader_absent is None:
+        hidden_reader_absent = observe_selected_family_hidden_reader_absent()
+    elif type(hidden_reader_absent) is not bool:
+        raise TypeError("hidden_reader_absent must be bool or None")
     deletion = selected_family_predecessor_deletion()
     compile_apply_unwritten = (
         apply_account.wrote_serving_state is False
@@ -434,10 +440,7 @@ def assess_selected_family_cutover(
     incumbent_resolved_op_retained = (
         not process_gates.selected_resolved_op_identity_absent
     )
-    serving_reads_deleted = (
-        not incumbent_resolved_op_retained
-        and process_gates.default_resolved_op_identity_present
-    )
+    serving_reads_deleted = process_gates.selected_resolved_op_identity_absent
     if (
         (
             parity_matched
@@ -472,4 +475,31 @@ def assess_selected_family_cutover(
         incumbent_resolved_op_retained=incumbent_resolved_op_retained,
         hidden_reader_absent=hidden_reader_absent,
         detail=detail,
+    )
+
+
+def assess_selected_family_cutover_from_process_call(
+    *,
+    receipts: object,
+    compiled_ops: object,
+    apply_account: FinlandMemberApplyAccount | None,
+    parity: FinlandMemberParityAccount | None,
+    route_live: bool,
+    default_unpaid: bool,
+) -> FinlandSelectedFamilyCutoverAssessment | None:
+    """Assess cutover from one process call's landed artifacts."""
+
+    if apply_account is None or parity is None:
+        return None
+    return assess_selected_family_cutover(
+        parity=parity,
+        route_live=route_live,
+        default_unpaid=default_unpaid,
+        apply_account=apply_account,
+        process_gates=observe_selected_family_same_call_process_gates(
+            receipts=receipts,
+            compiled_ops=compiled_ops,
+            compile_apply_unwritten=apply_account.wrote_serving_state is False,
+            opted_in=route_live,
+        ),
     )

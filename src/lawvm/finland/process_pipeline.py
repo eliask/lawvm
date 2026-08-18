@@ -2576,6 +2576,35 @@ def process_muutoslaki_resolved(
                 fi_creation_observations_out=fi_creation_observations_out,
             ),
             )
+        if process_call.selected_family_cutover_accounts_out is not None:
+            if compiled_ops_out is None:
+                raise ValueError(
+                    "selected-family cutover requires compiled_ops_out"
+                )
+            if process_call.member_apply_accounts_out is None:
+                raise ValueError(
+                    "selected-family cutover requires member_apply_accounts_out"
+                )
+            if process_call.member_parity_accounts_out is None:
+                raise ValueError(
+                    "selected-family cutover requires member_parity_accounts_out"
+                )
+            from lawvm.finland.amendment_member_parity import (
+                assess_selected_family_cutover_from_process_call,
+            )
+
+            apply_accounts = process_call.member_apply_accounts_out or []
+            parity_accounts = process_call.member_parity_accounts_out or []
+            cutover = assess_selected_family_cutover_from_process_call(
+                receipts=apply_write_receipts,
+                compiled_ops=compiled_ops_out,
+                apply_account=apply_accounts[-1] if apply_accounts else None,
+                parity=parity_accounts[-1] if parity_accounts else None,
+                route_live=bool(apply_accounts) and bool(parity_accounts),
+                default_unpaid=True,
+            )
+            if cutover is not None:
+                process_call.selected_family_cutover_accounts_out.append(cutover)
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
                 raise RuntimeError(
