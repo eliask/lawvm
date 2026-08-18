@@ -3322,6 +3322,23 @@ def process_muutoslaki_resolved(
             lifecycle_events,
             subject="process canonical operation projection",
         )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_source_effects,
+        )
+
+        if (
+            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(parent_id or ctx.id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        ):
+            refuse_selected_family_source_effects(
+                streams=runtime,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
         _run_process_stage(
             "fi.process.failed_op_governance",
             lambda: ProcessFailedOpGovernance(

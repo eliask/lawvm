@@ -554,6 +554,14 @@ _CUTOVER_COMPLETENESS_RELEASE_KEYS = (
     "cutover_checks_passed_releases_serving",
     "cutover_completeness_is_serving_permit",
 )
+_SOURCE_EFFECT_STREAM_PERMIT_KEYS = (
+    "source_effects_are_serving_permit",
+    "source_effects_release_serving",
+    "source_effects_are_replacement_owner",
+    "effect_lifecycle_events_are_serving_permit",
+    "effect_lifecycle_events_release_serving",
+    "effect_lifecycle_events_are_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1664,6 +1672,37 @@ def _refuse_cutover_completeness_release_claims(
             continue
         if any(
             detail.get(key) is True for key in _CUTOVER_COMPLETENESS_RELEASE_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_source_effect_stream_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "source effects and lifecycle events are not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat effect streams as a permit or release."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _SOURCE_EFFECT_STREAM_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -4072,6 +4111,116 @@ def refuse_selected_family_cutover_completeness(
             )
 
 
+def refuse_selected_family_source_effects(
+    *,
+    streams: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if source-effect streams act as a serving permit.
+
+    ``source_effects`` and ``effect_lifecycle_events`` are PhaseResult
+    evidence streams. They are not executable serving authority and do
+    not replace Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if streams is not None:
+        from lawvm.core.effect_lifecycle import (
+            EffectLifecycleEvent,
+            EffectRef,
+        )
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.process_runtime import ProcessRuntimeContext
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        effects: object
+        events: object
+        if type(streams) is PhaseResult:
+            effects = streams.source_effects
+            events = streams.effect_lifecycle_events
+        elif type(streams) is ReplayResult:
+            effects = streams.products.source_effects
+            events = streams.products.effect_lifecycle_events
+        elif type(streams) is ReplayProducts:
+            effects = streams.source_effects
+            events = streams.effect_lifecycle_events
+        elif type(streams) is ProcessRuntimeContext:
+            effects = streams.source_effects
+            events = streams.effect_lifecycle_events
+        else:
+            raise TypeError(
+                "streams must be PhaseResult, ReplayResult, "
+                "ReplayProducts, ProcessRuntimeContext, or None"
+            )
+        if type(effects) is str or type(effects) is bytes:
+            raise TypeError("source_effects must be a sequence")
+        if not isinstance(effects, Iterable):
+            raise TypeError("source_effects must be a sequence")
+        if type(events) is str or type(events) is bytes:
+            raise TypeError("effect_lifecycle_events must be a sequence")
+        if not isinstance(events, Iterable):
+            raise TypeError("effect_lifecycle_events must be a sequence")
+        for effect in tuple(effects):
+            if type(effect) is not EffectRef:
+                raise TypeError("source_effects must contain EffectRef values")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(effect, name) and getattr(effect, name) is not False:
+                    raise ValueError(
+                        "source effects and lifecycle events are not a serving permit"
+                    )
+        for event in tuple(events):
+            if type(event) is not EffectLifecycleEvent:
+                raise TypeError(
+                    "effect_lifecycle_events must contain EffectLifecycleEvent "
+                    "values"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(event, name) and getattr(event, name) is not False:
+                    raise ValueError(
+                        "source effects and lifecycle events are not a serving permit"
+                    )
+            if getattr(event, "effect_execution_authorization", False) is True:
+                raise ValueError(
+                    "source effects and lifecycle events are not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="source effects and lifecycle events are not a serving permit",
+    )
+    _refuse_source_effect_stream_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -4352,6 +4501,18 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "cutover completeness is not a serving release"
+            )
+    for name in (
+        "source_effects_are_serving_permit",
+        "source_effects_release_serving",
+        "source_effects_are_replacement_owner",
+        "effect_lifecycle_events_are_serving_permit",
+        "effect_lifecycle_events_release_serving",
+        "effect_lifecycle_events_are_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "source effects and lifecycle events are not a serving permit"
             )
     for name in (
         "cross_source_commencement_trigger_is_serving_permit",
@@ -4687,6 +4848,7 @@ def refuse_selected_family_serving_release(
     _refuse_fold_timeline_authority_permit_claims(findings)
     _refuse_serving_write_withheld_permit_claims(findings)
     _refuse_cutover_completeness_release_claims(findings)
+    _refuse_source_effect_stream_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -4941,6 +5103,12 @@ def refuse_selected_family_serving_release(
     refuse_selected_family_cutover_completeness(
         findings=findings, cutover=cutover
     )
+    refuse_selected_family_source_effects(
+        streams=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -5055,6 +5223,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_fold_timeline_authority_permit_claims(result.findings())
     _refuse_serving_write_withheld_permit_claims(result.findings())
     _refuse_cutover_completeness_release_claims(result.findings())
+    refuse_selected_family_source_effects(
+        streams=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def observe_selected_family_same_call_process_gates(
