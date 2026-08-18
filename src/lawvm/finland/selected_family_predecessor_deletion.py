@@ -313,6 +313,11 @@ _PIT_RELEASE_KEYS = (
     "compile_timelines_is_replacement_owner",
     "materialize_pit_ex_is_replacement_owner",
 )
+_DELETION_RELEASE_KEYS = (
+    "predecessor_reads_deleted_releases_serving",
+    "same_wave_deletion_releases_serving",
+    "deleted_predecessor_reads_release_serving",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -356,6 +361,10 @@ def _refuse_retained_surface_release_claims(
             raise ValueError(
                 "retained compile_timelines and materialize_pit_ex "
                 "are not a serving release"
+            )
+        if any(detail.get(key) is True for key in _DELETION_RELEASE_KEYS):
+            raise ValueError(
+                "same-wave predecessor-read deletion is not a serving release"
             )
 
 
@@ -530,6 +539,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
             raise ValueError(
                 "retained generic PhaseResult and unrelated ResolvedOp "
                 "families are not a serving release"
+            )
+    for name in (
+        "predecessor_reads_deleted_releases_serving",
+        "same_wave_deletion_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "same-wave predecessor-read deletion is not a serving release"
             )
 
 
