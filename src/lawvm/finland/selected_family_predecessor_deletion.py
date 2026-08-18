@@ -349,8 +349,8 @@ def refuse_selected_family_serving_release(
     A strict serving write must carry EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED
     and is not a portable permit. Compile-time APPLIED is not a serving write;
     failed_before_write and idempotent_no_write stay apply-fold terminals.
-    Account flags cannot grant a portable permit. This check does not
-    require a cutover sink.
+    INCUMBENT_UNAVAILABLE is not incumbent MATCHED. Account flags cannot
+    grant a portable permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -497,6 +497,17 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "selected-family parity account cannot release serving"
             )
+        from lawvm.finland.amendment_member_parity import (
+            FinlandMemberParityDisposition,
+        )
+
+        if any(
+            row.disposition is FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE
+            for row in parity.rows
+        ) and parity.coverage_matched != 0:
+            raise ValueError(
+                "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
+            )
     if cutover is not None:
         from lawvm.finland.amendment_member_parity import (
             FinlandSelectedFamilyCutoverAssessment,
@@ -512,6 +523,13 @@ def refuse_selected_family_serving_release(
         ):
             raise ValueError(
                 "selected-family cutover cannot release serving"
+            )
+        if (
+            cutover.parity_matched is True
+            and cutover.predecessor_reads_deleted is True
+        ):
+            raise ValueError(
+                "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
             )
 
 
