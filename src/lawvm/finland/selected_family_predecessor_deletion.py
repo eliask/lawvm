@@ -213,6 +213,33 @@ def selected_family_serving_apply_fold_terminals(
     return terminals
 
 
+def _refuse_grant_shaped_findings(findings: object) -> None:
+    """Fail loud if findings claim a grant. authorizes_mutation=False is not one."""
+
+    if findings is None:
+        return
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if (
+            detail.get("authorizes_mutation") is True
+            or detail.get("releases_serving") is True
+            or detail.get("effect_execution_authorization") is True
+        ):
+            raise ValueError(
+                "authorizes_mutation=False is not a portable permit"
+            )
+
+
 def process_path_has_any_serving_receipt(receipts: object) -> bool:
     """True when any exact serving WriteReceipt is present."""
 
@@ -352,8 +379,9 @@ def refuse_selected_family_serving_release(
     INCUMBENT_UNAVAILABLE is not incumbent MATCHED. The default unpaid
     route must retain selected-family ResolvedOp identity; deleting it
     is not a serving cutover. ADMITTED is not a portable mutation permit.
-    Account flags cannot grant a portable permit. This check does not
-    require a cutover sink.
+    authorizes_mutation=False is not a portable permit: a finding that
+    claims a grant still fails. Account flags cannot grant a portable
+    permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -367,6 +395,7 @@ def refuse_selected_family_serving_release(
             admission.authorizes_mutation is not False
         ):
             raise ValueError("ADMITTED is not a portable mutation permit")
+    _refuse_grant_shaped_findings(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
