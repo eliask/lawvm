@@ -349,8 +349,10 @@ def refuse_selected_family_serving_release(
     A strict serving write must carry EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED
     and is not a portable permit. Compile-time APPLIED is not a serving write;
     failed_before_write and idempotent_no_write stay apply-fold terminals.
-    INCUMBENT_UNAVAILABLE is not incumbent MATCHED. Account flags cannot
-    grant a portable permit. This check does not require a cutover sink.
+    INCUMBENT_UNAVAILABLE is not incumbent MATCHED. The default unpaid
+    route must retain selected-family ResolvedOp identity; deleting it
+    is not a serving cutover. Account flags cannot grant a portable
+    permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -371,6 +373,14 @@ def refuse_selected_family_serving_release(
     if not opted_in and process_path_has_any_serving_receipt(receipts):
         raise ValueError(
             "default unpaid process path cannot land serving Replace receipts"
+        )
+    if (
+        not opted_in
+        and gates.default_resolved_op_identity_present is not True
+    ):
+        raise ValueError(
+            "default unpaid process path must retain selected-family "
+            "ResolvedOp identity"
         )
     if opted_in and process_path_has_any_serving_receipt(receipts):
         if not gates.selected_resolved_op_identity_absent:
