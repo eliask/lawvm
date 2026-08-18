@@ -610,6 +610,12 @@ _REPLAY_METADATA_SINK_PERMIT_KEYS = (
     "replay_compile_metadata_is_serving_permit",
     "replay_metadata_releases_serving",
 )
+_EFFECT_RELATION_PERMIT_KEYS = (
+    "effect_relations_are_serving_permit",
+    "effect_relations_are_replacement_owner",
+    "effect_relations_release_serving",
+    "effect_relation_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1990,6 +1996,33 @@ def _refuse_replay_metadata_sink_permit_claims(
             raise ValueError(message)
 
 
+def _refuse_effect_relation_permit_claims(
+    findings: object,
+    *,
+    message: str = "effect relations are not a serving permit",
+) -> None:
+    """Fail loud if findings treat effect relations as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _EFFECT_RELATION_PERMIT_KEYS):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -2709,6 +2742,81 @@ def refuse_selected_family_replay_metadata_sink(
         message="replay metadata sink is not a serving permit",
     )
     _refuse_replay_metadata_sink_permit_claims(findings)
+
+
+def refuse_selected_family_effect_relations(
+    *,
+    relations: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if effect relations act as a serving permit or owner.
+
+    ``effect_relations`` is a retained PhaseResult / ReplayProducts
+    evidence stream. It is not executable serving authority and does
+    not replace Packet 3 serving. It must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if relations is not None:
+        from lawvm.core.effect_lifecycle import EffectRelation
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        rows: object
+        if type(relations) is PhaseResult:
+            rows = relations.effect_relations
+        elif type(relations) is ReplayResult:
+            rows = relations.products.effect_relations
+        elif type(relations) is ReplayProducts:
+            rows = relations.effect_relations
+        else:
+            rows = relations
+        if type(rows) is str or type(rows) is bytes:
+            raise TypeError("effect_relations must be a sequence")
+        if not isinstance(rows, Iterable):
+            raise TypeError("effect_relations must be a sequence")
+        for relation in tuple(rows):
+            if type(relation) is not EffectRelation:
+                raise TypeError(
+                    "effect_relations must contain EffectRelation values"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(relation, name) and getattr(relation, name) is not False:
+                    raise ValueError(
+                        "effect relations are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="effect relations are not a serving permit",
+    )
+    _refuse_effect_relation_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -5133,6 +5241,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("replay metadata sink is not a serving permit")
     for name in (
+        "effect_relations_are_serving_permit",
+        "effect_relations_are_replacement_owner",
+        "effect_relations_release_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("effect relations are not a serving permit")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -6042,6 +6157,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_effect_relations(
+        relations=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -6206,6 +6327,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_replay_metadata_sink(
         sink=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_effect_relations(
+        relations=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),

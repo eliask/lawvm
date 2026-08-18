@@ -3289,6 +3289,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_unproved_roots,
             refuse_selected_family_source_adjudication,
             refuse_selected_family_replay_metadata_sink,
+            refuse_selected_family_effect_relations,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3338,6 +3339,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_replay_metadata_sink(
                 sink=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_effect_relations(
+                relations=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
