@@ -364,6 +364,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     fold_timeline_authority_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    serving_write_withheld_false_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    serving_write_withheld_false_is_portable_permit: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -546,6 +552,12 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "fold_timeline_authority_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "serving_write_withheld_false_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "serving_write_withheld_false_is_portable_permit", False
         )
 
     @property
