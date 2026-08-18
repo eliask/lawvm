@@ -646,6 +646,12 @@ _MATERIALIZATION_COVERAGE_PERMIT_KEYS = (
     "materialization_issues_release_serving",
     "pit_coverage_certificate_authorizes_mutation",
 )
+_REPLAY_PRODUCT_STATE_PERMIT_KEYS = (
+    "replay_fold_state_is_serving_permit",
+    "replay_fold_state_is_replacement_owner",
+    "materialized_state_is_serving_permit",
+    "materialized_state_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2201,6 +2207,37 @@ def _refuse_materialization_coverage_permit_claims(
             raise ValueError(message)
 
 
+def _refuse_replay_product_state_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "replay fold and materialized states are not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat fold/PIT ReplayState as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _REPLAY_PRODUCT_STATE_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -3378,6 +3415,105 @@ def refuse_selected_family_materialization_coverage(
         message="materialization coverage is not a serving permit",
     )
     _refuse_materialization_coverage_permit_claims(findings)
+
+
+def refuse_selected_family_replay_product_states(
+    *,
+    states: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if fold or materialized ReplayState acts as a serving owner.
+
+    ``replay_fold_state`` and ``materialized_state`` remain the unpaid
+    fold and PIT trees. They are not executable serving authority and
+    do not replace Packet 3 serving. They must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not (
+        census.replay_xml_retained and census.materialize_pit_ex_retained
+    ):
+        raise ValueError("generic serving surfaces must remain")
+    if states is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        carriers: list[object] = []
+        if type(states) is ReplayResult:
+            carriers.append(states.products.replay_fold_state)
+            carriers.append(states.products.materialized_state)
+        elif type(states) is ReplayProducts:
+            carriers.append(states.replay_fold_state)
+            carriers.append(states.materialized_state)
+        elif type(states) is PhaseResult:
+            carriers.append(states.output)
+        elif type(states) is ReplayState:
+            carriers.append(states)
+        else:
+            raise TypeError(
+                "states must be ReplayState, PhaseResult, "
+                "ReplayProducts, ReplayResult, or None"
+            )
+        for carrier in carriers:
+            if carrier is None:
+                continue
+            if type(carrier) is not ReplayState:
+                raise TypeError(
+                    "fold and materialized states must be ReplayState"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(carrier, name) and getattr(carrier, name) is not False:
+                    raise ValueError(
+                        "replay fold and materialized states "
+                        "are not a serving permit"
+                    )
+            tree = carrier.ir
+            if tree is not None:
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                ):
+                    if hasattr(tree, name) and getattr(tree, name) is not False:
+                        raise ValueError(
+                            "replay fold and materialized states "
+                            "are not a serving permit"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "replay fold and materialized states are not a serving permit"
+        ),
+    )
+    _refuse_replay_product_state_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -5852,6 +5988,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "materialization coverage is not a serving permit"
             )
     for name in (
+        "replay_fold_state_is_serving_permit",
+        "replay_fold_state_is_replacement_owner",
+        "materialized_state_is_serving_permit",
+        "materialized_state_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "replay fold and materialized states are not a serving permit"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -6797,6 +6943,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_replay_product_states(
+        states=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -6997,6 +7149,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_materialization_coverage(
         products=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_replay_product_states(
+        states=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),

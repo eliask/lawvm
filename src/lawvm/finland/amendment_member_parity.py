@@ -470,6 +470,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     materialization_coverage_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    replay_fold_state_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    replay_fold_state_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    materialized_state_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    materialized_state_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -752,6 +764,14 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "materialization_coverage_is_replacement_owner", False
+        )
+        object.__setattr__(self, "replay_fold_state_is_serving_permit", False)
+        object.__setattr__(
+            self, "replay_fold_state_is_replacement_owner", False
+        )
+        object.__setattr__(self, "materialized_state_is_serving_permit", False)
+        object.__setattr__(
+            self, "materialized_state_is_replacement_owner", False
         )
 
     @property
