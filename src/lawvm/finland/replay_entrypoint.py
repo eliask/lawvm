@@ -566,6 +566,7 @@ def replay_xml(
             refuse_selected_family_cross_source_commencement_trigger,
             refuse_selected_family_activation_rule,
             refuse_selected_family_temporal_postprocessing,
+            refuse_selected_family_effect_lifecycle_override,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1228,6 +1229,12 @@ def replay_xml(
         )
         refuse_selected_family_temporal_postprocessing(
             context=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_effect_lifecycle_override(
+            overrides=None,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
