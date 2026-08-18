@@ -3092,6 +3092,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_compile_envelope,
             refuse_selected_family_temporal_postprocessing,
             refuse_selected_family_effect_lifecycle_override,
+            refuse_selected_family_section_expiry_override,
         )
 
         if (
@@ -3115,6 +3116,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_effect_lifecycle_override(
+                overrides=temporal_postprocess,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_section_expiry_override(
                 overrides=temporal_postprocess,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
