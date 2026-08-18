@@ -5,8 +5,9 @@
 populations the binding-work consumer must read.  The work-account
 consumer names every occurrence's binding work from that seed.
 ``bind_timeline_binding_work_account`` binds those named source targets
-to already-owned timeline keys.  Seeding versions and authorizing
-mutation remain forbidden.
+to already-owned timeline keys.  ``seed_timeline_target_binding_account``
+seeds the current ProvisionVersion at each accepted bound address.
+Authorizing mutation remains forbidden.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
 from lawvm.contracts import WireValue
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 
 if TYPE_CHECKING:
@@ -768,4 +769,183 @@ def bind_timeline_binding_work_account(
             _operation_binding(item) for item in work_account.operation_items
         ),
         event_bindings=tuple(_event_binding(item) for item in work_account.event_items),
+    )
+
+
+class TimelineVersionSeedDisposition(StrEnum):
+    """Whether one bound item seeded a ProvisionVersion."""
+
+    SEEDED = "seeded"
+    SKIPPED_UNBOUND = "skipped_unbound"
+    SKIPPED_WITHHELD = "skipped_withheld"
+    SKIPPED_EXCLUDED = "skipped_excluded"
+    SKIPPED_UNAVAILABLE = "skipped_unavailable"
+    NOT_REQUIRED = "not_required"
+
+
+_SEED_DISPOSITION_BY_BINDING = {
+    TimelineTargetBindingDisposition.UNBOUND: TimelineVersionSeedDisposition.SKIPPED_UNBOUND,
+    TimelineTargetBindingDisposition.WITHHELD: TimelineVersionSeedDisposition.SKIPPED_WITHHELD,
+    TimelineTargetBindingDisposition.EXCLUDED: TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
+    TimelineTargetBindingDisposition.PLAN_UNAVAILABLE: (
+        TimelineVersionSeedDisposition.SKIPPED_UNAVAILABLE
+    ),
+    TimelineTargetBindingDisposition.NOT_REQUIRED: TimelineVersionSeedDisposition.NOT_REQUIRED,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineBoundVersionSeed:
+    """One bound item's pre-write ProvisionVersion seed."""
+
+    binding: TimelineWorkTargetBinding
+    disposition: TimelineVersionSeedDisposition
+    address: LegalAddress | None = None
+    version: ProvisionVersion | None = None
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.binding) is not TimelineWorkTargetBinding:
+            raise TypeError("binding must be an exact TimelineWorkTargetBinding")
+        if type(self.disposition) is not TimelineVersionSeedDisposition:
+            raise TypeError("disposition must be TimelineVersionSeedDisposition")
+        if self.address is not None and type(self.address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress or None")
+        if self.version is not None and type(self.version) is not ProvisionVersion:
+            raise TypeError("version must be ProvisionVersion or None")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineBoundVersionSeed.replay_authorized is fixed false")
+        if self.disposition is TimelineVersionSeedDisposition.SEEDED:
+            if self.address is None or self.version is None:
+                raise ValueError("seeded bound item must carry an address and ProvisionVersion")
+            named_binding = self.binding.named_binding
+            if named_binding is None or named_binding.bound_target != self.address:
+                raise ValueError("seeded address must reuse the bound target")
+        elif self.address is not None or self.version is not None:
+            raise ValueError("non-seeded item cannot carry a version assignment")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return self.disposition is TimelineVersionSeedDisposition.SEEDED
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineBoundVersionSeedAccount:
+    """Pure seeder over ``TimelineTargetBindingAccount``.
+
+    Accepted bound items seed the current ProvisionVersion at the bound
+    address.  The account does not authorize mutation.
+    """
+
+    binding_account: TimelineTargetBindingAccount
+    input_account_root: str
+    operation_seeds: tuple[TimelineBoundVersionSeed, ...]
+    event_seeds: tuple[TimelineBoundVersionSeed, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.binding_account) is not TimelineTargetBindingAccount:
+            raise TypeError("binding_account must be an exact TimelineTargetBindingAccount")
+        _require_account_root(self.input_account_root)
+        if self.input_account_root != self.binding_account.input_account_root:
+            raise ValueError("version-seed account must reuse the binding-account root")
+        if type(self.operation_seeds) is not tuple or any(
+            type(item) is not TimelineBoundVersionSeed for item in self.operation_seeds
+        ):
+            raise TypeError("operation_seeds must contain exact TimelineBoundVersionSeed values")
+        if type(self.event_seeds) is not tuple or any(
+            type(item) is not TimelineBoundVersionSeed for item in self.event_seeds
+        ):
+            raise TypeError("event_seeds must contain exact TimelineBoundVersionSeed values")
+        if tuple(item.binding for item in self.operation_seeds) != self.binding_account.operation_bindings:
+            raise ValueError("operation seeds must conserve binding items in binding order")
+        if tuple(item.binding for item in self.event_seeds) != self.binding_account.event_bindings:
+            raise ValueError("event seeds must conserve binding items in binding order")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineBoundVersionSeedAccount.replay_authorized is fixed false")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return True
+
+
+def _timeline_versions_at(
+    versions_by_address: Mapping[LegalAddress, object],
+    address: LegalAddress,
+) -> tuple[ProvisionVersion, ...]:
+    if address not in versions_by_address:
+        raise ValueError("bound target has no seeded timeline")
+    value = versions_by_address[address]
+    if type(value) is ProvisionTimeline:
+        versions = tuple(value.versions)
+    elif type(value) is tuple:
+        versions = tuple(item for item in value if type(item) is ProvisionVersion)
+        if len(versions) != len(value):
+            raise TypeError("versions_by_address tuples must contain ProvisionVersion values")
+    else:
+        raise TypeError("versions_by_address must map to ProvisionTimeline or ProvisionVersion tuples")
+    if not versions:
+        raise ValueError("bound target timeline has no ProvisionVersion")
+    return versions
+
+
+def seed_timeline_target_binding_account(
+    binding_account: TimelineTargetBindingAccount,
+    *,
+    versions_by_address: Mapping[LegalAddress, object],
+) -> TimelineBoundVersionSeedAccount:
+    """Seed the current ProvisionVersion at each accepted bound address."""
+
+    if type(binding_account) is not TimelineTargetBindingAccount:
+        raise TypeError("binding_account must be an exact TimelineTargetBindingAccount")
+
+    def _operation_seed(binding: TimelineWorkTargetBinding) -> TimelineBoundVersionSeed:
+        if binding.disposition is TimelineTargetBindingDisposition.BOUND:
+            named_binding = binding.named_binding
+            if named_binding is None or named_binding.bound_target is None:
+                raise ValueError("bound item must carry a bound target")
+            versions = _timeline_versions_at(
+                versions_by_address,
+                named_binding.bound_target,
+            )
+            return TimelineBoundVersionSeed(
+                binding=binding,
+                disposition=TimelineVersionSeedDisposition.SEEDED,
+                address=named_binding.bound_target,
+                version=versions[-1],
+            )
+        return TimelineBoundVersionSeed(
+            binding=binding,
+            disposition=_SEED_DISPOSITION_BY_BINDING[binding.disposition],
+        )
+
+    def _event_seed(binding: TimelineWorkTargetBinding) -> TimelineBoundVersionSeed:
+        return TimelineBoundVersionSeed(
+            binding=binding,
+            disposition=_SEED_DISPOSITION_BY_BINDING[binding.disposition],
+        )
+
+    return TimelineBoundVersionSeedAccount(
+        binding_account=binding_account,
+        input_account_root=binding_account.input_account_root,
+        operation_seeds=tuple(
+            _operation_seed(binding) for binding in binding_account.operation_bindings
+        ),
+        event_seeds=tuple(_event_seed(binding) for binding in binding_account.event_bindings),
     )

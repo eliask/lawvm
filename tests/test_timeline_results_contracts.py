@@ -29,8 +29,10 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
+    TimelineBoundVersionSeedAccount,
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
+    TimelineVersionSeedDisposition,
 )
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -228,6 +230,8 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "binding_work_account_out" in source
     assert "bind_timeline_binding_work_account" in source
     assert "target_binding_account_out" in source
+    assert "seed_timeline_target_binding_account" in source
+    assert "version_seed_account_out" in source
     assert "_resolve_target" not in source
 
 
@@ -260,6 +264,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
+    version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
 
     result = compile_timelines_ex(
         base,
@@ -268,6 +273,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         binding_seed_input_out=binding_seed_inputs,
         binding_work_account_out=binding_work_accounts,
         target_binding_account_out=target_binding_accounts,
+        version_seed_account_out=version_seed_accounts,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -324,6 +330,15 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         target_account.event_bindings[0].disposition
         is TimelineTargetBindingDisposition.NOT_REQUIRED
     )
+    assert len(version_seed_accounts) == 1
+    seed_account = version_seed_accounts[0]
+    assert seed_account.seeds_versions is True
+    assert seed_account.authorizes_mutation is False
+    assert seed_account.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SEEDED
+    assert seed_account.operation_seeds[0].address == address
+    assert seed_account.operation_seeds[0].version is not None
+    assert seed_account.operation_seeds[0].version.content is not None
+    assert seed_account.operation_seeds[0].version.content.text == "old"
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"

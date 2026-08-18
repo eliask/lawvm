@@ -15,14 +15,17 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingWorkItem,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
+    TimelineBoundVersionSeedAccount,
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
     TimelineTargetBindingMethod,
+    TimelineVersionSeedDisposition,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
+    seed_timeline_target_binding_account,
     unique_timeline_input_occurrence_ref,
 )
 
@@ -205,6 +208,16 @@ def test_binding_seed_input_does_not_bind_or_seed() -> None:
     assert binding_account.authorizes_mutation is False
     assert binding_account.operation_bindings == ()
     assert binding_account.event_bindings == ()
+    seed_account = seed_timeline_target_binding_account(
+        binding_account,
+        versions_by_address={},
+    )
+    assert type(seed_account) is TimelineBoundVersionSeedAccount
+    assert seed_account.seeds_versions is True
+    assert seed_account.binds_targets is False
+    assert seed_account.authorizes_mutation is False
+    assert seed_account.operation_seeds == ()
+    assert seed_account.event_seeds == ()
 
 
 def test_unique_occurrence_lookup_rejects_repeats_and_copies() -> None:
@@ -322,6 +335,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     binding_seed_inputs: list[TimelineBindingSeedInput] = []
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
+    version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
@@ -329,6 +343,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         binding_seed_input_out=binding_seed_inputs,
         binding_work_account_out=binding_work_accounts,
         target_binding_account_out=target_binding_accounts,
+        version_seed_account_out=version_seed_accounts,
     )
     assert len(binding_seed_inputs) == 1
     seed_input = binding_seed_inputs[0]
@@ -372,6 +387,33 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     ] == [
         TimelineTargetBindingDisposition.NOT_REQUIRED,
         TimelineTargetBindingDisposition.EXCLUDED,
+    ]
+    assert len(version_seed_accounts) == 1
+    seed_account = version_seed_accounts[0]
+    assert seed_account.seeds_versions is True
+    assert seed_account.binds_targets is False
+    assert seed_account.authorizes_mutation is False
+    assert [
+        item.disposition for item in seed_account.operation_seeds
+    ] == [
+        TimelineVersionSeedDisposition.SEEDED,
+        TimelineVersionSeedDisposition.SEEDED,
+    ]
+    assert [item.address for item in seed_account.operation_seeds] == [
+        first_address,
+        second_address,
+    ]
+    assert seed_account.operation_seeds[0].version is not None
+    assert seed_account.operation_seeds[0].version.content is not None
+    assert seed_account.operation_seeds[0].version.content.text == "old-1"
+    assert seed_account.operation_seeds[1].version is not None
+    assert seed_account.operation_seeds[1].version.content is not None
+    assert seed_account.operation_seeds[1].version.content.text == "old-2"
+    assert [
+        item.disposition for item in seed_account.event_seeds
+    ] == [
+        TimelineVersionSeedDisposition.NOT_REQUIRED,
+        TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
     ]
     assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
         ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
@@ -533,6 +575,33 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
         owned_addresses={},
     )
     assert missing_live.operation_bindings[0].disposition is TimelineTargetBindingDisposition.UNBOUND
+    from lawvm.core.ir import ProvisionVersion
+
+    seed_version = ProvisionVersion(
+        effective="2000-01-01",
+        enacted="2000-01-01",
+        content=None,
+    )
+    seeded = seed_timeline_target_binding_account(
+        live,
+        versions_by_address={named_target: (seed_version,)},
+    )
+    assert seeded.seeds_versions is True
+    assert seeded.authorizes_mutation is False
+    assert seeded.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SEEDED
+    assert seeded.operation_seeds[0].address == named_target
+    assert seeded.operation_seeds[0].version is seed_version
+    skipped = seed_timeline_target_binding_account(
+        missing_live,
+        versions_by_address={},
+    )
+    assert skipped.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SKIPPED_UNBOUND
+    assert skipped.operation_seeds[0].version is None
+    with pytest.raises(ValueError, match="no seeded timeline"):
+        seed_timeline_target_binding_account(
+            live,
+            versions_by_address={},
+        )
 
 
 def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None:

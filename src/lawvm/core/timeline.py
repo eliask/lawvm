@@ -93,14 +93,18 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
+    TimelineBoundVersionSeedAccount,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineTargetBindingAccount,
+    TimelineTargetBindingDisposition,
+    TimelineVersionSeedDisposition,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
+    seed_timeline_target_binding_account,
     unique_timeline_input_occurrence_ref,
 )
 from lawvm.core.timeline_results import (
@@ -1055,6 +1059,7 @@ def compile_timelines(
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
+    version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1106,6 +1111,11 @@ def compile_timelines(
                     work account.  The account binds named source targets to
                     already-owned timeline keys; it does not seed versions
                     or authorize writes.
+        version_seed_account_out:
+                    Optional sink for the pure seeder over that binding
+                    account.  Accepted bound items seed the current
+                    ProvisionVersion at the bound address; the account does
+                    not authorize writes.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -3077,12 +3087,32 @@ def compile_timelines(
         raise RuntimeError(
             "timeline target-binding account must bind owned keys without seeding or authorizing"
         )
+    version_seed_account = seed_timeline_target_binding_account(
+        target_binding_account,
+        versions_by_address=timelines,
+    )
+    if (
+        not version_seed_account.seeds_versions
+        or version_seed_account.binds_targets
+        or version_seed_account.authorizes_mutation
+    ):
+        raise RuntimeError(
+            "timeline version-seed account must seed versions without binding or authorizing"
+        )
+    if any(
+        seed.binding.disposition is TimelineTargetBindingDisposition.BOUND
+        and seed.disposition is not TimelineVersionSeedDisposition.SEEDED
+        for seed in version_seed_account.operation_seeds
+    ):
+        raise RuntimeError("every accepted bound item must seed a ProvisionVersion")
     if binding_seed_input_out is not None:
         binding_seed_input_out.append(binding_seed_input)
     if binding_work_account_out is not None:
         binding_work_account_out.append(binding_work_account)
     if target_binding_account_out is not None:
         target_binding_account_out.append(target_binding_account)
+    if version_seed_account_out is not None:
+        version_seed_account_out.append(version_seed_account)
     accepted_work_by_coordinate = {
         item.occurrence_ref.occurrence_coordinate: item
         for item in binding_work_account.operation_items
@@ -4266,6 +4296,7 @@ def compile_timelines_ex(
     binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
+    version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4276,8 +4307,9 @@ def compile_timelines_ex(
     ``binding_seed_input_out`` is the later typed-binding / pure-seeding
     input over that same pre-write plan.  ``binding_work_account_out`` is
     the typed consumer of that seed.  ``target_binding_account_out`` is
-    the live owned-key binder over that work account.  The work account
-    does not bind; the target-binding account does not seed or authorize.
+    the live owned-key binder over that work account.
+    ``version_seed_account_out`` is the pure seeder over those bound
+    addresses.  The seeder does not authorize mutation.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4311,6 +4343,7 @@ def compile_timelines_ex(
         binding_seed_input_out=binding_seed_input_out,
         binding_work_account_out=binding_work_account_out,
         target_binding_account_out=target_binding_account_out,
+        version_seed_account_out=version_seed_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )
