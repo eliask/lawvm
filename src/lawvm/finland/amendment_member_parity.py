@@ -1,0 +1,452 @@
+"""Cutover parity of admitted member Replace bodies against incumbent ResolvedOp.
+
+This checker compares an already-closed selected-family population, admission
+account, and apply account to the incumbent compiled operations from the same
+process run.  It does not reconstruct Replace from ResolvedOp, does not write
+serving legal state, and cannot release serving activation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
+from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.finland.amendment_member_admission import (
+    FinlandMemberAdmissionAccount,
+    FinlandMemberAdmissionDisposition,
+)
+from lawvm.finland.amendment_member_apply import (
+    FinlandMemberApplyAccount,
+    FinlandMemberApplyDisposition,
+)
+from lawvm.finland.amendment_member_effect import (
+    SEEDED_MEMBER_LABELS,
+    FinlandAmendmentMemberDisposition,
+    FinlandAmendmentMemberEffect,
+    FinlandAmendmentMemberEffectPopulation,
+)
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
+)
+from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.selected_family_predecessor_deletion import (
+    selected_family_predecessor_deletion,
+)
+from lawvm.substrate.roots import leaf_hash
+
+_PARITY_DOMAIN = "fi.amendment_member_parity.v1"
+
+
+class FinlandMemberParityDisposition(StrEnum):
+    """One parity terminal for one seeded member."""
+
+    MATCHED = "matched"
+    DIVERGED = "diverged"
+    INCUMBENT_UNAVAILABLE = "incumbent_unavailable"
+    MEMBER_UNAVAILABLE = "member_unavailable"
+    BINDING_REJECTED = "binding_rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandIncumbentReplaceObservation:
+    """Detached incumbent observation used only for selected-family parity."""
+
+    label: str
+    action_kind: str
+    target_leaf: tuple[str, str]
+    payload_hash: str | None
+    source_order: int
+
+    def __post_init__(self) -> None:
+        if self.label not in SEEDED_MEMBER_LABELS:
+            raise ValueError("incumbent observation label is outside the seeded universe")
+        if type(self.action_kind) is not str or not self.action_kind:
+            raise ValueError("incumbent action kind must be non-empty text")
+        if type(self.source_order) is not int or self.source_order < 0:
+            raise ValueError("incumbent source order must be a non-negative int")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberParityRow:
+    """Parity outcome for one seeded member against one incumbent observation."""
+
+    label: str
+    disposition: FinlandMemberParityDisposition
+    detail: str
+    value_matched: bool
+    account_matched: bool
+    root_matched: bool
+    order_matched: bool
+    terminal_matched: bool
+
+    def __post_init__(self) -> None:
+        if self.label not in SEEDED_MEMBER_LABELS:
+            raise ValueError("parity row label is outside the seeded universe")
+        if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
+            raise ValueError("parity detail must be non-empty text of at most 400 characters")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberParityAccount:
+    """Total selected-family parity account. Never releases serving."""
+
+    population_root: str
+    admission_root: str
+    apply_root: str
+    rows: tuple[FinlandMemberParityRow, ...]
+    coverage_total: int
+    coverage_matched: int
+    coverage_residual: int
+    account_root: str = field(init=False)
+    authorizes_mutation: bool = field(init=False, default=False)
+    releases_serving: bool = field(init=False, default=False)
+
+    def __post_init__(self) -> None:
+        if type(self.rows) is not tuple or len(self.rows) != 2:
+            raise ValueError("parity must account for exactly two members")
+        if tuple(row.label for row in self.rows) != SEEDED_MEMBER_LABELS:
+            raise ValueError("parity rows must follow seeded source order")
+        if self.coverage_total != 2:
+            raise ValueError("parity coverage total must be 2")
+        matched = sum(
+            1
+            for row in self.rows
+            if row.disposition is FinlandMemberParityDisposition.MATCHED
+        )
+        if matched != self.coverage_matched:
+            raise ValueError("matched coverage must match MATCHED rows")
+        if self.coverage_matched + self.coverage_residual != 2:
+            raise ValueError("parity coverage must partition the two members")
+        object.__setattr__(self, "authorizes_mutation", False)
+        object.__setattr__(self, "releases_serving", False)
+        object.__setattr__(
+            self,
+            "account_root",
+            leaf_hash(
+                _PARITY_DOMAIN,
+                {
+                    "population_root": self.population_root,
+                    "admission_root": self.admission_root,
+                    "apply_root": self.apply_root,
+                    "rows": [
+                        {
+                            "label": row.label,
+                            "disposition": row.disposition.value,
+                            "detail": row.detail,
+                            "value_matched": row.value_matched,
+                            "account_matched": row.account_matched,
+                            "root_matched": row.root_matched,
+                            "order_matched": row.order_matched,
+                            "terminal_matched": row.terminal_matched,
+                        }
+                        for row in self.rows
+                    ],
+                    "coverage_total": self.coverage_total,
+                    "coverage_matched": self.coverage_matched,
+                    "coverage_residual": self.coverage_residual,
+                    "releases_serving": False,
+                },
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandSelectedFamilyCutoverAssessment:
+    """Named cutover checks. Serving write stays withheld."""
+
+    parity_matched: bool
+    route_live: bool
+    default_unpaid: bool
+    serving_write_withheld: bool
+    incumbent_resolved_op_retained: bool
+    hidden_reader_absent: bool
+    detail: str
+    releases_serving: bool = field(init=False, default=False)
+    authorizes_mutation: bool = field(init=False, default=False)
+
+    def __post_init__(self) -> None:
+        if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
+            raise ValueError("cutover detail must be non-empty text of at most 400 characters")
+        object.__setattr__(self, "releases_serving", False)
+        object.__setattr__(self, "authorizes_mutation", False)
+
+
+def _hash_digest(value: str) -> str:
+    if value.startswith("sha256:"):
+        return value
+    return f"sha256:{value}"
+
+
+def _payload_hash(node: object) -> str | None:
+    if type(node) is not IRNode:
+        return None
+    digest = structural_subtree_hash(node)
+    if type(digest) is not str or not digest:
+        return None
+    return _hash_digest(digest)
+
+
+def observe_incumbent_selected_family_replaces(
+    resolved_ops: tuple[ResolvedOp, ...] | list[ResolvedOp],
+) -> tuple[FinlandIncumbentReplaceObservation, ...]:
+    """Project incumbent section Replace rows for the seeded labels only."""
+
+    if type(resolved_ops) not in {tuple, list}:
+        raise TypeError("incumbent operations must be a sequence of ResolvedOp")
+    observations: list[FinlandIncumbentReplaceObservation] = []
+    for rop in resolved_ops:
+        if type(rop) is not ResolvedOp:
+            raise TypeError("incumbent operations must contain exact ResolvedOp values")
+        if rop.target_unit_kind != "section" or not rop.is_replace_action:
+            continue
+        label = rop.resolved_target_label
+        if label not in SEEDED_MEMBER_LABELS:
+            continue
+        address = rop.resolved_target_address
+        leaf = ("section", label)
+        if address is not None and address.leaf_kind() == "section" and address.leaf_label():
+            leaf = ("section", address.leaf_label())
+        observations.append(
+            FinlandIncumbentReplaceObservation(
+                label=label,
+                action_kind="replace",
+                target_leaf=leaf,
+                payload_hash=_payload_hash(rop.muutos_ir),
+                source_order=len(observations),
+            )
+        )
+    return tuple(observations)
+
+
+def _member_payload_hash(member: FinlandAmendmentMemberEffect) -> str | None:
+    if member.correspondence is not None:
+        return member.correspondence.semantic_ir_hash
+    action = member.action
+    if type(action) is Replace:
+        return _payload_hash(action.payload)
+    return None
+
+
+def _row_for_member(
+    *,
+    member: FinlandAmendmentMemberEffect,
+    member_index: int,
+    admission: FinlandMemberAdmissionAccount,
+    apply_account: FinlandMemberApplyAccount,
+    incumbents: dict[str, FinlandIncumbentReplaceObservation],
+) -> FinlandMemberParityRow:
+    admission_row = next((row for row in admission.rows if row.label == member.label), None)
+    apply_row = next((row for row in apply_account.rows if row.label == member.label), None)
+    incumbent = incumbents.get(member.label)
+    if (
+        member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED
+        or type(member.action) is not Replace
+        or member.action.kind is not IntentKind.REPLACE
+        or type(member.action.target) is not NodeTarget
+    ):
+        return FinlandMemberParityRow(
+            label=member.label,
+            disposition=FinlandMemberParityDisposition.MEMBER_UNAVAILABLE,
+            detail="member is not an accepted CanonicalIntent.Replace",
+            value_matched=False,
+            account_matched=False,
+            root_matched=False,
+            order_matched=False,
+            terminal_matched=False,
+        )
+    if incumbent is None:
+        return FinlandMemberParityRow(
+            label=member.label,
+            disposition=FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE,
+            detail="incumbent compiled Replace is unavailable for this member",
+            value_matched=False,
+            account_matched=False,
+            root_matched=False,
+            order_matched=False,
+            terminal_matched=False,
+        )
+    if admission_row is None or apply_row is None:
+        return FinlandMemberParityRow(
+            label=member.label,
+            disposition=FinlandMemberParityDisposition.BINDING_REJECTED,
+            detail="admission or apply account is not bound to this member",
+            value_matched=False,
+            account_matched=False,
+            root_matched=False,
+            order_matched=False,
+            terminal_matched=False,
+        )
+    member_hash = _member_payload_hash(member)
+    declared_leaf = (
+        member.action.target.address.leaf_kind(),
+        member.action.target.address.leaf_label(),
+    )
+    value_matched = (
+        incumbent.action_kind == "replace"
+        and declared_leaf == incumbent.target_leaf
+        and member_hash is not None
+        and member_hash == incumbent.payload_hash
+    )
+    account_matched = (
+        admission_row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+        and apply_row.disposition is FinlandMemberApplyDisposition.APPLIED
+        and admission_row.member_identity == member.member_identity
+    )
+    root_matched = (
+        member.correspondence is not None
+        and member.correspondence.semantic_ir_hash == incumbent.payload_hash
+        and member.effect_root.startswith("sha256:")
+        and admission.account_root.startswith("sha256:")
+        and apply_account.account_root.startswith("sha256:")
+    )
+    order_matched = incumbent.source_order == member_index
+    terminal_matched = (
+        apply_row.disposition is FinlandMemberApplyDisposition.APPLIED
+        and apply_row.consumed_action_kind == "replace"
+        and apply_account.wrote_serving_state is False
+    )
+    if (
+        value_matched
+        and account_matched
+        and root_matched
+        and order_matched
+        and terminal_matched
+    ):
+        return FinlandMemberParityRow(
+            label=member.label,
+            disposition=FinlandMemberParityDisposition.MATCHED,
+            detail="admitted Replace matches incumbent compiled Replace on value, account, root, order, and terminal",
+            value_matched=True,
+            account_matched=True,
+            root_matched=True,
+            order_matched=True,
+            terminal_matched=True,
+        )
+    missing = [
+        name
+        for name, ok in (
+            ("value", value_matched),
+            ("account", account_matched),
+            ("root", root_matched),
+            ("order", order_matched),
+            ("terminal", terminal_matched),
+        )
+        if not ok
+    ]
+    return FinlandMemberParityRow(
+        label=member.label,
+        disposition=FinlandMemberParityDisposition.DIVERGED,
+        detail=("selected-family Replace diverges from incumbent on " + ", ".join(missing))[:400],
+        value_matched=value_matched,
+        account_matched=account_matched,
+        root_matched=root_matched,
+        order_matched=order_matched,
+        terminal_matched=terminal_matched,
+    )
+
+
+def check_selected_family_incumbent_parity(
+    *,
+    population: FinlandAmendmentMemberEffectPopulation,
+    admission: FinlandMemberAdmissionAccount,
+    apply_account: FinlandMemberApplyAccount,
+    incumbent_ops: tuple[ResolvedOp, ...] | list[ResolvedOp],
+) -> FinlandMemberParityAccount:
+    """Compare the closed selected family to incumbent compiled Replace rows."""
+
+    check_finland_amendment_member_effect_population(population)
+    if admission.population_root != population.population_root:
+        raise ValueError("admission is not bound to this member-effect population")
+    if apply_account.population_root != population.population_root:
+        raise ValueError("apply account is not bound to this member-effect population")
+    if apply_account.admission_root != admission.account_root:
+        raise ValueError("apply account is not bound to this admission account")
+    observations = observe_incumbent_selected_family_replaces(incumbent_ops)
+    seen: dict[str, FinlandIncumbentReplaceObservation] = {}
+    duplicate = False
+    for item in observations:
+        if item.label in seen:
+            duplicate = True
+        else:
+            seen[item.label] = item
+    rows: list[FinlandMemberParityRow] = []
+    for index, member in enumerate(population.members):
+        if duplicate and member.label in seen:
+            rows.append(
+                FinlandMemberParityRow(
+                    label=member.label,
+                    disposition=FinlandMemberParityDisposition.DIVERGED,
+                    detail="incumbent compiled Replace is not unique for this member",
+                    value_matched=False,
+                    account_matched=False,
+                    root_matched=False,
+                    order_matched=False,
+                    terminal_matched=False,
+                )
+            )
+            continue
+        rows.append(
+            _row_for_member(
+                member=member,
+                member_index=index,
+                admission=admission,
+                apply_account=apply_account,
+                incumbents=seen,
+            )
+        )
+    matched = sum(
+        1 for row in rows if row.disposition is FinlandMemberParityDisposition.MATCHED
+    )
+    return FinlandMemberParityAccount(
+        population_root=population.population_root,
+        admission_root=admission.account_root,
+        apply_root=apply_account.account_root,
+        rows=tuple(rows),
+        coverage_total=2,
+        coverage_matched=matched,
+        coverage_residual=2 - matched,
+    )
+
+
+def assess_selected_family_cutover(
+    *,
+    parity: FinlandMemberParityAccount,
+    route_live: bool,
+    default_unpaid: bool,
+    apply_account: FinlandMemberApplyAccount,
+    hidden_reader_absent: bool,
+) -> FinlandSelectedFamilyCutoverAssessment:
+    """Record cutover checks without releasing serving mutation."""
+
+    deletion = selected_family_predecessor_deletion()
+    serving_write_withheld = apply_account.wrote_serving_state is False
+    parity_matched = parity.coverage_matched == 2
+    if (
+        parity_matched
+        and route_live
+        and default_unpaid
+        and serving_write_withheld
+        and deletion.incumbent_resolved_op_retained
+        and hidden_reader_absent
+    ):
+        detail = (
+            "parity, route-liveness, default-unpaid, no-hidden-reader, and "
+            "retained-incumbent checks passed; serving write remains withheld"
+        )
+    else:
+        detail = (
+            "selected-family cutover remains withheld; serving ResolvedOp reads "
+            "are retained and no serving write is released"
+        )
+    return FinlandSelectedFamilyCutoverAssessment(
+        parity_matched=parity_matched,
+        route_live=route_live,
+        default_unpaid=default_unpaid,
+        serving_write_withheld=serving_write_withheld,
+        incumbent_resolved_op_retained=deletion.incumbent_resolved_op_retained,
+        hidden_reader_absent=hidden_reader_absent,
+        detail=detail,
+    )

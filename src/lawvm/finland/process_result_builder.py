@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
+    from lawvm.finland.amendment_member_parity import FinlandMemberParityAccount
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -308,6 +309,7 @@ class ProcessAmendmentSinks:
         List["FinlandMemberAdmissionAccount"]
     ] = None
     member_apply_accounts_out: Optional[List["FinlandMemberApplyAccount"]] = None
+    member_parity_accounts_out: Optional[List["FinlandMemberParityAccount"]] = None
 
 
 @dataclass(slots=True)

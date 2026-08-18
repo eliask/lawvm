@@ -335,6 +335,7 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "member_effect_populations_out",
     "member_admission_accounts_out",
     "member_apply_accounts_out",
+    "member_parity_accounts_out",
 )
 
 

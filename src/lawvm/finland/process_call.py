@@ -96,6 +96,7 @@ if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
+    from lawvm.finland.amendment_member_parity import FinlandMemberParityAccount
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +215,7 @@ class ResolvedProcessAmendmentCall:
         list["FinlandMemberAdmissionAccount"]
     ] = None
     member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
+    member_parity_accounts_out: Optional[list["FinlandMemberParityAccount"]] = None
 
 
 def resolve_process_amendment_call(
@@ -349,6 +351,10 @@ def resolve_process_amendment_call(
                 "member_apply_accounts_out",
                 sinks.member_apply_accounts_out,
             ),
+            (
+                "member_parity_accounts_out",
+                sinks.member_parity_accounts_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -456,4 +462,5 @@ def resolve_process_amendment_call(
         member_effect_populations_out=sinks.member_effect_populations_out,
         member_admission_accounts_out=sinks.member_admission_accounts_out,
         member_apply_accounts_out=sinks.member_apply_accounts_out,
+        member_parity_accounts_out=sinks.member_parity_accounts_out,
     )

@@ -1991,6 +1991,9 @@ def process_muutoslaki_resolved(
                     process_call.member_admission_accounts_out
                 ),
                 member_apply_accounts_out=process_call.member_apply_accounts_out,
+                member_parity_accounts_out=(
+                    process_call.member_parity_accounts_out
+                ),
             )
         resolved = compile_result.output
         expression_source_gap = process_call.expression_source_gap

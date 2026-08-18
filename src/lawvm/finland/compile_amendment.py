@@ -63,6 +63,7 @@ if TYPE_CHECKING:
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
     )
+    from lawvm.finland.amendment_member_parity import FinlandMemberParityAccount
     from lawvm.finland.johtolause.api import ClauseParseResult
 
 _NUMBERED_TABLE_CHILD_GROUP_SPLIT_RULE = "ELAB.NUMBERED_TABLE_CHILD_GROUP_SPLIT"
@@ -380,6 +381,7 @@ def compile_amendment_ops(
         list["FinlandMemberAdmissionAccount"]
     ] = None,
     member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None,
+    member_parity_accounts_out: Optional[list["FinlandMemberParityAccount"]] = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -570,6 +572,25 @@ def compile_amendment_ops(
             )
             resolved.extend(group_result.output)
             all_findings.extend(group_result.findings())
+
+    if (
+        member_parity_accounts_out is not None
+        and member_effect_populations_out
+        and member_admission_accounts_out
+        and member_apply_accounts_out
+    ):
+        from lawvm.finland.amendment_member_parity import (
+            check_selected_family_incumbent_parity,
+        )
+
+        member_parity_accounts_out.append(
+            check_selected_family_incumbent_parity(
+                population=member_effect_populations_out[-1],
+                admission=member_admission_accounts_out[-1],
+                apply_account=member_apply_accounts_out[-1],
+                incumbent_ops=tuple(resolved),
+            )
+        )
 
     lowered_temporal_events: tuple[TemporalEvent, ...] = ()
     activation_rules: list[ActivationRule] = []
