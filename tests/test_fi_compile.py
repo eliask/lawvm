@@ -7501,11 +7501,10 @@ def test_pre_lower_replace_closure_keeps_live_transport_markers_out_of_source_va
     assert projected.lo is not None
     assert got.lo is not None
     assert projected.lo.payload == got.lo.payload
-    assert projected.lo.payload is not payload
-    assert projected.lo.payload.attrs == {
-        "lawvm_tail_policy": "replace_if_target_scope_requires",
-        "lawvm_payload_completeness_kind": "complete",
-    }
+    assert projected.lo.payload is payload
+    assert projected.lo.payload.attrs == {}
+    assert projected.lo.snapshot_ownership == "complete_subtree"
+    assert got.lo.snapshot_ownership == "complete_subtree"
     unoccupied = _bind_complete_whole_unit_payload(
         op,
         group_ops=(op,),

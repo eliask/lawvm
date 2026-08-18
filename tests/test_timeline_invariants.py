@@ -1033,10 +1033,6 @@ def test_complete_parent_snapshot_owns_absent_older_descendant() -> None:
         kind=IRNodeKind.SECTION,
         label="10",
         text="new parent",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
     )
     timelines = {
         parent_addr: _tl(
@@ -1237,10 +1233,6 @@ def test_complete_parent_snapshot_does_not_mask_newer_descendant() -> None:
         kind=IRNodeKind.SECTION,
         label="10",
         text="new parent",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
     )
     body = IRNode(
         kind=IRNodeKind.BODY,
@@ -1276,10 +1268,6 @@ def test_complete_parent_snapshot_does_not_mask_equal_date_other_source_child() 
         kind=IRNodeKind.SECTION,
         label="10",
         text="new parent",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
     )
     body = IRNode(
         kind=IRNodeKind.BODY,
@@ -1345,10 +1333,6 @@ def test_complete_parent_snapshot_checker_matches_materialized_projection() -> N
     parent = IRNode(
         kind=IRNodeKind.SECTION,
         label="10",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="replacement sibling"),),
     )
     timelines = {
@@ -1401,8 +1385,6 @@ def test_complete_definition_parent_snapshot_masks_equal_date_child() -> None:
         label="2",
         attrs={
             "source_definition_list_class": "Definition",
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
         },
         children=(
             IRNode(
@@ -1493,10 +1475,6 @@ def test_complete_definition_parent_snapshot_does_not_mask_equal_date_other_sour
     parent = IRNode(
         kind=IRNodeKind.SUBSECTION,
         label="2",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text="retained"),),
     )
     timelines = {

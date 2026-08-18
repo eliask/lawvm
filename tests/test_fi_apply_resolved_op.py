@@ -1997,6 +1997,7 @@ def _complete_section_receipt_rop(
         target=LegalAddress(path=target_path),
         payload=payload,
         source=source,
+        snapshot_ownership="complete_subtree",
     )
     return ResolvedOp.from_amendment_op(
         op,
@@ -2155,10 +2156,6 @@ def test_complete_section_replace_refines_descendant_diff_to_exact_live_target()
     )
     payload = dc_replace(
         before_section,
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(
             IRNode(kind=IRNodeKind.INTRO, text="new intro"),
             IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new item"),
@@ -2595,13 +2592,7 @@ def test_expired_temporary_section_insert_proof_fails_closed(
         label="27",
         text="new permanent",
     )
-    landed_incoming = dc_replace(
-        canonical_incoming,
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
+    landed_incoming = canonical_incoming
     sibling = IRNode(kind=IRNodeKind.SECTION, label="28", text="unchanged")
     base = _chapter_body("4", old, sibling)
     before = ReplayState(_chapter_body("4", temporary, sibling))
@@ -2756,13 +2747,7 @@ def test_expired_temporary_section_insert_proof_binds_exact_history() -> None:
         label="27",
         text="new permanent",
     )
-    landed_incoming = dc_replace(
-        canonical_incoming,
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
+    landed_incoming = canonical_incoming
     base = _chapter_body("4", old)
     before = ReplayState(_chapter_body("4", temporary))
     after = ReplayState(_chapter_body("4", landed_incoming))

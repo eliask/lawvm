@@ -1033,10 +1033,6 @@ def test_materialize_pit_ex_complete_parent_keeps_owned_child_at_temporary_expir
         payload=IRNode(
             kind=IRNodeKind.SECTION,
             label="4",
-            attrs={
-                "lawvm_tail_policy": "replace_if_target_scope_requires",
-                "lawvm_payload_completeness_kind": "complete",
-            },
             children=(
                 IRNode(
                     kind=IRNodeKind.SUBSECTION,
