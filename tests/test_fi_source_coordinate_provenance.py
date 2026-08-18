@@ -506,6 +506,30 @@ def test_evidence_roots_bind_the_complete_detached_observation() -> None:
     assert forged.evidence_root != observation.provenance.evidence_root
 
 
+def test_observation_recomputes_nested_provenance_fields() -> None:
+    observation = _run(_xml())
+    assert observation.provenance is not None
+    original_root = observation.evidence_root
+    original_path = observation.provenance.block_xml_path
+    object.__setattr__(
+        observation.provenance,
+        "block_xml_path",
+        observation.provenance.block_container_xml_path,
+    )
+    assert observation.provenance.recompute_evidence_root() != observation.provenance.evidence_root
+    assert observation.recompute_evidence_root() != original_root
+    object.__setattr__(observation.provenance, "block_xml_path", original_path)
+
+
+def test_observation_does_not_trust_a_cached_nested_root() -> None:
+    observation = _run(_xml())
+    assert observation.provenance is not None
+    forged_provenance = observation.provenance
+    object.__setattr__(forged_provenance, "evidence_root", "sha256:" + "0" * 64)
+    assert forged_provenance.evidence_root != forged_provenance.recompute_evidence_root()
+    assert observation.recompute_evidence_root() == observation.evidence_root
+
+
 def test_observation_is_frozen_and_retains_no_parser_or_xml_objects() -> None:
     observation = _run(_xml())
     assert observation.provenance is not None

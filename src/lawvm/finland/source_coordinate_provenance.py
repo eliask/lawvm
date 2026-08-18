@@ -333,7 +333,9 @@ class FinlandSourceCoordinateObservation:
             {
                 "observation_status": self.observation_status.value,
                 "provenance_root": (
-                    self.provenance.evidence_root if self.provenance is not None else None
+                    self.provenance.recompute_evidence_root()
+                    if self.provenance is not None
+                    else None
                 ),
                 "terminals": [
                     {"code": terminal.code.value, "detail": terminal.detail}
