@@ -598,6 +598,29 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire only after the canonical FI compiler owns the same roots, receipts, and refusal residuals with no parallel replay path.",
     ),
     FrontierOwnership(
+        module="lawvm.finland.source_coordinate_provenance",
+        classification="dead",
+        owner="finland/source-coordinate-evidence",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Keep the selected-clause coordinate seam detached until a maintained "
+            "source-expression consumer and exact qualification owner are named."
+        ),
+        banked_artifact=(
+            "tests/test_fi_source_coordinate_provenance.py"
+        ),
+        parity_or_replacement=(
+            "The seam joins acquisition-selected XML coordinates to parser-owned "
+            "evidence only; it cannot lower an operation, select a target, or "
+            "authorize replay."
+        ),
+        deletion_trigger=(
+            "Delete or replace the detached seam when a maintained source-expression "
+            "owner preserves its structural, byte-span, residual, and non-authorizing "
+            "evidence without a second recognizer."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
         classification="dead",
         owner="complexity-reduction/fi-batch-accounting",

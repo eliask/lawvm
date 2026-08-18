@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 269,
-    "in_scope": 507
+    "cold": 270,
+    "in_scope": 508
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -978,6 +978,7 @@
     "lawvm.finland.selection_dossier": false,
     "lawvm.finland.source_adjudication": true,
     "lawvm.finland.source_coordinate_lexer": false,
+    "lawvm.finland.source_coordinate_provenance": false,
     "lawvm.finland.source_document": false,
     "lawvm.finland.source_document.branch_conflicts": false,
     "lawvm.finland.source_document.branch_lowering": false,

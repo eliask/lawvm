@@ -498,6 +498,271 @@ _ENACTING_BLOCK_PREDICATE = " or ".join(
 )
 
 
+class FinlandOperativeClauseSelectionStatus(StrEnum):
+    """Whether acquisition selected one structural operative clause."""
+
+    SELECTED = "selected"
+    WITHHELD = "withheld"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandOperativeClauseSelection:
+    """Acquisition-owned structural selection for one operative clause.
+
+    This is a source-plane selection fact, not a parser or replay result.  The
+    coordinate walk may consume the selected paths, but it may not choose an
+    ``enactingClause`` or operative amendment block itself.  In particular,
+    every known operative block family is counted and more than one candidate
+    is withheld instead of being resolved by document order.
+    """
+
+    selection_status: FinlandOperativeClauseSelectionStatus
+    rule_id: str
+    formula_xml_path: tuple[tuple[str, str], ...] = ()
+    block_container_xml_path: tuple[tuple[str, str], ...] = ()
+    block_xml_path: tuple[tuple[str, str], ...] = ()
+    candidate_count: int = 0
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.selection_status, FinlandOperativeClauseSelectionStatus):
+            raise TypeError("selection status must be FinlandOperativeClauseSelectionStatus")
+        if type(self.rule_id) is not str or not self.rule_id:
+            raise ValueError("selection rule_id must be non-empty text")
+        if type(self.candidate_count) is not int or self.candidate_count < 0:
+            raise ValueError("selection candidate_count must be a non-negative integer")
+        for field_name in (
+            "formula_xml_path",
+            "block_container_xml_path",
+            "block_xml_path",
+        ):
+            path = getattr(self, field_name)
+            if type(path) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
+            for step in path:
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                    or not step[0]
+                    or not step[1]
+                ):
+                    raise ValueError(f"{field_name} contains an invalid XML path step")
+        if type(self.detail) is not str or len(self.detail) > 400:
+            raise ValueError("selection detail must be bounded text")
+        if self.selection_status is FinlandOperativeClauseSelectionStatus.SELECTED:
+            if self.candidate_count != 1:
+                raise ValueError("a selected clause must have exactly one candidate")
+            if not (
+                self.formula_xml_path
+                and self.block_container_xml_path
+                and self.block_xml_path
+            ):
+                raise ValueError("a selected clause must carry all structural paths")
+            if self.detail:
+                raise ValueError("a selected clause cannot carry a withholding detail")
+        elif any(
+            (
+                self.formula_xml_path,
+                self.block_container_xml_path,
+                self.block_xml_path,
+            )
+        ):
+            raise ValueError("a withheld clause cannot carry selected structural paths")
+
+    @property
+    def selected(self) -> bool:
+        return self.selection_status is FinlandOperativeClauseSelectionStatus.SELECTED
+
+
+FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID = (
+    "fi.metadata.enacting_clause_operative_block_selection.v1"
+)
+
+
+def _metadata_local_name(element: "etree._Element") -> str:
+    tag = element.tag
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1].split(":", 1)[-1]
+
+
+def _metadata_expanded_name(element: "etree._Element") -> str:
+    """Return the namespace-expanded element name used in transient paths."""
+
+    tag = element.tag
+    if not isinstance(tag, str) or not tag:
+        return ""
+    if tag.startswith("{") and "}" in tag:
+        return tag
+    return tag.rsplit(":", 1)[-1]
+
+
+def _metadata_source_xml_path(
+    element: "etree._Element",
+) -> tuple[tuple[str, str], ...]:
+    """Return a transient sibling-coordinate path for acquisition selection."""
+
+    parts: list[tuple[str, str]] = []
+    current: etree._Element | None = element
+    while current is not None:
+        expanded = _metadata_expanded_name(current)
+        parent = current.getparent()
+        if parent is None:
+            ordinal = 0
+        else:
+            current_index = next(
+                index
+                for index, sibling in enumerate(parent)
+                if sibling is current
+            )
+            ordinal = sum(
+                1
+                for sibling in list(parent)[:current_index]
+                if isinstance(sibling.tag, str)
+                and _metadata_expanded_name(sibling) == expanded
+            )
+        if not expanded:
+            raise ValueError("source XML path cannot contain an unnamed element")
+        parts.append((expanded, str(ordinal)))
+        current = parent
+    return tuple(reversed(parts))
+
+
+def _metadata_is_supported_formula(element: "etree._Element") -> bool:
+    parent = element.getparent()
+    if parent is None:
+        return False
+    act = parent.getparent()
+    return (
+        not _metadata_has_qualified_name_attribute(element)
+        and _metadata_local_name(parent) == "preamble"
+        and act is not None
+        and _metadata_local_name(act) == "act"
+    )
+
+
+def _metadata_has_qualified_name_attribute(element: "etree._Element") -> bool:
+    """Reject namespaced or colliding ``name`` attributes at this seam."""
+
+    return any(
+        isinstance(key, str)
+        and key != "name"
+        and key.rsplit("}", 1)[-1].split(":", 1)[-1] == "name"
+        for key in element.attrib
+    )
+
+
+def get_johtolause_source_selection_from_tree(
+    tree: "etree._Element",
+) -> FinlandOperativeClauseSelection:
+    """Expose the existing operative-clause choice as typed source evidence.
+
+    ``get_johtolause_from_tree`` remains the compatibility text extractor.  This
+    companion records the structural branch that it may use for the bounded
+    source-coordinate seam.  It deliberately refuses the compatibility
+    extractor's historical first-match behavior when the structural candidate
+    is not unique or when the formula-level text, rather than one substitutions
+    block, is the selected input.
+    """
+
+    if not isinstance(tree, etree._Element):
+        raise TypeError("tree must be an lxml element")
+    formulas = [
+        element
+        for element in cast(
+            list[etree._Element],
+            tree.xpath("//*[local-name()='formula' and @name='enactingClause']"),
+        )
+        if _metadata_is_supported_formula(element)
+    ]
+    if len(formulas) != 1:
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+            rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+            candidate_count=len(formulas),
+            detail=(
+                "operative enactingClause structural selection is absent"
+                if not formulas
+                else "operative enactingClause structural selection is ambiguous"
+            ),
+        )
+
+    formula = formulas[0]
+    blocks: list[etree._Element] = []
+    for element in formula.iterdescendants():
+        if (
+            _metadata_local_name(element) == "block"
+            and element.get("name") in _ENACTING_BLOCK_NAMES
+            and not _metadata_has_qualified_name_attribute(element)
+        ):
+            blocks.append(element)
+    if len(blocks) != 1:
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+            rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+            candidate_count=len(blocks),
+            detail=(
+                "operative substitutions block is absent"
+                if not blocks
+                else "operative substitutions block selection is ambiguous"
+            ),
+        )
+
+    block = blocks[0]
+    block_container = block.getparent()
+    if (
+        block_container is None
+        or _metadata_local_name(block_container) != "blockContainer"
+        or block_container.getparent() is not formula
+    ):
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+            rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+            detail="operative amendment block is outside the supported formula branch",
+        )
+    if block.get("name") != "substitutions":
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+            rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+            candidate_count=1,
+            detail="operative amendment block is outside the substitutions coordinate profile",
+        )
+
+    block_text = _formula_block_text(formula)
+    outside_blocks = _formula_outside_blocks_text(formula)
+    if not block_text or finlex_formula_has_operative_cue(outside_blocks):
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+            rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+            candidate_count=1,
+            detail=(
+                "the compatibility extractor selected formula-level text rather "
+                "than one substitutions block"
+            ),
+        )
+
+    return FinlandOperativeClauseSelection(
+        selection_status=FinlandOperativeClauseSelectionStatus.SELECTED,
+        rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+        formula_xml_path=_metadata_source_xml_path(formula),
+        block_container_xml_path=_metadata_source_xml_path(block_container),
+        block_xml_path=_metadata_source_xml_path(block),
+        candidate_count=1,
+    )
+
+
+def get_johtolause_source_selection(
+    xml_bytes: bytes,
+) -> FinlandOperativeClauseSelection:
+    """Return acquisition-owned structural selection for amendment XML bytes."""
+
+    if type(xml_bytes) is not bytes:
+        raise TypeError("xml_bytes must be exactly bytes")
+    return get_johtolause_source_selection_from_tree(parse_corpus_xml(xml_bytes))
+
+
 def _formula_block_text(formula_el: "etree._Element") -> str:
     blocks = cast(
         List[etree._Element],

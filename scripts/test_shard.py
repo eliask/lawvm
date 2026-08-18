@@ -933,6 +933,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_label_algebra_us.py",
     ),
     "finland_sources": (
+        # Source-coordinate provenance joins acquisition-owned XML paths with
+        # parser-owned evidence; its real witness remains evidence-only.
+        "test_fi_source_coordinate_provenance.py",
         # P0 FI pilot DRAFT scope manifest (1021/2000 → 283/1995 §2): the
         # source-owned occurrence enumeration + honest pre-D2 per-axis statuses.
         "test_fi_pilot_scope_manifest.py",
