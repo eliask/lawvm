@@ -8,7 +8,7 @@ timeline projection can only identify an unresolved authority seam.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterator, cast
+from typing import Iterator
 
 from lawvm.core.ir import (
     IRNode,
@@ -20,8 +20,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.temporal import TemporalEvent
-from lawvm.core.timeline import compile_timelines, select_active_version_ex
+from lawvm.core.timeline import select_active_version_ex
 from lawvm.core.timeline_lineage import prefix_migration_event_signatures
 from lawvm.core.timeline_results import TimelineIssue
 
@@ -389,21 +388,14 @@ def _preview_rekeyed_timelines(
 ) -> FoldTimelineAuthorityAudit:
     from lawvm.finland.replay_products import (
         _rekey_timelines_with_migration_events,
-        fi_label_norm,
     )
 
     if raw_timelines is None:
-        issue_sink: list[TimelineIssue] = []
-        raw_timelines = compile_timelines(
-            base_ir,
-            lo_ops,
-            base_enacted_date=base_enacted_date,
-            label_norm=fi_label_norm,
-            temporal_events=cast(tuple[TemporalEvent, ...], temporal_events),
-            migration_events=migration_events,
-            issue_sink=issue_sink,
+        raise ValueError(
+            "fold timeline audit requires compiled preview timelines; "
+            "it does not compile operations"
         )
-        raw_timeline_issues = tuple(issue_sink)
+    del lo_ops, temporal_events, base_enacted_date
     rekeyed_timelines = _rekey_timelines_with_migration_events(
         raw_timelines,
         migration_events,
@@ -456,7 +448,14 @@ def audit_fold_timeline_authority(
     The audit is observation-only: it returns the exact raw and rekeyed
     timelines it inspected and never appends an operation or a version.  A
     disagreement must be repaired at the source/parser/apply receipt owner.
+    Callers must supply already-compiled ``preview_raw_timelines``; this
+    audit does not compile operations.
     """
+    if preview_raw_timelines is None:
+        raise ValueError(
+            "fold timeline audit requires compiled preview timelines; "
+            "it does not compile operations"
+        )
     preview_base = IRStatute(
         statute_id=base_statute_id,
         title=base_title,

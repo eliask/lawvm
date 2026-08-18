@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.ir import (
     IRNode,
+    IRStatute,
     LegalAddress,
     LegalOperation,
     OperationSource,
     ProvisionTimeline,
     ProvisionVersion,
 )
+from lawvm.core.timeline import compile_timelines_ex
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import (
@@ -264,6 +268,7 @@ def test_fold_audit_reports_child_overlay_when_parent_also_has_stale_siblings(
         base_statute_id="fixture/1",
         migration_events=(),
         as_of="2002-01-01",
+        preview_raw_timelines={},
     )
 
     assert [record.address for record in result.residuals] == ["section:1"]
@@ -306,6 +311,15 @@ def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
         ),
     )
 
+    compiled = compile_timelines_ex(
+        IRStatute(
+            statute_id="test/selector-audit",
+            title="Selector audit",
+            body=IRNode(kind=IRNodeKind.BODY),
+        ),
+        ops,
+        temporal_events=(event,),
+    )
     result = backfill.audit_fold_timeline_authority(
         lo_ops=ops,
         replay_fold_ir=IRNode(kind=IRNodeKind.BODY),
@@ -314,6 +328,8 @@ def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
         migration_events=(),
         as_of="2020-01-01",
         temporal_events=(event,),
+        preview_raw_timelines=compiled.timelines,
+        preview_timeline_issues=compiled.issues,
     )
 
     assert any(
@@ -321,3 +337,17 @@ def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
         for issue in result.timeline_issues
     )
     assert all(address not in result.raw_timelines for address in addresses)
+
+
+def test_fold_audit_requires_compiled_preview_timelines() -> None:
+    """The fold audit consumes a compiled preview; it does not compile."""
+
+    with pytest.raises(ValueError, match="requires compiled preview timelines"):
+        backfill.audit_fold_timeline_authority(
+            lo_ops=[],
+            replay_fold_ir=IRNode(kind=IRNodeKind.BODY),
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_statute_id="test/preview-required",
+            migration_events=(),
+            as_of="2020-01-01",
+        )

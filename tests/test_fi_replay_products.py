@@ -4499,7 +4499,6 @@ def test_fold_timeline_audit_distinguishes_same_labels_by_full_address() -> None
 
 def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> None:
     import lawvm.core.timeline as timeline_mod
-    import lawvm.finland.replay_fold_timeline_audit as backfill_mod
 
     base_body = IRNode(
         kind=IRNodeKind.BODY,
@@ -4534,7 +4533,6 @@ def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> No
 
     monkeypatch.setattr(timeline_mod, "compile_timelines", counting_compile_timelines)
     monkeypatch.setattr(timeline_mod, "compile_timelines_ex", counting_compile_timelines_ex)
-    monkeypatch.setattr(backfill_mod, "compile_timelines", counting_compile_timelines)
 
     products = build_replay_products(
         ctx=ctx,
