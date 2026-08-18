@@ -41,6 +41,7 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
+    apply_selected_family_serving_member,
 )
 from lawvm.finland.apply_runtime_support import (
     _resolved_destination_path_for_rop,
@@ -390,32 +391,50 @@ def _retarget_same_wave_shifted_subsection_repeals(
 
 
 def _require_selected_family_serving_completeness(resolved: list) -> None:
-    """Fail loud when the same-call scope is active but the pair is not unique."""
+    """Fail loud when serving is active but admission is not the two-member pair."""
 
-    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+    from lawvm.finland.amendment_member_admission import (
+        FinlandMemberAdmissionDisposition,
+    )
+    from lawvm.finland.amendment_member_effect import (
+        SEEDED_MEMBER_LABELS,
+        FinlandAmendmentMemberDisposition,
+    )
     from lawvm.finland.amendment_member_serving import (
         current_selected_family_serving_scope,
     )
 
-    if current_selected_family_serving_scope() is None:
+    scope = current_selected_family_serving_scope()
+    if scope is None:
         return
-    label_counts: dict[str, int] = {}
+    admitted_labels = tuple(
+        row.label
+        for row in scope.admission.rows
+        if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+    )
+    accepted_labels = tuple(
+        member.label
+        for member in scope.population.members
+        if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+    )
+    if (
+        admitted_labels != SEEDED_MEMBER_LABELS
+        or accepted_labels != SEEDED_MEMBER_LABELS
+        or scope.admission.coverage_admitted != 2
+    ):
+        raise ValueError(
+            "selected-family serving replace is not uniquely complete "
+            "for both seeded labels"
+        )
     for resolved_op in resolved:
         if (
             resolved_op.target_unit_kind == "section"
             and resolved_op.is_replace_action
             and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
         ):
-            label_counts[resolved_op.resolved_target_label] = (
-                label_counts.get(resolved_op.resolved_target_label, 0) + 1
+            raise ValueError(
+                "selected-family ResolvedOp identity must not be supplied to apply"
             )
-    if set(label_counts) != set(SEEDED_MEMBER_LABELS) or any(
-        count != 1 for count in label_counts.values()
-    ):
-        raise ValueError(
-            "selected-family serving replace is not uniquely complete "
-            "for both seeded labels"
-        )
 
 
 def _apply_ops_to_tree_typed(
@@ -1003,6 +1022,53 @@ def _apply_ops_to_tree_typed(
     pilot_terminal_disposition = ""
 
     _require_selected_family_serving_completeness(resolved)
+    from lawvm.finland.amendment_member_serving import (
+        current_selected_family_serving_scope,
+    )
+
+    serving_scope = current_selected_family_serving_scope()
+    if serving_scope is not None:
+        if findings_out is None:
+            raise ValueError(
+                "selected-family serving replace requires a findings ledger"
+            )
+        serving_sinks = ApplyResolvedOpSinks(
+            write_receipts_out=write_receipts_out,
+            write_audits_out=write_audits_out,
+            lo_ops_out=lo_ops_out,
+            failed_ops_out=failed_ops_out,
+            source_pathologies_out=source_pathologies_out,
+            mutation_events_out=mutation_events_out,
+            findings_out=findings_out,
+            observed_touch_results_out=observed_touch_results_out,
+            section_attempt_recorder=sinks.section_attempt_recorder,
+            section_attempts_out=[],
+            promotion_preapply_occupancy_assessments_out=[],
+            promotion_apply_occurrences_out=(
+                sinks.promotion_apply_occurrences_out
+            ),
+            promotion_apply_terminal_residuals_out=(
+                sinks.promotion_apply_terminal_residuals_out
+            ),
+            fi_creation_observations_out=sinks.fi_creation_observations_out,
+            ordinary_apply_subject_crosswalk_rejections_out=(
+                sinks.ordinary_apply_subject_crosswalk_rejections_out
+            ),
+        )
+        for member in serving_scope.population.members:
+            serving_result = apply_selected_family_serving_member(
+                state,
+                member,
+                sinks=serving_sinks,
+                amendment_id=amendment_id,
+                strict_profile=strict_profile,
+                migration_ledger=migration_ledger,
+            )
+            if observations_out is not None:
+                observations_out.append(
+                    dict[str, object](serving_result.audit.to_observation())
+                )
+            state = serving_result.state
     for rop in resolved:
         group_key = rop.resolved_group_key_view
         if grp.is_group_boundary(group_key):

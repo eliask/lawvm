@@ -368,9 +368,9 @@ def lower_group(
                 selected_member is not None
                 and selected_member.action is not None
             ):
-                # The selected-family Replace is already constructed.  Serving
-                # still consumes ResolvedOp until admission and deletion pass.
-                pass
+                # Selected-family identity is the admitted Replace, not a
+                # compiled ResolvedOp envelope.
+                continue
         rop = ResolvedOp.from_amendment_op(
             op,
             muutos_ir=op_muutos_ir,

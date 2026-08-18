@@ -154,6 +154,7 @@ from lawvm.finland.promotion_occupancy import (
 from lawvm.finland.apply_policy import (
     FiSectionResolverAttempt,
     FiSectionResolverAttemptRecorder,
+    observe_fi_section_occupancy,
 )
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -1209,18 +1210,178 @@ _APPLY_PATH_RESOLUTION_SCOPE: contextvars.ContextVar[
 )
 
 
-def _try_apply_selected_family_serving_replace(
-    request: ApplyResolvedOpRequest,
-    sinks: ApplyResolvedOpSinks,
-) -> ApplyResolvedOpResult | None:
-    """Apply an admitted selected-family Replace without predecessor reads."""
+def _enforce_selected_family_serving_authority(
+    prev_state: ReplayState,
+    new_state: ReplayState,
+    *,
+    legal_operation: LegalOperation,
+    landed_path: tuple[tuple[str, str], ...],
+    observed_paths: TreePaths,
+    strict_profile: Optional[StrictProfile],
+    source_statute: str,
+    findings_out: list[Finding],
+) -> None:
+    """Gate a selected-family write from the landed Replace, not the apply envelope."""
 
-    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+    if prev_state.ir is new_state.ir or not observed_paths:
+        return
+    is_strict = strict_profile is not None
+    op_id = legal_operation.op_id
+    raw_target_path = tuple(legal_operation.target.path)
+    comparison_target_path = _normalize_receipt_path_for_comparison(raw_target_path)
+    boundary_operation = legal_operation
+    if comparison_target_path != raw_target_path:
+        boundary_operation = dc_replace(
+            legal_operation,
+            target=dc_replace(legal_operation.target, path=comparison_target_path),
+        )
+    verdict = verify_per_op(
+        prev_state.ir,
+        new_state.ir,
+        boundary_operation,
+        op_id=op_id,
+        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+        observed_paths=observed_paths,
+    )
+    if not verdict.within_boundary:
+        detail: dict[str, object] = {
+            "message": (
+                "Per-op mutation boundary escaped: the op's changed tree paths "
+                "are not a subset of its declared target/migration/recovery/"
+                "editorial boundary."
+            ),
+            "op_id": op_id,
+            "changed_paths": list(verdict.changed_paths),
+            "out_of_boundary_paths": list(verdict.out_of_boundary_paths),
+        }
+        if is_strict:
+            findings_out.append(
+                Finding(
+                    kind=MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE,
+                    role="violation",
+                    stage="apply",
+                    blocking=True,
+                    source_statute=source_statute,
+                    detail=detail,
+                )
+            )
+        else:
+            findings_out.append(
+                Finding(
+                    kind=MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
+                    role="observation",
+                    stage="apply",
+                    blocking=False,
+                    source_statute=source_statute,
+                    detail={**detail, "strict_disposition": "record"},
+                )
+            )
+    current = observe_fi_section_occupancy(prev_state, landed_path)
+    try:
+        validate_transition(OccupancyAction.REPLACE, current)
+    except InvalidOccupancyTransition as exc:
+        if is_strict:
+            findings_out.append(
+                Finding(
+                    kind=OCCUPANCY_TRANSITION_BLOCKED_FINDING_CODE,
+                    role="violation",
+                    stage="apply",
+                    blocking=True,
+                    source_statute=source_statute,
+                    detail={
+                        "message": (
+                            "Strict occupancy gate blocked an invalid "
+                            "(action, occupancy) transition for a state-mutating op."
+                        ),
+                        "op_id": op_id,
+                        "action": OccupancyAction.REPLACE.value,
+                        "current_occupancy": current.value,
+                        "transition_error": str(exc),
+                    },
+                )
+            )
+    if is_strict:
+        findings_out.append(
+            Finding(
+                kind=REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=source_statute,
+                detail={
+                    "message": (
+                        "A state-mutating op landed without a validated "
+                        "promotion-boundary replay proof; its identity/op_id/"
+                        "status and any truthy/non-exact authorization carrier "
+                        "are NOT authority (the required promotion-boundary "
+                        "replay verifier is absent — no accepting branch exists "
+                        "at this gate)."
+                    ),
+                    "op_id": op_id,
+                    "authorization_status": "",
+                    "effect_execution_authorization_carrier_shape_ok": False,
+                    "required_proofs": list(_APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS),
+                },
+            )
+        )
+
+
+def _emit_selected_family_landed_non_applied_finding(
+    *,
+    op_id: str,
+    disposition: ApplyDisposition,
+    prev_state: ReplayState,
+    new_state: ReplayState,
+    findings_out: Optional[list[Finding]],
+    source_statute: str,
+) -> None:
+    """Emit the landed-non-APPLIED barrier without a ResolvedOp envelope."""
+
+    if findings_out is None or prev_state.ir is new_state.ir:
+        return
+    if op_apply_outcome_consistent(
+        disposition=disposition,
+        has_blocking_structural_residual=False,
+        undeclared_touch_present=False,
+    ):
+        return
+    findings_out.append(
+        Finding(
+            kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+            role="violation",
+            stage="apply",
+            blocking=True,
+            source_statute=source_statute,
+            detail={
+                "message": (
+                    "A soft-failed (APPLY_FAILED) op landed a tree mutation; "
+                    "a write under a non-authorized disposition cannot "
+                    "authorize the replay."
+                ),
+                "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+                "op_id": op_id,
+                "disposition": disposition,
+                "post_write_gate_exception": False,
+            },
+        )
+    )
+
+
+def apply_selected_family_serving_member(
+    state: ReplayState,
+    member: object,
+    *,
+    sinks: ApplyResolvedOpSinks,
+    amendment_id: str,
+    strict_profile: Optional[StrictProfile],
+    migration_ledger: Optional[MigrationLedger],
+) -> ApplyResolvedOpResult:
+    """Write one admitted member from its Replace body, without ResolvedOp identity."""
+
+    from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffect
     from lawvm.finland.amendment_member_serving import (
         FinlandMemberServingDisposition,
         apply_selected_family_serving_replace,
-        current_selected_family_serving_scope,
-        selected_family_serving_member,
         selected_family_serving_write_after_audit,
     )
     from lawvm.finland.apply_events import _emit_apply_mutation_event_from_receipt
@@ -1231,47 +1392,27 @@ def _try_apply_selected_family_serving_replace(
         FiMutationBoundaryDisposition,
     )
 
-    scope = current_selected_family_serving_scope()
-    if scope is None:
-        return None
-    rop = request.rop
-    selected_section_replace = (
-        rop.target_unit_kind == "section"
-        and rop.is_replace_action
-        and rop.resolved_target_label in SEEDED_MEMBER_LABELS
-    )
-    if not selected_section_replace:
-        return None
+    if type(member) is not FinlandAmendmentMemberEffect:
+        raise TypeError("serving member apply requires FinlandAmendmentMemberEffect")
+    del migration_ledger
     if sinks.findings_out is None:
-        raise ValueError(
-            "selected-family serving replace requires a findings ledger"
-        )
-    member = selected_family_serving_member(
-        section_label=rop.resolved_target_label,
-        is_section_replace=True,
-        population=scope.population,
-        admission=scope.admission,
-    )
-    if member is None:
-        raise ValueError(
-            "selected-family serving replace has no admitted member for this label"
-        )
+        raise ValueError("selected-family serving replace requires a findings ledger")
     sequence = 0 if sinks.lo_ops_out is None else len(sinks.lo_ops_out) + 1
     write = apply_selected_family_serving_replace(
-        request.state,
+        state,
         member,
-        op_id=rop.op_id or "",
+        op_id=f"fi.selected-family.replace.{member.label}",
         sequence=sequence,
     )
     if write.disposition is FinlandMemberServingDisposition.FAILED_BEFORE_WRITE:
         return ApplyResolvedOpResult(
-            state=request.state,
+            state=state,
             disposition="APPLY_FAILED",
             audit=ApplyResolvedOpAudit(
-                source_statute=request.amendment_id,
+                source_statute=amendment_id,
                 source_effective="",
                 source_expires="",
-                op_id=rop.op_id or "",
+                op_id="",
                 action_type="REPLACE",
                 description=write.detail,
                 target_unit_kind="section",
@@ -1288,13 +1429,13 @@ def _try_apply_selected_family_serving_replace(
         )
     if write.disposition is FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE:
         return ApplyResolvedOpResult(
-            state=request.state,
+            state=state,
             disposition="NO_APPLY_PASS",
             audit=ApplyResolvedOpAudit(
-                source_statute=request.amendment_id,
+                source_statute=amendment_id,
                 source_effective="",
                 source_expires="",
-                op_id=rop.op_id or "",
+                op_id="",
                 action_type="REPLACE",
                 description=write.detail,
                 target_unit_kind="section",
@@ -1314,7 +1455,7 @@ def _try_apply_selected_family_serving_replace(
     legal_operation = write.legal_operation
     landed_path = write.landed_path
     receipt = receipt_from_diff(
-        request.state.ir,
+        state.ir,
         write.state.ir,
         op_id=legal_operation.op_id,
         helper="fi.amendment_member_serving_replace",
@@ -1322,11 +1463,7 @@ def _try_apply_selected_family_serving_replace(
         bound_target_path=landed_path,
         landed_primary_path=landed_path,
     )
-    audit = build_observed_write_audit(
-        request.state.ir,
-        write.state.ir,
-        receipt,
-    )
+    audit = build_observed_write_audit(state.ir, write.state.ir, receipt)
     failed_after = audit.audit_status == "violation"
     write = selected_family_serving_write_after_audit(
         write,
@@ -1341,42 +1478,42 @@ def _try_apply_selected_family_serving_replace(
         receipt=receipt,
         outcome="failed_after_write" if failed_after else "applied",
         legal_operation=legal_operation,
-        source_statute=request.amendment_id,
+        source_statute=amendment_id,
     )
     observed_paths = (
         tuple(audit.observed_changed_paths)
         if failed_after
         else tuple(receipt.declared_footprint)
     )
-    _enforce_per_op_apply_authority(
-        request.state,
+    _enforce_selected_family_serving_authority(
+        state,
         write.state,
-        rop=rop,
-        strict_profile=request.strict_profile,
-        source_statute=request.amendment_id,
-        findings_out=sinks.findings_out,
-        migration_ledger=request.migration_ledger,
+        legal_operation=legal_operation,
+        landed_path=landed_path,
         observed_paths=observed_paths,
+        strict_profile=strict_profile,
+        source_statute=amendment_id,
+        findings_out=sinks.findings_out,
     )
     if failed_after:
-        _emit_landed_non_applied_write_finding(
-            rop=rop,
+        _emit_selected_family_landed_non_applied_finding(
+            op_id=legal_operation.op_id,
             disposition="APPLY_FAILED",
-            prev_state=request.state,
+            prev_state=state,
             new_state=write.state,
             findings_out=sinks.findings_out,
-            source_statute=request.amendment_id,
+            source_statute=amendment_id,
         )
     path_states = tuple(
         FiLandedPathState(
             path=path,
-            before_node=resolve(request.state.ir, path),
+            before_node=resolve(state.ir, path),
             after_node=resolve(write.state.ir, path),
         )
         for path in receipt.declared_footprint
     )
     exact_target_state = next(
-        (state for state in path_states if state.path == landed_path),
+        (item for item in path_states if item.path == landed_path),
         path_states[0] if path_states else None,
     )
     landed_evidence = FiLandedWriteEvidence(
@@ -1399,37 +1536,63 @@ def _try_apply_selected_family_serving_replace(
         ),
         path_states=path_states,
         exact_target_state=exact_target_state,
-        full_tree_before=request.state.ir,
+        full_tree_before=state.ir,
         full_tree_after=write.state.ir,
     )
     apply_disposition = "APPLY_FAILED" if failed_after else "APPLIED"
-    apply_audit = ApplyResolvedOpAudit(
-        source_statute=request.amendment_id,
-        source_effective="",
-        source_expires="",
-        op_id=legal_operation.op_id,
-        action_type="REPLACE",
-        description=(
-            "selected-family serving Replace failed audit after write"
-            if failed_after
-            else f"selected-family serving Replace for section {member.label}"
-        ),
-        target_unit_kind="section",
-        target_norm=member.label,
-        target_chapter="",
-        target_part="",
-        target_paragraph="",
-        target_item="",
-        target_special="",
-        disposition=apply_disposition,
-    )
     return ApplyResolvedOpResult(
         state=write.state,
         disposition=apply_disposition,
-        audit=apply_audit,
+        audit=ApplyResolvedOpAudit(
+            source_statute=amendment_id,
+            source_effective="",
+            source_expires="",
+            op_id=legal_operation.op_id,
+            action_type="REPLACE",
+            description=(
+                "selected-family serving Replace failed audit after write"
+                if failed_after
+                else f"selected-family serving Replace for section {member.label}"
+            ),
+            target_unit_kind="section",
+            target_norm=member.label,
+            target_chapter="",
+            target_part="",
+            target_paragraph="",
+            target_item="",
+            target_special="",
+            disposition=apply_disposition,
+        ),
         landed_evidence=landed_evidence,
         migration_events=(),
     )
+
+
+def _try_apply_selected_family_serving_replace(
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+) -> ApplyResolvedOpResult | None:
+    """Reject leaked selected-family ResolvedOp identity. Serving writes elsewhere."""
+
+    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+    from lawvm.finland.amendment_member_serving import (
+        current_selected_family_serving_scope,
+    )
+
+    del sinks
+    if current_selected_family_serving_scope() is None:
+        return None
+    rop = request.rop
+    selected_section_replace = (
+        rop.target_unit_kind == "section"
+        and rop.is_replace_action
+        and rop.resolved_target_label in SEEDED_MEMBER_LABELS
+    )
+    if selected_section_replace:
+        raise ValueError(
+            "selected-family ResolvedOp identity must not be supplied to apply"
+        )
+    return None
 
 
 def apply_resolved_op_with_audit(

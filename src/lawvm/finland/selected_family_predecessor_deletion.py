@@ -1,11 +1,10 @@
 """Selected-family predecessor-read deletion for 2026/87 sections 3 and 4.
 
 The selected-family serving write consumes ``CanonicalIntent.Replace``
-from the admitted member.  That write does not read ``ResolvedOp.intent``
-or ``AmendmentOp.lo`` action/target/payload fields.  The compile artifact
-and apply envelope still supply ``ResolvedOp`` identity to post-write
-authority, occupancy, and mutation-event diagnostics.  Generic
-``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
+from the admitted member.  Compilation does not mint
+``ResolvedOp.from_amendment_op`` identity for those members.  Occupancy
+and authority gates take the landed Replace, not the apply envelope.
+Generic ``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
 ``ProvisionTimeline``, and ``materialize_pit_ex`` remain.
 """
 
@@ -23,6 +22,8 @@ PREDECESSOR_SEMANTIC_READS = (
     "ResolvedOp.op.lo.payload",
     "AmendmentOp.lo.target",
     "AmendmentOp.lo as Replace source",
+    "ResolvedOp.from_amendment_op selected-family identity",
+    "occupancy/authority apply envelope",
 )
 
 
@@ -51,8 +52,8 @@ class SelectedFamilyPredecessorDeletion:
             raise ValueError("deletion census is scoped to sections 3 and 4")
         if self.incumbent_resolved_op_retained:
             raise ValueError("selected-family serving write must not retain predecessor action reads")
-        if not self.apply_envelope_retained_for_authority:
-            raise ValueError("selected-family apply envelope remains the authority diagnostic input")
+        if self.apply_envelope_retained_for_authority:
+            raise ValueError("selected-family occupancy and authority must not take the apply envelope")
         if not (
             self.generic_phase_result_retained
             and self.unrelated_resolved_op_families_retained
@@ -72,7 +73,7 @@ def selected_family_predecessor_deletion() -> SelectedFamilyPredecessorDeletion:
         labels=SELECTED_FAMILY_LABELS,
         deleted_reads=PREDECESSOR_SEMANTIC_READS,
         incumbent_resolved_op_retained=False,
-        apply_envelope_retained_for_authority=True,
+        apply_envelope_retained_for_authority=False,
         generic_phase_result_retained=True,
         unrelated_resolved_op_families_retained=True,
         replay_xml_retained=True,

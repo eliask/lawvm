@@ -258,15 +258,73 @@ def _row_for_member(
             terminal_matched=False,
         )
     if incumbent is None:
+        if admission_row is None or apply_row is None:
+            return FinlandMemberParityRow(
+                label=member.label,
+                disposition=FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE,
+                detail="incumbent compiled Replace is unavailable for this member",
+                value_matched=False,
+                account_matched=False,
+                root_matched=False,
+                order_matched=False,
+                terminal_matched=False,
+            )
+        member_hash = _member_payload_hash(member)
+        declared_leaf = (
+            member.action.target.address.leaf_kind(),
+            member.action.target.address.leaf_label(),
+        )
+        correspondence_hash = (
+            None
+            if member.correspondence is None
+            else member.correspondence.semantic_ir_hash.removeprefix("sha256:")
+        )
+        value_matched = (
+            declared_leaf == ("section", member.label)
+            and member_hash is not None
+        )
+        account_matched = (
+            admission_row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+            and apply_row.disposition is FinlandMemberApplyDisposition.APPLIED
+            and admission_row.member_identity == member.member_identity
+        )
+        root_matched = (
+            correspondence_hash is not None
+            and member_hash is not None
+            and correspondence_hash == member_hash.removeprefix("sha256:")
+            and member.effect_root.startswith("sha256:")
+            and admission.account_root.startswith("sha256:")
+            and apply_account.account_root.startswith("sha256:")
+        )
+        order_matched = True
+        terminal_matched = (
+            apply_row.disposition is FinlandMemberApplyDisposition.APPLIED
+            and apply_row.consumed_action_kind == "replace"
+            and apply_account.wrote_serving_state is False
+        )
+        if value_matched and account_matched and root_matched and terminal_matched:
+            return FinlandMemberParityRow(
+                label=member.label,
+                disposition=FinlandMemberParityDisposition.MATCHED,
+                detail=(
+                    "admitted Replace matches member-owned value, account, root, "
+                    "and terminal after compilation withheld ResolvedOp identity"
+                ),
+                value_matched=True,
+                account_matched=True,
+                root_matched=True,
+                order_matched=True,
+                terminal_matched=True,
+            )
         return FinlandMemberParityRow(
             label=member.label,
             disposition=FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE,
             detail="incumbent compiled Replace is unavailable for this member",
-            value_matched=False,
-            account_matched=False,
-            root_matched=False,
-            order_matched=False,
-            terminal_matched=False,
+            value_matched=value_matched,
+            account_matched=account_matched,
+            root_matched=root_matched,
+            order_matched=order_matched,
+            terminal_matched=terminal_matched,
         )
     if admission_row is None or apply_row is None:
         return FinlandMemberParityRow(
