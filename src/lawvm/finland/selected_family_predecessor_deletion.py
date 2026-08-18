@@ -529,6 +529,13 @@ _SOURCE_BUNDLE_ADMISSION_PERMIT_KEYS = (
     "source_bundle_admission_releases_serving",
     "source_bundle_admission_authorizes_mutation",
 )
+_CROSS_ACT_COMMENCEMENT_PERMIT_KEYS = (
+    "cross_act_commencement_candidate_is_serving_permit",
+    "cross_act_commencement_disposition_is_serving_permit",
+    "cross_act_commencement_is_replacement_owner",
+    "cross_act_commencement_releases_serving",
+    "cross_act_commencement_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1516,6 +1523,36 @@ def _refuse_source_bundle_admission_permit_claims(
         if any(
             detail.get(key) is True
             for key in _SOURCE_BUNDLE_ADMISSION_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_cross_act_commencement_permit_claims(
+    findings: object,
+    *,
+    message: str = "cross-act commencement is not a serving permit",
+) -> None:
+    """Fail loud if findings treat a cross-act commencement as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _CROSS_ACT_COMMENCEMENT_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -3628,6 +3665,103 @@ def refuse_selected_family_source_bundle_admission(
     _refuse_source_bundle_admission_permit_claims(findings)
 
 
+def refuse_selected_family_cross_act_commencement(
+    *,
+    carriers: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if a cross-act commencement acts as a serving permit.
+
+    ``CrossActCommencementCandidate`` is a source-qualified claim awaiting
+    a canonical-op proof. ``CrossActCommencementDisposition`` is an
+    evidence-plane acceptance/rejection receipt. Neither is executable
+    serving authority and neither replaces Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if carriers is not None:
+        from lawvm.finland.effect_lifecycle_signals import (
+            CrossActCommencementCandidate,
+            CrossActCommencementDisposition,
+            EffectLifecycleOverride,
+        )
+        from lawvm.finland.process_temporal_postprocessing import (
+            ProcessTemporalPostprocessContext,
+        )
+
+        notes: object = carriers
+        if type(carriers) is ProcessTemporalPostprocessContext:
+            notes = carriers.commencement_expiry_override_notes
+        elif type(carriers) is CrossActCommencementCandidate:
+            notes = (carriers,)
+        elif type(carriers) is CrossActCommencementDisposition:
+            notes = (carriers,)
+        elif type(carriers) is EffectLifecycleOverride:
+            notes = (carriers,)
+        if type(notes) is str or type(notes) is bytes:
+            raise TypeError("carriers must be a sequence")
+        if not isinstance(notes, Iterable):
+            raise TypeError("carriers must be a sequence")
+        for note in tuple(notes):
+            inspected: list[object] = []
+            if type(note) is EffectLifecycleOverride:
+                if note.cross_act_candidate is not None:
+                    inspected.append(note.cross_act_candidate)
+                if note.cross_act_disposition is not None:
+                    inspected.append(note.cross_act_disposition)
+            elif type(note) in {
+                CrossActCommencementCandidate,
+                CrossActCommencementDisposition,
+            }:
+                inspected.append(note)
+            else:
+                raise TypeError(
+                    "carriers must contain CrossActCommencementCandidate, "
+                    "CrossActCommencementDisposition, or "
+                    "EffectLifecycleOverride values"
+                )
+            for carrier in inspected:
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                ):
+                    if (
+                        hasattr(carrier, name)
+                        and getattr(carrier, name) is not False
+                    ):
+                        raise ValueError(
+                            "cross-act commencement is not a serving permit"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="cross-act commencement is not a serving permit",
+    )
+    _refuse_cross_act_commencement_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -3870,6 +4004,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "source bundle admission is not a serving permit"
+            )
+    for name in (
+        "cross_act_commencement_candidate_is_serving_permit",
+        "cross_act_commencement_disposition_is_serving_permit",
+        "cross_act_commencement_is_replacement_owner",
+        "cross_act_commencement_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "cross-act commencement is not a serving permit"
             )
     for name in (
         "cross_source_commencement_trigger_is_serving_permit",
@@ -4201,6 +4345,7 @@ def refuse_selected_family_serving_release(
     _refuse_amendment_op_id_account_permit_claims(findings)
     _refuse_excluded_target_state_commencement_permit_claims(findings)
     _refuse_source_bundle_admission_permit_claims(findings)
+    _refuse_cross_act_commencement_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -4559,6 +4704,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_amendment_op_id_account_permit_claims(result.findings())
     _refuse_excluded_target_state_commencement_permit_claims(result.findings())
     _refuse_source_bundle_admission_permit_claims(result.findings())
+    _refuse_cross_act_commencement_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
