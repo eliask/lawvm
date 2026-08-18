@@ -92,6 +92,8 @@ from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
+    bind_timeline_input_occurrence,
+    unique_timeline_input_occurrence_ref,
 )
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
@@ -1973,14 +1975,33 @@ def compile_timelines(
         compile_context_root_out.append(compile_context_root)
     if accepted_operations_out is not None:
         accepted_operations_out.append(tuple(executable_ops))
-    row_occurrence_index_by_id = {
-        id(row): occurrence_index
-        for row, occurrence_index in zip(
-            temporal_selection_account.operation_rows,
-            executable_operation_occurrence_indexes,
-            strict=True,
+    occurrence_account_root = (
+        plan_input_account_root
+        if plan_input_account_root.startswith("sha256:")
+        else _build_timeline_compilation_input_account(
+            base,
+            tuple(ops),
+            base_date=effective_base,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=None,
+            temporal_events=tuple(temporal_events),
+            authority_context=authority_context,
+            authorizations=tuple(authorizations),
+            migration_events=tuple(migration_events),
+        ).account_root
+    )
+    account_operation_rows = temporal_selection_account.operation_rows
+    ops_occurrence_indexes = tuple(executable_operation_occurrence_indexes)
+
+    def _ops_occurrence_index_for(row: TemporalOperationSelectionRow) -> int:
+        reference = unique_timeline_input_occurrence_ref(
+            input_account_root=occurrence_account_root,
+            population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+            population=account_operation_rows,
+            occurrence=row,
         )
-    }
+        return ops_occurrence_indexes[reference.occurrence_coordinate]
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
@@ -2250,7 +2271,7 @@ def compile_timelines(
                     )
                 ):
                     independent_new_insert_dependencies.add(
-                        row_occurrence_index_by_id[id(row)]
+                        _ops_occurrence_index_for(row)
                     )
                     _record_timeline_issue(
                         issue_sink,
@@ -2303,16 +2324,16 @@ def compile_timelines(
                 dependency_cited_refs[
                     _plan_ref(
                         row.operation,
-                        occurrence_index=row_occurrence_index_by_id[id(row)],
+                        occurrence_index=_ops_occurrence_index_for(row),
                     )
                 ] = tuple(
                     sorted(
                         (
                             _plan_ref(
                                 same_moment_rows[index].operation,
-                                occurrence_index=row_occurrence_index_by_id[
-                                    id(same_moment_rows[index])
-                                ],
+                                occurrence_index=_ops_occurrence_index_for(
+                                    same_moment_rows[index]
+                                ),
                             )
                             for index in cited_indexes
                         ),
@@ -2428,7 +2449,7 @@ def compile_timelines(
                     indegree[dependent_index] += 1
             cited_operation = same_moment_rows[cited_indexes[0]].operation
             same_moment_producer_commitments[
-                row_occurrence_index_by_id[id(row)]
+                _ops_occurrence_index_for(row)
             ] = _TargetVersionProducerCommitment(
                 address=_norm_addr(cited_operation.target),
                 operation_sequence=cited_operation.sequence,
@@ -2526,7 +2547,7 @@ def compile_timelines(
             dependency_withheld_refs.add(
                 _plan_ref(
                     withheld_row.operation,
-                    occurrence_index=row_occurrence_index_by_id[id(withheld_row)],
+                    occurrence_index=_ops_occurrence_index_for(withheld_row),
                 )
             )
             dependency = withheld_row.operation.target_version_dependency
@@ -2556,22 +2577,7 @@ def compile_timelines(
             sorted_operation_rows.append(same_moment_rows[index])
     execution_selection = _TimelineExecutionSelection(
         selection_account=temporal_selection_account,
-        input_account_root=(
-            plan_input_account_root
-            if plan_input_account_root.startswith("sha256:")
-            else _build_timeline_compilation_input_account(
-                base,
-                tuple(ops),
-                base_date=effective_base,
-                base_enacted_date=base_enacted_date,
-                label_norm=label_norm,
-                label_normalization_policy_id=None,
-                temporal_events=tuple(temporal_events),
-                authority_context=authority_context,
-                authorizations=tuple(authorizations),
-                migration_events=tuple(migration_events),
-            ).account_root
-        ),
+        input_account_root=occurrence_account_root,
         operation_rows=tuple(sorted_operation_rows),
         withheld_operation_rows=tuple(withheld_operation_rows),
         standalone_events=standalone_events,
@@ -2735,10 +2741,10 @@ def compile_timelines(
                 target = normalized_target
         dependency = op.target_version_dependency
         producer_commitment = same_moment_producer_commitments.get(
-            row_occurrence_index_by_id[id(selection_row)]
+            _ops_occurrence_index_for(selection_row)
         )
         independent_new_insert_dependency = (
-            row_occurrence_index_by_id[id(selection_row)]
+            _ops_occurrence_index_for(selection_row)
             in independent_new_insert_dependencies
         )
         if dependency is not None and not independent_new_insert_dependency:
@@ -3796,11 +3802,11 @@ def compile_timelines(
             else ()
         )
         row_by_occurrence_index = {
-            row_occurrence_index_by_id[id(row)]: row
+            _ops_occurrence_index_for(row): row
             for row in temporal_selection_account.operation_rows
         }
         planned_occurrence_indices = {
-            row_occurrence_index_by_id[id(row)]
+            _ops_occurrence_index_for(row)
             for row in execution_selection.operation_rows
         }
         standalone_event_ids = tuple(
@@ -3809,7 +3815,14 @@ def compile_timelines(
         selected_event_ids = frozenset(
             temporal_selection_account.selected_event_ids
         )
-        executable_event_ids = {id(event) for event in executable_temporal_events}
+        executable_event_refs = frozenset(
+            assign_timeline_input_occurrence_refs(
+                input_account_root=occurrence_account_root,
+                population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+                population=temporal_events,
+                occurrences=executable_temporal_events,
+            )
+        )
 
         operation_rows: list[TimelinePlanOperation] = []
         dependency_rows: list[TimelinePlanDependency] = []
@@ -3953,8 +3966,15 @@ def compile_timelines(
         )
 
         event_rows: list[TimelinePlanEvent] = []
-        for event in temporal_events:
+        for event_coordinate, event in enumerate(temporal_events):
             source_id = event.source.statute_id if event.source is not None else ""
+            event_ref = bind_timeline_input_occurrence(
+                input_account_root=occurrence_account_root,
+                population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+                population=temporal_events,
+                occurrence_coordinate=event_coordinate,
+                occurrence=event,
+            )
             event_rows.append(
                 TimelinePlanEvent(
                     event_id=event.event_id,
@@ -3969,7 +3989,7 @@ def compile_timelines(
                     ),
                     selected=event.event_id in selected_event_ids,
                     standalone=event.event_id in standalone_event_ids,
-                    excluded_authority_context=id(event) not in executable_event_ids,
+                    excluded_authority_context=event_ref not in executable_event_refs,
                     authority_context=branch_context_from_source(event.source),
                 )
             )
@@ -4075,7 +4095,7 @@ def compile_timelines(
                 selected_operation_order=tuple(
                     _plan_ref(
                         row.operation,
-                        occurrence_index=row_occurrence_index_by_id[id(row)],
+                        occurrence_index=_ops_occurrence_index_for(row),
                     )
                     for row in execution_selection.operation_rows
                 ),
