@@ -341,7 +341,13 @@ if TYPE_CHECKING:
 # replay behavior, so it is safe to leave enabled.
 OBSERVED_MUTATION_CROSS_CHECK_ENABLED = True
 
-ApplyDisposition = Literal["APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"]
+ApplyDisposition = Literal[
+    "APPLIED",
+    "APPLY_FAILED",
+    "NO_APPLY_PASS",
+    "idempotent_no_write",
+    "failed_before_write",
+]
 APPLY_RESOLVED_OP_AUDIT_KIND = "APPLY.RESOLVED_OP_AUDIT"
 FI_APPLY_RESOLVED_OP_RULE_ID = "fi.apply.resolved_op"
 FI_MUTATION_BOUNDARY_COORDINATE_PROJECTION_RULE_ID = (
@@ -459,6 +465,12 @@ class ApplyResolvedOpAudit:
                 "target_item": self.target_item,
                 "target_special": self.target_special,
                 "disposition": self.disposition,
+                "serving_terminal": (
+                    self.disposition
+                    if self.disposition
+                    in {"idempotent_no_write", "failed_before_write"}
+                    else ""
+                ),
             },
         }
 
@@ -1407,7 +1419,7 @@ def apply_selected_family_serving_member(
     if write.disposition is FinlandMemberServingDisposition.FAILED_BEFORE_WRITE:
         return ApplyResolvedOpResult(
             state=state,
-            disposition="APPLY_FAILED",
+            disposition="failed_before_write",
             audit=ApplyResolvedOpAudit(
                 source_statute=amendment_id,
                 source_effective="",
@@ -1422,7 +1434,7 @@ def apply_selected_family_serving_member(
                 target_paragraph="",
                 target_item="",
                 target_special="",
-                disposition="APPLY_FAILED",
+                disposition="failed_before_write",
             ),
             landed_evidence=None,
             migration_events=(),
@@ -1430,7 +1442,7 @@ def apply_selected_family_serving_member(
     if write.disposition is FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE:
         return ApplyResolvedOpResult(
             state=state,
-            disposition="NO_APPLY_PASS",
+            disposition="idempotent_no_write",
             audit=ApplyResolvedOpAudit(
                 source_statute=amendment_id,
                 source_effective="",
@@ -1445,7 +1457,7 @@ def apply_selected_family_serving_member(
                 target_paragraph="",
                 target_item="",
                 target_special="",
-                disposition="NO_APPLY_PASS",
+                disposition="idempotent_no_write",
             ),
             landed_evidence=None,
             migration_events=(),
