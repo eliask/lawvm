@@ -2084,6 +2084,7 @@ def process_muutoslaki_resolved(
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
             refuse_selected_family_generic_families,
+            refuse_selected_family_compile_phase_result,
         )
 
         if (
@@ -2094,6 +2095,12 @@ def process_muutoslaki_resolved(
             refuse_selected_family_generic_families(
                 compile_result=compile_result,
                 findings=process_findings,
+            )
+            refuse_selected_family_compile_phase_result(
+                compile_result=compile_result,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
             )
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:
