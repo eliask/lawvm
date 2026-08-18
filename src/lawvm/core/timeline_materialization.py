@@ -2104,15 +2104,17 @@ def admit_replay_bound_absences(
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     timeline_issue_sink: list[TimelineIssue] | None = None,
 ) -> None:
-    """Admit only exact typed REPEAL writes as selected legal absence.
+    """Admit only exact typed REPEAL or proved RENUMBER/move vacancies.
 
     ``materialize_body`` treats ``active[address] is None`` as a deletion of
     base/prior content.  That is legal authority, not a presentation choice,
     so a selected absence must carry the immutable operation-origin binding
-    stamped by ``compile_timelines``.  Missing, empty, non-REPEAL, or retargeted
+    stamped by ``compile_timelines``.  Missing, empty, unbound, or retargeted
     origins are withheld from the active overlay and reported as blocking
     timeline issues; the prior/base node then remains visible while the
-    materialization is degraded.
+    materialization is degraded.  A RENUMBER origin may vacate its source only
+    when a unique matching ``renumber`` or ``move`` migration event proves the
+    endpoints, date, and source statute.
     """
 
     for address, version in tuple(active_versions.items()):
@@ -2314,7 +2316,7 @@ def admit_replay_bound_absences(
             if (
                 origin is not None
                 and origin.action is StructuralAction.RENUMBER
-                and event.kind == "renumber"
+                and event.kind in {"renumber", "move"}
                 and event.event_id
                 and event.effective
                 and event.effective == origin.resolved_effective
@@ -2348,9 +2350,9 @@ def admit_replay_bound_absences(
                 issue_kind = "selected_absence_migration_evidence_missing"
                 issue_message = (
                     "materialize_pit_ex: withheld selected RENUMBER absence because "
-                    f"no unique exact renumber MigrationEvent proves the source "
-                    f"vacancy at {address}; require matching endpoints, effective "
-                    "date, source statute, and declared destination"
+                    f"no unique exact renumber or move MigrationEvent proves the "
+                    f"source vacancy at {address}; require matching endpoints, "
+                    "effective date, source statute, and declared destination"
                 )
             elif origin.action is not StructuralAction.REPEAL:
                 issue_kind = "selected_absence_non_repeal_origin"

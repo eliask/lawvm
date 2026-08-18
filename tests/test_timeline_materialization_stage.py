@@ -518,6 +518,113 @@ def test_timeline_cli_as_of_requires_checked_repeal_context(capsys: pytest.Captu
     assert "selected_absence_operation_context_missing" in capsys.readouterr().err
 
 
+def test_materialize_pit_ex_admits_move_event_source_vacancy() -> None:
+    """A proved move MigrationEvent may vacate the RENUMBER source in PIT.
+
+    2010/182 §33/§34 reparent as ``move`` events.  The compile waist writes a
+    RENUMBER source tombstone; withholding that absence because the event kind
+    is not the string ``renumber`` rehydrates the old chapter address.
+    """
+
+    source = LegalAddress(path=(("chapter", "6"), ("section", "33")))
+    destination = LegalAddress(path=(("chapter", "5"), ("section", "33")))
+    base = IRStatute(
+        statute_id="2010/182",
+        title="Move vacancy",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="31", text="kept"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="6",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="33", text="old home"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="move-33",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        source=OperationSource(
+            statute_id="2020/766",
+            enacted="2020-11-13",
+            effective="2021-01-01",
+        ),
+        group_id="move-33-group",
+    )
+    event = TemporalEvent(
+        event_id="move-33-commence",
+        group_id=operation.group_id,
+        kind="commence",
+        effective="2021-01-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2021-01-01",
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        migration_events=(
+            MigrationEvent(
+                event_id="move-33-event",
+                kind="move",
+                from_address=source,
+                to_address=destination,
+                effective="2021-01-01",
+                source_statute="2020/766",
+            ),
+        ),
+    )
+    assert compiled.absence_admission_context is not None
+    result = materialize_pit_ex(
+        compiled.timelines,
+        "2021-06-01",
+        base=base,
+        migration_events=(
+            MigrationEvent(
+                event_id="move-33-event",
+                kind="move",
+                from_address=source,
+                to_address=destination,
+                effective="2021-01-01",
+                source_statute="2020/766",
+            ),
+        ),
+        admission_context=compiled.absence_admission_context,
+        version_index_account=compiled.version_index_account,
+    )
+    chapters = {
+        child.label: [
+            grand.label
+            for grand in child.children
+            if grand.kind is IRNodeKind.SECTION
+        ]
+        for child in result.statute.body.children
+        if child.kind is IRNodeKind.CHAPTER
+    }
+    assert chapters.get("5") == ["31", "33"]
+    assert "33" not in chapters.get("6", [])
+    assert not any(
+        issue.kind == "selected_absence_migration_evidence_missing"
+        for issue in result.issues
+    )
+
+
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
