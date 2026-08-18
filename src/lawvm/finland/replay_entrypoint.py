@@ -581,6 +581,7 @@ def replay_xml(
             refuse_selected_family_unproved_roots,
             refuse_selected_family_compile_phase_result,
             refuse_selected_family_source_adjudication,
+            refuse_selected_family_replay_metadata_sink,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1335,6 +1336,12 @@ def replay_xml(
         )
         refuse_selected_family_source_adjudication(
             adjudication=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_replay_metadata_sink(
+            sink=replay_meta_capture,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
