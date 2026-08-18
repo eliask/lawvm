@@ -420,6 +420,7 @@ def refuse_selected_family_serving_release(
     findings: object = None,
     observations: object = None,
     write_audits: object = None,
+    operations: object = None,
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
@@ -435,7 +436,8 @@ def refuse_selected_family_serving_release(
     route must retain selected-family ResolvedOp identity; deleting it
     is not a serving cutover. ADMITTED is not a portable mutation permit.
     authorizes_mutation=False is not a portable permit: a finding that
-    claims a grant still fails. Account flags cannot grant a portable
+    claims a grant still fails. A serving LegalOperation is not a second
+    action owner or portable permit. Account flags cannot grant a portable
     permit. This check does not require a cutover sink.
     """
 
@@ -625,6 +627,27 @@ def refuse_selected_family_serving_release(
                 raise ValueError(
                     "compile-time APPLIED is not a serving write; "
                     "failed_before_write is not a process-fold terminal"
+                )
+    if operations is not None:
+        from lawvm.core.ir import LegalOperation
+
+        if type(operations) is str or type(operations) is bytes:
+            raise TypeError("operations must be a sequence")
+        try:
+            operation_items = tuple(operations)
+        except TypeError as exc:
+            raise TypeError("operations must be a sequence") from exc
+        for operation in operation_items:
+            if type(operation) is not LegalOperation:
+                continue
+            if operation.op_id not in SELECTED_FAMILY_SERVING_OP_IDS:
+                continue
+            authorization = operation.execution_authorization
+            if authorization is None:
+                continue
+            if authorization.effect_execution_authorization is True:
+                raise ValueError(
+                    "serving LegalOperation is not a portable permit"
                 )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount

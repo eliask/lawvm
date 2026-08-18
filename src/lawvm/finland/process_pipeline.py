@@ -2643,6 +2643,7 @@ def process_muutoslaki_resolved(
                 findings=process_findings,
                 observations=compat_elaboration_observations,
                 write_audits=apply_write_audits,
+                operations=amendment_timeline_candidates,
             )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
