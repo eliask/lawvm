@@ -246,6 +246,8 @@ def compile_group_typed(
         LowerGroupSinks(
             compiled_ops_out=compiled_ops_out,
             member_effect_populations_out=sinks.member_effect_populations_out,
+            member_admission_accounts_out=sinks.member_admission_accounts_out,
+            member_apply_accounts_out=sinks.member_apply_accounts_out,
         ),
     )
 

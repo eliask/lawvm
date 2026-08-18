@@ -28,6 +28,8 @@ from lawvm.finland.replace_closure import (
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
@@ -107,6 +109,10 @@ class LowerGroupSinks:
     member_effect_populations_out: Optional[
         list["FinlandAmendmentMemberEffectPopulation"]
     ] = None
+    member_admission_accounts_out: Optional[
+        list["FinlandMemberAdmissionAccount"]
+    ] = None
+    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
 
 
 def _classify_incumbent_legacy_whole_unit_payload_ownership(
@@ -277,6 +283,36 @@ def lower_group(
             and sinks.member_effect_populations_out is not None
         ):
             sinks.member_effect_populations_out.append(member_effect_population)
+        from lawvm.finland.amendment_member_admission import (
+            check_finland_member_effect_admission,
+        )
+        from lawvm.finland.amendment_member_apply import (
+            apply_selected_family_in_source_order,
+        )
+        from lawvm.finland.amendment_member_prestate import (
+            build_finland_member_exact_prestates,
+        )
+
+        affected_tree = master.ir if master is not None else None
+        prestates = build_finland_member_exact_prestates(
+            members=member_effect_population.members,
+            affected_work_id=request.member_effect_inputs.request.affected_work_id,
+            affected_tree=affected_tree,
+        )
+        admission = check_finland_member_effect_admission(
+            member_effect_population,
+            subject_work_id=request.member_effect_inputs.request.affecting_work_id,
+            affected_work_id=request.member_effect_inputs.request.affected_work_id,
+            prestates=prestates,
+        )
+        apply_account = apply_selected_family_in_source_order(
+            member_effect_population,
+            admission,
+        )
+        if sinks is not None and sinks.member_admission_accounts_out is not None:
+            sinks.member_admission_accounts_out.append(admission)
+        if sinks is not None and sinks.member_apply_accounts_out is not None:
+            sinks.member_apply_accounts_out.append(apply_account)
 
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:

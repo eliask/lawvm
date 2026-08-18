@@ -57,6 +57,8 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
@@ -374,6 +376,10 @@ def compile_amendment_ops(
     member_effect_populations_out: Optional[
         list["FinlandAmendmentMemberEffectPopulation"]
     ] = None,
+    member_admission_accounts_out: Optional[
+        list["FinlandMemberAdmissionAccount"]
+    ] = None,
+    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -558,6 +564,8 @@ def compile_amendment_ops(
                         else None
                     ),
                     member_effect_populations_out=member_effect_populations_out,
+                    member_admission_accounts_out=member_admission_accounts_out,
+                    member_apply_accounts_out=member_apply_accounts_out,
                 ),
             )
             resolved.extend(group_result.output)

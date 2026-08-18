@@ -58,6 +58,8 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
@@ -302,6 +304,10 @@ class ProcessAmendmentSinks:
     member_effect_populations_out: Optional[
         List["FinlandAmendmentMemberEffectPopulation"]
     ] = None
+    member_admission_accounts_out: Optional[
+        List["FinlandMemberAdmissionAccount"]
+    ] = None
+    member_apply_accounts_out: Optional[List["FinlandMemberApplyAccount"]] = None
 
 
 @dataclass(slots=True)

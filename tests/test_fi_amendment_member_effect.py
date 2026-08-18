@@ -210,6 +210,8 @@ def test_process_path_lowering_seam_emits_accepted_member_effects() -> None:
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
     populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    admissions = []
+    apply_accounts = []
     process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="2026/87",
@@ -223,6 +225,8 @@ def test_process_path_lowering_seam_emits_accepted_member_effects() -> None:
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_rows,
             member_effect_populations_out=populations,
+            member_admission_accounts_out=admissions,
+            member_apply_accounts_out=apply_accounts,
         ),
     )
     assert formula_rows
@@ -235,6 +239,25 @@ def test_process_path_lowering_seam_emits_accepted_member_effects() -> None:
         for member in population.members
     )
     check_finland_amendment_member_effect_population(population)
+    assert admissions
+    admission = admissions[0]
+    assert admission.coverage_admitted == 2
+    assert admission.coverage_residual == 0
+    assert admission.authorizes_mutation is False
+    assert [row.label for row in admission.rows] == ["3", "4"]
+    assert all(
+        row.disposition.value == "admitted" for row in admission.rows
+    )
+    assert apply_accounts
+    apply_account = apply_accounts[0]
+    assert apply_account.coverage_applied == 2
+    assert apply_account.coverage_residual == 0
+    assert apply_account.authorizes_mutation is False
+    assert apply_account.wrote_serving_state is False
+    assert [row.label for row in apply_account.rows] == ["3", "4"]
+    assert all(row.consumed_action_kind == "replace" for row in apply_account.rows)
+    assert apply_account.rows[0].consumed_target_path == (("section", "3"),)
+    assert apply_account.rows[1].consumed_target_path == (("section", "4"),)
 
 
 def test_checker_rejects_tampered_population_root() -> None:

@@ -22,6 +22,8 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
@@ -72,3 +74,7 @@ class CompileGroupSinks:
     member_effect_populations_out: Optional[
         list["FinlandAmendmentMemberEffectPopulation"]
     ] = None
+    member_admission_accounts_out: Optional[
+        list["FinlandMemberAdmissionAccount"]
+    ] = None
+    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None

@@ -91,6 +91,8 @@ from lawvm.finland.source_formula_carriage import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
@@ -208,6 +210,10 @@ class ResolvedProcessAmendmentCall:
     member_effect_populations_out: Optional[
         list["FinlandAmendmentMemberEffectPopulation"]
     ] = None
+    member_admission_accounts_out: Optional[
+        list["FinlandMemberAdmissionAccount"]
+    ] = None
+    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
 
 
 def resolve_process_amendment_call(
@@ -335,6 +341,14 @@ def resolve_process_amendment_call(
                 "member_effect_populations_out",
                 sinks.member_effect_populations_out,
             ),
+            (
+                "member_admission_accounts_out",
+                sinks.member_admission_accounts_out,
+            ),
+            (
+                "member_apply_accounts_out",
+                sinks.member_apply_accounts_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -440,4 +454,6 @@ def resolve_process_amendment_call(
         source_formula_occurrence_request=source_formula_request,
         source_formula_occurrence_sink=source_formula_sink,
         member_effect_populations_out=sinks.member_effect_populations_out,
+        member_admission_accounts_out=sinks.member_admission_accounts_out,
+        member_apply_accounts_out=sinks.member_apply_accounts_out,
     )

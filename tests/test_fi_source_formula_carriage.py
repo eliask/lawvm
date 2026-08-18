@@ -333,6 +333,8 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "fi_creation_observations_out",
     "fi_creation_canonical_members_out",
     "member_effect_populations_out",
+    "member_admission_accounts_out",
+    "member_apply_accounts_out",
 )
 
 

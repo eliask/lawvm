@@ -1,9 +1,11 @@
 """Selected-family predecessor-read deletion for 2026/87 sections 3 and 4.
 
-The new member-effect / admission / apply path must not reconstruct
-``CanonicalIntent.Replace`` from ``ResolvedOp.intent``, ``AmendmentOp.lo``,
-or raw parser objects.  Incumbent ``ResolvedOp.from_amendment_op`` remains
-the serving lowerer until admission and cutover checks pass.
+The new member-effect / prestate / admission / apply path must not
+reconstruct ``CanonicalIntent.Replace`` from ``ResolvedOp.intent``,
+``AmendmentOp.lo``, or raw parser objects.  The selected-family apply
+consumer reads ``member.action`` after an ``ADMITTED`` row.  Incumbent
+``ResolvedOp.from_amendment_op`` remains the serving lowerer until
+parity, route-liveness, and deletion-release checks pass.
 """
 
 from __future__ import annotations
