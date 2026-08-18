@@ -181,6 +181,8 @@ class FinlandSelectedFamilyCutoverAssessment:
     predecessor_reads_deleted_releases_serving: bool = field(
         init=False, default=False
     )
+    sequential_writes_are_atomic: bool = field(init=False, default=False)
+    atomic_pair_releases_serving: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -199,6 +201,8 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self, "predecessor_reads_deleted_releases_serving", False
         )
+        object.__setattr__(self, "sequential_writes_are_atomic", False)
+        object.__setattr__(self, "atomic_pair_releases_serving", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:

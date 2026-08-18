@@ -318,6 +318,12 @@ _DELETION_RELEASE_KEYS = (
     "same_wave_deletion_releases_serving",
     "deleted_predecessor_reads_release_serving",
 )
+_ATOMIC_PAIR_RELEASE_KEYS = (
+    "atomic_pair_releases_serving",
+    "sequential_writes_are_atomic",
+    "atomic_serving_pair",
+    "sequential_writes_release_serving",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -365,6 +371,10 @@ def _refuse_retained_surface_release_claims(
         if any(detail.get(key) is True for key in _DELETION_RELEASE_KEYS):
             raise ValueError(
                 "same-wave predecessor-read deletion is not a serving release"
+            )
+        if any(detail.get(key) is True for key in _ATOMIC_PAIR_RELEASE_KEYS):
+            raise ValueError(
+                "sequential serving writes are not an atomic pair"
             )
 
 
@@ -547,6 +557,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "same-wave predecessor-read deletion is not a serving release"
+            )
+    for name in (
+        "atomic_pair_releases_serving",
+        "sequential_writes_are_atomic",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "sequential serving writes are not an atomic pair"
             )
 
 
