@@ -351,12 +351,22 @@ def refuse_selected_family_serving_release(
     failed_before_write and idempotent_no_write stay apply-fold terminals.
     INCUMBENT_UNAVAILABLE is not incumbent MATCHED. The default unpaid
     route must retain selected-family ResolvedOp identity; deleting it
-    is not a serving cutover. Account flags cannot grant a portable
-    permit. This check does not require a cutover sink.
+    is not a serving cutover. ADMITTED is not a portable mutation permit.
+    Account flags cannot grant a portable permit. This check does not
+    require a cutover sink.
     """
 
     if type(opted_in) is not bool:
         raise TypeError("opted_in must be bool")
+    if admission is not None:
+        from lawvm.finland.amendment_member_admission import (
+            FinlandMemberAdmissionAccount,
+        )
+
+        if type(admission) is FinlandMemberAdmissionAccount and (
+            admission.authorizes_mutation is not False
+        ):
+            raise ValueError("ADMITTED is not a portable mutation permit")
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
