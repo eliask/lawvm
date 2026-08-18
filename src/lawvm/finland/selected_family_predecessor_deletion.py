@@ -330,6 +330,14 @@ _CONSISTENCY_RELEASE_KEYS = (
     "consistent_releases_serving",
     "apply_outcome_consistency_authorizes_mutation",
 )
+_REPLAY_RESULT_RELEASE_KEYS = (
+    "replay_result_releases_serving",
+    "replay_products_releases_serving",
+    "replay_result_success_releases_serving",
+    "replay_products_success_releases_serving",
+    "replay_result_authorizes_mutation",
+    "replay_products_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -408,6 +416,33 @@ def _refuse_consistency_release_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _CONSISTENCY_RELEASE_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_replay_result_release_claims(
+    findings: object,
+    *,
+    message: str = "ReplayResult success is not a serving permit",
+) -> None:
+    """Fail loud if findings treat ReplayResult/ReplayProducts success as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _REPLAY_RESULT_RELEASE_KEYS):
             raise ValueError(message)
 
 
@@ -610,6 +645,63 @@ def refuse_selected_family_apply_outcome_consistency(
     _refuse_consistency_release_claims(findings)
 
 
+def refuse_selected_family_replay_result(
+    *,
+    result: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if ReplayResult/ReplayProducts success claims a serving permit.
+
+    A completed ``ReplayResult`` with assembled ``ReplayProducts`` is the
+    unpaid replay product. Returning it, a complete run account, or a
+    clean product bundle does not authorize mutation or release serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    from lawvm.finland.replay_products import ReplayProducts
+    from lawvm.finland.statute import ReplayResult
+
+    if type(result) is not ReplayResult:
+        raise TypeError("result must be ReplayResult")
+    if type(result.products) is not ReplayProducts:
+        raise TypeError("result.products must be ReplayProducts")
+    carriers: tuple[object, ...] = (result, result.products, result.run_account)
+    for carrier in carriers:
+        if carrier is None:
+            continue
+        for name in ("authorizes_mutation", "releases_serving"):
+            if hasattr(carrier, name) and getattr(carrier, name) is not False:
+                raise ValueError(
+                    "ReplayResult success is not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        result.findings,
+        message="ReplayResult success is not a serving permit",
+    )
+    _refuse_replay_result_release_claims(result.findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -666,6 +758,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "apply-outcome CONSISTENT is not a serving permit"
+            )
+    for name in (
+        "replay_result_releases_serving",
+        "replay_products_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ReplayResult success is not a serving permit"
             )
 
 
@@ -901,6 +1001,7 @@ def refuse_selected_family_serving_release(
     _refuse_envelope_grant_findings(findings)
     _refuse_retained_surface_release_claims(findings)
     _refuse_consistency_release_claims(findings)
+    _refuse_replay_result_release_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1226,6 +1327,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     _refuse_retained_surface_release_claims(result.findings())
     _refuse_consistency_release_claims(result.findings())
+    _refuse_replay_result_release_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

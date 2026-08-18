@@ -549,6 +549,7 @@ def replay_xml(
         from lawvm.finland.selected_family_predecessor_deletion import (
             refuse_selected_family_apply_outcome_consistency,
             refuse_selected_family_replay_pit_release,
+            refuse_selected_family_replay_result,
         )
 
         refuse_selected_family_replay_pit_release(
@@ -1071,6 +1072,11 @@ def replay_xml(
                 transition_artifact_residuals_capture,
                 destination_name="fi_transition_artifact_residuals_out",
             )
+        refuse_selected_family_replay_result(
+            result=result,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
         replay_result_exported = True
         return result
     finally:
