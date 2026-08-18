@@ -311,9 +311,10 @@ def refuse_selected_family_serving_release(
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
-    The default unpaid route cannot land serving Replace receipts. Account
-    flags cannot grant a portable permit. This check does not require a
-    cutover sink.
+    The default unpaid route cannot land serving Replace receipts. An opted-in
+    serving write cannot retain predecessor ResolvedOp identity or hidden
+    readers. Account flags cannot grant a portable permit. This check does
+    not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -335,6 +336,17 @@ def refuse_selected_family_serving_release(
         raise ValueError(
             "default unpaid process path cannot land serving Replace receipts"
         )
+    if opted_in and process_path_has_any_serving_receipt(receipts):
+        if not gates.selected_resolved_op_identity_absent:
+            raise ValueError(
+                "selected-family serving write cannot retain predecessor "
+                "ResolvedOp identity"
+            )
+        if not observe_selected_family_hidden_reader_absent():
+            raise ValueError(
+                "selected-family serving write cannot retain hidden "
+                "ResolvedOp readers"
+            )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
 
