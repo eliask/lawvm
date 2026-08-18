@@ -549,6 +549,7 @@ def replay_xml(
         from lawvm.finland.selected_family_predecessor_deletion import (
             refuse_selected_family_apply_outcome_consistency,
             refuse_selected_family_certificate_clean_claim,
+            refuse_selected_family_compile_timelines_permit,
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_materialize_pit_permit,
             refuse_selected_family_replay_result,
@@ -1103,6 +1104,12 @@ def replay_xml(
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
             materialization_spec=result.products.materialization_spec,
+        )
+        refuse_selected_family_compile_timelines_permit(
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+            timelines=result.products.timelines,
         )
         refuse_selected_family_certificate_clean_claim(
             findings=result.findings,

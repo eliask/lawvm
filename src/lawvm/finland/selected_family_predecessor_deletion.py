@@ -385,6 +385,12 @@ _MATERIALIZE_PIT_PERMIT_KEYS = (
     "materialize_pit_ex_authorizes_mutation",
     "materialization_spec_is_serving_permit",
 )
+_COMPILE_TIMELINES_PERMIT_KEYS = (
+    "compile_timelines_is_serving_permit",
+    "compile_timelines_ex_is_serving_permit",
+    "compile_timelines_authorizes_mutation",
+    "compile_timelines_ex_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -686,6 +692,33 @@ def _refuse_materialize_pit_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _MATERIALIZE_PIT_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_compile_timelines_permit_claims(
+    findings: object,
+    *,
+    message: str = "compile_timelines is not a serving permit",
+) -> None:
+    """Fail loud if findings treat retained timeline compilation as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _COMPILE_TIMELINES_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1293,6 +1326,55 @@ def refuse_selected_family_materialize_pit_permit(
     _refuse_materialize_pit_permit_claims(findings)
 
 
+def refuse_selected_family_compile_timelines_permit(
+    *,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+    timelines: object = None,
+) -> None:
+    """Fail loud if compile_timelines acts as a serving permit.
+
+    ``compile_timelines`` / ``compile_timelines_ex`` remain the B-history
+    timeline compilers. Retention is not a serving permit and not a
+    Packet 3 replacement owner.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.provision_timeline_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if timelines is not None:
+        for name in ("authorizes_mutation", "releases_serving"):
+            if hasattr(timelines, name) and getattr(timelines, name) is not False:
+                raise ValueError("compile_timelines is not a serving permit")
+    _refuse_grant_shaped_findings(
+        findings,
+        message="compile_timelines is not a serving permit",
+    )
+    _refuse_compile_timelines_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -1414,6 +1496,12 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("materialize_pit_ex is not a serving permit")
+    for name in (
+        "compile_timelines_is_serving_permit",
+        "compile_timelines_ex_is_serving_permit",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("compile_timelines is not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -1656,6 +1744,7 @@ def refuse_selected_family_serving_release(
     _refuse_stage_result_claims(findings)
     _refuse_retained_route_permit_claims(findings)
     _refuse_materialize_pit_permit_claims(findings)
+    _refuse_compile_timelines_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1989,6 +2078,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_stage_result_claims(result.findings())
     _refuse_retained_route_permit_claims(result.findings())
     _refuse_materialize_pit_permit_claims(result.findings())
+    _refuse_compile_timelines_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
