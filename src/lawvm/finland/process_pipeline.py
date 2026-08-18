@@ -3107,6 +3107,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_temporal_postprocessing,
             refuse_selected_family_effect_lifecycle_override,
             refuse_selected_family_cross_act_commencement,
+            refuse_selected_family_fold_timeline_authority_residuals,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -3141,6 +3142,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_cross_act_commencement(
                 carriers=temporal_postprocess,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_fold_timeline_authority_residuals(
+                residuals=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),

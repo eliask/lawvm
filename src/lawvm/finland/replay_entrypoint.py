@@ -570,6 +570,7 @@ def replay_xml(
             refuse_selected_family_temporal_postprocessing,
             refuse_selected_family_effect_lifecycle_override,
             refuse_selected_family_cross_act_commencement,
+            refuse_selected_family_fold_timeline_authority_residuals,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1260,6 +1261,12 @@ def replay_xml(
         )
         refuse_selected_family_cross_act_commencement(
             carriers=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_fold_timeline_authority_residuals(
+            residuals=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

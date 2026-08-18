@@ -536,6 +536,12 @@ _CROSS_ACT_COMMENCEMENT_PERMIT_KEYS = (
     "cross_act_commencement_releases_serving",
     "cross_act_commencement_authorizes_mutation",
 )
+_FOLD_TIMELINE_AUTHORITY_PERMIT_KEYS = (
+    "fold_timeline_authority_residuals_are_serving_permit",
+    "fold_timeline_authority_is_replacement_owner",
+    "fold_timeline_authority_releases_serving",
+    "fold_timeline_authority_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -1553,6 +1559,38 @@ def _refuse_cross_act_commencement_permit_claims(
         if any(
             detail.get(key) is True
             for key in _CROSS_ACT_COMMENCEMENT_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_fold_timeline_authority_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "fold-timeline authority residuals are not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat fold-timeline residuals as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _FOLD_TIMELINE_AUTHORITY_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -3762,6 +3800,84 @@ def refuse_selected_family_cross_act_commencement(
     _refuse_cross_act_commencement_permit_claims(findings)
 
 
+def refuse_selected_family_fold_timeline_authority_residuals(
+    *,
+    residuals: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if fold-timeline residuals act as a serving permit.
+
+    ``FoldTimelineAuthorityResidual`` records a fold/timeline disagreement
+    that lacks execution authority. The residual ledger is not executable
+    serving authority and does not replace Packet 3 serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if residuals is not None:
+        from lawvm.finland.replay_fold_timeline_audit import (
+            FoldTimelineAuthorityAudit,
+            FoldTimelineAuthorityResidual,
+        )
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        notes: object = residuals
+        if type(residuals) is ReplayResult:
+            notes = residuals.products.fold_timeline_authority_residuals
+        elif type(residuals) is ReplayProducts:
+            notes = residuals.fold_timeline_authority_residuals
+        elif type(residuals) is FoldTimelineAuthorityAudit:
+            notes = residuals.residuals
+        elif type(residuals) is FoldTimelineAuthorityResidual:
+            notes = (residuals,)
+        if type(notes) is str or type(notes) is bytes:
+            raise TypeError("residuals must be a sequence")
+        if not isinstance(notes, Iterable):
+            raise TypeError("residuals must be a sequence")
+        for note in tuple(notes):
+            if type(note) is not FoldTimelineAuthorityResidual:
+                raise TypeError(
+                    "residuals must contain FoldTimelineAuthorityResidual "
+                    "values"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(note, name) and getattr(note, name) is not False:
+                    raise ValueError(
+                        "fold-timeline authority residuals are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="fold-timeline authority residuals are not a serving permit",
+    )
+    _refuse_fold_timeline_authority_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -4014,6 +4130,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "cross-act commencement is not a serving permit"
+            )
+    for name in (
+        "fold_timeline_authority_residuals_are_serving_permit",
+        "fold_timeline_authority_is_replacement_owner",
+        "fold_timeline_authority_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "fold-timeline authority residuals are not a serving permit"
             )
     for name in (
         "cross_source_commencement_trigger_is_serving_permit",
@@ -4346,6 +4471,7 @@ def refuse_selected_family_serving_release(
     _refuse_excluded_target_state_commencement_permit_claims(findings)
     _refuse_source_bundle_admission_permit_claims(findings)
     _refuse_cross_act_commencement_permit_claims(findings)
+    _refuse_fold_timeline_authority_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -4705,6 +4831,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_excluded_target_state_commencement_permit_claims(result.findings())
     _refuse_source_bundle_admission_permit_claims(result.findings())
     _refuse_cross_act_commencement_permit_claims(result.findings())
+    _refuse_fold_timeline_authority_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
