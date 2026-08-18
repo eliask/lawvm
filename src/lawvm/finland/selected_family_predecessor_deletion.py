@@ -652,6 +652,12 @@ _REPLAY_PRODUCT_STATE_PERMIT_KEYS = (
     "materialized_state_is_serving_permit",
     "materialized_state_is_replacement_owner",
 )
+_MIGRATION_EVENT_STREAM_PERMIT_KEYS = (
+    "migration_event_stream_is_serving_permit",
+    "migration_event_stream_is_replacement_owner",
+    "migration_event_stream_releases_serving",
+    "lineage_migration_stream_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2238,6 +2244,36 @@ def _refuse_replay_product_state_permit_claims(
             raise ValueError(message)
 
 
+def _refuse_migration_event_stream_permit_claims(
+    findings: object,
+    *,
+    message: str = "migration events are not a serving permit",
+) -> None:
+    """Fail loud if findings treat migration events as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _MIGRATION_EVENT_STREAM_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -3514,6 +3550,81 @@ def refuse_selected_family_replay_product_states(
         ),
     )
     _refuse_replay_product_state_permit_claims(findings)
+
+
+def refuse_selected_family_migration_events(
+    *,
+    events: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if migration events act as a serving permit or owner.
+
+    ``migration_events`` is a retained PhaseResult / ReplayProducts
+    lineage stream. It is not executable serving authority and does
+    not replace Packet 3 serving. It must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if events is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.core.provenance import MigrationEvent
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        rows: object
+        if type(events) is PhaseResult:
+            rows = events.migration_events
+        elif type(events) is ReplayResult:
+            rows = events.products.migration_events
+        elif type(events) is ReplayProducts:
+            rows = events.migration_events
+        else:
+            rows = events
+        if type(rows) is str or type(rows) is bytes:
+            raise TypeError("migration_events must be a sequence")
+        if not isinstance(rows, Iterable):
+            raise TypeError("migration_events must be a sequence")
+        for event in tuple(rows):
+            if type(event) is not MigrationEvent:
+                raise TypeError(
+                    "migration_events must contain MigrationEvent values"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(event, name) and getattr(event, name) is not False:
+                    raise ValueError(
+                        "migration events are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="migration events are not a serving permit",
+    )
+    _refuse_migration_event_stream_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -5998,6 +6109,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "replay fold and materialized states are not a serving permit"
             )
     for name in (
+        "migration_event_stream_is_serving_permit",
+        "migration_event_stream_is_replacement_owner",
+        "migration_event_stream_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("migration events are not a serving permit")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -6949,6 +7067,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_migration_events(
+        events=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -7155,6 +7279,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_replay_product_states(
         states=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_migration_events(
+        events=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),

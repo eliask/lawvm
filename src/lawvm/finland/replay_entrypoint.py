@@ -589,6 +589,7 @@ def replay_xml(
             refuse_selected_family_fi_sv_effect_terminals,
             refuse_selected_family_materialization_coverage,
             refuse_selected_family_replay_product_states,
+            refuse_selected_family_migration_events,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1391,6 +1392,12 @@ def replay_xml(
         )
         refuse_selected_family_replay_product_states(
             states=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_migration_events(
+            events=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
