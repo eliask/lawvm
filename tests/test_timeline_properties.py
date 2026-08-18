@@ -8162,10 +8162,12 @@ def test_plain_subsection_insert_chains_keep_numeric_order(replay_1990_845_finle
 def test_later_inserted_whole_section_repeal_respects_oracle_horizon_in_finlex_oracle(
     replay_1990_845_finlex_oracle,
 ) -> None:
-    """Later-added sections stay live until the oracle horizon reaches the repeal date."""
+    """2011/427 §31a is a same-day tombstone shell, not the 2009 live body."""
     secs = _extract_sections_ir(replay_1990_845_finlex_oracle.ir)
-
-    assert "31a" not in secs
+    section = secs["31a"]
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    text = " ".join(irnode_to_text(section).split())
+    assert "Linja-auton kuljettajan perustutkintokoulutuksen" not in text
 
 
 def test_insert_without_payload_is_skipped_in_timeline_compilation() -> None:
@@ -8250,9 +8252,12 @@ def test_apply_overlays_records_duplicate_normalized_sibling_issue() -> None:
 def test_repealed_section_ranges_collapse_in_finlex_oracle_materialization(
     replay_1990_845_finlex_oracle,
 ) -> None:
-    """Future repeal ranges must stay live before the oracle horizon reaches them."""
+    """2011/427 §39 is a same-day tombstone shell on the official horizon."""
     secs = _extract_sections_ir(replay_1990_845_finlex_oracle.ir)
-    assert "39" not in secs
+    section = secs["39"]
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    text = " ".join(irnode_to_text(section).split())
+    assert "Ajokorttiluvan myöntämisestä" not in text
 
 
 def test_embedded_paragraph_number_in_base_source_is_preserved_for_2007_508() -> None:
@@ -9934,7 +9939,6 @@ def test_materialize_pit_exact_section_replace_masks_absent_older_children() -> 
                 payload=IRNode(
                     kind=IRNodeKind.SECTION,
                     label="7",
-                    attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
                     children=(
                         IRNode(kind=IRNodeKind.NUM, text="7 §"),
                         IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Replacement subsection 1"),
@@ -9946,6 +9950,7 @@ def test_materialize_pit_exact_section_replace_masks_absent_older_children() -> 
                     effective="2008-01-01",
                 ),
                 group_id="g:exact-mask:parent",
+                snapshot_ownership="complete_subtree",
             ),
         ],
         base_date="2000-01-01",
@@ -9965,6 +9970,14 @@ def test_materialize_pit_exact_section_replace_masks_absent_older_children() -> 
                 scope=TemporalScope(target_statute="test/section-child-exact-mask"),
             ),
         ),
+    )
+
+    parent_versions = timelines[section_addr].versions
+    assert any(
+        version.snapshot_ownership == "complete_subtree"
+        and version.source is not None
+        and version.source.statute_id == "2008/1"
+        for version in parent_versions
     )
 
     pit = materialize_pit(timelines, "2010-01-01", base=base)
