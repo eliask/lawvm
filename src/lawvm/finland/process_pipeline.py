@@ -3301,6 +3301,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_work_identity_binding,
             refuse_selected_family_original_body_tree,
             refuse_selected_family_serialize_text,
+            refuse_selected_family_replay_result_ir,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3421,6 +3422,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_serialize_text(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_replay_result_ir(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
