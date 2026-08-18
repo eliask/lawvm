@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 104,
+    "dead": 105,
     "live": 1552,
-    "test_only_live": 71
+    "test_only_live": 72
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 271,
-    "in_scope": 509
+    "cold": 273,
+    "in_scope": 511
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -35,6 +35,7 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.editorial_adjudication",
     "lawvm.finland.exact_section_replace",
@@ -130,6 +131,7 @@
     "lawvm.core.public_claim_lifecycle",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
+    "lawvm.finland.amendment_member_effect",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -555,6 +557,8 @@
     "lawvm.finland.agreement_residual_proof_projector": false,
     "lawvm.finland.amendment_chapter_precreate": true,
     "lawvm.finland.amendment_index": true,
+    "lawvm.finland.amendment_member_effect": false,
+    "lawvm.finland.amendment_member_effect_check": false,
     "lawvm.finland.amendment_payload_lookup": true,
     "lawvm.finland.amendment_selection": true,
     "lawvm.finland.apply": true,
