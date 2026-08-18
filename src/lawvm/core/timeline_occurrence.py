@@ -9,9 +9,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from lawvm.contracts import WireValue
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
 
 
 class TimelineInputPopulationKind(StrEnum):
@@ -155,3 +158,62 @@ def unique_timeline_input_occurrence_ref(
         occurrence_coordinate=matches[0],
         occurrence=occurrence,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineBindingSeedInput:
+    """Later typed-binding / pure-seeding input over one pre-write plan.
+
+    This carrier names the plan and occurrence populations those later
+    stages must consume.  It does not bind targets, seed versions, execute
+    writes, or authorize mutation.
+    """
+
+    prewrite_plan: "TimelineCompilationPlan"
+    input_account_root: str
+    accepted_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    withheld_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    excluded_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
+    executable_event_refs: tuple[TimelineInputOccurrenceRef, ...]
+    excluded_event_refs: tuple[TimelineInputOccurrenceRef, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+        if type(self.prewrite_plan) is not TimelineCompilationPlan:
+            raise TypeError("prewrite_plan must be an exact TimelineCompilationPlan")
+        _require_account_root(self.input_account_root)
+        if (
+            self.prewrite_plan.input_account_root
+            and self.prewrite_plan.input_account_root.startswith("sha256:")
+            and self.prewrite_plan.input_account_root != self.input_account_root
+        ):
+            raise ValueError("binding-seed input must reuse the pre-write plan account root")
+        for name, refs in (
+            ("accepted_operation_refs", self.accepted_operation_refs),
+            ("withheld_operation_refs", self.withheld_operation_refs),
+            ("excluded_operation_refs", self.excluded_operation_refs),
+            ("executable_event_refs", self.executable_event_refs),
+            ("excluded_event_refs", self.excluded_event_refs),
+        ):
+            if type(refs) is not tuple or any(
+                type(ref) is not TimelineInputOccurrenceRef for ref in refs
+            ):
+                raise TypeError(f"{name} must contain exact TimelineInputOccurrenceRef values")
+            if any(ref.input_account_root != self.input_account_root for ref in refs):
+                raise ValueError(f"{name} must bind this input account")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineBindingSeedInput.replay_authorized is fixed false")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False

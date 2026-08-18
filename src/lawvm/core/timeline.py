@@ -90,6 +90,7 @@ from lawvm.core.timeline_materialization import (
 )
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline_occurrence import (
+    TimelineBindingSeedInput,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
@@ -1045,7 +1046,7 @@ def compile_timelines(
     migration_events: Tuple[MigrationEvent, ...] = (),
     plan_out: Optional[List[TimelineCompilationPlan]] = None,
     plan_input_account_root: str = "",
-    planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
+    binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1084,11 +1085,10 @@ def compile_timelines(
                     Explicit address-lineage events available to prove that an
                     otherwise absent exact REPLACE target is introduced as the
                     destination of the same amendment wave.
-        planner_input_out:
-                    Optional observation sink for the exact typed temporal
-                    selection consumed by the incumbent fold.  The carrier is
-                    constructed before the first timeline write and is private,
-                    non-durable, and non-authorizing.
+        binding_seed_input_out:
+                    Optional sink for the later typed-binding / pure-seeding
+                    input over the already-built pre-write plan.  The carrier
+                    does not bind targets, seed versions, or authorize writes.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -2690,9 +2690,6 @@ def compile_timelines(
             ref for ref in all_event_refs if ref not in executable_event_ref_set
         ),
     )
-    if planner_input_out is not None:
-        planner_input_out.append(execution_selection)
-
     def _unavailable_prewrite_plan(
         detail: str,
         *,
@@ -3045,6 +3042,18 @@ def compile_timelines(
             ),
             input_root=occurrence_account_root,
             residual_code="TIMELINE_PLAN_OBSERVER_UNAVAILABLE",
+        )
+    if binding_seed_input_out is not None:
+        binding_seed_input_out.append(
+            TimelineBindingSeedInput(
+                prewrite_plan=prewrite_plan,
+                input_account_root=occurrence_account_root,
+                accepted_operation_refs=execution_selection.accepted_operation_refs,
+                withheld_operation_refs=execution_selection.withheld_operation_refs,
+                excluded_operation_refs=execution_selection.excluded_operation_refs,
+                executable_event_refs=execution_selection.executable_event_refs,
+                excluded_event_refs=execution_selection.excluded_event_refs,
+            )
         )
     selected_row_by_ops_index = {
         _ops_occurrence_index_for(row): row
@@ -4213,7 +4222,7 @@ def compile_timelines_ex(
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
     migration_events: Tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
-    planner_input_out: Optional[List[_TimelineExecutionSelection]] = None,
+    binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4221,8 +4230,8 @@ def compile_timelines_ex(
 
     ``include_plan`` attaches the already-built pre-write compilation plan to
     the result.  It does not reconstruct a second post-write plan.
-    ``planner_input_out`` is an opt-in observation of the same pre-write
-    execution selection the incumbent fold consumes.
+    ``binding_seed_input_out`` is the later typed-binding / pure-seeding
+    input over that same pre-write plan.  It does not bind or seed.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4253,7 +4262,7 @@ def compile_timelines_ex(
         migration_events=migration_events,
         plan_out=plan_out,
         plan_input_account_root=input_account.account_root,
-        planner_input_out=planner_input_out,
+        binding_seed_input_out=binding_seed_input_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )

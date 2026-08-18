@@ -8,6 +8,7 @@ import os
 import pytest
 
 from lawvm.core.timeline_occurrence import (
+    TimelineBindingSeedInput,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     assign_timeline_input_occurrence_refs,
@@ -138,6 +139,47 @@ def test_hash_seed_stable_and_wire_has_no_object_id() -> None:
         )
 
 
+def test_binding_seed_input_does_not_bind_or_seed() -> None:
+    from lawvm.core.timeline_plan import TimelineCompilationPlan
+
+    plan = TimelineCompilationPlan(
+        input_account_root=_ROOT_A,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=(),
+        events=(),
+        migrations=(),
+        selected_operation_order=(),
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+    seed_input = TimelineBindingSeedInput(
+        prewrite_plan=plan,
+        input_account_root=_ROOT_A,
+        accepted_operation_refs=(),
+        withheld_operation_refs=(),
+        excluded_operation_refs=(),
+        executable_event_refs=(),
+        excluded_event_refs=(),
+    )
+    assert seed_input.authorizes_mutation is False
+    assert seed_input.binds_targets is False
+    assert seed_input.seeds_versions is False
+    with pytest.raises(ValueError, match="fixed false"):
+        TimelineBindingSeedInput(
+            prewrite_plan=plan,
+            input_account_root=_ROOT_A,
+            accepted_operation_refs=(),
+            withheld_operation_refs=(),
+            excluded_operation_refs=(),
+            executable_event_refs=(),
+            excluded_event_refs=(),
+            replay_authorized=True,
+        )
+
+
 def test_unique_occurrence_lookup_rejects_repeats_and_copies() -> None:
     row = {"label": "3"}
     other = {"label": "3"}
@@ -250,30 +292,32 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     events = {item.event_id: item for item in result.timeline_plan.events}
     assert events["t1-event-enacted"].excluded_authority_context is False
     assert events["t1-event-draft"].excluded_authority_context is True
-    planner_input = []
+    binding_seed_inputs: list[TimelineBindingSeedInput] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
         temporal_events=(enacted_event, draft_event),
-        planner_input_out=planner_input,
+        binding_seed_input_out=binding_seed_inputs,
     )
-    assert len(planner_input) == 1
-    prewrite = planner_input[0]
+    assert len(binding_seed_inputs) == 1
+    seed_input = binding_seed_inputs[0]
+    assert seed_input.binds_targets is False
+    assert seed_input.seeds_versions is False
     assert tuple(
-        ref.occurrence_coordinate for ref in prewrite.accepted_operation_refs
+        ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
     ) == (0, 1)
-    assert prewrite.excluded_operation_refs == ()
+    assert seed_input.excluded_operation_refs == ()
     assert tuple(
-        ref.occurrence_coordinate for ref in prewrite.executable_event_refs
+        ref.occurrence_coordinate for ref in seed_input.executable_event_refs
     ) == (0,)
     assert tuple(
-        ref.occurrence_coordinate for ref in prewrite.excluded_event_refs
+        ref.occurrence_coordinate for ref in seed_input.excluded_event_refs
     ) == (1,)
     assert tuple(
         item.occurrence_index
         for item in result.timeline_plan.selected_operation_order
     ) == tuple(
-        ref.occurrence_coordinate for ref in prewrite.accepted_operation_refs
+        ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
     )
     assert result.timelines[first_address].versions[-1].content is not None
     assert result.timelines[first_address].versions[-1].content.text == "new-1"

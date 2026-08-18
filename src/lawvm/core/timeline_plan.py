@@ -511,7 +511,7 @@ class TimelinePlanDependency:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompilationPlan:
-    """Post-hoc observation account for one incumbent timeline-planning pass.
+    """Pre-write compilation-plan account consumed by the incumbent fold.
 
     The field names deliberately distinguish observation status, declared
     input-population totality, identity-capture availability, and whether the

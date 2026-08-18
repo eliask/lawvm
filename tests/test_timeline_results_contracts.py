@@ -21,11 +21,11 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline import (
-    _TimelineExecutionSelection,
     compile_timelines,
     compile_timelines_ex,
     materialize_pit_ex,
 )
+from lawvm.core.timeline_occurrence import TimelineBindingSeedInput
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
@@ -216,6 +216,8 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "candidate is cited" not in source
     assert "selected_iteration" in source
     assert "_build_prewrite_compilation_plan" in source
+    assert "planner_input_out" not in source
+    assert "binding_seed_input_out" in source
 
 
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
@@ -244,13 +246,13 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         effective="2024-01-01",
         group_id="q2-group",
     )
-    planner_input: list[_TimelineExecutionSelection] = []
+    binding_seed_inputs: list[TimelineBindingSeedInput] = []
 
     result = compile_timelines_ex(
         base,
         [operation],
         temporal_events=(event,),
-        planner_input_out=planner_input,
+        binding_seed_input_out=binding_seed_inputs,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -258,23 +260,23 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         temporal_events=(event,),
     )
 
-    assert len(planner_input) == 1
+    assert len(binding_seed_inputs) == 1
     assert result.timelines == ordinary.timelines
     assert result.issues == ordinary.issues
-    selection = planner_input[0]
-    assert type(selection) is _TimelineExecutionSelection
-    assert len(selection.operation_rows) == 1
-    assert selection.operation_rows[0].operation is operation
-    assert selection.withheld_operation_rows == ()
-    assert selection.standalone_events == ()
-    assert selection.replay_authorized is False
-    assert len(selection.accepted_operation_refs) == 1
-    assert selection.accepted_operation_refs[0].occurrence_coordinate == 0
-    assert selection.withheld_operation_refs == ()
-    assert selection.excluded_operation_refs == ()
-    assert len(selection.executable_event_refs) == 1
-    assert selection.excluded_event_refs == ()
-    assert selection.selection_account.operation_rows == selection.operation_rows
+    seed_input = binding_seed_inputs[0]
+    assert type(seed_input) is TimelineBindingSeedInput
+    assert seed_input.authorizes_mutation is False
+    assert seed_input.binds_targets is False
+    assert seed_input.seeds_versions is False
+    assert seed_input.replay_authorized is False
+    assert seed_input.prewrite_plan.selected_operation_order
+    assert seed_input.prewrite_plan.selected_operation_order[0].operation_id == "q2-op"
+    assert len(seed_input.accepted_operation_refs) == 1
+    assert seed_input.accepted_operation_refs[0].occurrence_coordinate == 0
+    assert seed_input.withheld_operation_refs == ()
+    assert seed_input.excluded_operation_refs == ()
+    assert len(seed_input.executable_event_refs) == 1
+    assert seed_input.excluded_event_refs == ()
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"
