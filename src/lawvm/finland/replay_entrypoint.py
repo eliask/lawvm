@@ -555,6 +555,7 @@ def replay_xml(
             refuse_selected_family_cnf_replay_dossier,
             refuse_selected_family_source_history_qualification,
             refuse_selected_family_source_compilation,
+            refuse_selected_family_cnf_owner_frontier,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1147,6 +1148,16 @@ def replay_xml(
         )
         refuse_selected_family_source_compilation(
             product=result.source_compilation,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        from lawvm.finland.cnf_replay_dossier import (
+            replay_result_to_cnf_owner_frontier,
+        )
+
+        refuse_selected_family_cnf_owner_frontier(
+            frontier=replay_result_to_cnf_owner_frontier(result),
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
