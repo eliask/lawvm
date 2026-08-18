@@ -210,6 +210,9 @@ class FinlandSelectedFamilyCutoverAssessment:
     provision_timeline_is_serving_permit: bool = field(
         init=False, default=False
     )
+    materialize_pit_ex_is_serving_permit: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -253,6 +256,7 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "stage_result_is_replacement_owner", False)
         object.__setattr__(self, "replay_xml_is_serving_permit", False)
         object.__setattr__(self, "provision_timeline_is_serving_permit", False)
+        object.__setattr__(self, "materialize_pit_ex_is_serving_permit", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:
