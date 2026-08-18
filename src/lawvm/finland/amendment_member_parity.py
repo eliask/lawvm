@@ -388,6 +388,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     effect_lifecycle_events_are_replacement_owner: bool = field(
         init=False, default=False
     )
+    amendment_transaction_rollback_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    amendment_transaction_rollback_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -592,6 +598,14 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "effect_lifecycle_events_are_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "amendment_transaction_rollback_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "amendment_transaction_rollback_is_replacement_owner",
+            False,
         )
 
     @property

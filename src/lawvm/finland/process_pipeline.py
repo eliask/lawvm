@@ -3180,6 +3180,7 @@ def process_muutoslaki_resolved(
             tuple(amendment_timeline_candidates),
             amendment_id=amendment_id,
         )
+        rollback_account = None
         if final_candidate_admission.rejected_items:
             attempted_state = final_state
             attempted_mutation_events = tuple(
@@ -3274,6 +3275,7 @@ def process_muutoslaki_resolved(
         from lawvm.finland.selected_family_predecessor_deletion import (
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_amendment_transaction_rollback,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3284,6 +3286,12 @@ def process_muutoslaki_resolved(
         ):
             refuse_selected_family_timeline_admission(
                 amendment_timeline_candidates
+            )
+            refuse_selected_family_amendment_transaction_rollback(
+                account=rollback_account,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
             )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
