@@ -8089,7 +8089,9 @@ def test_materialize_pit_keeps_non_zero_day_repeal_placeholder_visible_under_det
     assert section.attrs.get("lawvm_repeal_placeholder") == "1"
 
 
-def test_materialize_pit_drops_marked_future_repeal_under_detached_horizon() -> None:
+def test_materialize_pit_keeps_marked_repeal_shell_on_detached_as_of_day() -> None:
+    """A marked repeal on its effective day stays a visible shell, not inactive."""
+
     def _find_section(node: IRNode, label: str) -> IRNode | None:
         for child in node.children:
             if child.kind is IRNodeKind.SECTION and child.label == label:
@@ -8142,7 +8144,10 @@ def test_materialize_pit_drops_marked_future_repeal_under_detached_horizon() -> 
         expires_as_of="2005-11-11",
     )
 
-    assert _find_section(pit.body, "19") is None
+    section = _find_section(pit.body, "19")
+    assert section is not None
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert "Base 19" not in (section.text or "")
 
 
 def test_build_replay_products_accepts_temporal_events_for_materialization() -> None:

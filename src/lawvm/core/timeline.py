@@ -4806,7 +4806,10 @@ def materialize_pit_ex(
             )
             continue
         if selection.version is not None:
-            if _projects_as_absent_under_detached_horizon(selection.version):
+            if (
+                _projects_as_absent_under_detached_horizon(selection.version)
+                and as_of > selection.version.effective
+            ):
                 selection_states.append(
                     _MaterializationSelectionState(
                         address=address,

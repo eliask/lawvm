@@ -484,6 +484,31 @@ def _projects_as_absent_under_detached_horizon(content: IRNode | None) -> bool:
     return content.attrs.get(_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR) == "1"
 
 
+def _suppress_untagged_repeal_across_detached_horizon(
+    version: ProvisionVersion,
+    *,
+    as_of: str,
+    expires_as_of: str,
+) -> bool:
+    """Return whether an untagged repeal sits strictly between expiry and as_of.
+
+    Official consolidation may extend ``as_of`` to an oracle-version repeal
+    while keeping expiry at the snapshot cutoff.  A silent ``content=None``
+    tombstone cannot carry the detached-horizon attribute, so the repeal that
+    sits ON the materialization coordinate must stay selectable.  Repeals
+    strictly inside ``(expires_as_of, as_of)`` stay suppressed unless marked.
+    """
+    if not expires_as_of or as_of <= expires_as_of:
+        return False
+    if version.effective <= expires_as_of or version.effective >= as_of:
+        return False
+    if not (
+        version.content is None or content_is_repeal_placeholder(version.content)
+    ):
+        return False
+    return not _projects_as_absent_under_detached_horizon(version.content)
+
+
 def _eligible_prevalidated(
     v: ProvisionVersion,
     as_of: str,
@@ -899,12 +924,10 @@ def _background_candidates_from_eligible(
             if (
                 v.variant_kind == "permanent"
                 and applicability_matches(v, territory=territory)
-                and not (
-                    expires_as_of
-                    and as_of > expires_as_of
-                    and (v.content is None or content_is_repeal_placeholder(v.content))
-                    and not _projects_as_absent_under_detached_horizon(v.content)
-                    and v.effective > expires_as_of
+                and not _suppress_untagged_repeal_across_detached_horizon(
+                    v,
+                    as_of=as_of,
+                    expires_as_of=expires_as_of,
                 )
             )
         ]
@@ -1053,15 +1076,10 @@ def _select_single_active_version(
                 version.content is None
                 or content_is_repeal_placeholder(version.content)
             )
-        ) or (
-            expires_as_of
-            and as_of > expires_as_of
-            and (
-                version.content is None
-                or content_is_repeal_placeholder(version.content)
-            )
-            and not _projects_as_absent_under_detached_horizon(version.content)
-            and version.effective > expires_as_of
+        ) or _suppress_untagged_repeal_across_detached_horizon(
+            version,
+            as_of=as_of,
+            expires_as_of=expires_as_of,
         ):
             return VersionSelectionResult(
                 selection_status="absent",

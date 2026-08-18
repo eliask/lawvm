@@ -231,6 +231,42 @@ def test_select_active_version_ex_single_future_tombstone_absent_under_detached_
     assert selection.certificate.candidate_count == 1
 
 
+def test_select_active_version_ex_keeps_tombstone_on_detached_as_of_coordinate() -> None:
+    addr = LegalAddress(path=(("chapter", "2a"),))
+    insert = ProvisionVersion(
+        effective="2001-01-01",
+        enacted="2000-12-28",
+        variant_kind="permanent",
+        content=IRNode(kind=IRNodeKind.CHAPTER, label="2a", text="inserted"),
+        source=OperationSource(statute_id="2000/1282", effective="2001-01-01"),
+        operation_sequence=1,
+    )
+    repeal = ProvisionVersion(
+        effective="2023-01-01",
+        enacted="2022-12-29",
+        variant_kind="permanent",
+        content=None,
+        source=OperationSource(statute_id="2022/1386", effective="2023-01-01"),
+        operation_sequence=2,
+    )
+    timeline = ProvisionTimeline(address=addr, versions=[insert, repeal])
+    on_coordinate = select_active_version_ex(
+        timeline,
+        "2023-01-01",
+        expires_as_of="2022-12-31",
+    )
+    past_coordinate = select_active_version_ex(
+        timeline,
+        "9999-12-31",
+        expires_as_of="2022-12-31",
+    )
+
+    assert on_coordinate.selection_status == "selected"
+    assert on_coordinate.version is repeal
+    assert past_coordinate.selection_status == "selected"
+    assert past_coordinate.version is insert
+
+
 def test_timeline_selection_preserves_base_date_sentinel() -> None:
     timeline = ProvisionTimeline(
         address=LegalAddress(path=(("section", "1"),)),

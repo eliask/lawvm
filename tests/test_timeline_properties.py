@@ -1848,6 +1848,86 @@ def test_materialize_pit_chapter_repeal_does_not_rehydrate_older_descendants() -
     )
 
 
+def test_materialize_pit_selects_chapter_repeal_on_detached_as_of_coordinate() -> None:
+    """A content=None chapter repeal on as_of must win over an earlier insert.
+
+    Official consolidation may extend as_of to the oracle-version repeal while
+    expiry stays at the snapshot cutoff.  The silent tombstone cannot carry a
+    detached-horizon attribute; it must still be selected on that coordinate.
+    """
+    chapter_addr = LegalAddress(path=(("chapter", "2a"),))
+    section_addr = LegalAddress(path=(("chapter", "2a"), ("section", "6d")))
+    base = IRStatute(
+        statute_id="test/chapter-repeal-detached-as-of",
+        title="Chapter repeal on detached as_of",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    insert_op = LegalOperation(
+        op_id="insert-chapter-2a",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=chapter_addr,
+        payload=IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2a",
+            attrs={
+                "lawvm_tail_policy": "replace_if_target_scope_requires",
+                "lawvm_payload_completeness_kind": "complete",
+            },
+            children=(
+                IRNode(kind=IRNodeKind.HEADING, text="Inserted chapter"),
+                IRNode(kind=IRNodeKind.SECTION, label="6d", text="inserted section"),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="2000/1282",
+            enacted="2000-12-28",
+            effective="2001-01-01",
+        ),
+    )
+    replace_op = LegalOperation(
+        op_id="replace-6d",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=section_addr,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="6d", text="later section"),
+        source=OperationSource(
+            statute_id="2009/1646",
+            enacted="2009-12-29",
+            effective="2010-01-01",
+        ),
+    )
+    repeal_op = LegalOperation(
+        op_id="repeal-chapter-2a",
+        sequence=3,
+        action=StructuralAction.REPEAL,
+        target=chapter_addr,
+        source=OperationSource(
+            statute_id="2022/1386",
+            enacted="2022-12-29",
+            effective="2023-01-01",
+        ),
+    )
+    compiled = _compile_explicit_timelines_ex(
+        base,
+        [insert_op, replace_op, repeal_op],
+        base_date="1990-01-01",
+    )
+    result = materialize_pit_ex(
+        compiled.timelines,
+        "2023-01-01",
+        base=base,
+        expires_as_of="2022-12-31",
+        admission_context=compiled.absence_admission_context,
+    )
+    assert _find_node_by_label(result.statute.body, IRNodeKind.CHAPTER, "2a") is None
+    assert result.issues == ()
+    assert any(
+        tomb.address == chapter_addr and tomb.disposition == "repeal"
+        for tomb in result.tombstones
+    )
+
+
 def test_materialize_pit_keeps_repeal_placeholder_as_descendant_overlay_barrier() -> None:
     """A repealed parent must not rehydrate older active descendant timelines."""
     section_addr = LegalAddress(path=(("chapter", "1"), ("section", "10a")))
