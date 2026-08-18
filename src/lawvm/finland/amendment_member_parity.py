@@ -490,7 +490,34 @@ def assess_selected_family_cutover_from_process_call(
     """Assess cutover from one process call's landed artifacts."""
 
     if apply_account is None or parity is None:
-        return None
+        if route_live:
+            return None
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_LABELS,
+            selected_family_compiled_replace_labels,
+        )
+
+        gates = observe_selected_family_same_call_process_gates(
+            receipts=receipts,
+            compiled_ops=compiled_ops,
+            compile_apply_unwritten=True,
+            opted_in=False,
+        )
+        return FinlandSelectedFamilyCutoverAssessment(
+            parity_matched=False,
+            route_live=False,
+            default_unpaid=default_unpaid,
+            serving_write_withheld=gates.serving_write_withheld,
+            incumbent_resolved_op_retained=(
+                selected_family_compiled_replace_labels(compiled_ops)
+                == SELECTED_FAMILY_LABELS
+            ),
+            hidden_reader_absent=observe_selected_family_hidden_reader_absent(),
+            detail=(
+                "default unpaid process path withholds serving Replace write; "
+                "this is not a portable permit"
+            ),
+        )
     return assess_selected_family_cutover(
         parity=parity,
         route_live=route_live,

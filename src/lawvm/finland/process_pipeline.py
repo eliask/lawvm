@@ -2581,13 +2581,18 @@ def process_muutoslaki_resolved(
                 raise ValueError(
                     "selected-family cutover requires compiled_ops_out"
                 )
-            if process_call.member_apply_accounts_out is None:
+            opted_in = (
+                process_call.source_formula_occurrence_request is not None
+            )
+            if opted_in and process_call.member_apply_accounts_out is None:
                 raise ValueError(
-                    "selected-family cutover requires member_apply_accounts_out"
+                    "opted-in selected-family cutover requires "
+                    "member_apply_accounts_out"
                 )
-            if process_call.member_parity_accounts_out is None:
+            if opted_in and process_call.member_parity_accounts_out is None:
                 raise ValueError(
-                    "selected-family cutover requires member_parity_accounts_out"
+                    "opted-in selected-family cutover requires "
+                    "member_parity_accounts_out"
                 )
             from lawvm.finland.amendment_member_parity import (
                 assess_selected_family_cutover_from_process_call,
@@ -2601,7 +2606,7 @@ def process_muutoslaki_resolved(
                 apply_account=apply_accounts[-1] if apply_accounts else None,
                 parity=parity_accounts[-1] if parity_accounts else None,
                 route_live=bool(apply_accounts) and bool(parity_accounts),
-                default_unpaid=True,
+                default_unpaid=not opted_in,
             )
             if cutover is not None:
                 process_call.selected_family_cutover_accounts_out.append(cutover)
