@@ -186,6 +186,33 @@ def _is_exact_serving_section_path(path: object, label: str) -> bool:
     return last == ("section", label)
 
 
+def selected_family_serving_apply_fold_terminals(
+    observations: object,
+) -> dict[str, str]:
+    """Return apply-fold serving terminals keyed by section label."""
+
+    if observations is None:
+        return {}
+    if type(observations) is not list and type(observations) is not tuple:
+        raise TypeError("observations must be a sequence")
+    from lawvm.finland.apply_resolved_op import APPLY_RESOLVED_OP_AUDIT_KIND
+
+    terminals: dict[str, str] = {}
+    for observation in observations:
+        if type(observation) is not dict:
+            continue
+        if observation.get("kind") != APPLY_RESOLVED_OP_AUDIT_KIND:
+            continue
+        detail = observation.get("detail")
+        if type(detail) is not dict:
+            continue
+        label = detail.get("target_norm")
+        terminal = detail.get("serving_terminal")
+        if label in SELECTED_FAMILY_LABELS and type(terminal) is str and terminal:
+            terminals[str(label)] = terminal
+    return terminals
+
+
 def process_path_has_any_serving_receipt(receipts: object) -> bool:
     """True when any exact serving WriteReceipt is present."""
 
@@ -311,6 +338,7 @@ def refuse_selected_family_serving_release(
     admission: object = None,
     strict_profile: object = None,
     findings: object = None,
+    observations: object = None,
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
@@ -319,8 +347,10 @@ def refuse_selected_family_serving_release(
     readers. A serving receipt or CLEAR audit is not an admitted-target
     proof. When both members are ADMITTED, both sequential writes must land.
     A strict serving write must carry EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED
-    and is not a portable permit. Account flags cannot grant a portable
-    permit. This check does not require a cutover sink.
+    and is not a portable permit. Compile-time APPLIED is not a serving write;
+    failed_before_write and idempotent_no_write stay apply-fold terminals.
+    Account flags cannot grant a portable permit. This check does not
+    require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -421,6 +451,29 @@ def refuse_selected_family_serving_release(
                     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED; "
                     "this is not a portable permit"
                 )
+    if (
+        opted_in
+        and not process_path_has_any_serving_receipt(receipts)
+    ):
+        from lawvm.finland.amendment_member_admission import (
+            FinlandMemberAdmissionAccount,
+        )
+
+        if (
+            type(admission) is FinlandMemberAdmissionAccount
+            and admission.coverage_admitted == 2
+        ):
+            terminals = selected_family_serving_apply_fold_terminals(
+                observations
+            )
+            if set(terminals) != set(SELECTED_FAMILY_LABELS) or any(
+                terminal not in {"idempotent_no_write", "failed_before_write"}
+                for terminal in terminals.values()
+            ):
+                raise ValueError(
+                    "compile-time APPLIED is not a serving write; "
+                    "failed_before_write is not a process-fold terminal"
+                )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
 
@@ -430,6 +483,8 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "selected-family apply account cannot authorize mutation"
             )
+        if apply_account.wrote_serving_state is not False:
+            raise ValueError("compile-time APPLIED is not a serving write")
     if parity is not None:
         from lawvm.finland.amendment_member_parity import FinlandMemberParityAccount
 

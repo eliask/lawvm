@@ -2640,6 +2640,7 @@ def process_muutoslaki_resolved(
                 admission=selected_family_admission,
                 strict_profile=process_call.strict_profile,
                 findings=process_findings,
+                observations=compat_elaboration_observations,
             )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
