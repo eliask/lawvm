@@ -267,6 +267,33 @@ def test_select_active_version_ex_keeps_tombstone_on_detached_as_of_coordinate()
     assert past_coordinate.version is insert
 
 
+def test_select_active_version_ex_drops_temporary_that_expires_on_as_of() -> None:
+    addr = LegalAddress(path=(("section", "17a"),))
+    temporary = ProvisionVersion(
+        effective="2003-02-01",
+        enacted="2003-01-24",
+        expires="2006-01-01",
+        variant_kind="temporary",
+        content=IRNode(kind=IRNodeKind.SECTION, label="17a", text="temporary fee"),
+        source=OperationSource(statute_id="2003/59", effective="2003-02-01"),
+    )
+    timeline = ProvisionTimeline(address=addr, versions=[temporary])
+    on_sunset = select_active_version_ex(
+        timeline,
+        "2006-01-01",
+        expires_as_of="2005-11-11",
+    )
+    before_sunset = select_active_version_ex(
+        timeline,
+        "2005-12-31",
+        expires_as_of="2005-11-11",
+    )
+
+    assert on_sunset.selection_status == "absent"
+    assert before_sunset.selection_status == "selected"
+    assert before_sunset.version is temporary
+
+
 def test_timeline_selection_preserves_base_date_sentinel() -> None:
     timeline = ProvisionTimeline(
         address=LegalAddress(path=(("section", "1"),)),

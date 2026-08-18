@@ -521,6 +521,7 @@ def _eligible_prevalidated(
         v.effective <= as_of
         and (query_type != "in_force" or not v.enacted or v.enacted <= as_of)
         and (not v.expires or v.expires > expiry_horizon)
+        and not (v.variant_kind == "temporary" and v.expires == as_of)
     )
 
 
