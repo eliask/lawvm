@@ -309,6 +309,8 @@ def refuse_selected_family_serving_release(
     parity: object = None,
     cutover: object = None,
     admission: object = None,
+    strict_profile: object = None,
+    findings: object = None,
 ) -> None:
     """Fail loud if this process call would release serving or authorize mutation.
 
@@ -316,8 +318,9 @@ def refuse_selected_family_serving_release(
     serving write cannot retain predecessor ResolvedOp identity or hidden
     readers. A serving receipt or CLEAR audit is not an admitted-target
     proof. When both members are ADMITTED, both sequential writes must land.
-    Account flags cannot grant a portable permit. This check does not
-    require a cutover sink.
+    A strict serving write must carry EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED
+    and is not a portable permit. Account flags cannot grant a portable
+    permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -383,6 +386,41 @@ def refuse_selected_family_serving_release(
                 "selected-family serving writes must both land; "
                 "a receipt is not a sequential permit"
             )
+        if strict_profile is not None:
+            from collections.abc import Mapping
+
+            from lawvm.core.phase_result import Finding
+            from lawvm.finland.apply_resolved_op import (
+                REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE,
+            )
+
+            if findings is None or (
+                type(findings) is not list and type(findings) is not tuple
+            ):
+                raise ValueError(
+                    "strict selected-family serving write requires "
+                    "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED; "
+                    "this is not a portable permit"
+                )
+            kinds: list[str] = []
+            for finding in findings:
+                if type(finding) is not Finding:
+                    raise TypeError("findings must contain Finding values")
+                kinds.append(finding.kind)
+                detail = finding.detail
+                if isinstance(detail, Mapping) and (
+                    detail.get("authorizes_mutation") is True
+                    or detail.get("releases_serving") is True
+                ):
+                    raise ValueError(
+                        "selected-family serving is not a portable permit"
+                    )
+            if REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE not in kinds:
+                raise ValueError(
+                    "strict selected-family serving write requires "
+                    "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED; "
+                    "this is not a portable permit"
+                )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
 

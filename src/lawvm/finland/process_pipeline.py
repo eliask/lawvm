@@ -2638,6 +2638,8 @@ def process_muutoslaki_resolved(
                 parity=parity_accounts[-1] if parity_accounts else None,
                 cutover=cutover_accounts[-1] if cutover_accounts else None,
                 admission=selected_family_admission,
+                strict_profile=process_call.strict_profile,
+                findings=process_findings,
             )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
