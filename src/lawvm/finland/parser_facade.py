@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 from lawvm.finland.johtolause.grammar.diff import (
     ParserDeltaReport,
@@ -17,6 +17,11 @@ from lawvm.finland.johtolause.surface_model import SurfaceClause
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
+
+if TYPE_CHECKING:
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulationRecorder,
+    )
 
 ParserLaneId = str  # grammar_owned | legacy_reference_fallback | old_parser_forced
 
@@ -140,6 +145,7 @@ def parse_tokens_production(
     *,
     jolloin_renumber_pairs: Any = None,
     source_text: str | None = None,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> ProductionParseResult:
     """Grammar-primary parse with legacy fallback on ``OutOfScope``.
 
@@ -156,9 +162,17 @@ def parse_tokens_production(
     jolloin_arg = jolloin_renumber_pairs if jolloin_renumber_pairs else None
     if grammar_primary_enabled():
         try:
-            clause = grammar_parse(tokens, jolloin_renumber_pairs=jolloin_arg)
+            clause = grammar_parse(
+                tokens,
+                jolloin_renumber_pairs=jolloin_arg,
+                source_expression_recorder=source_expression_recorder,
+            )
             return ProductionParseResult(clause=clause, parser_lane="grammar_owned")
         except GrammarOutOfScope as decline:
+            if source_expression_recorder is not None:
+                source_expression_recorder.record_parser_decline(
+                    str(decline) or "OutOfScope"
+                )
             clause = _surface_parse(tokens, jolloin_renumber_pairs=jolloin_arg)
             return ProductionParseResult(
                 clause=clause,

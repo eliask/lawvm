@@ -54,7 +54,6 @@ from lawvm.finland.johtolause.totality import (
     ParseTotalityResidualRow,
     evaluate_parse_totality,
 )
-
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import (
         SurfaceClause as _SurfaceClauseType,
@@ -62,6 +61,11 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.johtolause.surface_resolve import ResolvedSurfaceClause as _ResolvedSurfaceClauseType
     from lawvm.finland.parser_facade import GrammarDeclineEvidence
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulation,
+        SourceExpressionPopulationRecorder,
+        SourceExpressionPopulationRequest,
+    )
 
 
 FINLAND_JOHTOLAUSE_FRONTEND_ID = "finland.johtolause.parse_clause"
@@ -488,6 +492,10 @@ class ClauseParseResult:
         findings:               Governed core Finding projection of typed
                                  frontend diagnostics.
         typed_diagnostics:      Typed diagnostic rows backing phase_surface.
+        source_expression_population:
+                                 Optional detached observation of an explicitly
+                                 requested source-expression shape; it is never
+                                 replay authority and is ``None`` by default.
     """
 
     clause_ast: ClauseAST
@@ -520,6 +528,7 @@ class ClauseParseResult:
     # rebuild the tape rather than silently reusing it.
     parser_evidence: ClauseParserEvidenceTape | None = None
     parser_input_text: str = ""
+    source_expression_population: SourceExpressionPopulation | None = None
 
     @property
     def used_legacy_fallback(self) -> bool:
@@ -544,6 +553,7 @@ def parse_clause(
     *,
     statute_id: str = "",
     totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
+    source_expression_request: SourceExpressionPopulationRequest | None = None,
 ) -> ClauseParseResult:
     """Parse a Finnish amendment johtolause to ClauseAST.
 
@@ -556,6 +566,10 @@ def parse_clause(
           -> _derive_parsed_ops_from_ast()        -> list[ParsedOp] (compat)
 
     No legacy bridge modules.  No hidden middle authority.
+
+    ``source_expression_request`` is an explicit, call-local observation opt-in.
+    It records only the requested production-grammar expression and leaves the
+    default parse result unchanged.
 
     ``totality_policy`` is an explicit typed control. The low-level parser
     defaults to OFF; the production frontend compiler carries SAMPLED, and FULL
@@ -607,10 +621,20 @@ def parse_clause(
     # bench is net-positive (smoke structural 96.18% -> 96.24%, Levenshtein flat).
     # Set LAWVM_FI_NEW_PARSER=0 to force the old surface_parse as primary.
     _jolloin_arg = _jolloin_pairs if _jolloin_pairs else None
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None
+    if source_expression_request is not None:
+        from lawvm.finland.johtolause.source_expression_population import (
+            SourceExpressionPopulationRecorder,
+        )
+
+        source_expression_recorder = SourceExpressionPopulationRecorder(
+            source_expression_request
+        )
     _production = parse_tokens_production(
         parser_tokens,
         jolloin_renumber_pairs=_jolloin_arg,
         source_text=parser_evidence.parser_text,
+        source_expression_recorder=source_expression_recorder,
     )
     _parsed = _production.clause
     parser_lane = _production.parser_lane
@@ -785,6 +809,34 @@ def parse_clause(
             "diagnostics": list(lowering_diagnostics),
         })
 
+    # Close the opt-in source-expression observation only after the parser,
+    # resolver, lowerer, decline lane, and API residual facts are known.  The
+    # carrier receives only residual kinds, never the mutable residual rows.
+    residual_kinds = tuple(
+        sorted(
+            {
+                str(row["kind"])
+                for row in residuals
+                if isinstance(row, dict) and "kind" in row
+            }
+        )
+    )
+    source_expression_population = (
+        source_expression_recorder.finish(
+            parser_lane=parser_lane,
+            statute_id=statute_id,
+            surface_clause=(
+                enriched_surface_clause
+                if enriched_surface_clause is not None
+                else original_surface_clause
+            ),
+            parse_error=parse_error,
+            residual_kinds=residual_kinds,
+        )
+        if source_expression_recorder is not None
+        else None
+    )
+
     if statute_id:
         diagnostics.append(f"statute_id={statute_id!r}")
 
@@ -879,6 +931,7 @@ def parse_clause(
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
         grammar_decline_evidence=grammar_decline_evidence,
+        source_expression_population=source_expression_population,
     )
 
 

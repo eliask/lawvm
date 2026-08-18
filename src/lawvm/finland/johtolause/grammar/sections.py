@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import (
@@ -56,6 +56,13 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
     TargetKind,
 )
+from lawvm.finland.source_verb import SourceVerb
+
+if TYPE_CHECKING:
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulationRecorder,
+        SourceExpressionSectionDraft,
+    )
 
 # The sub-reference recognizer cluster (``SubRef``, ``_sub_ref``,
 # ``_parse_descendant_coordination``, ``_named_descriptor_subref`` and helpers)
@@ -147,6 +154,11 @@ class ParsedSection:
     # the split point so the emitter reproduces both byte-identically. ``None``
     # when there is no back-reference tail (base span == ``span``).
     renumber_base_span_end: Optional[int] = None
+    # ``_sep`` deliberately leaves the cursor past a trailing sentinel when no
+    # separator follows. Retain that typed parser fact so an observation
+    # recorder can account for the consumed continuation without inspecting
+    # the token stream again.
+    sentinel_continuation_span: Optional[tuple[int, int]] = None
     # For a 2-number suffix list: whether the last separator before § is a
     # conjunction (a "parallel pair", both numbers scoped) rather than a comma
     # (leading number is whole-section). Computed at recognition time from the
@@ -554,9 +566,16 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
         subs = [SubRef()]  # whole section
 
     # Additional same-section sub-refs joined by separators.
+    sentinel_continuation_span: Optional[tuple[int, int]] = None
     while True:
         saved2 = scan.pos
         if _sep(scan) is None:
+            if scan.pos > saved2 and any(
+                token.cat in _SENTINEL_CATS
+                and token.cat != "END_SENTINEL_SPAN"
+                for token in scan.cur.tokens[saved2 : scan.pos]
+            ):
+                sentinel_continuation_span = (saved2, scan.pos)
             break
         after_sep = scan.pos
         more = _sub_ref(scan)
@@ -581,6 +600,7 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
         explicit_part=explicit_pt,
         subs=tuple(subs),
         last_sep_is_conj=last_sep_is_conj,
+        sentinel_continuation_span=sentinel_continuation_span,
     )
 
 
@@ -809,8 +829,127 @@ def _maybe_wrap_scope_block(
     ]
 
 
-def _emit_renumber(parsed: ParsedSection, chapter: str, part: str) -> list[SurfaceNode]:
+def _source_expression_draft(
+    parsed: ParsedSection,
+    chapter: str,
+    part: str,
+) -> SourceExpressionSectionDraft:
+    """Copy ``ParsedSection`` facts into the detached observation carrier."""
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionForm,
+        SourceExpressionNumber,
+        SourceExpressionScope,
+        SourceExpressionSubReference,
+        SourceExpressionSectionDraft,
+    )
+
+    subreferences = tuple(
+        SourceExpressionSubReference(
+            momentti=sub.momentti,
+            momentti_suffix=sub.momentti_suffix,
+            item=sub.item,
+            subitem=sub.subitem,
+            facet=sub.facet,
+            special=sub.special,
+            dotted_coordinate=sub.dotted_coordinate,
+        )
+        for sub in parsed.subs
+        if (
+            sub.momentti
+            or sub.momentti_suffix
+            or sub.item
+            or sub.subitem
+            or sub.facet is not None
+            or sub.special
+            or sub.dotted_coordinate is not None
+        )
+    )
+    renumber_backref_subreferences = tuple(
+        SourceExpressionSubReference(
+            momentti=sub.momentti,
+            momentti_suffix=sub.momentti_suffix,
+            item=sub.item,
+            subitem=sub.subitem,
+            facet=sub.facet,
+            special=sub.special,
+            dotted_coordinate=sub.dotted_coordinate,
+        )
+        for sub in parsed.renumber_backref_subs
+    )
+    witness_rule_id = {
+        SectionForm.SUFFIX: "fi.section_ref",
+        SectionForm.RENUMBER: "fi.section_renumber",
+        SectionForm.PYKALA_PREFIX: "fi.section_ref_pykala_prefix",
+    }[parsed.form]
+    return SourceExpressionSectionDraft(
+        form=SourceExpressionForm(parsed.form.value),
+        span=(parsed.span.start, parsed.span.end),
+        witness_rule_id=witness_rule_id,
+        numbers=tuple(
+            SourceExpressionNumber(number=number, suffix=suffix)
+            for number, suffix in parsed.nums
+        ),
+        chapter_scope=SourceExpressionScope.from_context(
+            explicit=parsed.explicit_chapter,
+            inherited=chapter,
+        ),
+        part_scope=SourceExpressionScope.from_context(
+            explicit=parsed.explicit_part,
+            inherited=part,
+        ),
+        subreferences=subreferences,
+        renumber_targets=tuple(
+            SourceExpressionNumber(number=number, suffix=suffix)
+            for number, suffix in parsed.renumber_targets
+        ),
+        renumber_backref_subreferences=renumber_backref_subreferences,
+        renumber_base_span_end=parsed.renumber_base_span_end,
+        last_separator_is_conjunction=parsed.last_sep_is_conj,
+    )
+
+
+def _record_source_expression_section(
+    parsed: ParsedSection,
+    chapter: str,
+    part: str,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None,
+    action: SourceVerb | None,
+) -> None:
+    if source_expression_recorder is not None:
+        from lawvm.finland.johtolause.source_expression_population import (
+            SourceExpressionTerminalCode,
+        )
+
+        if parsed.sentinel_continuation_span is not None:
+            source_expression_recorder.record_non_profile_continuation(
+                "sentinel continuation consumed without a surface node",
+                action=action,
+                span=parsed.sentinel_continuation_span,
+            )
+        if action is None:
+            source_expression_recorder.record_terminal(
+                code=SourceExpressionTerminalCode.UNSUPPORTED_ACTION,
+                detail="section emitter received no governing verb",
+                span=(parsed.span.start, parsed.span.end),
+            )
+        else:
+            source_expression_recorder.record_section(
+                _source_expression_draft(parsed, chapter, part), action=action
+            )
+
+
+def _emit_renumber(
+    parsed: ParsedSection,
+    chapter: str,
+    part: str,
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    action: SourceVerb | None = None,
+) -> list[SurfaceNode]:
     """Emit the renumber arm (faithful to _section_ref's NUMERO branch)."""
+    _record_source_expression_section(
+        parsed, chapter, part, source_expression_recorder, action
+    )
     explicit_ch = parsed.explicit_chapter
     explicit_pt = parsed.explicit_part
     ch = explicit_ch if explicit_ch is not None else chapter
@@ -895,8 +1034,18 @@ def _emit_renumber(parsed: ParsedSection, chapter: str, part: str) -> list[Surfa
     return _maybe_wrap_scope_block(nodes, scope_ch, scope_pt, parsed.span)
 
 
-def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[SurfaceNode]:
+def _emit_suffix(
+    parsed: ParsedSection,
+    chapter: str,
+    part: str,
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    action: SourceVerb | None = None,
+) -> list[SurfaceNode]:
     """Emit the suffix arm (faithful to the body of _section_ref)."""
+    _record_source_expression_section(
+        parsed, chapter, part, source_expression_recorder, action
+    )
     explicit_ch = parsed.explicit_chapter
     explicit_pt = parsed.explicit_part
     ch = explicit_ch if explicit_ch is not None else chapter
@@ -985,7 +1134,14 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
     return _maybe_wrap_scope_block(nodes, scope_ch, scope_pt, parsed.span)
 
 
-def emit_section_nodes(parsed: ParsedSection, chapter: str = "", part: str = "") -> list[SurfaceNode]:
+def emit_section_nodes(
+    parsed: ParsedSection,
+    chapter: str = "",
+    part: str = "",
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    action: SourceVerb | None = None,
+) -> list[SurfaceNode]:
     """Turn a recognized ``ParsedSection`` into frozen Surface* nodes.
 
     ``chapter`` / ``part`` are the inherited (non-explicit) context; in the
@@ -994,10 +1150,25 @@ def emit_section_nodes(parsed: ParsedSection, chapter: str = "", part: str = "")
     emit logic stays faithful.
     """
     if parsed.form is SectionForm.RENUMBER:
-        return _emit_renumber(parsed, chapter, part)
+        return _emit_renumber(
+            parsed,
+            chapter,
+            part,
+            source_expression_recorder=source_expression_recorder,
+            action=action,
+        )
     if parsed.form is SectionForm.PYKALA_PREFIX:
+        _record_source_expression_section(
+            parsed, chapter, part, source_expression_recorder, action
+        )
         return _emit_pykala_prefix(parsed, chapter, part)
-    return _emit_suffix(parsed, chapter, part)
+    return _emit_suffix(
+        parsed,
+        chapter,
+        part,
+        source_expression_recorder=source_expression_recorder,
+        action=action,
+    )
 
 
 def _emit_pykala_prefix(parsed: ParsedSection, chapter: str, part: str) -> list[SurfaceNode]:

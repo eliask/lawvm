@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from lawvm.finland.johtolause.grammar.backrefs import (
     emit_backref_nodes,
@@ -129,6 +129,11 @@ from lawvm.finland.johtolause.surface_model import (
 )
 from lawvm.finland.source_verb import SourceVerb
 
+if TYPE_CHECKING:
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulationRecorder,
+    )
+
 # The recognizer family a recognized target batch belongs to. Tracked per batch
 # so the continuation / mixed-batch logic can keep the old parser's grouping
 # (it threads scope/anaphora differently across families) and decline rather
@@ -201,6 +206,34 @@ class OutOfScope(Exception):
     (rather than silently mis-parsing) for any other shape so the differential
     gate can catch-and-skip it.
     """
+
+
+def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:
+    """Return the first typed witness span from a transient surface result."""
+    for node in nodes:
+        witness = node.witness
+        if witness is not None and witness.source_span is not None:
+            return witness.source_span
+    return None
+
+
+def _record_non_profile_continuation(
+    recorder: SourceExpressionPopulationRecorder | None,
+    detail: str,
+    *,
+    action: SourceVerb | None = None,
+    span: tuple[int, int] | None = None,
+) -> None:
+    """Record a typed parser continuation outside the bounded profile."""
+    if recorder is None:
+        return
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulationRecorder,
+    )
+
+    if not isinstance(recorder, SourceExpressionPopulationRecorder):
+        raise TypeError("unexpected source-expression recorder")
+    recorder.record_non_profile_continuation(detail, action=action, span=span)
 
 
 # ---------------------------------------------------------------------------
@@ -1753,6 +1786,7 @@ def _try_recognize_target(
     part: str,
     verb: Optional[SourceVerb] = None,
     started_with_citation_span: bool = False,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
@@ -1792,18 +1826,47 @@ def _try_recognize_target(
         # whole clause rather than mis-read the authority list as a section ref.
         raise OutOfScope(str(exc)) from exc
     if parsed_ins is not None:
+        if source_expression_recorder is not None:
+            from lawvm.finland.johtolause.source_expression_population import (
+                SourceExpressionTerminalCode,
+            )
+
+            source_expression_recorder.record_terminal(
+                SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                detail="insertion target is outside the exact section profile",
+                action=verb,
+            )
         nodes = emit_insertion_nodes(parsed_ins)
         return _stamp_insertion_batch(nodes, batch_start, scan.pos), "insertion"
 
     scan.goto(start)
     parsed_hp = recognize_trailing_heading_placement(scan, chapter, part)
     if parsed_hp is not None:
+        if source_expression_recorder is not None:
+            from lawvm.finland.johtolause.source_expression_population import (
+                SourceExpressionTerminalCode,
+            )
+
+            source_expression_recorder.record_terminal(
+                SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                detail="heading target is outside the exact section profile",
+                action=verb,
+            )
         return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
 
     scan.goto(start)
     parsed = recognize_section_ref(scan)
     if parsed is not None:
-        return emit_section_nodes(parsed, chapter=chapter, part=part), "section"
+        return (
+            emit_section_nodes(
+                parsed,
+                chapter=chapter,
+                part=part,
+                source_expression_recorder=source_expression_recorder,
+                action=verb,
+            ),
+            "section",
+        )
 
     scan.goto(start)
     parsed_container = recognize_containers(scan, chapter=chapter, part=part)
@@ -1828,12 +1891,31 @@ def _try_recognize_target(
         if scoped and _container_truncates_section_descendant(scan):
             scan.goto(start)
         else:
+            if source_expression_recorder is not None:
+                from lawvm.finland.johtolause.source_expression_population import (
+                    SourceExpressionTerminalCode,
+                )
+
+                source_expression_recorder.record_terminal(
+                    SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                    detail="container target is outside the exact section profile",
+                    action=verb,
+                )
             return emit_containers_nodes(parsed_container, chapter=chapter, part=part), "container"
 
     scan.goto(start)
     parsed = recognize_pykala_prefix_section_ref(scan)
     if parsed is not None:
-        return emit_section_nodes(parsed, chapter=chapter, part=part), "section"
+        return (
+            emit_section_nodes(
+                parsed,
+                chapter=chapter,
+                part=part,
+                source_expression_recorder=source_expression_recorder,
+                action=verb,
+            ),
+            "section",
+        )
 
     scan.goto(start)
     # ``uusi väliotsikko N §:n edelle`` heading placement at a target position
@@ -1847,6 +1929,16 @@ def _try_recognize_target(
         scan.goto(after_uusi)
         parsed_hp = recognize_heading_after_uusi(scan, chapter, part)
         if parsed_hp is not None:
+            if source_expression_recorder is not None:
+                from lawvm.finland.johtolause.source_expression_population import (
+                    SourceExpressionTerminalCode,
+                )
+
+                source_expression_recorder.record_terminal(
+                    SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+                    detail="heading target is outside the exact section profile",
+                    action=verb,
+                )
             return emit_headings_nodes(parsed_hp, chapter=chapter, part=part), "heading"
         scan.goto(start)
 
@@ -1898,6 +1990,7 @@ def _recognize_one_target(
     verb: Optional[SourceVerb] = None,
     *,
     started_with_citation_span: bool = False,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> tuple[list[SurfaceNode], FamilyKind]:
     """Recognize a single target (any wired structural family); emit nodes.
 
@@ -1937,7 +2030,13 @@ def _recognize_one_target(
         _skip_sentinels(scan)
 
     result = _try_recognize_target(
-        scan, batch_start, chapter, part, verb, started_with_citation_span
+        scan,
+        batch_start,
+        chapter,
+        part,
+        verb,
+        started_with_citation_span,
+        source_expression_recorder=source_expression_recorder,
     )
     if result is not None:
         return result
@@ -2055,7 +2154,12 @@ def _try_heading_placement(
 
 
 def _consume_inline_move_tails(
-    scan: _Scan, nodes: list[SurfaceNode], last_batch: list[SurfaceNode]
+    scan: _Scan,
+    nodes: list[SurfaceNode],
+    last_batch: list[SurfaceNode],
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    action: SourceVerb | None = None,
 ) -> None:
     """Consume any inline move tails retagging ``last_batch`` (old-parser order).
 
@@ -2071,6 +2175,12 @@ def _consume_inline_move_tails(
             scan.goto(saved)
             return
         retag_moved_targets(nodes, last_batch, move)
+        _record_non_profile_continuation(
+            source_expression_recorder,
+            "inline move tail retagged an emitted target batch",
+            action=action,
+            span=(move.span.start, move.span.end),
+        )
 
 
 def _normalize_coordinated_move_source_batch(
@@ -2697,6 +2807,7 @@ def _recognize_first_target_or_empty(
     verb: Optional[SourceVerb] = None,
     *,
     started_with_citation_span: bool = False,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
     """Recognize a verb group's first target, or ``None`` for an empty group.
 
@@ -2714,7 +2825,10 @@ def _recognize_first_target_or_empty(
     """
     try:
         return _recognize_one_target(
-            scan, verb=verb, started_with_citation_span=started_with_citation_span
+            scan,
+            verb=verb,
+            started_with_citation_span=started_with_citation_span,
+            source_expression_recorder=source_expression_recorder,
         )
     except OutOfScope as exc:
         if str(exc) != "not a target at target position":
@@ -2725,7 +2839,10 @@ def _recognize_first_target_or_empty(
     if _sep(scan) is not None:
         try:
             return _recognize_one_target(
-                scan, verb=verb, started_with_citation_span=started_with_citation_span
+                scan,
+                verb=verb,
+                started_with_citation_span=started_with_citation_span,
+                source_expression_recorder=source_expression_recorder,
             )
         except OutOfScope as exc:
             if str(exc) != "not a target at target position":
@@ -2760,6 +2877,7 @@ def _parse_verb_group(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     consumed_jolloin_positions: list[int] | None = None,
     consumed_jolloin_contexts: dict[int, tuple[str, str]] | None = None,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> ParsedVerbGroup:
     """Parse one verb group: VERB then a separator-joined structural-target list.
 
@@ -2786,6 +2904,18 @@ def _parse_verb_group(
         raise OutOfScope("expected verb at verb-group start")
     verb = t.verb_code
     scan.advance()
+    if source_expression_recorder is not None:
+        from lawvm.finland.johtolause.source_expression_population import (
+            SourceExpressionTerminalCode,
+        )
+
+        if verb is None:
+            source_expression_recorder.record_terminal(
+                SourceExpressionTerminalCode.UNSUPPORTED_ACTION,
+                detail="verb token has no typed SourceVerb code",
+            )
+        else:
+            source_expression_recorder.record_verb_group(verb)
 
     # Old ``_target_list`` hint: did this verb group OPEN on a CITATION_SPAN (one
     # the sentinel skip is about to consume)? It enables the first target's
@@ -2845,7 +2975,10 @@ def _parse_verb_group(
     first_batch_start = scan.pos
     try:
         batch_kind = _recognize_first_target_or_empty(
-            scan, verb, started_with_citation_span=group_started_with_citation_span
+            scan,
+            verb,
+            started_with_citation_span=group_started_with_citation_span,
+            source_expression_recorder=source_expression_recorder,
         )
     except OutOfScope:
         # The wired families declined this group's first target. Before propagating
@@ -2858,6 +2991,12 @@ def _parse_verb_group(
         cross_nodes = _try_cross_verb_anaphoric_insert(scan, ctx, verb)
         if cross_nodes is None:
             raise
+        _record_non_profile_continuation(
+            source_expression_recorder,
+            "cross-verb anaphoric insertion continuation emitted outside the exact profile",
+            action=verb,
+            span=_surface_node_span(cross_nodes),
+        )
         new_ctx = _update_context_from_nodes(cross_nodes, ctx, verb)
         return _single_parsed_verb_group(verb, cross_nodes, new_ctx)
     if batch_kind is None:
@@ -2869,6 +3008,12 @@ def _parse_verb_group(
         scan.goto(first_batch_start)
         cross_nodes = _try_cross_verb_anaphoric_insert(scan, ctx, verb)
         if cross_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "cross-verb anaphoric insertion continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(cross_nodes),
+            )
             new_ctx = _update_context_from_nodes(cross_nodes, ctx, verb)
             return _single_parsed_verb_group(verb, cross_nodes, new_ctx)
         # No cross-verb arm: leave the cursor where ``_recognize_first_target_or_empty``
@@ -2901,7 +3046,13 @@ def _parse_verb_group(
         if _skip_leading_nojalla_authority(scan):
             target_start = scan.pos
             try:
-                rec_batch, rec_kind = _recognize_one_target(scan, "", "", verb)
+                rec_batch, rec_kind = _recognize_one_target(
+                    scan,
+                    "",
+                    "",
+                    verb,
+                    source_expression_recorder=source_expression_recorder,
+                )
             except OutOfScope:
                 scan.goto(recovery_start)
             else:
@@ -2924,7 +3075,13 @@ def _parse_verb_group(
     chapter = _chapter_after_batch(scan, first_batch_start, batch, "", verb)
     part = _extract_part(batch, "")
 
-    _consume_inline_move_tails(scan, nodes, last_batch)
+    _consume_inline_move_tails(
+        scan,
+        nodes,
+        last_batch,
+        source_expression_recorder=source_expression_recorder,
+        action=verb,
+    )
 
     while True:
         saved = scan.pos
@@ -2933,7 +3090,9 @@ def _parse_verb_group(
             break
         if nxt.cat == "VERB":
             break
-        if _sep(scan) is None:
+        separator = _sep(scan)
+        separator_advanced_end = scan.pos
+        if separator is None:
             # No conjunction/comma separator. The old ``_target_list``, when
             # ``_sep`` returns None but a sentinel span was absorbed (the cursor
             # advanced), still tries another target at the new position — so
@@ -2943,7 +3102,12 @@ def _parse_verb_group(
             # it in and continue.
             if kind == "container" and scan.pos != saved:
                 try:
-                    more, more_kind = _recognize_one_target(scan, chapter, part)
+                    more, more_kind = _recognize_one_target(
+                        scan,
+                        chapter,
+                        part,
+                        source_expression_recorder=source_expression_recorder,
+                    )
                 except OutOfScope:
                     scan.goto(saved)
                 else:
@@ -2965,7 +3129,11 @@ def _parse_verb_group(
             if kind == "insertion" and scan.pos != saved:
                 try:
                     more, more_kind = _recognize_one_target(
-                        scan, chapter, part, verb
+                        scan,
+                        chapter,
+                        part,
+                        verb,
+                        source_expression_recorder=source_expression_recorder,
                     )
                 except OutOfScope:
                     scan.goto(saved)
@@ -2993,7 +3161,13 @@ def _parse_verb_group(
                 and _starts_juxtaposed_section_target(scan)
             ):
                 try:
-                    more, more_kind = _recognize_one_target(scan, chapter, part, verb)
+                    more, more_kind = _recognize_one_target(
+                        scan,
+                        chapter,
+                        part,
+                        verb,
+                        source_expression_recorder=source_expression_recorder,
+                    )
                 except OutOfScope:
                     scan.goto(saved)
                 else:
@@ -3011,6 +3185,12 @@ def _parse_verb_group(
             scan.goto(saved)
             inc_nodes = _try_including_preceding_heading(scan, chapter, part)
             if inc_nodes is not None:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "preceding-heading continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(inc_nodes),
+                )
                 nodes.extend(inc_nodes)
                 last_batch = list(inc_nodes)
                 chapter = _extract_chapter(inc_nodes, chapter, verb)
@@ -3021,7 +3201,14 @@ def _parse_verb_group(
             # the old outer loop skips it and continues reaching later targets
             # (sp:3652 / sp:3560). Skip and re-enter the loop so the following
             # ``, N §`` separator continuation is reached rather than dropped.
+            named_row_start = scan.pos
             if kind in ("section", "container") and _skip_named_row_residue(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "named-row continuation consumed without a surface node",
+                    action=verb,
+                    span=(named_row_start, scan.pos),
+                )
                 continue
             # The old target loop also consumes a bare heading-placement residue
             # after an insertion batch (``[PROV] uusi väliotsikko``) without
@@ -3033,6 +3220,12 @@ def _parse_verb_group(
                 scan,
                 allow_section_destination_residue=verb is SourceVerb.SIIRTAA,
             ):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "heading continuation consumed without a surface node",
+                    action=verb,
+                    span=(heading_residue_start, scan.pos),
+                )
                 if kind == "insertion" and mixed_insertion_residue_boundary is None:
                     mixed_insertion_residue_boundary = heading_residue_start
                 continue
@@ -3045,9 +3238,23 @@ def _parse_verb_group(
             # edelle …`` form (an explicit §:GEN target before EDELLA) is NOT
             # matched here — it stays declined so the old parser, which emits a
             # real heading node for it, is used, preserving parity.
+            anaphoric_heading_start = scan.pos
             if _skip_anaphoric_heading_residue(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "anaphoric heading continuation consumed without a surface node",
+                    action=verb,
+                    span=(anaphoric_heading_start, scan.pos),
+                )
                 continue
+            tilalle_start = scan.pos
             if kind == "insertion" and _skip_tilalle_uusi_tail(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "tilalle-uusi continuation consumed without a surface node",
+                    action=verb,
+                    span=(tilalle_start, scan.pos),
+                )
                 continue
             # The old parser otherwise ends the target list here and lets the
             # outer loop swallow the tail. For an INSERTION batch a structural
@@ -3064,12 +3271,28 @@ def _parse_verb_group(
                     scan.goto(saved)
                     break
                 raise OutOfScope("undecodable insertion tail (no separator)")
+            provenance_start = scan.pos
             if _try_skip_whole_provenance_remention_run(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "provenance re-mention continuation consumed without a surface node",
+                    action=verb,
+                    span=(provenance_start, scan.pos),
+                )
                 continue
             if kind == "container" and _has_prov_anaphor_continuation(scan):
                 raise OutOfScope("container näistä/niistä provenance continuation")
             if kind in ("section", "container") and _section_tail_carries_kept_content(scan, verb):
                 raise OutOfScope("dropped section/container tail keeps old nodes")
+            if separator_advanced_end > saved and _has_non_profile_sentinel(
+                scan, saved, separator_advanced_end
+            ):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "sentinel continuation consumed without a surface node",
+                    action=verb,
+                    span=(saved, separator_advanced_end),
+                )
             break
         after_sep = scan.peek()
         if after_sep is None or after_sep.cat in ("VERB", "END", "END_SENTINEL_SPAN"):
@@ -3134,6 +3357,12 @@ def _parse_verb_group(
             move_nodes = emit_coordinated_section_move_nodes(
                 validation.accepted
             )
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "coordinated move continuation emitted outside the exact profile",
+                action=verb,
+                span=(coordinated_move.span.start, coordinated_move.span.end),
+            )
             emitted_groups.append(
                 SurfaceVerbGroup(
                     verb=VerbKind.SIIRTAA,
@@ -3145,6 +3374,12 @@ def _parse_verb_group(
             continue
         renumber_tail_nodes = _try_current_section_renumber_tail(scan, verb, chapter, part)
         if renumber_tail_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "renumber continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(renumber_tail_nodes),
+            )
             nodes.extend(renumber_tail_nodes)
             last_batch = list(renumber_tail_nodes)
             chapter = _extract_chapter(renumber_tail_nodes, chapter, verb)
@@ -3155,6 +3390,12 @@ def _parse_verb_group(
         # list and is not itself an insertion/section/container batch.
         val_nodes = _try_valiotsikko(scan, saved)
         if val_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "heading back-reference continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(val_nodes),
+            )
             nodes.extend(val_nodes)
             last_batch = list(val_nodes)
             continue
@@ -3164,6 +3405,12 @@ def _parse_verb_group(
         # following section arms continue to resolve under it.
         csh_nodes = _try_chapter_subheading(scan, chapter, part)
         if csh_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "chapter subheading continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(csh_nodes),
+            )
             nodes.extend(csh_nodes)
             last_batch = list(csh_nodes)
             chapter = _extract_chapter(csh_nodes, chapter, verb)
@@ -3199,6 +3446,12 @@ def _parse_verb_group(
             if kind == "insertion" and len(hp_nodes) > 1:
                 scan.goto(saved_hp)
             else:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "heading placement continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(hp_nodes),
+                )
                 nodes.extend(hp_nodes)
                 last_batch = list(hp_nodes)
                 continue
@@ -3207,7 +3460,14 @@ def _parse_verb_group(
         # operative (``10 lukuun 6 §:n edelle uusi väliotsikko, 12 lukuun ...``).
         # Keep that typed residue skip in the insertion continuation lane; the
         # helper is successor-gated, so terminal headings still fail closed.
+        chapter_heading_residue_start = scan.pos
         if kind == "insertion" and _skip_chapter_scoped_heading_residue(scan):
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "chapter-heading continuation consumed without a surface node",
+                action=verb,
+                span=(chapter_heading_residue_start, scan.pos),
+            )
             continue
         # A trailing anaphoric heading-placement (``[sen] edellä uusi [N luvun]
         # (väli|ala)otsikko``) after the separator — e.g. ``…uusi 29 a § ja sen
@@ -3216,13 +3476,26 @@ def _parse_verb_group(
         # whole clause consumed), so swallow it and continue. The non-anaphoric
         # ``N §:n edelle …`` form is owned by _try_heading_placement above (which
         # emits a real node), so this never shadows it — parity preserved.
+        anaphoric_heading_start = scan.pos
         if _skip_anaphoric_heading_residue(scan):
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "anaphoric heading continuation consumed without a surface node",
+                action=verb,
+                span=(anaphoric_heading_start, scan.pos),
+            )
             continue
         heading_residue_start = scan.pos
         if _skip_heading_residue(
             scan,
             allow_section_destination_residue=verb is SourceVerb.SIIRTAA,
         ):
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "heading continuation consumed without a surface node",
+                action=verb,
+                span=(heading_residue_start, scan.pos),
+            )
             if kind == "insertion" and mixed_insertion_residue_boundary is None:
                 mixed_insertion_residue_boundary = heading_residue_start
             continue
@@ -3230,7 +3503,8 @@ def _parse_verb_group(
         # record it (context from the just-parsed batch) and continue. The
         # synthetic renumber group is built + prepended after all verb groups.
         if after_sep.cat == "JOLLOIN_MOVE":
-            _consume_jolloin_move(
+            jolloin_start = scan.pos
+            consumed_jolloin = _consume_jolloin_move(
                 scan,
                 jolloin_renumber_pairs,
                 consumed_jolloin_positions,
@@ -3238,23 +3512,48 @@ def _parse_verb_group(
                 last_batch,
                 nodes,
             )
+            if consumed_jolloin:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "jolloin renumber continuation consumed outside the exact profile",
+                    action=verb,
+                    span=(jolloin_start, scan.pos),
+                )
             continue
         # A ``lukuun ottamatta (kuitenkaan)? <sec>`` exception carve-out: the
         # excepted section ref is re-stamped is_exception, inheriting the batch
         # chapter/part (faithful to the old ``_lukuun_ottamatta_exception``).
         exc_nodes = _try_exception(scan, chapter, part)
         if exc_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "exception continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(exc_nodes),
+            )
             nodes.extend(exc_nodes)
             last_batch = list(exc_nodes)
             chapter = _extract_chapter(exc_nodes, chapter, verb)
             part = _extract_part(exc_nodes, part)
-            _consume_inline_move_tails(scan, nodes, last_batch)
+            _consume_inline_move_tails(
+                scan,
+                nodes,
+                last_batch,
+                source_expression_recorder=source_expression_recorder,
+                action=verb,
+            )
             continue
         # A ``mainitun/mainittujen pykälän …`` anaphoric back-ref arm: the span
         # folds in the consumed separator (like VALIOTSIKKO). The old parser
         # appends the SurfaceBackRef and continues without updating scope.
         br_nodes = _try_backref(scan)
         if br_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "back-reference continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(br_nodes),
+            )
             nodes.extend(br_nodes)
             last_batch = list(br_nodes)
             continue
@@ -3266,19 +3565,43 @@ def _parse_verb_group(
         # the threaded batch part / chapter; the inner ref carries its own witness.
         pbr_nodes = _try_part_backref(scan, chapter, part)
         if pbr_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "part back-reference continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(pbr_nodes),
+            )
             nodes.extend(pbr_nodes)
             last_batch = list(pbr_nodes)
             chapter = _extract_chapter(pbr_nodes, chapter, verb)
             part = _extract_part(pbr_nodes, part)
-            _consume_inline_move_tails(scan, nodes, last_batch)
+            _consume_inline_move_tails(
+                scan,
+                nodes,
+                last_batch,
+                source_expression_recorder=source_expression_recorder,
+                action=verb,
+            )
             continue
         cbr_nodes = _try_chapter_backref(scan, chapter, part)
         if cbr_nodes is not None:
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "chapter back-reference continuation emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(cbr_nodes),
+            )
             nodes.extend(cbr_nodes)
             last_batch = list(cbr_nodes)
             chapter = _extract_chapter(cbr_nodes, chapter, verb)
             part = _extract_part(cbr_nodes, part)
-            _consume_inline_move_tails(scan, nodes, last_batch)
+            _consume_inline_move_tails(
+                scan,
+                nodes,
+                last_batch,
+                source_expression_recorder=source_expression_recorder,
+                action=verb,
+            )
             continue
         # A trailing ``[lakiin] [uusi] <num> § lukuun <chap>`` postfix-chapter
         # insert arm folded into a SECTION-insert continuation (the old route-2
@@ -3288,6 +3611,12 @@ def _parse_verb_group(
         if kind == "insertion":
             pf_nodes = _try_postfix_insert(scan, part)
             if pf_nodes is not None:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "postfix insertion continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(pf_nodes),
+                )
                 nodes.extend(pf_nodes)
                 last_batch = list(pf_nodes)
                 chapter = _extract_chapter(pf_nodes, chapter, verb)
@@ -3301,7 +3630,14 @@ def _parse_verb_group(
         # (``_tail_starts_with_minka_ohella_arm``) is now unreachable for this
         # cue — recognition succeeds instead of declining.
         if kind == "section":
-            _skip_minka_ohella_leadin(scan)
+            minka_start = scan.pos
+            if _skip_minka_ohella_leadin(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "minkä-ohella continuation lead-in consumed",
+                    action=verb,
+                    span=(minka_start, scan.pos),
+                )
             # A ``näistä/niistä <ref> sellaisena kuin … [CITE]`` provenance
             # back-ref re-stating which already-listed target an attribution
             # applies to. The old ``_target_list`` skips it (when closed by a
@@ -3325,22 +3661,42 @@ def _parse_verb_group(
             # opener / clause terminator) is provenance-only, consume it as a unit
             # FIRST: a ``näistä …`` re-mention introduces no operative target, so
             # skipping it entirely produces the correct de-duplicated op list and
-            # leaves any real verb-led continuation for the outer driver. This
-            # supersedes the leak-decline below for the multi-arm shape that the
-            # old single-arm skip + re-parse leaked duplicates from.
+        # leaves any real verb-led continuation for the outer driver. This
+        # supersedes the leak-decline below for the multi-arm shape that the
+        # old single-arm skip + re-parse leaked duplicates from.
         # Provenance-only re-mentions are independent of the INITIAL target
         # family. A list headed by a container may continue with ordinary
         # sections before reaching the same adjacent attribution.
+        provenance_start = scan.pos
         if _try_skip_whole_provenance_remention_run(scan):
+            _record_non_profile_continuation(
+                source_expression_recorder,
+                "provenance re-mention continuation consumed without a surface node",
+                action=verb,
+                span=(provenance_start, scan.pos),
+            )
             continue
         if kind == "section":
             if _prov_rementtion_leaks(scan):
                 raise OutOfScope("section näistä/niistä provenance leak")
+            provenance_backref_start = scan.pos
             if _try_skip_provenance_anaphor_backref(scan):
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "provenance back-reference consumed without a surface node",
+                    action=verb,
+                    span=(provenance_backref_start, scan.pos),
+                )
                 continue
         more_batch_start = scan.pos
         try:
-            more, more_kind = _recognize_one_target(scan, chapter, part, verb)
+            more, more_kind = _recognize_one_target(
+                scan,
+                chapter,
+                part,
+                verb,
+                source_expression_recorder=source_expression_recorder,
+            )
         except OutOfScope:
             # An anaphoric-determiner insert arm (``sanottuun pykälään uusi 5
             # momentti`` / ``sanottuun lakiin uusi 4 §`` / ``mainittuun lukuun uusi
@@ -3356,23 +3712,47 @@ def _parse_verb_group(
                 scan, saved, chapter, verb, nodes
             )
             if bare_anaphoric_nodes is not None:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "bare anaphoric insertion continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(bare_anaphoric_nodes),
+                )
                 nodes.extend(bare_anaphoric_nodes)
                 last_batch = list(bare_anaphoric_nodes)
                 chapter = _extract_chapter(bare_anaphoric_nodes, chapter, verb)
                 part = _extract_part(bare_anaphoric_nodes, part)
-                _consume_inline_move_tails(scan, nodes, last_batch)
+                _consume_inline_move_tails(
+                    scan,
+                    nodes,
+                    last_batch,
+                    source_expression_recorder=source_expression_recorder,
+                    action=verb,
+                )
                 continue
             scan.goto(more_batch_start)
             det_nodes = _try_anaphoric_determiner_insert(
                 scan, saved, chapter, part, verb, nodes
             )
             if det_nodes is not None:
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "anaphoric determiner continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(det_nodes),
+                )
                 det_nodes = _normalize_intrabatch_explicit_part_scope(det_nodes, part)
                 nodes.extend(det_nodes)
                 last_batch = list(det_nodes)
                 chapter = _extract_chapter(det_nodes, chapter, verb)
                 part = _extract_part(det_nodes, part)
-                _consume_inline_move_tails(scan, nodes, last_batch)
+                _consume_inline_move_tails(
+                    scan,
+                    nodes,
+                    last_batch,
+                    source_expression_recorder=source_expression_recorder,
+                    action=verb,
+                )
                 continue
             scan.goto(more_batch_start)
             # The arm may open with an inline statute-name WORD run the old
@@ -3391,15 +3771,33 @@ def _parse_verb_group(
             # self-restricts to that shape, declining anything an earlier old
             # handler would have owned.
             retry = _retry_target_after_word_skip(
-                scan, more_batch_start, chapter, part, verb, nodes
+                scan,
+                more_batch_start,
+                chapter,
+                part,
+                verb,
+                nodes,
+                source_expression_recorder=source_expression_recorder,
             )
             if retry is not None:
                 more, more_kind = retry
+                _record_non_profile_continuation(
+                    source_expression_recorder,
+                    "word-skip insertion continuation emitted outside the exact profile",
+                    action=verb,
+                    span=_surface_node_span(more),
+                )
                 nodes.extend(more)
                 last_batch = list(more)
                 chapter = _chapter_after_batch(scan, more_batch_start, more, chapter, verb)
                 part = _extract_part(more, part)
-                _consume_inline_move_tails(scan, nodes, last_batch)
+                _consume_inline_move_tails(
+                    scan,
+                    nodes,
+                    last_batch,
+                    source_expression_recorder=source_expression_recorder,
+                    action=verb,
+                )
                 continue
             # The separator led into a continuation this driver cannot parse.
             # For an INSERTION verb group the old parser keeps folding the
@@ -3453,7 +3851,13 @@ def _parse_verb_group(
         chapter = _chapter_after_batch(scan, more_batch_start, more, chapter, verb)
         part = _extract_part(more, part)
 
-        _consume_inline_move_tails(scan, nodes, last_batch)
+        _consume_inline_move_tails(
+            scan,
+            nodes,
+            last_batch,
+            source_expression_recorder=source_expression_recorder,
+            action=verb,
+        )
 
     # Intra-list part-switch retarget (old sp:4095/4119): when an explicit PART
     # target switches the part mid-list, later bare chapter/section descendants
@@ -3597,6 +4001,8 @@ def _retry_target_after_word_skip(
     part: str,
     verb: Optional[SourceVerb],
     prior_nodes: Sequence[SurfaceNode],
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
@@ -3687,7 +4093,12 @@ def _retry_target_after_word_skip(
         scan.goto(arm_start)
         return None
     try:
-        more, more_kind = _recognize_one_target(scan, chapter, part)
+        more, more_kind = _recognize_one_target(
+            scan,
+            chapter,
+            part,
+            source_expression_recorder=source_expression_recorder,
+        )
     except OutOfScope:
         scan.goto(arm_start)
         return None
@@ -4277,6 +4688,26 @@ def _tail_is_benign(scan: _Scan) -> bool:
     return True
 
 
+def _tail_is_typed_terminator_only(scan: _Scan) -> bool:
+    """True when the remaining run is only the typed clause terminator."""
+    return bool(scan.pos < len(scan.cur.tokens)) and all(
+        token.cat in {"END", "END_SENTINEL_SPAN"}
+        for token in scan.cur.tokens[scan.pos :]
+    )
+
+
+def _has_non_profile_sentinel(
+    scan: _Scan,
+    start: int,
+    end: int,
+) -> bool:
+    """Whether an advanced separator run consumed a substantive sentinel."""
+    return any(
+        token.cat in _SENTINEL_SPAN_CATS
+        for token in scan.cur.tokens[start:end]
+    )
+
+
 def _is_plain_whole_insertion(nodes: Sequence[SurfaceNode]) -> bool:
     """True when a sentinel-bridged continuation is only whole-node inserts.
 
@@ -4298,6 +4729,8 @@ def _is_plain_whole_insertion(nodes: Sequence[SurfaceNode]) -> bool:
 def parse(
     tokens: list[Token],
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
+    *,
+    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
@@ -4349,6 +4782,7 @@ def parse(
         jolloin_renumber_pairs,
         consumed_jolloin_positions,
         consumed_jolloin_contexts,
+        source_expression_recorder,
     )
     ctx = first_group.context
     if not first_group.verb_groups:
@@ -4392,8 +4826,15 @@ def parse(
         if cur is not None and cur.cat != "VERB":
             if _has_later_verb(scan):
                 # Skip intervening non-verb tokens to the next verb group.
+                intervening_start = scan.pos
                 while not scan.cur.at_end and ((tp := scan.peek()) is None or tp.cat != "VERB"):
                     scan.advance()
+                if scan.pos > intervening_start:
+                    _record_non_profile_continuation(
+                        source_expression_recorder,
+                        "intervening non-verb continuation consumed before a later verb",
+                        span=(intervening_start, scan.pos),
+                    )
                 if scan.cur.at_end:
                     break
             else:
@@ -4413,8 +4854,16 @@ def parse(
                         "section bridge"
                     )
                 # Consume the benign residue so consumed_count matches, then stop.
+                trailing_start = scan.pos
+                trailing_is_typed_terminator = _tail_is_typed_terminator_only(scan)
                 while not scan.cur.at_end:
                     scan.advance()
+                if not trailing_is_typed_terminator:
+                    _record_non_profile_continuation(
+                        source_expression_recorder,
+                        "trailing non-terminator residue consumed without a surface node",
+                        span=(trailing_start, scan.pos),
+                    )
                 break
         parsed_group = _parse_verb_group(
             scan,
@@ -4422,6 +4871,7 @@ def parse(
             jolloin_renumber_pairs,
             consumed_jolloin_positions,
             consumed_jolloin_contexts,
+            source_expression_recorder,
         )
         ctx = parsed_group.context
         if not parsed_group.verb_groups:

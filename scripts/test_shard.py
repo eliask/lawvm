@@ -1185,6 +1185,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_xml_ir.py",
         "test_fi_frontend_observations.py",
         "test_fi_grammar_*.py",
+        "test_fi_source_expression_population.py",
         "test_fi_johtolause_api.py",
         "test_fi_lower_*.py",
         "test_fi_normalize.py",
