@@ -376,6 +376,18 @@ def lower_group(
 
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:
+        target_view = _GroupTargetView.from_amendment_op(op)
+        if _selected_family_compile_skips_resolved_op(
+            op,
+            target_view,
+            population=member_effect_population,
+            admission=admission,
+            member_effect_inputs=request.member_effect_inputs,
+        ):
+            # Suppress compiled identity before any AmendmentOp.lo predecessor
+            # read or ResolvedOp.from_amendment_op mint. Serving writes the
+            # admitted Replace. An admission residual keeps the ordinary path.
+            continue
         op = _bind_complete_whole_unit_payload(
             op,
             group_ops=tuple(sorted_ops),
@@ -386,7 +398,6 @@ def lower_group(
             target_live_node=target_ctx.live_node,
         )
         op_muutos_ir = _resolved_payload_for_op(op, muutos_ir)
-        target_view = _GroupTargetView.from_amendment_op(op)
         resolved_target_chapter = target_view.chapter if target_view.chapter is not None else target_chapter
         target_address = op.lo.target if op.lo is not None else None
         destination_address = (op.lo.destination if op.lo is not None else None) or (
@@ -415,18 +426,6 @@ def lower_group(
                 target_address = LegalAddress(path=tuple(source_path))
             if target_address is not None:
                 destination_address = op.lo.target
-        if _selected_family_compile_skips_resolved_op(
-            op,
-            target_view,
-            population=member_effect_population,
-            admission=admission,
-            member_effect_inputs=request.member_effect_inputs,
-        ):
-            # Suppress compiled identity only for an exact whole-section
-            # Replace whose current-call admission row is ADMITTED and
-            # serving will write both seeded members. Any admission
-            # residual keeps the ordinary compiled operation.
-            continue
         rop = ResolvedOp.from_amendment_op(
             op,
             muutos_ir=op_muutos_ir,
