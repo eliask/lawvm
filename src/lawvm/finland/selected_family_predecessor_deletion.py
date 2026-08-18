@@ -338,6 +338,13 @@ _REPLAY_RESULT_RELEASE_KEYS = (
     "replay_result_authorizes_mutation",
     "replay_products_authorizes_mutation",
 )
+_GENERIC_FAMILY_PERMIT_KEYS = (
+    "generic_phase_result_is_serving_permit",
+    "unrelated_resolved_op_families_are_serving_permit",
+    "compile_phase_result_is_serving_permit",
+    "generic_phase_result_grants_serving",
+    "unrelated_resolved_op_is_serving_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -443,6 +450,36 @@ def _refuse_replay_result_release_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _REPLAY_RESULT_RELEASE_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_generic_family_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "generic PhaseResult and unrelated ResolvedOp families "
+        "are not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat generic compile/apply families as permits."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _GENERIC_FAMILY_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -702,6 +739,52 @@ def refuse_selected_family_replay_result(
     _refuse_replay_result_release_claims(result.findings)
 
 
+def refuse_selected_family_generic_families(
+    *,
+    compile_result: object = None,
+    findings: object = None,
+) -> None:
+    """Fail loud if generic PhaseResult/unrelated ResolvedOp act as permits.
+
+    Compile still emits generic ``PhaseResult[list[ResolvedOp]]``. Unrelated
+    ResolvedOp families remain. ``replay_xml``, ``ProvisionTimeline``, and
+    ``materialize_pit_ex`` remain. None of those surfaces is a serving permit.
+    """
+
+    census = selected_family_predecessor_deletion()
+    if not (
+        census.generic_phase_result_retained
+        and census.unrelated_resolved_op_families_retained
+        and census.replay_xml_retained
+        and census.provision_timeline_retained
+        and census.materialize_pit_ex_retained
+    ):
+        raise ValueError("generic serving surfaces must remain")
+    if compile_result is not None:
+        from lawvm.core.phase_result import PhaseResult
+
+        if type(compile_result) is not PhaseResult:
+            raise TypeError("compile_result must be PhaseResult")
+        for name in ("authorizes_mutation", "releases_serving"):
+            if (
+                hasattr(compile_result, name)
+                and getattr(compile_result, name) is not False
+            ):
+                raise ValueError(
+                    "generic PhaseResult and unrelated ResolvedOp families "
+                    "are not a serving permit"
+                )
+        _refuse_grant_shaped_findings(
+            compile_result.findings(),
+            message=(
+                "generic PhaseResult and unrelated ResolvedOp families "
+                "are not a serving permit"
+            ),
+        )
+        _refuse_generic_family_permit_claims(compile_result.findings())
+    _refuse_generic_family_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -766,6 +849,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError(
                 "ReplayResult success is not a serving permit"
+            )
+    for name in (
+        "generic_phase_result_is_serving_permit",
+        "unrelated_resolved_op_families_are_serving_permit",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "generic PhaseResult and unrelated ResolvedOp families "
+                "are not a serving permit"
             )
 
 
@@ -1002,6 +1094,7 @@ def refuse_selected_family_serving_release(
     _refuse_retained_surface_release_claims(findings)
     _refuse_consistency_release_claims(findings)
     _refuse_replay_result_release_claims(findings)
+    _refuse_generic_family_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1328,6 +1421,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_retained_surface_release_claims(result.findings())
     _refuse_consistency_release_claims(result.findings())
     _refuse_replay_result_release_claims(result.findings())
+    _refuse_generic_family_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

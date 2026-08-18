@@ -189,6 +189,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     consistent_releases_serving: bool = field(init=False, default=False)
     replay_result_releases_serving: bool = field(init=False, default=False)
     replay_products_releases_serving: bool = field(init=False, default=False)
+    generic_phase_result_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    unrelated_resolved_op_families_are_serving_permit: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -215,6 +221,10 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "consistent_releases_serving", False)
         object.__setattr__(self, "replay_result_releases_serving", False)
         object.__setattr__(self, "replay_products_releases_serving", False)
+        object.__setattr__(self, "generic_phase_result_is_serving_permit", False)
+        object.__setattr__(
+            self, "unrelated_resolved_op_families_are_serving_permit", False
+        )
 
     @property
     def predecessor_reads_deleted(self) -> bool:
