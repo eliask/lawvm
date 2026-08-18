@@ -3050,37 +3050,38 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
+        temporal_postprocess = ProcessTemporalPostprocessContext(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            ctx_id=ctx.id,
+            source_title=source_title,
+            johto=johto,
+            source_model=source_model,
+            base_ir=ctx.base_ir,
+            state=state,
+            replay_mode=replay_mode,
+            amendment_issue_date=amendment_issue_date,
+            amendment_effective_date=amendment_effective_date,
+            lo_ops_out=amendment_timeline_candidates,
+            compiled_ops_out=compiled_ops_out,
+            amendment_temporal_events=amendment_temporal_events,
+            commencement_expiry_override_notes=commencement_expiry_override_notes,
+            process_findings=process_findings,
+            record_finding=record_process_finding,
+            replay_print=_replay_print,
+            section_expiry_overrides=amendment_tree_metadata.section_expiry_overrides,
+            primary_timeline_ownership=tuple(
+                primary_timeline_ownership
+            ),
+            amendment_op_id_account=amendment_op_id_account,
+            strict_profile=strict_profile,
+            replay_history_ops=lo_ops_out,
+            replay_history_temporal_events=process_call.temporal_events_out,
+            source_anchor=amendment_tree_metadata.source_anchor,
+        )
         _run_process_stage(
             "fi.process.temporal_postprocessing",
-            lambda: ProcessTemporalPostprocessContext(
-                amendment_id=amendment_id,
-                parent_id=parent_id,
-                ctx_id=ctx.id,
-                source_title=source_title,
-                johto=johto,
-                source_model=source_model,
-                base_ir=ctx.base_ir,
-                state=state,
-                replay_mode=replay_mode,
-                amendment_issue_date=amendment_issue_date,
-                amendment_effective_date=amendment_effective_date,
-                lo_ops_out=amendment_timeline_candidates,
-                compiled_ops_out=compiled_ops_out,
-                amendment_temporal_events=amendment_temporal_events,
-                commencement_expiry_override_notes=commencement_expiry_override_notes,
-                process_findings=process_findings,
-                record_finding=record_process_finding,
-                replay_print=_replay_print,
-                section_expiry_overrides=amendment_tree_metadata.section_expiry_overrides,
-                primary_timeline_ownership=tuple(
-                    primary_timeline_ownership
-                ),
-                amendment_op_id_account=amendment_op_id_account,
-                strict_profile=strict_profile,
-                replay_history_ops=lo_ops_out,
-                replay_history_temporal_events=process_call.temporal_events_out,
-                source_anchor=amendment_tree_metadata.source_anchor,
-            ).run(),
+            temporal_postprocess.run,
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
@@ -3089,6 +3090,7 @@ def process_muutoslaki_resolved(
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
             refuse_selected_family_compile_envelope,
+            refuse_selected_family_temporal_postprocessing,
         )
 
         if (
@@ -3104,6 +3106,12 @@ def process_muutoslaki_resolved(
                     process_call.source_formula_occurrence_request is not None
                 ),
                 findings=process_findings,
+            )
+            refuse_selected_family_temporal_postprocessing(
+                context=temporal_postprocess,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
             )
         final_candidate_admission = admit_final_timeline_candidates(
             tuple(amendment_timeline_candidates),
