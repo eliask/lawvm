@@ -3095,6 +3095,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
+            refuse_selected_family_amendment_op_id_account,
         )
 
         if (
@@ -3137,6 +3138,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_source_anchor(
                 anchor=temporal_postprocess,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_amendment_op_id_account(
+                account=temporal_postprocess,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
