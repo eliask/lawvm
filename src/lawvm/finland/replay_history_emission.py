@@ -1323,6 +1323,7 @@ _COMPLETE_PAYLOAD_PROJECTION_ATTRS = frozenset(
     {
         "lawvm_tail_policy",
         "lawvm_payload_completeness_kind",
+        "lawvm_materialization_policy",
     }
 )
 _SECTION_INTRO_PRESERVED_CARRIER_CHILD_KINDS = frozenset(
@@ -4625,11 +4626,6 @@ def _fragmentary_section_shell_delta_is_proved(
         or not _semantic_ir_equal(after, landed_payload)
     ):
         return False
-    expected_markers = {
-        "lawvm_tail_policy": witness.tail_policy,
-        "lawvm_payload_completeness_kind": witness.kind,
-    }
-
     def without_projection_markers(node: IRNode) -> IRNode:
         return dc_replace(
             node,
@@ -4640,20 +4636,12 @@ def _fragmentary_section_shell_delta_is_proved(
             },
         )
 
-    source_markers = {
-        key: source_payload.attrs[key]
-        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
-        if key in source_payload.attrs
-    }
     landed_markers = {
         key: landed_payload.attrs[key]
         for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         if key in landed_payload.attrs
     }
-    if source_markers not in ({}, expected_markers) or landed_markers not in (
-        {},
-        expected_markers,
-    ):
+    if landed_markers:
         return False
     if not _payload_normalization_markers_are_proved(landed_payload):
         return False
@@ -11491,30 +11479,16 @@ def _complete_payload_marker_delta_is_proved(
     ):
         return False
 
-    expected_markers = {
-        "lawvm_tail_policy": witness.tail_policy,
-        "lawvm_payload_completeness_kind": witness.kind,
-    }
     landed_markers = {
         key: landed_payload.attrs[key]
         for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         if key in landed_payload.attrs
     }
-    canonical_markers = {
-        key: canonical_payload.attrs[key]
-        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
-        if key in canonical_payload.attrs
-    }
-    # The completeness markers belong to the source/payload proof plane.  The
-    # apply fold deliberately strips them from the landed legal-state node so
-    # they cannot leak into user-facing IR.  Therefore the canonical source
-    # may carry the exact marker pair while the landed node carries either the
-    # pair (a direct unit-test projection) or no marker at all (the production
-    # path).  Any other marker value remains a typed refusal.
-    if landed_markers not in ({}, expected_markers) or canonical_markers not in (
-        {},
-        expected_markers,
-    ):
+    # Leftover completeness/tail/materialization attrs on the landed node are
+    # not a complete-owner proof.  Completeness is named on the typed witness
+    # and ``LegalOperation.snapshot_ownership``.  Canonical source may still
+    # carry leftover attrs as a strip-only witness.
+    if landed_markers:
         return False
 
     canonical_without_markers = dc_replace(

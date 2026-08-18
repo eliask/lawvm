@@ -3151,10 +3151,6 @@ def test_part_rebound_fragmentary_section_projection_preserves_typed_tail() -> N
     landed = IRNode(
         kind=IRNodeKind.SECTION,
         label="76",
-        attrs={
-            "lawvm_tail_policy": "preserve_unstated_tail",
-            "lawvm_payload_completeness_kind": "fragmentary",
-        },
         children=(
             IRNode(kind=IRNodeKind.NUM, text="76 §"),
             IRNode(kind=IRNodeKind.HEADING, text="new heading"),
@@ -4793,13 +4789,12 @@ def test_landed_exact_rejects_canonical_operation_donor_mismatch() -> None:
 
 
 def test_landed_exact_accepts_source_completeness_markers_stripped_from_state() -> None:
-    """Source-only completeness markers must not block an exact PIT row.
+    """Source leftover completeness attrs must not block an exact PIT row.
 
-    The apply fold keeps ``lawvm_tail_policy`` and
-    ``lawvm_payload_completeness_kind`` on the source payload as proof, then
-    strips those non-legal attrs from the landed IR.  Timeline export must
-    compare the semantic payload after that owned marker projection while
-    continuing to reject any substantive payload difference.
+    Completeness is named on the typed witness and
+    ``LegalOperation.snapshot_ownership``.  Leftover ``lawvm_*`` completeness
+    attrs on the source payload are stripped for comparison only.  The landed
+    IR must not carry them.
     """
 
     rop, evidence = _landed_section_insert_fixture(
@@ -4867,6 +4862,83 @@ def test_landed_exact_accepts_source_completeness_markers_stripped_from_state() 
     assert rows[0].payload == landed
     assert rows[0].payload is not None
     assert "lawvm_tail_policy" not in rows[0].payload.attrs
+
+
+def test_landed_exact_rejects_leftover_completeness_attrs_as_complete_owner_proof() -> None:
+    """Leftover landed completeness attrs are not a complete-owner proof.
+
+    ``emit_landed_exact_timeline_ops`` must refuse a landing whose only
+    difference from the canonical source is leftover
+    ``lawvm_tail_policy`` / ``lawvm_payload_completeness_kind`` /
+    ``lawvm_materialization_policy`` attrs.  Completeness is named on the
+    typed witness, not on those attrs.
+    """
+
+    rop, evidence = _landed_section_insert_fixture(
+        "5 leftover",
+        op_id="insert-5-leftover",
+    )
+    template = rop.op.lo
+    assert template is not None
+    canonical = template.payload
+    assert canonical is not None
+    witness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    landed = dc_replace(
+        canonical,
+        attrs={
+            "lawvm_tail_policy": witness.tail_policy,
+            "lawvm_payload_completeness_kind": witness.kind,
+            "lawvm_materialization_policy": "replace_if_target_scope_requires",
+        },
+    )
+    leftover_op = dc_replace(
+        rop.op,
+        lo=dc_replace(template, payload=canonical, snapshot_ownership="unresolved"),
+    )
+    leftover_rop = dc_replace(
+        rop,
+        op=leftover_op,
+        muutos_ir=canonical,
+        payload_completeness=witness,
+    )
+    target = ("section", "5 leftover")
+    target_path = (target,)
+    assert evidence.write_receipt is not None
+    leftover_receipt = dc_replace(
+        evidence.write_receipt,
+        post_hashes={
+            receipt_address_string(target_path): structural_subtree_hash(landed)
+        },
+    )
+    leftover_evidence = dc_replace(
+        evidence,
+        rop=leftover_rop,
+        write_receipt=leftover_receipt,
+        path_states=(AppliedPathState(target_path, None, landed),),
+        exact_target_state=AppliedPathState(target_path, None, landed),
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_landed_exact_timeline_ops(
+        [leftover_rop],
+        (leftover_evidence,),
+        rows,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_exact_payload_not_canonical_source"
+    ]
 
 
 def _landed_section_replace_carried_heading_fixture() -> tuple[
@@ -6251,13 +6323,7 @@ def test_part_rebind_complete_section_accounts_heading_noop_without_duplicate_ro
         IRNode(kind=IRNodeKind.HEADING, text="new heading"),
         _subsection("1", _content("new body")),
     )
-    landed_payload = dc_replace(
-        source_payload,
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
+    landed_payload = source_payload
     before_tree = _body(
         IRNode(
             kind=IRNodeKind.PART,
@@ -7101,13 +7167,7 @@ def test_landed_recovery_exports_unique_substantive_target_past_tombstone() -> N
         "8",
         _content("prior substantive text"),
     )
-    payload = dc_replace(
-        _section("8", _content("replacement substantive text")),
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
+    payload = _section("8", _content("replacement substantive text"))
     before = _body(
         IRNode(
             kind=IRNodeKind.CHAPTER,
@@ -7461,14 +7521,25 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
         return rows, pathologies
 
     canonical = _section("43a", _content("new temporary text"))
-    landed = dc_replace(canonical, attrs=exact_markers)
-    rows, pathologies = emit(canonical, landed)
+    leftover_landed = dc_replace(canonical, attrs=exact_markers)
+    leftover_rows, leftover_pathologies = emit(canonical, leftover_landed)
+    assert leftover_rows == []
+    assert [p.detail["reason_code"] for p in leftover_pathologies] == [
+        "landed_recovery_semantic_attrs_unproved"
+    ]
 
-    assert pathologies == []
-    assert len(rows) == 1
-    assert rows[0].target == LegalAddress(path=target)
-    assert rows[0].payload == landed
-    assert rows[0].witness_rule_id == rule
+    stripped_rows, stripped_pathologies = emit(
+        dc_replace(canonical, attrs=exact_markers),
+        canonical,
+    )
+    assert stripped_pathologies == []
+    assert len(stripped_rows) == 1
+    assert stripped_rows[0].target == LegalAddress(path=target)
+    assert stripped_rows[0].payload == canonical
+    stripped_payload = stripped_rows[0].payload
+    assert stripped_payload is not None
+    assert "lawvm_tail_policy" not in stripped_payload.attrs
+    assert stripped_rows[0].witness_rule_id == rule
 
     normalization_marker = ("ELAB.LEADING_SUBSECTION_HEADING_PAYLOAD",)
     normalized_canonical = _section(
@@ -7503,15 +7574,12 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
         ),
     )
     source_normalized_rows, source_normalized_pathologies = emit(
-        source_normalized_canonical,
         dc_replace(source_normalized_canonical, attrs=exact_markers),
+        source_normalized_canonical,
     )
     assert source_normalized_pathologies == []
     assert len(source_normalized_rows) == 1
-    assert source_normalized_rows[0].payload == dc_replace(
-        source_normalized_canonical,
-        attrs=exact_markers,
-    )
+    assert source_normalized_rows[0].payload == source_normalized_canonical
     assert source_normalized_rows[0].witness_rule_id == rule
 
     formula_continuation_source = _section(
@@ -7539,16 +7607,13 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
         ),
     )
     formula_rows, formula_pathologies = emit(
-        formula_continuation_source,
         dc_replace(formula_continuation_source, attrs=exact_markers),
+        formula_continuation_source,
         source_payload=formula_continuation_source,
     )
     assert formula_pathologies == []
     assert len(formula_rows) == 1
-    assert formula_rows[0].payload == dc_replace(
-        formula_continuation_source,
-        attrs=exact_markers,
-    )
+    assert formula_rows[0].payload == formula_continuation_source
 
     normalized_source = _section(
         "43a",
@@ -7585,15 +7650,14 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
             children=(_content("Kolmas momentti."),),
         ),
     )
-    normalized_canonical = dc_replace(normalized_source, attrs=exact_markers)
     source_rows, source_pathologies = emit(
-        normalized_canonical,
-        normalized_canonical,
+        dc_replace(normalized_source, attrs=exact_markers),
+        normalized_source,
         source_payload=normalized_source,
     )
     assert source_pathologies == []
     assert len(source_rows) == 1
-    assert source_rows[0].payload == normalized_canonical
+    assert source_rows[0].payload == normalized_source
 
     unknown_marker_source = dc_replace(
         normalized_source,
@@ -7609,7 +7673,7 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
     unknown_marker = dc_replace(unknown_marker_source, attrs=exact_markers)
     unknown_rows, unknown_pathologies = emit(
         unknown_marker,
-        unknown_marker,
+        unknown_marker_source,
         source_payload=unknown_marker_source,
     )
     assert unknown_rows == []
@@ -7646,7 +7710,7 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
                 ),
             ),
             dc_replace(
-                landed,
+                leftover_landed,
                 children=(
                     dc_replace(
                         canonical.children[0],
@@ -7658,7 +7722,7 @@ def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> N
         (
             canonical,
             dc_replace(
-                landed,
+                leftover_landed,
                 children=(_content("drifted temporary text"),),
             ),
         ),
