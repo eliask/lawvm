@@ -882,10 +882,6 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     complete_payload = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="snapshot child"),),
     )
     compiled = compile_timelines_ex(

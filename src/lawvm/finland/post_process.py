@@ -14,12 +14,8 @@ from lawvm.core import tree_ops as _tops
 from lawvm.finland.helpers import _norm_num_token
 
 
-_KUMOTTU_PLACEHOLDER_RE = re.compile(
-    r'^(\S+ §) (\d+) momentti on kumottu(.*)$'
-)
-_SECTION_KUMOTTU_PLACEHOLDER_RE = re.compile(
-    r'^(.*?) § on kumottu(.*)$'
-)
+def _is_repeal_placeholder(node: IRNode) -> bool:
+    return node.attrs.get("lawvm_repeal_placeholder") == "1"
 
 
 def _is_omission_ir(node: IRNode) -> bool:
@@ -112,33 +108,16 @@ def _canonicalize_section_shell_order(ir: IRNode) -> IRNode:
 
 
 def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
-    """Merge consecutive subsection kumottu placeholders into a range.
+    """Merge contiguous typed repeal-placeholder shells into one range shell.
 
-    Finlex uses "2-5 momentit on kumottu A:lla ..." for contiguous repeals.
-    LawVM emits individual "§ N momentti on kumottu ..." per subsection.
-    This post-pass merges contiguous runs sharing the same attribution.
+    Apply emits empty tombstone shells with ``lawvm_repeal_placeholder=1``.
+    This pass only consumes that typed signal.  It does not scan or write
+    editorial ``on kumottu`` sentences; those remain an oracle comparison
+    concern.
     """
+
     def _display_section_label(label: str) -> str:
         return re.sub(r'^(\d+)([a-z])$', r'\1 \2', label, flags=re.I)
-
-    def _section_placeholder_attr(node: IRNode) -> Optional[str]:
-        subs = [c for c in node.children if c.kind == IRNodeKind.SUBSECTION]
-        if len(subs) != 1:
-            return None
-        p_nodes = [
-            c
-            for gc in subs[0].children
-            if gc.kind == IRNodeKind.CONTENT
-            for c in gc.children
-            if c.kind == IRNodeKind.P
-        ]
-        if len(p_nodes) != 1 or not p_nodes[0].text:
-            return None
-        # lawvm-regex: owning_parser fixed Finlex editorial placeholder match on owned post-apply node text, not source-plane mint
-        m = _SECTION_KUMOTTU_PLACEHOLDER_RE.match(p_nodes[0].text)
-        if not m:
-            return None
-        return m.group(2).rstrip('.')
 
     def _parse_section_label(label: str) -> Optional[tuple[int, str]]:
         m = re.fullmatch(r'(\d+)([a-z]?)', _norm_num_token(label), re.I)
@@ -157,15 +136,21 @@ def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
             return prev_suffix == 'a'
         return False
 
-    def _same_source_suffix_shadow(
-        base_label: str,
-        base_attr: str,
-        candidate: IRNode,
-    ) -> bool:
-        if candidate.kind != IRNodeKind.SECTION or not candidate.label:
+    def _contiguous_subsection_labels(prev_label: str, next_label: str) -> bool:
+        prev = _parse_section_label(prev_label)
+        nxt = _parse_section_label(next_label)
+        if prev is None or nxt is None:
             return False
-        cand_attr = _section_placeholder_attr(candidate)
-        if cand_attr != base_attr:
+        prev_num, prev_suffix = prev
+        next_num, next_suffix = nxt
+        return next_num == prev_num + 1 and next_suffix == prev_suffix == ""
+
+    def _same_source_suffix_shadow(base_label: str, candidate: IRNode) -> bool:
+        if (
+            candidate.kind != IRNodeKind.SECTION
+            or not candidate.label
+            or not _is_repeal_placeholder(candidate)
+        ):
             return False
         base = _parse_section_label(base_label)
         cand = _parse_section_label(candidate.label)
@@ -175,59 +160,54 @@ def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
         cand_num, cand_suffix = cand
         return not base_suffix and cand_num == base_num and bool(cand_suffix)
 
+    def _section_placeholder_shell(first_label: str, last_label: str) -> IRNode:
+        display_range = (
+            f"{_display_section_label(first_label)}\u2013"
+            f"{_display_section_label(last_label)}"
+        )
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label=f"{first_label}\u2013{last_label}",
+            attrs={"lawvm_repeal_placeholder": "1"},
+            children=(IRNode(kind=IRNodeKind.NUM, text=f"{display_range} §"),),
+        )
+
+    def _subsection_placeholder_shell(first_label: str, last_label: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=f"{first_label}\u2013{last_label}",
+            attrs={"lawvm_repeal_placeholder": "1"},
+        )
+
     def _merge_repealed_sections(children: list[IRNode]) -> list[IRNode]:
         merged: list[IRNode] = []
-        run: list[tuple[str, str, IRNode]] = []  # (label, attr, node)
+        run: list[tuple[str, IRNode]] = []
 
         def _flush_run() -> None:
             nonlocal run
             if len(run) <= 1:
-                merged.extend(node for _, _, node in run)
+                merged.extend(node for _, node in run)
                 run = []
                 return
-            first_label = run[0][0]
-            last_label = run[-1][0]
-            attr = run[0][1]
-            display_range = f"{_display_section_label(first_label)}\u2013{_display_section_label(last_label)}"
-            merged.append(
-                IRNode(
-                    kind=IRNodeKind.SECTION,
-                    label=f"{first_label}\u2013{last_label}",
-                    attrs={"lawvm_repeal_placeholder": "1"},
-                    children=(
-                        IRNode(kind=IRNodeKind.NUM, text=f"{display_range} §"),
-                        IRNode(
-                            kind=IRNodeKind.SUBSECTION,
-                            children=(
-                                IRNode(
-                                    kind=IRNodeKind.CONTENT,
-                                    children=(
-                                        IRNode(kind=IRNodeKind.P, text=f"{display_range} § on kumottu{attr}."),
-                                    ),
-                                ),
-                            ),
-                        ),
-                    ),
-                )
-            )
+            merged.append(_section_placeholder_shell(run[0][0], run[-1][0]))
             run = []
 
         i = 0
         while i < len(children):
             child = children[i]
-            if child.kind != IRNodeKind.SECTION or not child.label:
-                _flush_run()
-                merged.append(child)
-                i += 1
-                continue
-            attr = _section_placeholder_attr(child)
-            if attr is None:
+            if (
+                child.kind != IRNodeKind.SECTION
+                or not child.label
+                or not _is_repeal_placeholder(child)
+            ):
                 _flush_run()
                 merged.append(child)
                 i += 1
                 continue
             j = i + 1
-            while j < len(children) and _same_source_suffix_shadow(child.label, attr, children[j]):
+            while j < len(children) and _same_source_suffix_shadow(
+                child.label, children[j]
+            ):
                 j += 1
             if j > i + 1:
                 _flush_run()
@@ -235,13 +215,13 @@ def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
                 i = j
                 continue
             if run:
-                prev_label, prev_attr, _ = run[-1]
-                if prev_attr == attr and _contiguous_section_labels(prev_label, child.label):
-                    run.append((child.label, attr, child))
+                prev_label, _ = run[-1]
+                if _contiguous_section_labels(prev_label, child.label):
+                    run.append((child.label, child))
                     i += 1
                     continue
                 _flush_run()
-            run.append((child.label, attr, child))
+            run.append((child.label, child))
             i += 1
         _flush_run()
         return merged
@@ -275,52 +255,24 @@ def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
             return node
 
         merged_subs: list[IRNode] = []
-        run: list[tuple[int, str, str, IRNode]] = []  # (mom_num, sec_prefix, attribution, node)
+        run: list[tuple[str, IRNode]] = []
 
         def _flush_run() -> None:
             if len(run) <= 1:
-                for _, _, _, sub_node in run:
-                    merged_subs.append(sub_node)
+                merged_subs.extend(sub_node for _, sub_node in run)
                 return
-            first_num = run[0][0]
-            last_num = run[-1][0]
-            attr = run[0][2]
-            merged_text = f'{first_num}\u2013{last_num} momentit on kumottu{attr}.'
             merged_subs.append(
-                IRNode(
-                    kind=IRNodeKind.SUBSECTION,
-                    children=(
-                        IRNode(
-                            kind=IRNodeKind.CONTENT,
-                            children=(
-                                IRNode(kind=IRNodeKind.P, text=merged_text),
-                            ),
-                        ),
-                    ),
-                )
+                _subsection_placeholder_shell(run[0][0], run[-1][0])
             )
 
         for sub in subs:
-            p_nodes = [
-                c
-                for gc in sub.children
-                if gc.kind == IRNodeKind.CONTENT
-                for c in gc.children
-                if c.kind == IRNodeKind.P
-            ]
-            if len(p_nodes) == 1 and p_nodes[0].text:
-                # lawvm-regex: owning_parser fixed editorial kumottu-placeholder match on owned post-apply node text, not source-plane mint
-                m = _KUMOTTU_PLACEHOLDER_RE.match(p_nodes[0].text)
-                if m:
-                    sec_prefix = m.group(1)
-                    mom_num = int(m.group(2))
-                    attr = m.group(3).rstrip('.')
-                    if run and run[-1][1] == sec_prefix and run[-1][2] == attr and mom_num == run[-1][0] + 1:
-                        run.append((mom_num, sec_prefix, attr, sub))
-                        continue
-                    _flush_run()
-                    run = [(mom_num, sec_prefix, attr, sub)]
+            if _is_repeal_placeholder(sub) and sub.label:
+                if run and _contiguous_subsection_labels(run[-1][0], sub.label):
+                    run.append((sub.label, sub))
                     continue
+                _flush_run()
+                run = [(sub.label, sub)]
+                continue
             _flush_run()
             run = []
             merged_subs.append(sub)
