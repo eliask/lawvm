@@ -1731,8 +1731,8 @@ def test_1996_1260_complete_section_insert_rebirth_does_not_rehydrate_old_8b_tai
         and op.target.path == (("section", "8b"),)
     )
     assert snapshot.payload is not None
-    assert snapshot.payload.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
-    assert snapshot.payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert "lawvm_tail_policy" not in snapshot.payload.attrs
+    assert "lawvm_payload_completeness_kind" not in snapshot.payload.attrs
 
 
 class TestFoldHcontainerOrphanSectionReconcile:

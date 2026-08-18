@@ -52,6 +52,8 @@ from lawvm.finland.apply_structure_ops import _apply_container_op
 from lawvm.finland.apply_runtime_support import (
     _emit_section_snapshot,
     _find_chapter_insert_parent_path,
+    _legal_operation_is_complete_snapshot_owner,
+    _stamp_complete_snapshot_owner,
     _stamp_exact_section_snapshot_payload,
 )
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
@@ -949,15 +951,13 @@ class TestRepealSnapshotExpiryStripping:
         never as its pre-repeal substantive text.
         """
         # Prior exact whole-section snapshot: §10 with 5 substantive momentit.
-        prior_section = _stamp_exact_section_snapshot_payload(
-            _sec(
-                "10",
-                _sub("1", _content("momentti 1 original")),
-                _sub("2", _content("momentti 2 original")),
-                _sub("3", _content("momentti 3 original")),
-                _sub("4", _content("momentti 4 original")),
-                _sub("5", _content("momentti 5 original")),
-            )
+        prior_section = _sec(
+            "10",
+            _sub("1", _content("momentti 1 original")),
+            _sub("2", _content("momentti 2 original")),
+            _sub("3", _content("momentti 3 original")),
+            _sub("4", _content("momentti 4 original")),
+            _sub("5", _content("momentti 5 original")),
         )
         prior_snapshot = LegalOperation(
             op_id="snapshot_section_10",
@@ -965,6 +965,7 @@ class TestRepealSnapshotExpiryStripping:
             action=StructuralAction.REPLACE,
             target=LegalAddress(path=(("section", "10"),)),
             payload=prior_section,
+            snapshot_ownership="complete_subtree",
             source=OperationSource(
                 statute_id="2009/100",
                 title="Prior",
@@ -1093,6 +1094,53 @@ class TestRepealSnapshotExpiryStripping:
         assert mom2 is not None and "NEW" in mom2.children[0].text, (
             "Rebased snapshot lost the momentti 2 REPLACE overlay."
         )
+        assert "lawvm_tail_policy" not in prior_section.attrs
+        assert "lawvm_payload_completeness_kind" not in prior_section.attrs
+        assert _legal_operation_is_complete_snapshot_owner(prior_snapshot)
+        assert snapshot.snapshot_ownership == "complete_subtree"
+        assert snapshot.payload is not None
+        assert "lawvm_tail_policy" not in snapshot.payload.attrs
+        assert "lawvm_payload_completeness_kind" not in snapshot.payload.attrs
+        assert "lawvm_materialization_policy" not in snapshot.payload.attrs
+
+    def test_apply_local_snapshot_helpers_do_not_stamp_payload_attrs(self):
+        """Apply-local completeness is named on LegalOperation, not IRNode attrs."""
+        section = _sec("1", _sub("1", _content("body")))
+        stamped_exact = _stamp_exact_section_snapshot_payload(section)
+        stamped_complete = _stamp_complete_snapshot_owner(section)
+        assert stamped_exact is section
+        assert stamped_complete is section
+        assert "lawvm_tail_policy" not in stamped_exact.attrs
+        assert "lawvm_payload_completeness_kind" not in stamped_exact.attrs
+        assert "lawvm_materialization_policy" not in stamped_exact.attrs
+        import inspect
+
+        from lawvm.finland import apply_resolved_op as resolved
+        from lawvm.finland import apply_runtime_support as runtime
+        from lawvm.finland import apply_structure_ops as structure
+        from lawvm.finland import apply_subsection_ops as subsection
+        from lawvm.finland import uncovered_chapter_scaffold as uncovered
+
+        complete_owner_source = inspect.getsource(
+            runtime._legal_operation_is_complete_snapshot_owner
+        )
+        assert "snapshot_ownership" in complete_owner_source
+        assert "payload.attrs" not in complete_owner_source
+        assert "lawvm_tail_policy" not in complete_owner_source
+        marker_source = inspect.getsource(structure._apply_section_tail_policy_marker)
+        assert "return node" in marker_source
+        assert "attrs[" not in marker_source
+        subsection_source = inspect.getsource(subsection)
+        assert 'attrs["lawvm_tail_policy"]' not in subsection_source
+        assert 'attrs["lawvm_payload_completeness_kind"]' not in subsection_source
+        resolved_source = inspect.getsource(resolved)
+        assert '"lawvm_tail_policy"' not in resolved_source
+        assert '"lawvm_payload_completeness_kind"' not in resolved_source
+        uncovered_build = inspect.getsource(
+            uncovered.build_uncovered_chapter_migrated_section_snapshot_lo
+        )
+        assert "snapshot_ownership" in uncovered_build
+        assert 'attrs["lawvm_tail_policy"]' not in uncovered_build
 
     def test_container_repeal_snapshot_emits_repeal_not_payloadless_replace(self):
         """Whole-container repeal groups must emit explicit repeal semantics."""

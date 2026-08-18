@@ -4692,23 +4692,12 @@ def _prove_expired_temporary_section_insert_occupancy(
 
     before_target = _resolve_canonical_ir_path(before_state.ir, target_path)
     after_target = _resolve_canonical_ir_path(after_state.ir, target_path)
-    expected_landed_payload = dc_replace(
-        payload,
-        attrs={
-            **payload.attrs,
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
-    )
     if (
         before_target is None
         or before_target.kind is not IRNodeKind.SECTION
         or after_target is None
         or after_target.kind is not IRNodeKind.SECTION
-        or (
-            after_target != payload
-            and after_target != expected_landed_payload
-        )
+        or after_target != payload
         or not _proves_exact_full_tree_transition(
             before_state.ir,
             after_state.ir,

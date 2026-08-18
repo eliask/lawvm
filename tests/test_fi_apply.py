@@ -2539,10 +2539,6 @@ def test_live_fold_preference_ignores_item_shift_marker_on_non_repeal() -> None:
     complete_payload = IRNode(
         kind=IRNodeKind.SECTION,
         label="2",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(_sub("1", _para("d", "new d")),),
     )
     op = _op(
@@ -2571,6 +2567,7 @@ def test_live_fold_preference_ignores_item_shift_marker_on_non_repeal() -> None:
             authorized_live_path=(("section", "2"),),
             payload=complete_payload,
             payload_from_muutos_ir=True,
+            payload_is_complete_owner=True,
             group_rops=[rop],
             target_unit_kind="section",
             target_norm="2",
@@ -3886,8 +3883,9 @@ def test_emit_section_snapshot_complete_part_replace_repeals_missing_chapters() 
 
     part_snapshot = next(op for op in lo_ops if op.op_id == "snapshot_part_1")
     assert part_snapshot.payload is not None
-    assert part_snapshot.payload.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
-    assert part_snapshot.payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert part_snapshot.snapshot_ownership == "complete_subtree"
+    assert "lawvm_tail_policy" not in part_snapshot.payload.attrs
+    assert "lawvm_payload_completeness_kind" not in part_snapshot.payload.attrs
     assert any(
         op.action is StructuralAction.REPEAL
         and op.op_id == "snapshot_repeal_missing_chapter_2_from_part_1"
@@ -4573,15 +4571,12 @@ def test_descendant_scope_live_fold_normalizes_roman_part_scope_before_rebase() 
             payload=IRNode(
                 kind=IRNodeKind.SECTION,
                 label="51",
-                attrs={
-                    "lawvm_tail_policy": "replace_if_target_scope_requires",
-                    "lawvm_payload_completeness_kind": "complete",
-                },
                 children=(
                     _sub("1", _content("OLD")),
                     _sub("3", _content("STALE PRIOR")),
                 ),
             ),
+            snapshot_ownership="complete_subtree",
             source=OperationSource(
                 statute_id="2019/1",
                 enacted="2019-01-01",
@@ -5042,10 +5037,6 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
     sparse_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "preserve_unstated_tail",
-            "lawvm_payload_completeness_kind": "sparse_certified",
-        },
         children=(
             IRNode(kind=IRNodeKind.NUM, text="1 §"),
             _sub("1", _intro("List intro"), _para("29", "new twenty-nine")),
@@ -5054,10 +5045,6 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
     complete_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=(
             IRNode(kind=IRNodeKind.NUM, text="1 §"),
             _sub(
@@ -5117,6 +5104,10 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
             reasons=("whole_section_payload",),
             tail_policy="replace_if_target_scope_requires",
         ),
+        op_source=OperationSource(
+            statute_id="2023/1117",
+            raw_text="Muutetaan 1 § seuraavasti:",
+        ),
     )
     _emit_section_snapshot(
         _make_state(_body(complete_section)),
@@ -5174,19 +5165,11 @@ def test_emit_section_snapshot_rebases_sparse_item_replace_and_repeal_group() ->
     latest_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "replace_if_target_scope_requires",
-            "lawvm_payload_completeness_kind": "complete",
-        },
         children=base_section.children,
     )
     sparse_state_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={
-            "lawvm_tail_policy": "preserve_unstated_tail",
-            "lawvm_payload_completeness_kind": "sparse_certified",
-        },
         children=(
             IRNode(kind=IRNodeKind.NUM, text="1 §"),
             _sub("1", _intro("List intro"), _para("13", "new thirteen")),
@@ -5199,6 +5182,7 @@ def test_emit_section_snapshot_rebases_sparse_item_replace_and_repeal_group() ->
             action=StructuralAction.REPLACE,
             target=LegalAddress(path=(("section", "1"),)),
             payload=latest_section,
+            snapshot_ownership="complete_subtree",
             source=OperationSource(
                 statute_id="2024/330",
                 enacted=_DATE.isoformat(),
@@ -6783,8 +6767,9 @@ def test_emit_section_snapshot_keeps_part_wrapped_container_child_when_timeline_
         and op.target.path == (("part", "3"), ("chapter", "6"), ("section", "1"))
     )
     assert snapshot.payload is not None
-    assert snapshot.payload.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
-    assert snapshot.payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert snapshot.snapshot_ownership == "complete_subtree"
+    assert "lawvm_tail_policy" not in snapshot.payload.attrs
+    assert "lawvm_payload_completeness_kind" not in snapshot.payload.attrs
 
 
 def test_emit_section_snapshot_anchors_unscoped_subsection_insert_to_prior_timeline_path() -> None:
@@ -11785,7 +11770,8 @@ def test_apply_whole_section_insert_same_label_replace_stamps_exact_tail_policy(
     result = _modified(state, result)
     section = result.find_section("163", "12")
     assert section is not None
-    assert section.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
+    assert "lawvm_tail_policy" not in section.attrs
+    assert "lawvm_payload_completeness_kind" not in section.attrs
     assert [child.label for child in section.children if child.kind is IRNodeKind.SUBSECTION] == ["1", "2"]
 
 

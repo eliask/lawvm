@@ -2166,24 +2166,22 @@ def test_complete_chapter_insert_base_merge_projects_qualified_insert() -> None:
     assert rows[0].action is StructuralAction.INSERT
     assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
     assert rows[0].payload is not None
-    assert rows[0].payload.attrs["lawvm_tail_policy"] == (
-        "replace_if_target_scope_requires"
-    )
-    assert rows[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert "lawvm_tail_policy" not in rows[0].payload.attrs
+    assert "lawvm_payload_completeness_kind" not in rows[0].payload.attrs
     assert rows[0].witness_rule_id == (
         FI_SOURCE_COMPLETE_CHAPTER_INSERT_BASE_MERGE_RULE_ID
     )
     assert pathologies == []
 
 
-def test_landed_exact_complete_chapter_snapshot_retains_completeness_markers() -> None:
-    """A complete container row must own its PIT tail policy after exact export.
+def test_landed_exact_complete_chapter_snapshot_names_snapshot_ownership() -> None:
+    """A complete container row must name complete-subtree ownership after export.
 
-    The apply fold strips source-only markers from the live node.  The exact
-    timeline row is nevertheless a complete chapter snapshot, so the exporter
-    must project the typed witness back onto that container row; otherwise a
-    same-date descendant row can be treated as sparse and resurrect stale base
-    children during materialization.
+    The apply fold does not stamp source-only markers onto the live node.  The
+    exact timeline row is nevertheless a complete chapter snapshot, so the
+    exporter names ``LegalOperation.snapshot_ownership`` from the typed witness;
+    otherwise a same-date descendant row can be treated as sparse and resurrect
+    stale base children during materialization.
     """
 
     rop, evidence, _after_body = _source_complete_chapter_base_merge_fixture()
@@ -2206,10 +2204,8 @@ def test_landed_exact_complete_chapter_snapshot_retains_completeness_markers() -
     assert len(rows) == 1
     assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
     assert rows[0].payload is not None
-    assert rows[0].payload.attrs["lawvm_tail_policy"] == (
-        "replace_if_target_scope_requires"
-    )
-    assert rows[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert "lawvm_tail_policy" not in rows[0].payload.attrs
+    assert "lawvm_payload_completeness_kind" not in rows[0].payload.attrs
 
 
 def test_complete_chapter_insert_base_merge_rejects_sibling_touch() -> None:
@@ -10417,16 +10413,10 @@ def test_lower_group_binds_only_singleton_complete_whole_unit_payloads() -> None
         )
         assert len(lowered) == 1
         assert lowered[0].op.lo is not None
-        expected_payload = payload
+        assert lowered[0].op.lo.payload == payload
         if unit_kind == "section":
-            expected_payload = dc_replace(
-                payload,
-                attrs={
-                    "lawvm_tail_policy": "replace_if_target_scope_requires",
-                    "lawvm_payload_completeness_kind": "complete",
-                },
-            )
-        assert lowered[0].op.lo.payload == expected_payload
+            assert lowered[0].op.lo.snapshot_ownership == "complete_subtree"
+            assert "lawvm_tail_policy" not in payload.attrs
 
     absent_section = _lowering_whole_unit_op("section", "4")
     absent_payload = IRNode(kind=IRNodeKind.SECTION, label="4")

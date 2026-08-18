@@ -493,6 +493,11 @@ def emit_restructure_plan_renumber_legal_operations(
                 source=source,
                 group_id=f"finland-restructure:{amendment_id}",
                 witness_rule_id=FI_RESTRUCTURE_RENUMBER_TIMELINE_RULE_ID,
+                snapshot_ownership=(
+                    "complete_subtree"
+                    if destination_payload is not None
+                    else "unresolved"
+                ),
             )
         )
         emitted += 1
@@ -619,6 +624,7 @@ def emit_restructure_plan_section_snapshot_legal_operations(
                 source=source,
                 group_id=f"finland-restructure:{amendment_id}",
                 witness_rule_id=FI_RESTRUCTURE_RELABEL_SECTION_SNAPSHOT_RULE_ID,
+                snapshot_ownership="complete_subtree",
             )
         )
         existing_op_ids.add(op_id)

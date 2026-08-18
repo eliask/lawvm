@@ -28,7 +28,6 @@ from lawvm.core.tree_ops import LabelIndex, Path, default_label_sort_key, normal
 
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.phase_result import Finding
-from lawvm.core.timeline_materialization import SPARSE_PARENT_OVERLAY_POLICY
 from lawvm.finland.apply_ir_ops import _build_repeal_placeholder_from_label_ir
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.apply_ir_ops import _shift_lettered_item_labels_after_repeal
@@ -1604,51 +1603,55 @@ def _container_child_snapshot_op_id(
     return f"snapshot_section_{child_label}_from_{parent_unit_kind}_{parent_norm}"
 
 
-def _stamp_exact_section_snapshot_payload(payload: IRNode) -> IRNode:
-    """Mark a section snapshot as owning its full child surface exactly.
+def _legal_operation_is_complete_snapshot_owner(
+    op: _LegalOperation | None,
+) -> bool:
+    """Return True when a prior snapshot names complete-subtree ownership."""
+    return op is not None and op.snapshot_ownership == "complete_subtree"
 
-    Container-derived section snapshots are emitted as standalone section
-    timeline entries. When a chapter/part replacement projects one child
-    section into its own snapshot rail, that section snapshot must carry the
-    same exact-tail ownership semantics as a direct whole-section replace.
-    Otherwise PIT may silently graft stale base descendants back underneath
-    the newer section root.
+
+def _legal_operation_is_sparse_overlay_snapshot(
+    op: _LegalOperation | None,
+) -> bool:
+    """Return True when a prior snapshot names sparse-overlay ownership."""
+    return op is not None and op.snapshot_ownership == "sparse_overlay"
+
+
+def _named_snapshot_ownership_from_completeness(
+    payload: IRNode | None,
+    completeness: object | None,
+    *,
+    named_ownership: str = "unresolved",
+) -> str:
+    """Name snapshot ownership from a typed completeness witness."""
+    from lawvm.core.timeline_occurrence import name_timeline_snapshot_ownership
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    if completeness is None or not isinstance(completeness, PayloadCompletenessWitness):
+        return named_ownership
+    return name_timeline_snapshot_ownership(
+        content=payload,
+        completeness_kind=str(completeness.kind or ""),
+        tail_policy=str(completeness.tail_policy or ""),
+        named_ownership=named_ownership,
+    ).value
+
+
+def _stamp_exact_section_snapshot_payload(payload: IRNode) -> IRNode:
+    """Return the payload unchanged.
+
+    Complete-subtree ownership is named on the emitted ``LegalOperation``,
+    never stamped onto ``IRNode.attrs``.
     """
-    if payload.kind is not IRNodeKind.SECTION:
-        return payload
-    attrs = dict(payload.attrs)
-    if attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires":
-        return payload
-    attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
-    attrs["lawvm_payload_completeness_kind"] = "complete"
-    return IRNode(
-        kind=payload.kind,
-        label=payload.label,
-        text=payload.text,
-        attrs=attrs,
-        children=payload.children,
-    )
+    return payload
 
 
 def _stamp_complete_snapshot_owner(payload: IRNode) -> IRNode:
-    """Mark a structural snapshot as owning its complete child surface."""
-    if payload.kind not in {IRNodeKind.SECTION, IRNodeKind.CHAPTER, IRNodeKind.PART}:
-        return payload
-    attrs = dict(payload.attrs)
-    if (
-        attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-        and attrs.get("lawvm_payload_completeness_kind") == "complete"
-    ):
-        return payload
-    attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
-    attrs["lawvm_payload_completeness_kind"] = "complete"
-    return IRNode(
-        kind=payload.kind,
-        label=payload.label,
-        text=payload.text,
-        attrs=attrs,
-        children=payload.children,
-    )
+    """Return the payload unchanged.
+
+    Complete-subtree ownership is named on the emitted ``LegalOperation``.
+    """
+    return payload
 
 
 def _is_rebased_sparse_subsection_surface_exact(payload: IRNode, group_rops: List[ResolvedOp]) -> bool:
@@ -1699,31 +1702,12 @@ def _section_child_snapshot_op_id(
 
 
 def _inherit_parent_snapshot_ownership_attrs(child: IRNode, parent: IRNode) -> IRNode:
-    """Carry parent snapshot ownership proof onto emitted child snapshots."""
-    inherited: dict[str, str] = {}
-    for key in ("lawvm_tail_policy", "lawvm_payload_completeness_kind"):
-        value = parent.attrs.get(key)
-        if value and key not in child.attrs:
-            inherited[key] = str(value)
-    if not inherited:
-        return child
-    attrs = dict(child.attrs)
-    attrs.update(inherited)
-    return IRNode(
-        kind=child.kind,
-        label=child.label,
-        text=child.text,
-        attrs=attrs,
-        children=child.children,
-    )
+    """Return the child unchanged.
 
-
-def _snapshot_payload_is_complete_owner(payload: IRNode) -> bool:
-    """Return True when a snapshot payload can prove omitted siblings absent."""
-    return (
-        payload.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-        and payload.attrs.get("lawvm_payload_completeness_kind") == "complete"
-    )
+    Parent complete-subtree ownership is copied onto the child
+    ``LegalOperation.snapshot_ownership``, not onto payload attrs.
+    """
+    return child
 
 
 def _payload_has_heading_body_subsection_split(payload: IRNode) -> bool:
@@ -2049,6 +2033,7 @@ def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
     authorized_live_path: Optional[Path],
     payload: Optional[IRNode],
     payload_from_muutos_ir: bool,
+    payload_is_complete_owner: bool,
     group_rops: list[ResolvedOp],
     target_unit_kind: TargetUnitKind,
     target_norm: str,
@@ -2076,7 +2061,7 @@ def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
         _has_exact_post_repeal_item_shift(rop) for rop in group_rops
     )
     complete_owner_should_win = (
-        _snapshot_payload_is_complete_owner(payload)
+        payload_is_complete_owner
         and not _payload_has_in_place_merge_child(payload)
         and not has_post_repeal_item_shift
         and not _section_payload_is_missing_descendant_insert(payload, group_rops)
@@ -2394,6 +2379,7 @@ def _emit_section_snapshot(
         return chapter_path is not None and any(kind == "hcontainer" for kind, _label in _tops._as_path(chapter_path))
 
     snapshot_not_before = source_effective_date.isoformat() if source_effective_date is not None else ""
+    payload_is_complete_owner = False
 
     def _project_snapshot_path(path: Optional[Path]) -> Optional[Path]:
         if not path:
@@ -2690,7 +2676,7 @@ def _emit_section_snapshot(
                             unparsed_cue=unparsed_cue,
                         )
                     )
-            candidates.append(_stamp_exact_section_snapshot_payload(source_payload))
+            candidates.append(source_payload)
         if len(candidates) == 1 and descendant_scoped_candidates == 1:
             if preserve_fold_recovery_kind is None:
                 raise RuntimeError(
@@ -2977,7 +2963,7 @@ def _emit_section_snapshot(
                 latest_payload = prior_resolution.payload
                 temporary_parent_snapshot = True
         if (
-            latest_payload.attrs.get("lawvm_tail_policy") != "replace_if_target_scope_requires"
+            not _legal_operation_is_complete_snapshot_owner(latest)
             and not temporary_parent_snapshot
         ):
             return None
@@ -3583,7 +3569,7 @@ def _emit_section_snapshot(
             None,
         )
         if not latest_expires:
-            complete_owner = _snapshot_payload_is_complete_owner(latest.payload)
+            complete_owner = _legal_operation_is_complete_snapshot_owner(latest)
             if not complete_owner and not expired_paragraph_texts:
                 return None
             latest_labels = {
@@ -3871,6 +3857,7 @@ def _emit_section_snapshot(
         labels, timeline export must prefer the elaborated source-owned
         subsection payloads over that lossy section observation.
         """
+        nonlocal payload_is_complete_owner
         if section_payload.kind is not IRNodeKind.SECTION:
             return None
         if section_payload.attrs.get("lawvm_consumed_subsection_targets"):
@@ -4427,7 +4414,7 @@ def _emit_section_snapshot(
             children=tuple(current_prefix_children + merged_subsections),
         )
         if single_sparse_whole_subsection_replace and rebased_from_expired_temporary_snapshot:
-            merged_section = _stamp_exact_section_snapshot_payload(merged_section)
+            payload_is_complete_owner = True
         _account_shifted_expired_temporary_subsection_candidates(
             section_path,
             merged_section,
@@ -5168,6 +5155,8 @@ def _emit_section_snapshot(
                 )
         payload = complete_source_section_payload
         payload_from_muutos_ir = not complete_payload_is_live_fold
+        if not complete_payload_is_live_fold:
+            payload_is_complete_owner = True
     elif (
         action is StructuralAction.REPLACE
         and resolved_path is not None
@@ -5178,6 +5167,7 @@ def _emit_section_snapshot(
         rebased_payload = _rebase_section_payload_on_latest_exact_snapshot(tuple(resolved_path), payload)
         if rebased_payload is not None:
             payload = rebased_payload
+            payload_is_complete_owner = True
         _account_shifted_expired_temporary_subsection_candidates(
             tuple(resolved_path),
             payload,
@@ -5208,16 +5198,17 @@ def _emit_section_snapshot(
         and payload.kind is IRNodeKind.SECTION
         and not payload_from_muutos_ir
         and (
-            payload.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
+            payload_is_complete_owner
             or _is_rebased_sparse_subsection_surface_exact(payload, group_rops)
         )
     ):
-        payload = _stamp_exact_section_snapshot_payload(payload)
+        payload_is_complete_owner = True
     payload, payload_from_muutos_ir = _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
         state=state,
         authorized_live_path=_unique_authorized_live_section_path(),
         payload=payload,
         payload_from_muutos_ir=payload_from_muutos_ir,
+        payload_is_complete_owner=payload_is_complete_owner,
         group_rops=group_rops,
         target_unit_kind=target_unit_kind,
         target_norm=target_norm,
@@ -5465,7 +5456,7 @@ def _emit_section_snapshot(
         and target_unit_kind in {"chapter", "part"}
         and _complete_whole_container_source_child_labels() is not None
     ):
-        payload = _stamp_complete_snapshot_owner(payload)
+        payload_is_complete_owner = True
     sparse_scoped_rops = [
         rop for rop in group_rops if rop.is_replace_action or rop.is_insert_action or rop.is_repeal_action
     ]
@@ -5529,8 +5520,7 @@ def _emit_section_snapshot(
         and payload is not None
         and target_unit_kind == "section"
         and payload.kind is IRNodeKind.SECTION
-        and payload.attrs.get("lawvm_materialization_policy") != SPARSE_PARENT_OVERLAY_POLICY
-        and not _snapshot_payload_is_complete_owner(payload)
+        and not payload_is_complete_owner
         and sparse_scoped_rops
         and len(sparse_scoped_labels) == 1
         and all(_snapshot_targets_subsection_only(rop) for rop in sparse_scoped_rops)
@@ -5658,6 +5648,18 @@ def _emit_section_snapshot(
                     attrs=dict(payload.attrs),
                     children=tuple(rebound_children),
                 )
+    parent_snapshot_ownership = (
+        "complete_subtree" if payload is not None and payload_is_complete_owner else "unresolved"
+    )
+    if parent_snapshot_ownership != "complete_subtree":
+        for rop in group_rops:
+            named_ownership = _named_snapshot_ownership_from_completeness(
+                payload,
+                rop.payload_completeness,
+            )
+            if named_ownership == "sparse_overlay":
+                parent_snapshot_ownership = "sparse_overlay"
+                break
     emitted_parent_snapshot = _LegalOperation(
         op_id=_unique_candidate_op_id(
             _snapshot_op_id(target_unit_kind, target_norm),
@@ -5669,11 +5671,7 @@ def _emit_section_snapshot(
         payload=payload,
         source=op_source,
         group_id=f"finland-johto:{amendment_id or 'unknown'}",
-        snapshot_ownership=(
-            "complete_subtree"
-            if payload is not None and _snapshot_payload_is_complete_owner(payload)
-            else "unresolved"
-        ),
+        snapshot_ownership=parent_snapshot_ownership,
     )
     candidate_ops_out.append(emitted_parent_snapshot)
 
@@ -5754,7 +5752,7 @@ def _emit_section_snapshot(
             for rop in group_rops
             if _snapshot_targets_subsection_only(rop) and _snapshot_subsection_target_label(rop)
         }
-        parent_owns_child_surface = _snapshot_payload_is_complete_owner(payload)
+        parent_owns_child_surface = payload_is_complete_owner
         prior_paragraph_labels_by_path = _prior_paragraph_labels_for_subsection_paths(
             child_paths={
                 section_path + (("subsection", child.label),)
@@ -5922,7 +5920,7 @@ def _emit_section_snapshot(
                 continue
             if (
                 child_norm_label not in current_group_subsection_targets
-                and not _snapshot_payload_is_complete_owner(payload)
+                and not payload_is_complete_owner
                 and child.attrs.get("lawvm_repeal_placeholder") != "1"
                 and not irnode_to_text(child).strip()
             ):
@@ -5940,7 +5938,7 @@ def _emit_section_snapshot(
             assert child.label is not None
             if (
                 child_norm_label not in current_group_subsection_targets
-                and not _snapshot_payload_is_complete_owner(payload)
+                and not payload_is_complete_owner
                 and child.attrs.get("lawvm_repeal_placeholder") != "1"
                 and _latest_prior_exact_target_is_repeal_placeholder(child_path)
             ):
@@ -5963,8 +5961,7 @@ def _emit_section_snapshot(
             )
             child_payload = child
             child_payload = _bind_scoped_item_payloads(child_payload, child_norm_label)
-            child_payload_is_native_complete_owner = _snapshot_payload_is_complete_owner(child_payload)
-            child_payload = _inherit_parent_snapshot_ownership_attrs(child_payload, payload)
+            child_payload_is_native_complete_owner = False
             child_owned_by_current_source = (
                 parent_owns_child_surface
                 or child_norm_label in current_group_subsection_targets
@@ -5972,7 +5969,7 @@ def _emit_section_snapshot(
             child_source = op_source
             prior_paragraph_labels: set[str] = set()
             latest_prior_child_preserves_unstated_tail = False
-            if _snapshot_payload_is_complete_owner(child_payload):
+            if parent_owns_child_surface:
                 # Capture the pre-child-snapshot paragraph surface before the
                 # subsection snapshot below is appended to replay history. The
                 # child snapshot carries the new paragraph set; counting it as
@@ -5985,10 +5982,9 @@ def _emit_section_snapshot(
                 # for this path with the current (complete) snapshot.
                 latest_prior_child_snapshot = _latest_snapshot_for_path(child_path)
                 latest_prior_child_preserves_unstated_tail = (
-                    latest_prior_child_snapshot is not None
-                    and latest_prior_child_snapshot.payload is not None
-                    and latest_prior_child_snapshot.payload.attrs.get("lawvm_tail_policy")
-                    == "preserve_unstated_tail"
+                    _legal_operation_is_sparse_overlay_snapshot(
+                        latest_prior_child_snapshot
+                    )
                 )
             if not child_owned_by_current_source:
                 prior_child_snapshot = _latest_snapshot_for_path(child_path)
@@ -6043,11 +6039,29 @@ def _emit_section_snapshot(
                     payload=child_payload,
                     source=child_source,
                     group_id=f"finland-johto:{amendment_id or 'unknown'}",
+                    snapshot_ownership=(
+                        "complete_subtree"
+                        if parent_owns_child_surface
+                        else _named_snapshot_ownership_from_completeness(
+                            child_payload,
+                            next(
+                                (
+                                    rop.payload_completeness
+                                    for rop in group_rops
+                                    if _norm_num_token(
+                                        _snapshot_subsection_target_label(rop)
+                                    )
+                                    == child_norm_label
+                                ),
+                                None,
+                            ),
+                        )
+                    ),
                 )
             )
             if (
                 child_owned_by_current_source
-                and _snapshot_payload_is_complete_owner(child_payload)
+                and parent_owns_child_surface
             ):
                 payload_paragraphs = [
                     grandchild
@@ -6310,8 +6324,6 @@ def _emit_section_snapshot(
                         consumer_rule_id="fi.container_child_snapshot_rebase.v1",
                     )
                 child_payload = prior_resolution.payload or child
-                if action is StructuralAction.REPLACE:
-                    child_payload = _stamp_exact_section_snapshot_payload(child_payload)
                 candidate_ops_out.append(
                     _LegalOperation(
                         op_id=_unique_candidate_op_id(
@@ -6328,6 +6340,11 @@ def _emit_section_snapshot(
                         payload=child_payload,
                         source=op_source,
                         group_id=f"finland-johto:{amendment_id or 'unknown'}",
+                        snapshot_ownership=(
+                            "complete_subtree"
+                            if action is StructuralAction.REPLACE
+                            else "unresolved"
+                        ),
                     )
                 )
         if action is StructuralAction.REPLACE:

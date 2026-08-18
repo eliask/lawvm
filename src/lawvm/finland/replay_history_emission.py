@@ -717,40 +717,26 @@ class _PartReboundSectionRepealProjectionProof:
 
 
 def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
-    """Carry the typed complete-child ownership into a chapter timeline row."""
+    """Return the payload unchanged.
 
-    attrs = dict(payload.attrs)
-    attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
-    attrs["lawvm_payload_completeness_kind"] = "complete"
-    if attrs == payload.attrs:
-        return payload
-    return dc_replace(payload, attrs=attrs)
+    Complete-subtree ownership is named on the emitted ``LegalOperation``.
+    """
+
+    return payload
 
 
 def _stamp_complete_container_payload_from_witness(
     payload: IRNode,
     rop: ResolvedOp,
 ) -> IRNode:
-    """Project a validated complete-container witness onto its timeline row.
+    """Return the payload unchanged.
 
-    The apply fold may deliberately strip source/payload completeness markers
-    from a landed node.  That is safe for an ordinary leaf row, but a whole
-    chapter/part snapshot is itself the materialization owner: without the
-    typed marker, a later same-date container row is treated as sparse and the
-    core reattaches stale base children.  Restore the marker pair only when the
-    resolved operation owns a complete container witness and the caller has
-    already proved that the canonical payload equals the landed node.
+    Ownership is named on the timeline ``LegalOperation``, not stamped onto
+    the landed node.
     """
 
-    witness = rop.payload_completeness
-    if (
-        rop.target_unit_kind not in {"chapter", "part"}
-        or witness is None
-        or witness.kind != "complete"
-        or witness.tail_policy != "replace_if_target_scope_requires"
-    ):
-        return payload
-    return _stamp_complete_chapter_payload(payload)
+    del rop
+    return payload
 
 
 def _mutation_boundary_failure_reason(

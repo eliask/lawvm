@@ -102,16 +102,7 @@ def build_uncovered_chapter_migrated_section_snapshot_lo(
         raise ValueError(messages[failure_reason])
     destination = draft.migration.to_legal_path
     destination_label = destination[-1][1]
-    attrs = dict(draft.payload.attrs)
-    attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
-    attrs["lawvm_payload_completeness_kind"] = "complete"
-    payload = IRNode(
-        kind=draft.payload.kind,
-        label=draft.payload.label,
-        text=draft.payload.text,
-        attrs=attrs,
-        children=draft.payload.children,
-    )
+    payload = draft.payload
     chapter_label = next(
         (label for kind, label in destination if kind == "chapter"),
         "root",
@@ -130,6 +121,7 @@ def build_uncovered_chapter_migrated_section_snapshot_lo(
         witness_rule_id=(
             FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID
         ),
+        snapshot_ownership="complete_subtree",
     )
 
 
@@ -180,8 +172,7 @@ def prove_uncovered_chapter_migrated_section_snapshot_omissions(
         or snapshot.action is not StructuralAction.REPLACE
         or snapshot.payload is None
         or snapshot.payload.kind is not IRNodeKind.SECTION
-        or snapshot.payload.attrs.get("lawvm_payload_completeness_kind")
-        != "complete"
+        or snapshot.snapshot_ownership != "complete_subtree"
         or snapshot.target.path != migration.to_legal_path
     ):
         return None

@@ -1233,6 +1233,7 @@ def test_apply_ops_to_tree_records_resolved_op_apply_audit(monkeypatch: pytest.M
                 "target_item": "",
                 "target_special": "",
                 "disposition": "NO_APPLY_PASS",
+                "serving_terminal": "",
             },
         }
     ]
@@ -6969,10 +6970,8 @@ def test_replay_xml_1901_15_001_section_4a_collapses_absorbed_second_moment_and_
         == (("section", "4a"), ("subsection", "4"))
     )
     assert parent_row.payload is not None
-    assert (
-        parent_row.payload.attrs["lawvm_tail_policy"]
-        == "replace_if_target_scope_requires"
-    )
+    assert "lawvm_tail_policy" not in parent_row.payload.attrs
+    assert "lawvm_payload_completeness_kind" not in parent_row.payload.attrs
     assert child_row.sequence > parent_row.sequence
     assert all(
         op.op_id != "snapshot_section_4a"
@@ -12440,7 +12439,8 @@ def test_uncovered_body_whole_chapter_replace_stamps_exact_tail_policy() -> None
     result = apply_op(state, None, ctx, None, replay_mode="official_consolidation", rop=replace_6)
     live = result.find_section("6", "16")
     assert live is not None
-    assert live.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
+    assert "lawvm_tail_policy" not in live.attrs
+    assert "lawvm_payload_completeness_kind" not in live.attrs
     subsections = [child for child in live.children if child.kind is IRNodeKind.SUBSECTION]
     assert [child.label for child in subsections] == ["1"]
     assert "new first moment" in irnode_to_text(subsections[0])
@@ -20775,10 +20775,8 @@ def test_emit_restructure_renumber_owns_exact_destination_payload() -> None:
     assert "exact destination-labelled body" in irnode_to_text(
         lo_ops[0].payload
     )
-    assert (
-        lo_ops[0].payload.attrs["lawvm_payload_completeness_kind"]
-        == "complete"
-    )
+    assert lo_ops[0].snapshot_ownership == "complete_subtree"
+    assert "lawvm_payload_completeness_kind" not in lo_ops[0].payload.attrs
 
 
 def test_emit_restructure_renumber_suffix_join_preserves_ambiguous_candidates() -> None:

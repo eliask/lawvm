@@ -1507,16 +1507,12 @@ def _apply_subsection_replace(
         return _mark_rebased_section_complete(_tops._with_children(section, children))
 
     def _mark_rebased_section_complete(section: IRNode) -> IRNode:
-        attrs = dict(section.attrs)
-        attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
-        attrs["lawvm_payload_completeness_kind"] = "complete"
-        return IRNode(
-            kind=section.kind,
-            label=section.label,
-            text=section.text,
-            attrs=attrs,
-            children=tuple(section.children),
-        )
+        """Return the rebased section unchanged.
+
+        Completeness is named on the later snapshot ``LegalOperation``,
+        not stamped onto live-tree attrs.
+        """
+        return section
 
     def _remove_subsection_and_rebase_following(section: IRNode, remove_idx: int) -> IRNode:
         children = list(section.children)

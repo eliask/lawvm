@@ -583,10 +583,9 @@ def test_uncovered_chapter_migrated_section_snapshot_requires_exact_typed_destin
         path=(("chapter", "2a"), ("section", "14"))
     )
     assert lo.payload is not None
-    assert lo.payload.attrs["lawvm_tail_policy"] == (
-        "replace_if_target_scope_requires"
-    )
-    assert lo.payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert lo.snapshot_ownership == "complete_subtree"
+    assert "lawvm_tail_policy" not in lo.payload.attrs
+    assert "lawvm_payload_completeness_kind" not in lo.payload.attrs
     assert lo.witness_rule_id == (
         FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID
     )

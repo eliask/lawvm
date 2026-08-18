@@ -1287,8 +1287,8 @@ def _complete_parent_snapshot_masks_descendant(
     """Prove that a missing active child is owned by a newer parent snapshot.
 
     ``materialize_pit_ex`` removes an older descendant when a typed complete
-    parent snapshot (``lawvm_tail_policy=replace_if_target_scope_requires`` +
-    ``lawvm_payload_completeness_kind=complete``) supersedes that child.  The
+    parent snapshot (``snapshot_ownership=complete_subtree``) supersedes that
+    child.  The
     timeline invariant pass receives the pre-materialization active-version
     map, so it must apply the same narrow ownership rule before calling the
     child's absence a replay defect.  Absence from a complete payload is

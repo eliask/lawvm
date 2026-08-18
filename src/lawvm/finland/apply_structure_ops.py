@@ -255,30 +255,15 @@ def _apply_section_tail_policy_marker(
     rop: ResolvedOp | None,
     view: _StructureApplyView | None = None,
 ) -> IRNode:
-    """Stamp section-root replace coverage onto replay content for PIT masking."""
-    if rop is not None:
-        payload_completeness = rop.payload_completeness
-    elif view is not None:
-        payload_completeness = view.payload_completeness
-    else:
-        payload_completeness = None
-    if node.kind is not IRNodeKind.SECTION or payload_completeness is None:
-        return node
-    tail_policy = str(payload_completeness.tail_policy or "").strip()
-    if not tail_policy:
-        return node
-    attrs = dict(node.attrs)
-    if attrs.get("lawvm_tail_policy") == tail_policy:
-        return node
-    attrs["lawvm_tail_policy"] = tail_policy
-    attrs["lawvm_payload_completeness_kind"] = str(payload_completeness.kind or "")
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text,
-        attrs=attrs,
-        children=node.children,
-    )
+    """Return the landed node unchanged.
+
+    Snapshot ownership is named on ``LegalOperation.snapshot_ownership``
+    from the typed payload-completeness witness. Apply must not stamp
+    ``lawvm_tail_policy`` / ``lawvm_payload_completeness_kind`` onto
+    live-tree content.
+    """
+    del rop, view
+    return node
 
 
 def _complete_section_replace_is_proved(
