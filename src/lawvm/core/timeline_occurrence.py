@@ -1396,6 +1396,10 @@ def execute_timeline_bound_version_seed(
         applicability=list(applicability),
         content_hash=irnode_content_hash(content),
         replay_origin=replay_origin,
+        snapshot_ownership=name_timeline_snapshot_ownership(
+            content=content,
+            named_ownership=operation.snapshot_ownership,
+        ).value,
     )
     if operation.action is StructuralAction.REPLACE:
         descendant_policy = TimelineVersionDescendantPolicy.ALL
@@ -1469,27 +1473,47 @@ class TimelineSnapshotOwnership(StrEnum):
     UNRESOLVED = "unresolved"
 
 
-_SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
+def name_timeline_snapshot_ownership(
+    *,
+    content: object,
+    completeness_kind: str = "",
+    tail_policy: str = "",
+    named_ownership: str = "unresolved",
+) -> TimelineSnapshotOwnership:
+    """Name snapshot ownership from typed completeness, never from attrs."""
+
+    if content is None or (
+        type(content) is IRNode and content_is_repeal_placeholder(content)
+    ):
+        return TimelineSnapshotOwnership.TOMBSTONE
+    if named_ownership in {
+        TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+        TimelineSnapshotOwnership.SPARSE_OVERLAY,
+        TimelineSnapshotOwnership.NODE_ONLY,
+        TimelineSnapshotOwnership.TOMBSTONE,
+    }:
+        return TimelineSnapshotOwnership(named_ownership)
+    if (
+        completeness_kind == "complete"
+        and tail_policy == "replace_if_target_scope_requires"
+    ):
+        return TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    if completeness_kind.startswith("sparse"):
+        return TimelineSnapshotOwnership.SPARSE_OVERLAY
+    return TimelineSnapshotOwnership.NODE_ONLY
 
 
 def classify_timeline_snapshot_ownership(
     version: ProvisionVersion,
 ) -> TimelineSnapshotOwnership:
-    """Name snapshot ownership from an already-landed ProvisionVersion."""
+    """Name snapshot ownership from the version's typed field."""
 
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
-    content = version.content
-    if content is None or content_is_repeal_placeholder(content):
-        return TimelineSnapshotOwnership.TOMBSTONE
-    if (
-        content.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-        and content.attrs.get("lawvm_payload_completeness_kind") == "complete"
-    ):
-        return TimelineSnapshotOwnership.COMPLETE_SUBTREE
-    if content.attrs.get("lawvm_materialization_policy") == _SPARSE_PARENT_OVERLAY_POLICY:
-        return TimelineSnapshotOwnership.SPARSE_OVERLAY
-    return TimelineSnapshotOwnership.NODE_ONLY
+    return name_timeline_snapshot_ownership(
+        content=version.content,
+        named_ownership=version.snapshot_ownership,
+    )
 
 
 class TimelineVersionIndexDisposition(StrEnum):

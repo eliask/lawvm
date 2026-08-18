@@ -30,6 +30,15 @@ if TYPE_CHECKING:
 
 PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
 PROVISION_TIMELINE_CARRIER_RULE_ID = "core.provision_timeline.carrier_shape_v1"
+TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
+    {
+        "complete_subtree",
+        "sparse_overlay",
+        "node_only",
+        "tombstone",
+        "unresolved",
+    }
+)
 _PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_DATE_SENTINEL = "0000-00-00"
 
@@ -568,6 +577,9 @@ class LegalOperation:
     # raw text.  It follows existing optional riders so positional legacy
     # constructors retain their pre-range field order.
     range_migration: Optional["RangeMigrationSpec"] = None
+    # Compile-owned snapshot ownership for timeline/PIT.  Frontends set this
+    # from a typed completeness witness; core does not reread payload attrs.
+    snapshot_ownership: str = "unresolved"
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, StructuralAction):
@@ -617,6 +629,11 @@ class LegalOperation:
         if self.insert_order is not None and type(self.insert_order) is not InsertOrder:
             raise TypeError(
                 "LegalOperation.insert_order must be exactly InsertOrder or None"
+            )
+        if self.snapshot_ownership not in TIMELINE_SNAPSHOT_OWNERSHIP_VALUES:
+            raise ValueError(
+                "LegalOperation.snapshot_ownership must be a named timeline "
+                f"ownership value, got {self.snapshot_ownership!r}"
             )
         if self.insert_order is not None and self.action is not StructuralAction.INSERT:
             raise ValueError(
@@ -982,6 +999,7 @@ class ProvisionVersion:
     applicability: Sequence[ScopePredicate] = field(default_factory=list)
     content_hash: str = ""
     replay_origin: Optional[ProvisionWriteOrigin] = None
+    snapshot_ownership: str = "unresolved"
 
     def __post_init__(self) -> None:
         _validate_provision_version_date(
@@ -1006,6 +1024,11 @@ class ProvisionVersion:
         if self.replay_origin is not None and type(self.replay_origin) is not ProvisionWriteOrigin:
             raise TypeError(
                 "ProvisionVersion.replay_origin must be ProvisionWriteOrigin or None"
+            )
+        if self.snapshot_ownership not in TIMELINE_SNAPSHOT_OWNERSHIP_VALUES:
+            raise ValueError(
+                "ProvisionVersion.snapshot_ownership must be a named timeline "
+                f"ownership value, got {self.snapshot_ownership!r}"
             )
 
 @dataclass(frozen=True, slots=True)

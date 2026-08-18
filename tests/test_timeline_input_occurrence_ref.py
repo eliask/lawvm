@@ -11,6 +11,7 @@ import pytest
 from lawvm.core.timeline_occurrence import (
     TimelineSnapshotOwnership,
     classify_timeline_snapshot_ownership,
+    name_timeline_snapshot_ownership,
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
@@ -898,6 +899,7 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
                 payload=complete_payload,
                 source=OperationSource(statute_id="2024/own", effective="2024-01-01"),
                 group_id="own-group",
+                snapshot_ownership="complete_subtree",
             )
         ],
         base_date="2000-01-01",
@@ -953,7 +955,9 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     source = inspect.getsource(materialization)
     pit_source = inspect.getsource(materialize_pit_ex)
     compile_source = inspect.getsource(timeline_mod)
-    for blob in (source, pit_source, compile_source):
+    classify_source = inspect.getsource(classify_timeline_snapshot_ownership)
+    name_source = inspect.getsource(name_timeline_snapshot_ownership)
+    for blob in (source, pit_source, compile_source, classify_source, name_source):
         assert "lawvm_payload_completeness_kind" not in blob
         assert "lawvm_materialization_policy" not in blob
         assert "lawvm_tail_policy" not in blob
@@ -967,29 +971,19 @@ def test_indexed_versions_name_snapshot_ownership() -> None:
         effective="2024-01-01",
         enacted="2024-01-01",
         content=IRNode(kind=IRNodeKind.SECTION, label="1", text="plain"),
+        snapshot_ownership="node_only",
     )
     complete = ProvisionVersion(
         effective="2024-01-01",
         enacted="2024-01-01",
-        content=IRNode(
-            kind=IRNodeKind.SECTION,
-            label="1",
-            text="complete",
-            attrs={
-                "lawvm_tail_policy": "replace_if_target_scope_requires",
-                "lawvm_payload_completeness_kind": "complete",
-            },
-        ),
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="complete"),
+        snapshot_ownership="complete_subtree",
     )
     sparse = ProvisionVersion(
         effective="2024-01-01",
         enacted="2024-01-01",
-        content=IRNode(
-            kind=IRNodeKind.SECTION,
-            label="1",
-            text="sparse",
-            attrs={"lawvm_materialization_policy": "sparse_parent_overlay_preserve_tail"},
-        ),
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="sparse"),
+        snapshot_ownership="sparse_overlay",
     )
     tombstone = ProvisionVersion(
         effective="2024-01-01",

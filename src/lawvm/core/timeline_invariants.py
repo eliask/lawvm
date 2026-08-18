@@ -1311,11 +1311,7 @@ def _complete_parent_snapshot_masks_descendant(
         }:
             continue
         content = parent_version.content
-        if (
-            content.attrs.get("lawvm_tail_policy")
-            != "replace_if_target_scope_requires"
-            or content.attrs.get("lawvm_payload_completeness_kind") != "complete"
-        ):
+        if parent_version.snapshot_ownership != "complete_subtree":
             continue
         parent_date_rank = (parent_version.effective, parent_version.enacted)
         descendant_date_rank = (descendant_version.effective, descendant_version.enacted)

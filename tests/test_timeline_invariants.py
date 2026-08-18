@@ -60,6 +60,7 @@ def _pv(
     text: str = "content",
     content: IRNode | None = None,
     source: OperationSource | None = None,
+    snapshot_ownership: str = "unresolved",
 ) -> ProvisionVersion:
     """Build a ProvisionVersion with sensible defaults."""
     if content is None and text:
@@ -71,6 +72,7 @@ def _pv(
         variant_kind=variant_kind,
         content=content,
         source=source,
+        snapshot_ownership=snapshot_ownership,
         operation_sequence=operation_sequence,
     )
 
@@ -1039,7 +1041,7 @@ def test_complete_parent_snapshot_owns_absent_older_descendant() -> None:
     timelines = {
         parent_addr: _tl(
             parent_addr,
-            [_pv("2022-01-01", content=parent, source=parent_source)],
+            [_pv("2022-01-01", content=parent, source=parent_source, snapshot_ownership="complete_subtree")],
         ),
         child_addr: _tl(
             child_addr,
@@ -1245,7 +1247,7 @@ def test_complete_parent_snapshot_does_not_mask_newer_descendant() -> None:
         children=(IRNode(kind=IRNodeKind.SECTION, label="10", text="new parent"),),
     )
     timelines = {
-        parent_addr: _tl(parent_addr, [_pv("2022-01-01", content=parent)]),
+        parent_addr: _tl(parent_addr, [_pv("2022-01-01", content=parent, snapshot_ownership="complete_subtree")]),
         child_addr: _tl(
             child_addr,
             [
@@ -1292,6 +1294,7 @@ def test_complete_parent_snapshot_does_not_mask_equal_date_other_source_child() 
                     content=parent,
                     source=OperationSource(statute_id="2022/parent"),
                     operation_sequence=2,
+                    snapshot_ownership="complete_subtree",
                 )
             ],
         ),
@@ -1351,7 +1354,7 @@ def test_complete_parent_snapshot_checker_matches_materialized_projection() -> N
     timelines = {
         parent_addr: _tl(
             parent_addr,
-            [_pv("2022-01-01", content=parent, source=parent_source)],
+            [_pv("2022-01-01", content=parent, source=parent_source, snapshot_ownership="complete_subtree")],
         ),
         child_addr: _tl(
             child_addr,
@@ -1448,7 +1451,7 @@ def test_complete_definition_parent_snapshot_masks_equal_date_child() -> None:
     timelines = {
         parent_addr: _tl(
             parent_addr,
-            [_pv("2022-01-01", content=parent, source=source, operation_sequence=2)],
+            [_pv("2022-01-01", content=parent, source=source, operation_sequence=2, snapshot_ownership="complete_subtree")],
         ),
         child_addr: _tl(
             child_addr,
@@ -1505,6 +1508,7 @@ def test_complete_definition_parent_snapshot_does_not_mask_equal_date_other_sour
                     content=parent,
                     source=OperationSource(statute_id="2022/parent"),
                     operation_sequence=2,
+                    snapshot_ownership="complete_subtree",
                 )
             ],
         ),

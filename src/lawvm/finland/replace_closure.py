@@ -342,6 +342,7 @@ def project_pre_lower_replace_closure(
             "incumbent payload transport projection requires all target context inputs"
         )
     canonical_payload = closure.payload
+    named_ownership = None
     if all(value is not None for value in transport_context):
         assert target_unit_kind is not None
         assert target_norm is not None
@@ -357,19 +358,13 @@ def project_pre_lower_replace_closure(
         else:
             exact_occupied_section_replace = False
         if exact_occupied_section_replace:
-            expected_markers = {
-                "lawvm_tail_policy": payload_completeness.tail_policy,
-                "lawvm_payload_completeness_kind": payload_completeness.kind,
-            }
-            has_conflicting_marker = any(
-                key in canonical_payload.attrs
-                and canonical_payload.attrs[key] != value
-                for key, value in expected_markers.items()
+            from lawvm.core.timeline_occurrence import name_timeline_snapshot_ownership
+
+            named_ownership = name_timeline_snapshot_ownership(
+                content=canonical_payload,
+                completeness_kind=payload_completeness.kind,
+                tail_policy=payload_completeness.tail_policy,
             )
-            if not has_conflicting_marker:
-                attrs = dict(canonical_payload.attrs)
-                attrs.update(expected_markers)
-                canonical_payload = dc_replace(canonical_payload, attrs=attrs)
     lo = op.lo
     if closure.provenance_rule_id is not None:
         lo = dc_replace(
@@ -378,6 +373,8 @@ def project_pre_lower_replace_closure(
                 dict.fromkeys((*lo.provenance_tags, closure.provenance_rule_id))
             ),
         )
+    if named_ownership is not None:
+        lo = dc_replace(lo, snapshot_ownership=named_ownership.value)
     return dc_replace(op, lo=dc_replace(lo, payload=canonical_payload))
 
 

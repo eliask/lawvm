@@ -270,6 +270,7 @@ def apply_selected_family_serving_replace(
         action=StructuralAction.REPLACE,
         target=LegalAddress(path=landed_path),
         payload=payload,
+        snapshot_ownership="complete_subtree",
     )
     return FinlandMemberServingWrite(
         label=member.label,

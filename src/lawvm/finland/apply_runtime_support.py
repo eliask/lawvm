@@ -5669,6 +5669,11 @@ def _emit_section_snapshot(
         payload=payload,
         source=op_source,
         group_id=f"finland-johto:{amendment_id or 'unknown'}",
+        snapshot_ownership=(
+            "complete_subtree"
+            if payload is not None and _snapshot_payload_is_complete_owner(payload)
+            else "unresolved"
+        ),
     )
     candidate_ops_out.append(emitted_parent_snapshot)
 
