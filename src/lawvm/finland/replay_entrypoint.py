@@ -553,6 +553,7 @@ def replay_xml(
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_materialize_pit_permit,
             refuse_selected_family_replay_result,
+            refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
             refuse_selected_family_stage_result,
             refuse_selected_family_transition_account_totality,
@@ -1122,6 +1123,12 @@ def replay_xml(
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
             account=result.run_account,
+        )
+        refuse_selected_family_replay_run_account(
+            account=result.run_account,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
         )
         replay_result_exported = True
         return result

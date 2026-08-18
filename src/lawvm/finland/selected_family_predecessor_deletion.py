@@ -397,6 +397,12 @@ _ROUTE_LIVE_PERMIT_KEYS = (
     "live_route_authorizes_mutation",
     "serving_route_live_is_permit",
 )
+_REPLAY_RUN_ACCOUNT_PERMIT_KEYS = (
+    "replay_run_account_is_serving_permit",
+    "replay_run_complete_is_serving_permit",
+    "fi_replay_run_account_releases_serving",
+    "run_account_complete_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -752,6 +758,33 @@ def _refuse_route_live_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _ROUTE_LIVE_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_replay_run_account_permit_claims(
+    findings: object,
+    *,
+    message: str = "FiReplayRunAccount COMPLETE is not a serving permit",
+) -> None:
+    """Fail loud if findings treat a completed run account as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _REPLAY_RUN_ACCOUNT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1440,6 +1473,65 @@ def refuse_selected_family_route_live(
             raise ValueError("route_live is not a serving permit")
 
 
+def refuse_selected_family_replay_run_account(
+    *,
+    account: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if a completed FiReplayRunAccount acts as a serving permit.
+
+    A COMPLETE run account is completed-run evidence. It cannot authorize
+    mutation or release serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if account is not None:
+        from lawvm.finland.statute import FiReplayRunAccount
+
+        if type(account) is not FiReplayRunAccount:
+            raise TypeError("account must be FiReplayRunAccount or None")
+        if account.authorizes_mutation is not False:
+            raise ValueError(
+                "FiReplayRunAccount COMPLETE is not a serving permit"
+            )
+        if account.replay_authorized is not False:
+            raise ValueError(
+                "FiReplayRunAccount COMPLETE is not a serving permit"
+            )
+        for name in ("releases_serving",):
+            if hasattr(account, name) and getattr(account, name) is not False:
+                raise ValueError(
+                    "FiReplayRunAccount COMPLETE is not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="FiReplayRunAccount COMPLETE is not a serving permit",
+    )
+    _refuse_replay_run_account_permit_claims(findings)
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -1573,6 +1665,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("route_live is not a serving permit")
+    for name in (
+        "replay_run_account_is_serving_permit",
+        "replay_run_complete_is_serving_permit",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "FiReplayRunAccount COMPLETE is not a serving permit"
+            )
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -1817,6 +1917,7 @@ def refuse_selected_family_serving_release(
     _refuse_materialize_pit_permit_claims(findings)
     _refuse_compile_timelines_permit_claims(findings)
     _refuse_route_live_permit_claims(findings)
+    _refuse_replay_run_account_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -2153,6 +2254,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_materialize_pit_permit_claims(result.findings())
     _refuse_compile_timelines_permit_claims(result.findings())
     _refuse_route_live_permit_claims(result.findings())
+    _refuse_replay_run_account_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

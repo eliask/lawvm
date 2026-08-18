@@ -221,6 +221,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     )
     route_live_is_serving_permit: bool = field(init=False, default=False)
     route_live_releases_serving: bool = field(init=False, default=False)
+    replay_run_account_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    replay_run_complete_is_serving_permit: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -269,6 +275,8 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "compile_timelines_ex_is_serving_permit", False)
         object.__setattr__(self, "route_live_is_serving_permit", False)
         object.__setattr__(self, "route_live_releases_serving", False)
+        object.__setattr__(self, "replay_run_account_is_serving_permit", False)
+        object.__setattr__(self, "replay_run_complete_is_serving_permit", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:
