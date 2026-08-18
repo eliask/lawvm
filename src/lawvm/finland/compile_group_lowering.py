@@ -115,6 +115,28 @@ class LowerGroupSinks:
     member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
 
 
+def _is_exact_selected_family_whole_section_replace(
+    op: AmendmentOp,
+    target_view: _GroupTargetView,
+) -> bool:
+    """True for a non-facet whole-section Replace of a seeded label."""
+
+    if op.op_type is not OpType.REPLACE:
+        return False
+    if target_view.unit_kind != "section":
+        return False
+    if target_view.section not in {"3", "4"}:
+        return False
+    if (
+        target_view.paragraph is not None
+        or target_view.item is not None
+        or target_view.subitem is not None
+        or target_view.special
+    ):
+        return False
+    return True
+
+
 def _selected_family_compile_skips_resolved_op(
     op: AmendmentOp,
     target_view: _GroupTargetView,
@@ -139,14 +161,7 @@ def _selected_family_compile_skips_resolved_op(
         admission=admission,
     ):
         return False
-    if op.op_type is not OpType.REPLACE:
-        return False
-    if (
-        target_view.unit_kind != "section"
-        or target_view.paragraph is not None
-        or target_view.item is not None
-        or target_view.subitem is not None
-    ):
+    if not _is_exact_selected_family_whole_section_replace(op, target_view):
         return False
     return (
         selected_family_serving_member(

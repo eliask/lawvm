@@ -1,9 +1,11 @@
 """Selected-family predecessor-read deletion for 2026/87 sections 3 and 4.
 
 The selected-family serving write consumes ``CanonicalIntent.Replace``
-from the admitted member.  Compilation does not mint
-``ResolvedOp.from_amendment_op`` identity for those members.  Occupancy
-and authority gates take the landed Replace, not the apply envelope.
+from the admitted member.  Compilation omits
+``ResolvedOp.from_amendment_op`` identity only when serving will write
+both admitted whole-section members.  An admission residual keeps the
+ordinary compiled identity.  Occupancy and authority gates take the
+landed Replace, not the apply envelope, on the serving-active path.
 Generic ``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
 ``ProvisionTimeline``, and ``materialize_pit_ex`` remain.
 """
@@ -129,10 +131,25 @@ def _serving_write_receipts(receipts: object) -> tuple[WriteReceipt, ...]:
     return tuple(selected)
 
 
+def _is_exact_serving_section_path(path: object, label: str) -> bool:
+    if type(path) is not tuple or not path:
+        return False
+    last = path[-1]
+    return last == ("section", label)
+
+
+def process_path_has_any_serving_receipt(receipts: object) -> bool:
+    """True when any exact serving WriteReceipt is present."""
+
+    return bool(_serving_write_receipts(receipts))
+
+
 def process_path_has_serving_receipt(receipts: object) -> bool:
     """True when both selected-family serving receipts landed with IDs/paths."""
 
     selected = _serving_write_receipts(receipts)
+    if len(selected) != 2:
+        return False
     by_id = {receipt.op_id: receipt for receipt in selected}
     if len(by_id) != 2 or set(by_id) != set(SELECTED_FAMILY_SERVING_OP_IDS):
         return False
@@ -140,11 +157,17 @@ def process_path_has_serving_receipt(receipts: object) -> bool:
         receipt = by_id[op_id]
         if receipt.action != "replace":
             return False
-        if receipt.landed_primary_path is None or receipt.bound_target_path is None:
+        bound = receipt.bound_target_path
+        landed = receipt.landed_primary_path
+        if bound is None or landed is None or bound != landed:
             return False
-        if not any(
-            kind == "section" and str(path_label) == label
-            for kind, path_label in receipt.landed_primary_path
+        if not _is_exact_serving_section_path(landed, label):
+            return False
+        if not receipt.replaced_paths:
+            return False
+        if not all(
+            type(path) is tuple and path[: len(landed)] == landed
+            for path in receipt.replaced_paths
         ):
             return False
     return True
@@ -211,7 +234,7 @@ def observe_selected_family_process_gates(
     default_labels = selected_family_compiled_replace_labels(default_compiled_ops)
     return FinlandSelectedFamilyProcessGateAccount(
         serving_write_observed=process_path_has_serving_receipt(opted_in_receipts),
-        default_serving_write_absent=not process_path_has_serving_receipt(
+        default_serving_write_absent=not process_path_has_any_serving_receipt(
             default_receipts
         ),
         selected_resolved_op_identity_absent=opted_in_labels == (),

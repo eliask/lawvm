@@ -431,9 +431,11 @@ def assess_selected_family_cutover(
         and process_gates.compile_apply_unwritten
     )
     parity_matched = parity.coverage_matched == 2
+    incumbent_resolved_op_retained = (
+        not process_gates.selected_resolved_op_identity_absent
+    )
     serving_reads_deleted = (
-        deletion.incumbent_resolved_op_retained is False
-        and process_gates.selected_resolved_op_identity_absent
+        not incumbent_resolved_op_retained
         and process_gates.default_resolved_op_identity_present
     )
     if (
@@ -467,7 +469,7 @@ def assess_selected_family_cutover(
         route_live=route_live,
         default_unpaid=default_unpaid,
         serving_write_withheld=process_gates.serving_write_withheld,
-        incumbent_resolved_op_retained=deletion.incumbent_resolved_op_retained,
+        incumbent_resolved_op_retained=incumbent_resolved_op_retained,
         hidden_reader_absent=hidden_reader_absent,
         detail=detail,
     )
