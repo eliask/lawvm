@@ -8304,6 +8304,34 @@ def _compile_timelines_with_explicit_temporal_authority(
     )
 
 
+def _compile_explicit_timelines_ex(
+    base: IRStatute,
+    ops: list[LegalOperation],
+    *,
+    base_date: str,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    group_prefix: str = "g",
+) -> TimelineCompilationResult:
+    """Compile through the shipped compile_timelines_ex waist.
+
+    The explicit temporal events are a test fixture so provenance dates are
+    not treated as executable authority.  The returned result owns the
+    absence-admission context that materialize_pit_ex requires for repeals.
+    """
+    explicit_ops, explicit_events = _with_explicit_temporal_authority(
+        base,
+        ops,
+        temporal_events=temporal_events,
+        group_prefix=group_prefix,
+    )
+    return core_compile_timelines_ex(
+        base,
+        explicit_ops,
+        base_date=base_date,
+        temporal_events=explicit_events,
+    )
+
+
 def compile_timelines_ex(
     base: IRStatute,
     ops: list[LegalOperation],
