@@ -218,11 +218,17 @@ def selected_family_serving_apply_fold_terminals(
     return terminals
 
 
-def _refuse_grant_shaped_findings(findings: object) -> None:
+def _refuse_grant_shaped_findings(
+    findings: object,
+    *,
+    message: str = "authorizes_mutation=False is not a portable permit",
+) -> None:
     """Fail loud if findings claim a grant. authorizes_mutation=False is not one."""
 
     if findings is None:
         return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
     if type(findings) is not list and type(findings) is not tuple:
         raise TypeError("findings must be a sequence")
     from collections.abc import Mapping
@@ -240,9 +246,7 @@ def _refuse_grant_shaped_findings(findings: object) -> None:
             or detail.get("releases_serving") is True
             or detail.get("effect_execution_authorization") is True
         ):
-            raise ValueError(
-                "authorizes_mutation=False is not a portable permit"
-            )
+            raise ValueError(message)
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -439,6 +443,7 @@ def refuse_selected_family_serving_release(
     claims a grant still fails. A serving LegalOperation is not a second
     action owner or portable permit. Timeline admission of those
     operations is still B-history publication, not a serving permit.
+    The process PhaseResult product is not a serving permit.
     Account flags cannot grant a portable permit. This check does not
     require a cutover sink.
     """
@@ -741,6 +746,24 @@ def refuse_selected_family_timeline_admission(operations: object) -> None:
     refuse_selected_family_serving_operation_grant(
         operations,
         message="timeline admission is not a serving permit",
+    )
+
+
+def refuse_selected_family_process_phase_result(result: object) -> None:
+    """Fail loud if the process PhaseResult claims a serving grant.
+
+    Generic ``PhaseResult[ReplayState]`` is the process product. A
+    successful return, a clean finding ledger, and temporal/migration
+    side channels do not release serving or authorize mutation.
+    """
+
+    from lawvm.core.phase_result import PhaseResult
+
+    if type(result) is not PhaseResult:
+        raise TypeError("process result must be PhaseResult")
+    _refuse_grant_shaped_findings(
+        result.findings(),
+        message="process PhaseResult is not a serving permit",
     )
 
 

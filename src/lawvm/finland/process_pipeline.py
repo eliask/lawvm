@@ -457,13 +457,26 @@ def _finish_process_amendment(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
-    return _run_process_stage(
+    result = _run_process_stage(
         "fi.process.result_builder",
         lambda: result_builder.build(state),
         process_findings=process_findings,
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
+    from lawvm.finland.selected_family_predecessor_deletion import (
+        SELECTED_FAMILY_AFFECTED_WORK_ID,
+        SELECTED_FAMILY_AFFECTING_WORK_ID,
+        refuse_selected_family_process_phase_result,
+    )
+
+    if (
+        engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        and engine_statute_id(parent_id)
+        == SELECTED_FAMILY_AFFECTED_WORK_ID
+    ):
+        refuse_selected_family_process_phase_result(result)
+    return result
 
 
 def _accepted_route_should_use_vts_side_repeal_only(
