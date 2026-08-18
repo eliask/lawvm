@@ -174,6 +174,10 @@ class FinlandSelectedFamilyCutoverAssessment:
     after_state_root_proved: bool = field(init=False, default=False)
     provision_timeline_releases_serving: bool = field(init=False, default=False)
     materialize_pit_releases_serving: bool = field(init=False, default=False)
+    generic_phase_result_releases_serving: bool = field(init=False, default=False)
+    unrelated_resolved_op_families_release_serving: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -185,6 +189,10 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "after_state_root_proved", False)
         object.__setattr__(self, "provision_timeline_releases_serving", False)
         object.__setattr__(self, "materialize_pit_releases_serving", False)
+        object.__setattr__(self, "generic_phase_result_releases_serving", False)
+        object.__setattr__(
+            self, "unrelated_resolved_op_families_release_serving", False
+        )
 
     @property
     def predecessor_reads_deleted(self) -> bool:

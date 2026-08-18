@@ -295,6 +295,12 @@ _RETAINED_SURFACE_RELEASE_KEYS = (
     "provision_timeline_authorizes_mutation",
     "materialize_pit_authorizes_mutation",
 )
+_GENERIC_SURFACE_RELEASE_KEYS = (
+    "generic_phase_result_releases_serving",
+    "unrelated_resolved_op_families_release_serving",
+    "generic_phase_result_authorizes_mutation",
+    "unrelated_resolved_op_families_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -305,7 +311,7 @@ def _refuse_retained_surface_release_claims(
         "are not a serving release"
     ),
 ) -> None:
-    """Fail loud if findings treat retained timeline/PIT as a serving release."""
+    """Fail loud if findings treat retained census surfaces as a serving release."""
 
     if findings is None:
         return
@@ -325,6 +331,11 @@ def _refuse_retained_surface_release_claims(
             continue
         if any(detail.get(key) is True for key in _RETAINED_SURFACE_RELEASE_KEYS):
             raise ValueError(message)
+        if any(detail.get(key) is True for key in _GENERIC_SURFACE_RELEASE_KEYS):
+            raise ValueError(
+                "retained generic PhaseResult and unrelated ResolvedOp "
+                "families are not a serving release"
+            )
 
 
 _ENVELOPE_GRANT_KEYS = (
@@ -449,6 +460,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
             raise ValueError(
                 "retained ProvisionTimeline and materialize_pit_ex "
                 "are not a serving release"
+            )
+    for name in (
+        "generic_phase_result_releases_serving",
+        "unrelated_resolved_op_families_release_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "retained generic PhaseResult and unrelated ResolvedOp "
+                "families are not a serving release"
             )
 
 
