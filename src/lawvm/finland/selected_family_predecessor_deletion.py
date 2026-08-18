@@ -361,6 +361,33 @@ def refuse_selected_family_compile_envelope(
         )
 
 
+def refuse_selected_family_replay_xml_route(
+    *,
+    source_formula_request: object = None,
+    receipts: object = None,
+    compiled_ops: object = None,
+) -> None:
+    """Fail loud if replay_xml opts into serving or drops unpaid identity.
+
+    ``replay_xml`` is the maintained default unpaid orchestration. It does
+    not carry a source-formula request, cannot land serving Replace
+    receipts, and must retain selected-family compiled identity when that
+    compile list is present.
+    """
+
+    if source_formula_request is not None:
+        raise ValueError("replay_xml is not a serving cutover")
+    if process_path_has_any_serving_receipt(receipts):
+        raise ValueError("replay_xml is not a serving cutover")
+    if compiled_ops is None:
+        return
+    labels = selected_family_compiled_replace_labels(compiled_ops)
+    if labels != SELECTED_FAMILY_LABELS:
+        raise ValueError(
+            "replay_xml must retain selected-family ResolvedOp identity"
+        )
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 

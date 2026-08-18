@@ -1723,8 +1723,11 @@ def execute_replay_plan(
                     )
                     continue
         canonical_stage_start = len(signals.canonical_op_stages)
-        _pm_result = process_muutoslaki(
-            ProcessAmendmentRequest(
+        compiled_start = (
+            len(compiled_ops_out) if compiled_ops_out is not None else 0
+        )
+        receipt_start = len(signals.write_receipts)
+        process_request = ProcessAmendmentRequest(
                 amendment_id=mid,
                 state=state,
                 ctx=plan.ctx,
@@ -1771,7 +1774,26 @@ def execute_replay_plan(
                     if pilot_active
                     else None
                 ),
-            ),
+            )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_replay_xml_route,
+        )
+
+        selected_family_replay_xml = (
+            engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(plan.parent_id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        )
+        if selected_family_replay_xml:
+            refuse_selected_family_replay_xml_route(
+                source_formula_request=(
+                    process_request.source_formula_occurrence_request
+                ),
+            )
+        _pm_result = process_muutoslaki(
+            process_request,
             signals.process_sinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=lo_ops_out,
@@ -1820,6 +1842,18 @@ def execute_replay_plan(
                 ),
             ),
         )
+        if selected_family_replay_xml:
+            refuse_selected_family_replay_xml_route(
+                source_formula_request=(
+                    process_request.source_formula_occurrence_request
+                ),
+                receipts=signals.write_receipts[receipt_start:],
+                compiled_ops=(
+                    compiled_ops_out[compiled_start:]
+                    if compiled_ops_out is not None
+                    else None
+                ),
+            )
         state = _pm_result.output
         if len(signals.canonical_op_stages) > canonical_stage_start:
             from lawvm.finland.replay_products import FiSourceCompilationStage
