@@ -548,8 +548,10 @@ def replay_xml(
         )
         from lawvm.finland.selected_family_predecessor_deletion import (
             refuse_selected_family_apply_outcome_consistency,
+            refuse_selected_family_certificate_clean_claim,
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_replay_result,
+            refuse_selected_family_transition_account_totality,
         )
 
         refuse_selected_family_replay_pit_release(
@@ -1076,6 +1078,18 @@ def replay_xml(
             result=result,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_certificate_clean_claim(
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+            consistency=result.products.apply_outcome_consistency,
+        )
+        refuse_selected_family_transition_account_totality(
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+            account=result.run_account,
         )
         replay_result_exported = True
         return result

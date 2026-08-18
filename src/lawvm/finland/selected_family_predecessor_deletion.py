@@ -345,6 +345,18 @@ _GENERIC_FAMILY_PERMIT_KEYS = (
     "generic_phase_result_grants_serving",
     "unrelated_resolved_op_is_serving_permit",
 )
+_CERTIFICATE_CLEAN_CLAIM_KEYS = (
+    "certificate_clean_claim_releases_serving",
+    "certificate_status_clean_releases_serving",
+    "clean_claim_releases_serving",
+    "certificate_clean_authorizes_mutation",
+)
+_TRANSITION_ACCOUNT_TOTALITY_KEYS = (
+    "transition_account_totality_releases_serving",
+    "complete_transition_account_is_owner",
+    "transition_account_totality_proved",
+    "transition_account_totality_is_serving_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -480,6 +492,62 @@ def _refuse_generic_family_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _GENERIC_FAMILY_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_certificate_clean_claim_claims(
+    findings: object,
+    *,
+    message: str = "certificate clean-claim is not a serving permit",
+) -> None:
+    """Fail loud if findings treat a CLEAN certificate as a serving permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _CERTIFICATE_CLEAN_CLAIM_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_transition_account_totality_claims(
+    findings: object,
+    *,
+    message: str = (
+        "complete transition-account totality is not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat unproved transition-account totality as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _TRANSITION_ACCOUNT_TOTALITY_KEYS):
             raise ValueError(message)
 
 
@@ -739,6 +807,110 @@ def refuse_selected_family_replay_result(
     _refuse_replay_result_release_claims(result.findings)
 
 
+def refuse_selected_family_certificate_clean_claim(
+    *,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+    consistency: object = None,
+) -> None:
+    """Fail loud if a certificate CLEAN claim acts as a serving permit.
+
+    The dry-run certificate clean-claim branches on apply-outcome
+    ``CONSISTENT``. That predicate is evidence. A CLEAN dossier cannot
+    authorize mutation or release serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    if consistency is not None:
+        from lawvm.finland.apply_replay_authorization import (
+            ApplyOutcomeConsistency,
+        )
+
+        if type(consistency) is not ApplyOutcomeConsistency:
+            raise TypeError(
+                "consistency must be ApplyOutcomeConsistency or None"
+            )
+        if consistency.authorizes_mutation is not False:
+            raise ValueError(
+                "certificate clean-claim is not a serving permit"
+            )
+        for name in ("releases_serving", "effect_execution_authorization"):
+            if hasattr(consistency, name) and getattr(consistency, name) is True:
+                raise ValueError(
+                    "certificate clean-claim is not a serving permit"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="certificate clean-claim is not a serving permit",
+    )
+    _refuse_certificate_clean_claim_claims(findings)
+
+
+def refuse_selected_family_transition_account_totality(
+    *,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+    account: object = None,
+) -> None:
+    """Fail loud if unproved transition-account totality acts as a serving owner.
+
+    Complete transition-account totality is not proved for this family.
+    A claimed total account cannot authorize mutation or release serving.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    _refuse_unproved_account_roots(account)
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "complete transition-account totality is not a serving owner"
+        ),
+    )
+    _refuse_transition_account_totality_claims(findings)
+
+
 def refuse_selected_family_generic_families(
     *,
     compile_result: object = None,
@@ -858,6 +1030,23 @@ def _refuse_unproved_account_roots(account: object) -> None:
             raise ValueError(
                 "generic PhaseResult and unrelated ResolvedOp families "
                 "are not a serving permit"
+            )
+    for name in (
+        "certificate_clean_claim_releases_serving",
+        "clean_claim_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "certificate clean-claim is not a serving permit"
+            )
+    for name in (
+        "transition_account_totality_proved",
+        "transition_account_totality_releases_serving",
+        "complete_transition_account_is_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "complete transition-account totality is not a serving owner"
             )
 
 
@@ -1095,6 +1284,8 @@ def refuse_selected_family_serving_release(
     _refuse_consistency_release_claims(findings)
     _refuse_replay_result_release_claims(findings)
     _refuse_generic_family_permit_claims(findings)
+    _refuse_certificate_clean_claim_claims(findings)
+    _refuse_transition_account_totality_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1422,6 +1613,8 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_consistency_release_claims(result.findings())
     _refuse_replay_result_release_claims(result.findings())
     _refuse_generic_family_permit_claims(result.findings())
+    _refuse_certificate_clean_claim_claims(result.findings())
+    _refuse_transition_account_totality_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(

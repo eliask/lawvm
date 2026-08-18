@@ -195,6 +195,13 @@ class FinlandSelectedFamilyCutoverAssessment:
     unrelated_resolved_op_families_are_serving_permit: bool = field(
         init=False, default=False
     )
+    certificate_clean_claim_releases_serving: bool = field(
+        init=False, default=False
+    )
+    transition_account_totality_proved: bool = field(init=False, default=False)
+    transition_account_totality_releases_serving: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -224,6 +231,13 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "generic_phase_result_is_serving_permit", False)
         object.__setattr__(
             self, "unrelated_resolved_op_families_are_serving_permit", False
+        )
+        object.__setattr__(
+            self, "certificate_clean_claim_releases_serving", False
+        )
+        object.__setattr__(self, "transition_account_totality_proved", False)
+        object.__setattr__(
+            self, "transition_account_totality_releases_serving", False
         )
 
     @property
