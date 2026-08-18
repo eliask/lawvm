@@ -437,8 +437,10 @@ def refuse_selected_family_serving_release(
     is not a serving cutover. ADMITTED is not a portable mutation permit.
     authorizes_mutation=False is not a portable permit: a finding that
     claims a grant still fails. A serving LegalOperation is not a second
-    action owner or portable permit. Account flags cannot grant a portable
-    permit. This check does not require a cutover sink.
+    action owner or portable permit. Timeline admission of those
+    operations is still B-history publication, not a serving permit.
+    Account flags cannot grant a portable permit. This check does not
+    require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -628,27 +630,10 @@ def refuse_selected_family_serving_release(
                     "compile-time APPLIED is not a serving write; "
                     "failed_before_write is not a process-fold terminal"
                 )
-    if operations is not None:
-        from lawvm.core.ir import LegalOperation
-
-        if type(operations) is str or type(operations) is bytes:
-            raise TypeError("operations must be a sequence")
-        try:
-            operation_items = tuple(operations)
-        except TypeError as exc:
-            raise TypeError("operations must be a sequence") from exc
-        for operation in operation_items:
-            if type(operation) is not LegalOperation:
-                continue
-            if operation.op_id not in SELECTED_FAMILY_SERVING_OP_IDS:
-                continue
-            authorization = operation.execution_authorization
-            if authorization is None:
-                continue
-            if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "serving LegalOperation is not a portable permit"
-                )
+    refuse_selected_family_serving_operation_grant(
+        operations,
+        message="serving LegalOperation is not a portable permit",
+    )
     if apply_account is not None:
         from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
 
@@ -706,6 +691,57 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
             )
+
+
+def refuse_selected_family_serving_operation_grant(
+    operations: object,
+    *,
+    message: str,
+) -> None:
+    """Fail loud if a serving LegalOperation carries a grant flag.
+
+    ``executable=True`` with ``effect_execution_authorization=False`` is
+    the existing neutral apply-path shape and is not a grant.
+    ``operations is None`` means this call has no ledger to inspect.
+    """
+
+    if operations is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    from collections.abc import Iterable
+
+    from lawvm.core.ir import LegalOperation
+
+    if type(operations) is str or type(operations) is bytes:
+        raise TypeError("operations must be a sequence")
+    if not isinstance(operations, Iterable):
+        raise TypeError("operations must be a sequence")
+    operation_items = tuple(operations)
+    for operation in operation_items:
+        if type(operation) is not LegalOperation:
+            continue
+        if operation.op_id not in SELECTED_FAMILY_SERVING_OP_IDS:
+            continue
+        authorization = operation.execution_authorization
+        if authorization is None:
+            continue
+        if authorization.effect_execution_authorization is True:
+            raise ValueError(message)
+
+
+def refuse_selected_family_timeline_admission(operations: object) -> None:
+    """Fail loud if timeline admission minted a serving grant.
+
+    Final timeline identity admission publishes serving LegalOperations
+    as B-history candidates. Acceptance is not a portable permit and
+    does not release serving.
+    """
+
+    refuse_selected_family_serving_operation_grant(
+        operations,
+        message="timeline admission is not a serving permit",
+    )
 
 
 def observe_selected_family_same_call_process_gates(

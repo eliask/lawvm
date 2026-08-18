@@ -3113,6 +3113,20 @@ def process_muutoslaki_resolved(
                 for operation in amendment_timeline_candidates
                 if operation.action is StructuralAction.INSERT
             )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_timeline_admission,
+        )
+
+        if (
+            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(parent_id or ctx.id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        ):
+            refuse_selected_family_timeline_admission(
+                amendment_timeline_candidates
+            )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
             # exposes its canonical typed temporal-selection account. The
