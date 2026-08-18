@@ -498,6 +498,18 @@ def refuse_selected_family_serving_release(
             raise ValueError(
                 "failed_after_write is not a process-fold terminal"
             )
+        if cutover is not None:
+            from lawvm.finland.amendment_member_parity import (
+                FinlandSelectedFamilyCutoverAssessment,
+            )
+
+            if (
+                type(cutover) is FinlandSelectedFamilyCutoverAssessment
+                and cutover.serving_write_withheld is False
+            ):
+                raise ValueError(
+                    "failed_after_write is not a process-fold serving success"
+                )
     if (
         not opted_in
         and gates.default_resolved_op_identity_present is not True
@@ -680,6 +692,7 @@ def observe_selected_family_same_call_process_gates(
     compile_apply_unwritten: bool,
     opted_in: bool,
     resolved_ops: object = None,
+    write_audits: object = None,
 ) -> FinlandSelectedFamilyProcessGateAccount:
     """Observe deletion and serving facts from one process call."""
 
@@ -688,6 +701,9 @@ def observe_selected_family_same_call_process_gates(
     labels = _selected_family_identity_labels(compiled_ops, resolved_ops)
     any_serving = process_path_has_any_serving_receipt(receipts)
     serving = process_path_has_serving_receipt(receipts)
+    if serving and _serving_violation_labels(write_audits):
+        # failed_after_write landed a receipt; it is not a successful serving write.
+        serving = False
     return FinlandSelectedFamilyProcessGateAccount(
         serving_write_observed=serving if opted_in else False,
         default_serving_write_absent=(

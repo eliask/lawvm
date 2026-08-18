@@ -488,6 +488,7 @@ def assess_selected_family_cutover_from_process_call(
     route_live: bool,
     default_unpaid: bool,
     resolved_ops: object = None,
+    write_audits: object = None,
 ) -> FinlandSelectedFamilyCutoverAssessment | None:
     """Assess cutover from one process call's landed artifacts."""
 
@@ -504,6 +505,7 @@ def assess_selected_family_cutover_from_process_call(
             compile_apply_unwritten=True,
             opted_in=False,
             resolved_ops=resolved_ops,
+            write_audits=write_audits,
         )
         return FinlandSelectedFamilyCutoverAssessment(
             parity_matched=False,
@@ -530,5 +532,6 @@ def assess_selected_family_cutover_from_process_call(
             compile_apply_unwritten=apply_account.wrote_serving_state is False,
             opted_in=route_live,
             resolved_ops=resolved_ops,
+            write_audits=write_audits,
         ),
     )

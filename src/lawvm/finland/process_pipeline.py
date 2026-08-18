@@ -2608,6 +2608,7 @@ def process_muutoslaki_resolved(
                 route_live=bool(apply_accounts) and bool(parity_accounts),
                 default_unpaid=not opted_in,
                 resolved_ops=resolved,
+                write_audits=apply_write_audits,
             )
             if cutover is not None:
                 process_call.selected_family_cutover_accounts_out.append(cutover)
