@@ -115,6 +115,50 @@ class LowerGroupSinks:
     member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
 
 
+def _selected_family_compile_skips_resolved_op(
+    op: AmendmentOp,
+    target_view: _GroupTargetView,
+    *,
+    population: "FinlandAmendmentMemberEffectPopulation | None",
+    admission: "FinlandMemberAdmissionAccount | None",
+    member_effect_inputs: "FinlandMemberEffectCompileInputs | None",
+) -> bool:
+    """True only when serving will write this admitted whole-section Replace."""
+
+    if population is None or admission is None or member_effect_inputs is None:
+        return False
+    from lawvm.finland.amendment_member_serving import (
+        selected_family_serving_is_active,
+        selected_family_serving_member,
+    )
+
+    if not selected_family_serving_is_active(
+        amendment_id=member_effect_inputs.request.affecting_work_id,
+        target_statute_id=member_effect_inputs.request.affected_work_id,
+        population=population,
+        admission=admission,
+    ):
+        return False
+    if op.op_type is not OpType.REPLACE:
+        return False
+    if (
+        target_view.unit_kind != "section"
+        or target_view.paragraph is not None
+        or target_view.item is not None
+        or target_view.subitem is not None
+    ):
+        return False
+    return (
+        selected_family_serving_member(
+            section_label=target_view.section or "",
+            is_section_replace=True,
+            population=population,
+            admission=admission,
+        )
+        is not None
+    )
+
+
 def _classify_incumbent_legacy_whole_unit_payload_ownership(
     op: AmendmentOp,
     group_ops: tuple[AmendmentOp, ...],
@@ -261,6 +305,7 @@ def lower_group(
     sorted_ops = stabilize_insert_order(sorted_ops, sort_ctx)
 
     member_effect_population = None
+    admission = None
     if request.member_effect_inputs is not None:
         from lawvm.finland.amendment_member_effect import (
             build_finland_amendment_member_effect_population,
@@ -355,22 +400,18 @@ def lower_group(
                 target_address = LegalAddress(path=tuple(source_path))
             if target_address is not None:
                 destination_address = op.lo.target
-        if member_effect_population is not None:
-            selected_member = next(
-                (
-                    member
-                    for member in member_effect_population.members
-                    if member.label == (target_view.section or "")
-                ),
-                None,
-            )
-            if (
-                selected_member is not None
-                and selected_member.action is not None
-            ):
-                # Selected-family identity is the admitted Replace, not a
-                # compiled ResolvedOp envelope.
-                continue
+        if _selected_family_compile_skips_resolved_op(
+            op,
+            target_view,
+            population=member_effect_population,
+            admission=admission,
+            member_effect_inputs=request.member_effect_inputs,
+        ):
+            # Suppress compiled identity only for an exact whole-section
+            # Replace whose current-call admission row is ADMITTED and
+            # serving will write both seeded members. Any admission
+            # residual keeps the ordinary compiled operation.
+            continue
         rop = ResolvedOp.from_amendment_op(
             op,
             muutos_ir=op_muutos_ir,

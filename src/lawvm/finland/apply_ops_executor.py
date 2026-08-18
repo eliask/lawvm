@@ -1055,7 +1055,22 @@ def _apply_ops_to_tree_typed(
                 sinks.ordinary_apply_subject_crosswalk_rejections_out
             ),
         )
-        for member in serving_scope.population.members:
+        from lawvm.finland.amendment_member_serving import (
+            selected_family_serving_member,
+        )
+
+        for seed in serving_scope.population.members:
+            member = selected_family_serving_member(
+                section_label=seed.label,
+                is_section_replace=True,
+                population=serving_scope.population,
+                admission=serving_scope.admission,
+            )
+            if member is None:
+                raise ValueError(
+                    "selected-family serving write requires an admitted "
+                    "member identity"
+                )
             serving_result = apply_selected_family_serving_member(
                 state,
                 member,

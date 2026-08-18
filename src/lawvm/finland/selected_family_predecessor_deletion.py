@@ -12,9 +12,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from lawvm.core.write_receipt import WriteReceipt
+
 SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
 SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"
 SELECTED_FAMILY_LABELS = ("3", "4")
+SELECTED_FAMILY_SERVING_OP_IDS = (
+    "fi.selected-family.replace.3",
+    "fi.selected-family.replace.4",
+)
 
 PREDECESSOR_SEMANTIC_READS = (
     "ResolvedOp.intent",
@@ -106,17 +112,42 @@ def selected_family_compiled_replace_labels(
     return tuple(labels)
 
 
-def process_path_has_serving_receipt(receipts: object) -> bool:
-    """True when the process path recorded a selected-family serving write."""
+def _serving_write_receipts(receipts: object) -> tuple[WriteReceipt, ...]:
+    """Return exact serving WriteReceipts; ignore other receipt families."""
 
     if receipts is None:
-        return False
+        return ()
     if type(receipts) is not list and type(receipts) is not tuple:
         raise TypeError("receipts must be a sequence")
-    return any(
-        getattr(receipt, "helper", None) == _SERVING_RECEIPT_HELPER
-        for receipt in receipts
-    )
+    selected: list[WriteReceipt] = []
+    for receipt in receipts:
+        if type(receipt) is not WriteReceipt:
+            continue
+        if receipt.helper != _SERVING_RECEIPT_HELPER:
+            continue
+        selected.append(receipt)
+    return tuple(selected)
+
+
+def process_path_has_serving_receipt(receipts: object) -> bool:
+    """True when both selected-family serving receipts landed with IDs/paths."""
+
+    selected = _serving_write_receipts(receipts)
+    by_id = {receipt.op_id: receipt for receipt in selected}
+    if len(by_id) != 2 or set(by_id) != set(SELECTED_FAMILY_SERVING_OP_IDS):
+        return False
+    for op_id, label in zip(SELECTED_FAMILY_SERVING_OP_IDS, SELECTED_FAMILY_LABELS, strict=True):
+        receipt = by_id[op_id]
+        if receipt.action != "replace":
+            return False
+        if receipt.landed_primary_path is None or receipt.bound_target_path is None:
+            return False
+        if not any(
+            kind == "section" and str(path_label) == label
+            for kind, path_label in receipt.landed_primary_path
+        ):
+            return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
