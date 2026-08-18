@@ -172,6 +172,8 @@ class FinlandSelectedFamilyCutoverAssessment:
     branch_root_proved: bool = field(init=False, default=False)
     transaction_root_proved: bool = field(init=False, default=False)
     after_state_root_proved: bool = field(init=False, default=False)
+    provision_timeline_releases_serving: bool = field(init=False, default=False)
+    materialize_pit_releases_serving: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -181,6 +183,8 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "branch_root_proved", False)
         object.__setattr__(self, "transaction_root_proved", False)
         object.__setattr__(self, "after_state_root_proved", False)
+        object.__setattr__(self, "provision_timeline_releases_serving", False)
+        object.__setattr__(self, "materialize_pit_releases_serving", False)
 
     @property
     def predecessor_reads_deleted(self) -> bool:
@@ -461,7 +465,10 @@ def assess_selected_family_cutover(
         and process_gates.serving_write_observed
         and compile_apply_unwritten
         and deletion.generic_phase_result_retained
+        and deletion.unrelated_resolved_op_families_retained
         and deletion.replay_xml_retained
+        and deletion.provision_timeline_retained
+        and deletion.materialize_pit_ex_retained
         and process_gates.releases_serving is False
         and process_gates.authorizes_mutation is False
     ):

@@ -289,6 +289,44 @@ def _refuse_unproved_root_claims(
             raise ValueError(message)
 
 
+_RETAINED_SURFACE_RELEASE_KEYS = (
+    "provision_timeline_releases_serving",
+    "materialize_pit_releases_serving",
+    "provision_timeline_authorizes_mutation",
+    "materialize_pit_authorizes_mutation",
+)
+
+
+def _refuse_retained_surface_release_claims(
+    findings: object,
+    *,
+    message: str = (
+        "retained ProvisionTimeline and materialize_pit_ex "
+        "are not a serving release"
+    ),
+) -> None:
+    """Fail loud if findings treat retained timeline/PIT as a serving release."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _RETAINED_SURFACE_RELEASE_KEYS):
+            raise ValueError(message)
+
+
 _ENVELOPE_GRANT_KEYS = (
     "apply_envelope_authorizes_mutation",
     "compiled_envelope_authorizes",
@@ -402,6 +440,15 @@ def _refuse_unproved_account_roots(account: object) -> None:
             raise ValueError(
                 "unproved branch, transaction, and after-state roots "
                 "are not serving owners"
+            )
+    for name in (
+        "provision_timeline_releases_serving",
+        "materialize_pit_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "retained ProvisionTimeline and materialize_pit_ex "
+                "are not a serving release"
             )
 
 
@@ -635,6 +682,7 @@ def refuse_selected_family_serving_release(
     _refuse_grant_shaped_findings(findings)
     _refuse_unproved_root_claims(findings)
     _refuse_envelope_grant_findings(findings)
+    _refuse_retained_surface_release_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -951,6 +999,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
             "are not serving owners"
         ),
     )
+    _refuse_retained_surface_release_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
