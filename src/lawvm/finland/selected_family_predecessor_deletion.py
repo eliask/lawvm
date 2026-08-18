@@ -391,6 +391,12 @@ _COMPILE_TIMELINES_PERMIT_KEYS = (
     "compile_timelines_authorizes_mutation",
     "compile_timelines_ex_authorizes_mutation",
 )
+_ROUTE_LIVE_PERMIT_KEYS = (
+    "route_live_is_serving_permit",
+    "route_live_releases_serving",
+    "live_route_authorizes_mutation",
+    "serving_route_live_is_permit",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -719,6 +725,33 @@ def _refuse_compile_timelines_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _COMPILE_TIMELINES_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_route_live_permit_claims(
+    findings: object,
+    *,
+    message: str = "route_live is not a serving permit",
+) -> None:
+    """Fail loud if findings treat a live serving route as a portable permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _ROUTE_LIVE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1375,6 +1408,38 @@ def refuse_selected_family_compile_timelines_permit(
     _refuse_compile_timelines_permit_claims(findings)
 
 
+def refuse_selected_family_route_live(
+    *,
+    findings: object,
+    cutover: object = None,
+) -> None:
+    """Fail loud if a live serving route is treated as a portable permit.
+
+    ``route_live`` records that the opted-in serving apply ran. That
+    observation is not a serving permit and does not release serving.
+    """
+
+    _refuse_grant_shaped_findings(
+        findings,
+        message="route_live is not a serving permit",
+    )
+    _refuse_route_live_permit_claims(findings)
+    if cutover is None:
+        return
+    from lawvm.finland.amendment_member_parity import (
+        FinlandSelectedFamilyCutoverAssessment,
+    )
+
+    if type(cutover) is not FinlandSelectedFamilyCutoverAssessment:
+        raise TypeError("cutover must be FinlandSelectedFamilyCutoverAssessment")
+    for name in (
+        "route_live_is_serving_permit",
+        "route_live_releases_serving",
+    ):
+        if hasattr(cutover, name) and getattr(cutover, name) is not False:
+            raise ValueError("route_live is not a serving permit")
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -1502,6 +1567,12 @@ def _refuse_unproved_account_roots(account: object) -> None:
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("compile_timelines is not a serving permit")
+    for name in (
+        "route_live_is_serving_permit",
+        "route_live_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("route_live is not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -1745,6 +1816,7 @@ def refuse_selected_family_serving_release(
     _refuse_retained_route_permit_claims(findings)
     _refuse_materialize_pit_permit_claims(findings)
     _refuse_compile_timelines_permit_claims(findings)
+    _refuse_route_live_permit_claims(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,
@@ -1992,6 +2064,7 @@ def refuse_selected_family_serving_release(
     _refuse_unproved_account_roots(admission)
     _refuse_unproved_account_roots(apply_account)
     _refuse_unproved_account_roots(parity)
+    refuse_selected_family_route_live(findings=findings, cutover=cutover)
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -2079,6 +2152,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     _refuse_retained_route_permit_claims(result.findings())
     _refuse_materialize_pit_permit_claims(result.findings())
     _refuse_compile_timelines_permit_claims(result.findings())
+    _refuse_route_live_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
