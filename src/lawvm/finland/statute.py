@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Set, cast
+from typing import TYPE_CHECKING, Any, ClassVar, FrozenSet, Mapping, Optional, Set, cast
 
 import lxml.etree as etree
 
@@ -884,6 +884,8 @@ class OracleSelectorInfo:
     ``ReplayResult`` means no selector decision was made (default path,
     e.g. when corpus provides no cached artifacts or the default
     ``latest_cached_editorial`` was used without interesting candidates).
+    Oracle selection is comparison-surface provenance. It is not a serving
+    permit and does not replace Packet 3 serving.
 
     Fields
     ------
@@ -910,6 +912,9 @@ class OracleSelectorInfo:
     chosen_artifact_version: str = ""
     tolerance_applied: bool = False
     rejected_candidates: tuple[str, ...] = field(default_factory=tuple)
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
 
 
 class FiReplayRunComponent(StrEnum):

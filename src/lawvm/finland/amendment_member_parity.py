@@ -261,6 +261,12 @@ class FinlandSelectedFamilyCutoverAssessment:
         init=False, default=False
     )
     write_receipts_release_serving: bool = field(init=False, default=False)
+    oracle_selector_info_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    oracle_selector_info_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -335,6 +341,10 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(self, "write_receipts_are_serving_permit", False)
         object.__setattr__(self, "write_receipts_release_serving", False)
+        object.__setattr__(self, "oracle_selector_info_is_serving_permit", False)
+        object.__setattr__(
+            self, "oracle_selector_info_is_replacement_owner", False
+        )
 
     @property
     def predecessor_reads_deleted(self) -> bool:
