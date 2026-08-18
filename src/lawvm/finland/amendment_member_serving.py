@@ -79,7 +79,10 @@ class FinlandMemberServingWrite:
 
     @property
     def wrote_serving_state(self) -> bool:
-        return self.disposition is FinlandMemberServingDisposition.APPLIED
+        return self.disposition in {
+            FinlandMemberServingDisposition.APPLIED,
+            FinlandMemberServingDisposition.FAILED_AFTER_WRITE,
+        }
 
     @property
     def authorizes_mutation(self) -> bool:
@@ -275,4 +278,25 @@ def apply_selected_family_serving_replace(
         state=new_state,
         landed_path=landed_path,
         legal_operation=legal_operation,
+    )
+
+
+def selected_family_serving_write_after_audit(
+    write: FinlandMemberServingWrite,
+    *,
+    audit_violated: bool,
+) -> FinlandMemberServingWrite:
+    """Keep a landed Replace and retarget it when the post-write audit fails."""
+
+    if not audit_violated:
+        return write
+    if write.disposition is not FinlandMemberServingDisposition.APPLIED:
+        raise ValueError("only an applied serving write can fail after write")
+    return FinlandMemberServingWrite(
+        label=write.label,
+        disposition=FinlandMemberServingDisposition.FAILED_AFTER_WRITE,
+        detail="selected-family serving Replace failed audit after write",
+        state=write.state,
+        landed_path=write.landed_path,
+        legal_operation=write.legal_operation,
     )

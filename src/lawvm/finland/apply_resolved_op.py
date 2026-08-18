@@ -1221,6 +1221,7 @@ def _try_apply_selected_family_serving_replace(
         apply_selected_family_serving_replace,
         current_selected_family_serving_scope,
         selected_family_serving_member,
+        selected_family_serving_write_after_audit,
     )
     from lawvm.finland.apply_events import _emit_apply_mutation_event_from_receipt
     from lawvm.finland.promotion_apply_occurrence import (
@@ -1325,6 +1326,10 @@ def _try_apply_selected_family_serving_replace(
         receipt,
     )
     failed_after = audit.audit_status == "violation"
+    write = selected_family_serving_write_after_audit(
+        write,
+        audit_violated=failed_after,
+    )
     sinks.write_receipts_out.append(receipt)
     sinks.write_audits_out.append(audit)
     if sinks.lo_ops_out is not None:
@@ -1366,7 +1371,15 @@ def _try_apply_selected_family_serving_replace(
                 FiMutationBoundaryDisposition.VIOLATION
                 if failed_after
                 else FiMutationBoundaryDisposition.CLEAR
-            )
+            ),
+            diagnostic_code=(
+                WRITE_RECEIPT_VIOLATION_FINDING_CODE if failed_after else ""
+            ),
+            out_of_scope_paths=(
+                audit.undeclared_paths or audit.unobserved_declared_paths
+                if failed_after
+                else ()
+            ),
         ),
         path_states=path_states,
         exact_target_state=exact_target_state,
