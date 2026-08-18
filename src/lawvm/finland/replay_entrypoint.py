@@ -586,6 +586,7 @@ def replay_xml(
             refuse_selected_family_expression_source_pair,
             refuse_selected_family_expression_payload_source_ir,
             refuse_selected_family_absence_admission_context,
+            refuse_selected_family_fi_sv_effect_terminals,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1370,6 +1371,12 @@ def replay_xml(
         )
         refuse_selected_family_absence_admission_context(
             context=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_fi_sv_effect_terminals(
+            products=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
