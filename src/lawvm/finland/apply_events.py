@@ -25,6 +25,7 @@ from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent as ApplyMutationEvent,
 )
+from lawvm.core.ir import LegalOperation
 from lawvm.core.tree_ops import Path
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
@@ -349,6 +350,64 @@ def _emit_apply_mutation_event_for_rop(
     )
 
 
+def _emit_apply_mutation_event_from_legal_operation(
+    mutation_events_out: Optional[List[ApplyMutationEvent]],
+    *,
+    legal_operation: LegalOperation,
+    source_statute: str,
+    helper: str,
+    outcome: str,
+    resolved_target_path: TreePath | None = None,
+    parent_path: TreePath | None = None,
+    declared_allowances: tuple[DeclaredMutationAllowance, ...] = (),
+    consumed_paths: TreePaths = (),
+    created_paths: TreePaths = (),
+    removed_paths: TreePaths = (),
+    replaced_paths: TreePaths = (),
+    renumbered_paths: RenumberedTreePaths = (),
+    placeholder_created_paths: TreePaths = (),
+    placeholder_consumed_paths: TreePaths = (),
+    used_fallback_tags: tuple[str, ...] = (),
+    failure_reason: str = "",
+    reason_code: str = "",
+) -> None:
+    """Emit a mutation event from a landed LegalOperation, not AmendmentOp.lo."""
+
+    if mutation_events_out is None:
+        return
+    if type(legal_operation) is not LegalOperation:
+        raise TypeError("receipt-derived serving event requires LegalOperation")
+    if type(source_statute) is not str:
+        raise TypeError("source_statute must be a string")
+    mutation_events_out.append(
+        ApplyMutationEvent(
+            op_id=legal_operation.op_id,
+            source_statute=source_statute,
+            action=legal_operation.action.value.lower(),
+            helper=helper,
+            outcome=outcome,
+            intrinsic_operation_id=intrinsic_operation_id_v1(
+                legal_operation,
+                source_statute=source_statute,
+            ),
+            operation_parse_witness=legal_operation.parse_witness,
+            resolved_target_path=resolved_target_path,
+            parent_path=parent_path,
+            declared_allowances=declared_allowances,
+            consumed_paths=consumed_paths,
+            created_paths=created_paths,
+            removed_paths=removed_paths,
+            replaced_paths=replaced_paths,
+            renumbered_paths=renumbered_paths,
+            placeholder_created_paths=placeholder_created_paths,
+            placeholder_consumed_paths=placeholder_consumed_paths,
+            used_fallback_tags=used_fallback_tags,
+            failure_reason=failure_reason,
+            reason_code=reason_code,
+        )
+    )
+
+
 def _emit_apply_mutation_event_from_receipt(
     mutation_events_out: Optional[List[ApplyMutationEvent]],
     *,
@@ -356,6 +415,8 @@ def _emit_apply_mutation_event_from_receipt(
     outcome: str,
     rop: ResolvedOp | None = None,
     op: AmendmentOp | None = None,
+    legal_operation: LegalOperation | None = None,
+    source_statute: str = "",
     used_fallback_tags: tuple[str, ...] = (),
 ) -> None:
     """Derive the op's mutation event from its WriteReceipt.
@@ -366,8 +427,12 @@ def _emit_apply_mutation_event_from_receipt(
     write, and every named recovery/migration rule on the receipt becomes a
     declared allowance covering that footprint.
     """
-    if rop is None and op is None:
-        raise ValueError("receipt-derived mutation event requires rop or op identity")
+    identities = (rop is not None, op is not None, legal_operation is not None)
+    if sum(identities) != 1:
+        raise ValueError(
+            "receipt-derived mutation event requires exactly one of rop, op, "
+            "or legal_operation identity"
+        )
     footprint = receipt.declared_footprint
     declared_allowances = tuple(
         DeclaredMutationAllowance(kind="recovery_path", paths=footprint, rule_id=rule_id)
@@ -392,6 +457,14 @@ def _emit_apply_mutation_event_from_receipt(
         placeholder_consumed_paths=receipt.placeholder_consumed_paths,
         used_fallback_tags=used_fallback_tags,
     )
+    if legal_operation is not None:
+        _emit_apply_mutation_event_from_legal_operation(
+            mutation_events_out,
+            legal_operation=legal_operation,
+            source_statute=source_statute,
+            **shared_fields,
+        )
+        return
     if rop is not None:
         _emit_apply_mutation_event_for_rop(mutation_events_out, rop=rop, **shared_fields)
         return
@@ -421,4 +494,5 @@ __all__ = [
     "_emit_apply_mutation_event",
     "_emit_apply_mutation_event_for_rop",
     "_emit_apply_mutation_event_from_receipt",
+    "_emit_apply_mutation_event_from_legal_operation",
 ]

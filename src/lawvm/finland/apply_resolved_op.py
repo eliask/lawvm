@@ -1311,14 +1311,16 @@ def _try_apply_selected_family_serving_replace(
         )
     if write.legal_operation is None or write.landed_path is None:
         raise ValueError("selected-family serving replace did not land a Replace")
+    legal_operation = write.legal_operation
+    landed_path = write.landed_path
     receipt = receipt_from_diff(
         request.state.ir,
         write.state.ir,
-        op_id=write.legal_operation.op_id,
+        op_id=legal_operation.op_id,
         helper="fi.amendment_member_serving_replace",
         action="replace",
-        bound_target_path=write.landed_path,
-        landed_primary_path=write.landed_path,
+        bound_target_path=landed_path,
+        landed_primary_path=landed_path,
     )
     audit = build_observed_write_audit(
         request.state.ir,
@@ -1333,12 +1335,13 @@ def _try_apply_selected_family_serving_replace(
     sinks.write_receipts_out.append(receipt)
     sinks.write_audits_out.append(audit)
     if sinks.lo_ops_out is not None:
-        sinks.lo_ops_out.append(write.legal_operation)
+        sinks.lo_ops_out.append(legal_operation)
     _emit_apply_mutation_event_from_receipt(
         sinks.mutation_events_out,
         receipt=receipt,
         outcome="failed_after_write" if failed_after else "applied",
-        rop=rop,
+        legal_operation=legal_operation,
+        source_statute=request.amendment_id,
     )
     observed_paths = (
         tuple(audit.observed_changed_paths)
@@ -1373,7 +1376,7 @@ def _try_apply_selected_family_serving_replace(
         for path in receipt.declared_footprint
     )
     exact_target_state = next(
-        (state for state in path_states if state.path == write.landed_path),
+        (state for state in path_states if state.path == landed_path),
         path_states[0] if path_states else None,
     )
     landed_evidence = FiLandedWriteEvidence(
@@ -1404,7 +1407,7 @@ def _try_apply_selected_family_serving_replace(
         source_statute=request.amendment_id,
         source_effective="",
         source_expires="",
-        op_id=write.legal_operation.op_id,
+        op_id=legal_operation.op_id,
         action_type="REPLACE",
         description=(
             "selected-family serving Replace failed audit after write"

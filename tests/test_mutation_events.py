@@ -602,6 +602,7 @@ def test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes(
     assert mutation_event_outcome_family("source_column_table_rows_replaced") == "applied"
     assert mutation_event_outcome_family("skipped") == "skipped"
     assert mutation_event_outcome_family("failed") == "failed"
+    assert mutation_event_outcome_family("failed_after_write") == "failed"
     assert mutation_event_outcome_family("local_observation") == "unknown"
 
 

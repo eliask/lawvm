@@ -84,7 +84,7 @@ APPLIED_MUTATION_OUTCOMES = frozenset(
         "whole_act_text_patch_applied",
     }
 )
-FAILED_MUTATION_OUTCOMES = frozenset({"failed"})
+FAILED_MUTATION_OUTCOMES = frozenset({"failed", "failed_after_write"})
 SKIPPED_MUTATION_OUTCOMES = frozenset({"skipped"})
 
 
