@@ -32,6 +32,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineBoundVersionSeedAccount,
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
+    TimelineSnapshotOwnership,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineVersionIndexAccount,
@@ -381,6 +382,9 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert indexed.disposition is TimelineVersionIndexDisposition.INDEXED
     assert indexed.address == address
     assert indexed.version is executed.deltas[0].version
+    assert indexed.snapshot_ownership is not None
+    assert indexed.snapshot_ownership is not TimelineSnapshotOwnership.UNRESOLVED
+    assert index_account.names_snapshot_ownership is True
     assert any(version is indexed.version for version in result.timelines[address].versions)
     content = result.timelines[address].versions[-1].content
     assert content is not None

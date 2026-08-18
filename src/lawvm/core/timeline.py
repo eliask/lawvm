@@ -102,6 +102,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecution,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
+    TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
@@ -4237,15 +4238,25 @@ def compile_timelines(
     )
     if (
         not version_index_account.indexes_versions
+        or not version_index_account.names_snapshot_ownership
         or version_index_account.executes_versions
         or version_index_account.binds_targets
         or version_index_account.seeds_versions
         or version_index_account.authorizes_mutation
     ):
         raise RuntimeError(
-            "timeline version-index account must index executed versions without "
-            "binding, seeding, executing, or authorizing"
+            "timeline version-index account must index executed versions and "
+            "name snapshot ownership without binding, seeding, executing, or authorizing"
         )
+    if any(
+        item.disposition is TimelineVersionIndexDisposition.INDEXED
+        and (
+            item.snapshot_ownership is None
+            or item.snapshot_ownership is TimelineSnapshotOwnership.UNRESOLVED
+        )
+        for item in version_index_account.operation_items
+    ):
+        raise RuntimeError("every indexed version must name snapshot ownership")
     if any(
         execution.disposition is TimelineVersionExecutionDisposition.EXECUTED
         and item.disposition is not TimelineVersionIndexDisposition.INDEXED

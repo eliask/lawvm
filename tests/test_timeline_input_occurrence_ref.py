@@ -9,6 +9,8 @@ from typing import Literal
 import pytest
 
 from lawvm.core.timeline_occurrence import (
+    TimelineSnapshotOwnership,
+    classify_timeline_snapshot_ownership,
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
@@ -824,6 +826,11 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     assert indexed.authorizes_mutation is False
     assert indexed.operation_items[0].disposition is TimelineVersionIndexDisposition.INDEXED
     assert indexed.operation_items[0].version is executed.deltas[0].version
+    assert (
+        indexed.operation_items[0].snapshot_ownership
+        is TimelineSnapshotOwnership.NODE_ONLY
+    )
+    assert indexed.names_snapshot_ownership is True
     with pytest.raises(ValueError, match="not present at the write address"):
         assemble_timeline_version_index(
             assembled,
@@ -842,6 +849,63 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
             operation_applicability=(),
             replay_origin=None,
         )
+
+
+def test_indexed_versions_name_snapshot_ownership() -> None:
+    from lawvm.core.ir import IRNode, ProvisionVersion
+    from lawvm.core.semantic_types import IRNodeKind
+
+    node_only = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="plain"),
+    )
+    complete = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="complete",
+            attrs={
+                "lawvm_tail_policy": "replace_if_target_scope_requires",
+                "lawvm_payload_completeness_kind": "complete",
+            },
+        ),
+    )
+    sparse = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="sparse",
+            attrs={"lawvm_materialization_policy": "sparse_parent_overlay_preserve_tail"},
+        ),
+    )
+    tombstone = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=None,
+    )
+    repeal = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="",
+            attrs={"lawvm_repeal_placeholder": "1"},
+        ),
+    )
+    assert classify_timeline_snapshot_ownership(node_only) is TimelineSnapshotOwnership.NODE_ONLY
+    assert (
+        classify_timeline_snapshot_ownership(complete)
+        is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    )
+    assert classify_timeline_snapshot_ownership(sparse) is TimelineSnapshotOwnership.SPARSE_OVERLAY
+    assert classify_timeline_snapshot_ownership(tombstone) is TimelineSnapshotOwnership.TOMBSTONE
+    assert classify_timeline_snapshot_ownership(repeal) is TimelineSnapshotOwnership.TOMBSTONE
 
 
 def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None:

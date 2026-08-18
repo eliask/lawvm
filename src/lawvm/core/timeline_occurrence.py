@@ -10,8 +10,9 @@ seeds the current ProvisionVersion at each accepted bound address.
 ``execute_timeline_bound_version_seed`` constructs write-family
 ProvisionVersion deltas from a seeded bound item, planned row, and
 typed operation.  ``assemble_timeline_version_index`` indexes those
-already-executed bound versions against the completed address map.
-Authorizing mutation remains forbidden.
+already-executed bound versions against the completed address map
+and names each indexed version's snapshot ownership.  Authorizing
+mutation remains forbidden.
 """
 
 from __future__ import annotations
@@ -1458,6 +1459,39 @@ def assemble_timeline_version_execution_account(
     )
 
 
+class TimelineSnapshotOwnership(StrEnum):
+    """How one indexed version owns its descendant surface."""
+
+    COMPLETE_SUBTREE = "complete_subtree"
+    SPARSE_OVERLAY = "sparse_overlay"
+    NODE_ONLY = "node_only"
+    TOMBSTONE = "tombstone"
+    UNRESOLVED = "unresolved"
+
+
+_SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
+
+
+def classify_timeline_snapshot_ownership(
+    version: ProvisionVersion,
+) -> TimelineSnapshotOwnership:
+    """Name snapshot ownership from an already-landed ProvisionVersion."""
+
+    if type(version) is not ProvisionVersion:
+        raise TypeError("version must be an exact ProvisionVersion")
+    content = version.content
+    if content is None or content_is_repeal_placeholder(content):
+        return TimelineSnapshotOwnership.TOMBSTONE
+    if (
+        content.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
+        and content.attrs.get("lawvm_payload_completeness_kind") == "complete"
+    ):
+        return TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    if content.attrs.get("lawvm_materialization_policy") == _SPARSE_PARENT_OVERLAY_POLICY:
+        return TimelineSnapshotOwnership.SPARSE_OVERLAY
+    return TimelineSnapshotOwnership.NODE_ONLY
+
+
 class TimelineVersionIndexDisposition(StrEnum):
     """Whether one executed bound item was indexed at its landed address."""
 
@@ -1511,6 +1545,7 @@ class TimelineVersionIndexItem:
     disposition: TimelineVersionIndexDisposition
     address: LegalAddress | None = None
     version: ProvisionVersion | None = None
+    snapshot_ownership: TimelineSnapshotOwnership | None = None
     replay_authorized: bool = False
 
     def __post_init__(self) -> None:
@@ -1522,18 +1557,31 @@ class TimelineVersionIndexItem:
             raise TypeError("address must be LegalAddress or None")
         if self.version is not None and type(self.version) is not ProvisionVersion:
             raise TypeError("version must be ProvisionVersion or None")
+        if (
+            self.snapshot_ownership is not None
+            and type(self.snapshot_ownership) is not TimelineSnapshotOwnership
+        ):
+            raise TypeError("snapshot_ownership must be TimelineSnapshotOwnership or None")
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError("TimelineVersionIndexItem.replay_authorized is fixed false")
         if self.disposition is TimelineVersionIndexDisposition.INDEXED:
             if self.address is None or self.version is None:
                 raise ValueError("indexed item must carry an address and ProvisionVersion")
+            if self.snapshot_ownership is None:
+                raise ValueError("indexed item must name snapshot ownership")
+            if self.snapshot_ownership is TimelineSnapshotOwnership.UNRESOLVED:
+                raise ValueError("indexed item cannot leave snapshot ownership unresolved")
             if self.execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
                 raise ValueError("indexed item must reuse an executed version")
             if self.execution.write_address != self.address:
                 raise ValueError("indexed address must reuse the executed write address")
             if self.execution.deltas[0].version is not self.version:
                 raise ValueError("indexed version must reuse the executed delta")
-        elif self.address is not None or self.version is not None:
+        elif (
+            self.address is not None
+            or self.version is not None
+            or self.snapshot_ownership is not None
+        ):
             raise ValueError("non-indexed item cannot carry a version assignment")
 
     @property
@@ -1612,6 +1660,10 @@ class TimelineVersionIndexAccount:
     def indexes_versions(self) -> bool:
         return True
 
+    @property
+    def names_snapshot_ownership(self) -> bool:
+        return True
+
 
 def assemble_timeline_version_index(
     execution_account: TimelineVersionExecutionAccount,
@@ -1647,6 +1699,7 @@ def assemble_timeline_version_index(
                 disposition=TimelineVersionIndexDisposition.INDEXED,
                 address=write_address,
                 version=landed,
+                snapshot_ownership=classify_timeline_snapshot_ownership(landed),
             )
         return TimelineVersionIndexItem(
             execution=execution,
