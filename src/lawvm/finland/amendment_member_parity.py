@@ -464,6 +464,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     fi_sv_effect_terminal_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    materialization_coverage_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    materialization_coverage_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -740,6 +746,12 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "fi_sv_effect_terminal_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "materialization_coverage_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "materialization_coverage_is_replacement_owner", False
         )
 
     @property
