@@ -22,8 +22,11 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionDescendantPolicy,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
+    TimelineVersionIndexAccount,
+    TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     assemble_timeline_version_execution_account,
+    assemble_timeline_version_index,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
@@ -342,6 +345,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
     version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
     version_execution_accounts: list[TimelineVersionExecutionAccount] = []
+    version_index_accounts: list[TimelineVersionIndexAccount] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
@@ -351,6 +355,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         target_binding_account_out=target_binding_accounts,
         version_seed_account_out=version_seed_accounts,
         version_execution_account_out=version_execution_accounts,
+        version_index_account_out=version_index_accounts,
     )
     assert len(binding_seed_inputs) == 1
     seed_input = binding_seed_inputs[0]
@@ -454,6 +459,32 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED,
         TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED,
     ]
+    assert len(version_index_accounts) == 1
+    index_account = version_index_accounts[0]
+    assert type(index_account) is TimelineVersionIndexAccount
+    assert index_account.indexes_versions is True
+    assert index_account.executes_versions is False
+    assert index_account.authorizes_mutation is False
+    assert index_account.binds_targets is False
+    assert index_account.seeds_versions is False
+    assert [
+        item.disposition for item in index_account.operation_items
+    ] == [
+        TimelineVersionIndexDisposition.INDEXED,
+        TimelineVersionIndexDisposition.INDEXED,
+    ]
+    assert [item.address for item in index_account.operation_items] == [
+        first_address,
+        second_address,
+    ]
+    assert index_account.operation_items[0].version is first_delta
+    assert index_account.operation_items[1].version is second_delta
+    assert [
+        item.disposition for item in index_account.event_items
+    ] == [
+        TimelineVersionIndexDisposition.SKIPPED_NOT_REQUIRED,
+        TimelineVersionIndexDisposition.SKIPPED_EXCLUDED,
+    ]
     assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
         ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
     )
@@ -498,11 +529,13 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
         group_id="missing-group",
     )
     version_execution_accounts: list[TimelineVersionExecutionAccount] = []
+    version_index_accounts: list[TimelineVersionIndexAccount] = []
     compiled = compile_timelines_ex(
         base,
         [operation],
         temporal_events=(event,),
         version_execution_account_out=version_execution_accounts,
+        version_index_account_out=version_index_accounts,
     )
     assert len(version_execution_accounts) == 1
     execution = version_execution_accounts[0].operation_executions[0]
@@ -510,6 +543,12 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
     assert execution.authorizes_mutation is False
     assert execution.deltas == ()
     assert any(issue.kind == "missing_replace_payload" for issue in compiled.issues)
+    assert len(version_index_accounts) == 1
+    assert (
+        version_index_accounts[0].operation_items[0].disposition
+        is TimelineVersionIndexDisposition.SKIPPED_FAILED
+    )
+    assert version_index_accounts[0].authorizes_mutation is False
     latest = compiled.timelines[address].versions[-1].content
     assert latest is not None
     assert latest.text == "old"
@@ -774,6 +813,22 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
     assert assembled.executes_versions is True
     assert assembled.authorizes_mutation is False
     assert assembled.operation_executions[0] is executed
+    indexed = assemble_timeline_version_index(
+        assembled,
+        versions_by_address={
+            named_target: (seed_version, executed.deltas[0].version),
+        },
+    )
+    assert indexed.indexes_versions is True
+    assert indexed.executes_versions is False
+    assert indexed.authorizes_mutation is False
+    assert indexed.operation_items[0].disposition is TimelineVersionIndexDisposition.INDEXED
+    assert indexed.operation_items[0].version is executed.deltas[0].version
+    with pytest.raises(ValueError, match="not present at the write address"):
+        assemble_timeline_version_index(
+            assembled,
+            versions_by_address={named_target: (seed_version,)},
+        )
     other_target = LegalAddress(path=(("section", "9"),))
     with pytest.raises(ValueError, match="seeded bound address"):
         execute_timeline_bound_version_seed(

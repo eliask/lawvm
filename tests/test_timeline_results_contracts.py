@@ -34,6 +34,8 @@ from lawvm.core.timeline_occurrence import (
     TimelineTargetBindingDisposition,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
+    TimelineVersionIndexAccount,
+    TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
 )
 from lawvm.core.timeline_results import (
@@ -237,6 +239,8 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "execute_timeline_bound_version_seed" in source
     assert "version_execution_account_out" in source
     assert "assemble_timeline_version_execution_account" in source
+    assert "assemble_timeline_version_index" in source
+    assert "version_index_account_out" in source
     assert "insert payload is missing" not in source
     assert "replace payload is missing" not in source
     assert "_resolve_target" not in source
@@ -273,6 +277,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
     version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
     version_execution_accounts: list[TimelineVersionExecutionAccount] = []
+    version_index_accounts: list[TimelineVersionIndexAccount] = []
 
     result = compile_timelines_ex(
         base,
@@ -283,6 +288,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         target_binding_account_out=target_binding_accounts,
         version_seed_account_out=version_seed_accounts,
         version_execution_account_out=version_execution_accounts,
+        version_index_account_out=version_index_accounts,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -363,6 +369,19 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert len(executed.deltas) == 1
     assert executed.deltas[0].version.content is not None
     assert executed.deltas[0].version.content.text == "new"
+    assert len(version_index_accounts) == 1
+    index_account = version_index_accounts[0]
+    assert type(index_account) is TimelineVersionIndexAccount
+    assert index_account.indexes_versions is True
+    assert index_account.executes_versions is False
+    assert index_account.authorizes_mutation is False
+    assert index_account.binds_targets is False
+    assert index_account.seeds_versions is False
+    indexed = index_account.operation_items[0]
+    assert indexed.disposition is TimelineVersionIndexDisposition.INDEXED
+    assert indexed.address == address
+    assert indexed.version is executed.deltas[0].version
+    assert any(version is indexed.version for version in result.timelines[address].versions)
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"

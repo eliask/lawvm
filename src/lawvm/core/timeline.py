@@ -102,8 +102,11 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecution,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
+    TimelineVersionIndexAccount,
+    TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     assemble_timeline_version_execution_account,
+    assemble_timeline_version_index,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
@@ -1067,6 +1070,7 @@ def compile_timelines(
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
     version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
+    version_index_account_out: Optional[List[TimelineVersionIndexAccount]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1127,6 +1131,10 @@ def compile_timelines(
                     Optional sink for the write-family version executor over
                     that seed account.  The executor returns ProvisionVersion
                     deltas; it does not authorize mutation.
+        version_index_account_out:
+                    Optional sink for the typed index of already-executed
+                    bound versions.  The index cites landed versions; it
+                    does not authorize mutation.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -4223,6 +4231,34 @@ def compile_timelines(
             versions=tuple(sorted(tl.versions, key=lambda v: (v.effective, v.enacted))),
         )
 
+    version_index_account = assemble_timeline_version_index(
+        version_execution_account,
+        versions_by_address=timelines,
+    )
+    if (
+        not version_index_account.indexes_versions
+        or version_index_account.executes_versions
+        or version_index_account.binds_targets
+        or version_index_account.seeds_versions
+        or version_index_account.authorizes_mutation
+    ):
+        raise RuntimeError(
+            "timeline version-index account must index executed versions without "
+            "binding, seeding, executing, or authorizing"
+        )
+    if any(
+        execution.disposition is TimelineVersionExecutionDisposition.EXECUTED
+        and item.disposition is not TimelineVersionIndexDisposition.INDEXED
+        for execution, item in zip(
+            version_execution_account.operation_executions,
+            version_index_account.operation_items,
+            strict=True,
+        )
+    ):
+        raise RuntimeError("every executed bound item must be indexed")
+    if version_index_account_out is not None:
+        version_index_account_out.append(version_index_account)
+
     if plan_out is not None:
         plan_out.append(prewrite_plan)
 
@@ -4244,6 +4280,7 @@ def compile_timelines_ex(
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
     version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
+    version_index_account_out: Optional[List[TimelineVersionIndexAccount]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4257,8 +4294,9 @@ def compile_timelines_ex(
     the live owned-key binder over that work account.
     ``version_seed_account_out`` is the pure seeder over those bound
     addresses.  ``version_execution_account_out`` is the write-family
-    version executor over those seeded items.  Neither account authorizes
-    mutation.
+    version executor over those seeded items.  ``version_index_account_out``
+    is the typed index of those already-executed bound versions.  None of
+    these accounts authorize mutation.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4294,6 +4332,7 @@ def compile_timelines_ex(
         target_binding_account_out=target_binding_account_out,
         version_seed_account_out=version_seed_account_out,
         version_execution_account_out=version_execution_account_out,
+        version_index_account_out=version_index_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )

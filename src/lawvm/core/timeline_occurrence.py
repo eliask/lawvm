@@ -9,7 +9,9 @@ to already-owned timeline keys.  ``seed_timeline_target_binding_account``
 seeds the current ProvisionVersion at each accepted bound address.
 ``execute_timeline_bound_version_seed`` constructs write-family
 ProvisionVersion deltas from a seeded bound item, planned row, and
-typed operation.  Authorizing mutation remains forbidden.
+typed operation.  ``assemble_timeline_version_index`` indexes those
+already-executed bound versions against the completed address map.
+Authorizing mutation remains forbidden.
 """
 
 from __future__ import annotations
@@ -1452,5 +1454,212 @@ def assemble_timeline_version_execution_account(
         operation_executions=tuple(assembled_operations),
         event_executions=tuple(
             _skip_for(seed) for seed in seed_account.event_seeds
+        ),
+    )
+
+
+class TimelineVersionIndexDisposition(StrEnum):
+    """Whether one executed bound item was indexed at its landed address."""
+
+    INDEXED = "indexed"
+    SKIPPED_UNBOUND = "skipped_unbound"
+    SKIPPED_WITHHELD = "skipped_withheld"
+    SKIPPED_EXCLUDED = "skipped_excluded"
+    SKIPPED_UNAVAILABLE = "skipped_unavailable"
+    SKIPPED_NOT_REQUIRED = "skipped_not_required"
+    SKIPPED_RENUMBER_FAMILY = "skipped_renumber_family"
+    SKIPPED_PREWRITE = "skipped_prewrite"
+    SKIPPED_FAILED = "skipped_failed"
+
+
+_INDEX_DISPOSITION_BY_EXECUTION = {
+    TimelineVersionExecutionDisposition.SKIPPED_UNBOUND: (
+        TimelineVersionIndexDisposition.SKIPPED_UNBOUND
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_WITHHELD: (
+        TimelineVersionIndexDisposition.SKIPPED_WITHHELD
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED: (
+        TimelineVersionIndexDisposition.SKIPPED_EXCLUDED
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_UNAVAILABLE: (
+        TimelineVersionIndexDisposition.SKIPPED_UNAVAILABLE
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED: (
+        TimelineVersionIndexDisposition.SKIPPED_NOT_REQUIRED
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY: (
+        TimelineVersionIndexDisposition.SKIPPED_RENUMBER_FAMILY
+    ),
+    TimelineVersionExecutionDisposition.SKIPPED_PREWRITE: (
+        TimelineVersionIndexDisposition.SKIPPED_PREWRITE
+    ),
+    TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD: (
+        TimelineVersionIndexDisposition.SKIPPED_FAILED
+    ),
+    TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION: (
+        TimelineVersionIndexDisposition.SKIPPED_FAILED
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionIndexItem:
+    """One executed item's landed ProvisionVersion at an owned address."""
+
+    execution: TimelineVersionExecution
+    disposition: TimelineVersionIndexDisposition
+    address: LegalAddress | None = None
+    version: ProvisionVersion | None = None
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.execution) is not TimelineVersionExecution:
+            raise TypeError("execution must be an exact TimelineVersionExecution")
+        if type(self.disposition) is not TimelineVersionIndexDisposition:
+            raise TypeError("disposition must be TimelineVersionIndexDisposition")
+        if self.address is not None and type(self.address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress or None")
+        if self.version is not None and type(self.version) is not ProvisionVersion:
+            raise TypeError("version must be ProvisionVersion or None")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineVersionIndexItem.replay_authorized is fixed false")
+        if self.disposition is TimelineVersionIndexDisposition.INDEXED:
+            if self.address is None or self.version is None:
+                raise ValueError("indexed item must carry an address and ProvisionVersion")
+            if self.execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
+                raise ValueError("indexed item must reuse an executed version")
+            if self.execution.write_address != self.address:
+                raise ValueError("indexed address must reuse the executed write address")
+            if self.execution.deltas[0].version is not self.version:
+                raise ValueError("indexed version must reuse the executed delta")
+        elif self.address is not None or self.version is not None:
+            raise ValueError("non-indexed item cannot carry a version assignment")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+    @property
+    def executes_versions(self) -> bool:
+        return False
+
+    @property
+    def indexes_versions(self) -> bool:
+        return self.disposition is TimelineVersionIndexDisposition.INDEXED
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionIndexAccount:
+    """Typed index of already-executed bound versions.
+
+    EXECUTED items cite the landed ProvisionVersion at the write address.
+    The account does not execute, seed, bind, or authorize mutation.
+    """
+
+    execution_account: TimelineVersionExecutionAccount
+    input_account_root: str
+    operation_items: tuple[TimelineVersionIndexItem, ...]
+    event_items: tuple[TimelineVersionIndexItem, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.execution_account) is not TimelineVersionExecutionAccount:
+            raise TypeError("execution_account must be an exact TimelineVersionExecutionAccount")
+        _require_account_root(self.input_account_root)
+        if self.input_account_root != self.execution_account.input_account_root:
+            raise ValueError("version-index account must reuse the execution-account root")
+        if type(self.operation_items) is not tuple or any(
+            type(item) is not TimelineVersionIndexItem for item in self.operation_items
+        ):
+            raise TypeError("operation_items must contain exact TimelineVersionIndexItem values")
+        if type(self.event_items) is not tuple or any(
+            type(item) is not TimelineVersionIndexItem for item in self.event_items
+        ):
+            raise TypeError("event_items must contain exact TimelineVersionIndexItem values")
+        if tuple(item.execution for item in self.operation_items) != self.execution_account.operation_executions:
+            raise ValueError("operation index items must conserve executions in execution order")
+        if tuple(item.execution for item in self.event_items) != self.execution_account.event_executions:
+            raise ValueError("event index items must conserve executions in execution order")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineVersionIndexAccount.replay_authorized is fixed false")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+    @property
+    def executes_versions(self) -> bool:
+        return False
+
+    @property
+    def indexes_versions(self) -> bool:
+        return True
+
+
+def assemble_timeline_version_index(
+    execution_account: TimelineVersionExecutionAccount,
+    *,
+    versions_by_address: Mapping[LegalAddress, object],
+) -> TimelineVersionIndexAccount:
+    """Index each executed bound version against the completed address map."""
+
+    if type(execution_account) is not TimelineVersionExecutionAccount:
+        raise TypeError("execution_account must be an exact TimelineVersionExecutionAccount")
+
+    def _index_item(execution: TimelineVersionExecution) -> TimelineVersionIndexItem:
+        if execution.disposition is TimelineVersionExecutionDisposition.EXECUTED:
+            write_address = execution.write_address
+            if write_address is None:
+                raise ValueError("executed item must name the write address")
+            landed = execution.deltas[0].version
+            versions = _timeline_versions_at(versions_by_address, write_address)
+            # Standalone expire/suspend may cap the landed object via replace.
+            if not any(
+                version is landed
+                or (
+                    version.effective == landed.effective
+                    and version.enacted == landed.enacted
+                    and version.operation_sequence == landed.operation_sequence
+                    and version.content_hash == landed.content_hash
+                )
+                for version in versions
+            ):
+                raise ValueError("executed version is not present at the write address")
+            return TimelineVersionIndexItem(
+                execution=execution,
+                disposition=TimelineVersionIndexDisposition.INDEXED,
+                address=write_address,
+                version=landed,
+            )
+        return TimelineVersionIndexItem(
+            execution=execution,
+            disposition=_INDEX_DISPOSITION_BY_EXECUTION[execution.disposition],
+        )
+
+    return TimelineVersionIndexAccount(
+        execution_account=execution_account,
+        input_account_root=execution_account.input_account_root,
+        operation_items=tuple(
+            _index_item(execution) for execution in execution_account.operation_executions
+        ),
+        event_items=tuple(
+            _index_item(execution) for execution in execution_account.event_executions
         ),
     )
