@@ -1,10 +1,12 @@
 """Selected-family predecessor-read deletion for 2026/87 sections 3 and 4.
 
-The selected-family serving apply consumes ``CanonicalIntent.Replace``
-from the admitted member.  It does not read ``ResolvedOp.intent`` or
-``AmendmentOp.lo`` action/target/payload fields.  Generic ``PhaseResult``,
-unrelated ``ResolvedOp`` families, ``replay_xml``, ``ProvisionTimeline``,
-and ``materialize_pit_ex`` remain.
+The selected-family serving write consumes ``CanonicalIntent.Replace``
+from the admitted member.  That write does not read ``ResolvedOp.intent``
+or ``AmendmentOp.lo`` action/target/payload fields.  The compile artifact
+and apply envelope still supply ``ResolvedOp`` identity to post-write
+authority, occupancy, and mutation-event diagnostics.  Generic
+``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
+``ProvisionTimeline``, and ``materialize_pit_ex`` remain.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ class SelectedFamilyPredecessorDeletion:
     labels: tuple[str, ...]
     deleted_reads: tuple[str, ...]
     incumbent_resolved_op_retained: bool
+    apply_envelope_retained_for_authority: bool
     generic_phase_result_retained: bool
     unrelated_resolved_op_families_retained: bool
     replay_xml_retained: bool
@@ -47,7 +50,9 @@ class SelectedFamilyPredecessorDeletion:
         if self.labels != SELECTED_FAMILY_LABELS:
             raise ValueError("deletion census is scoped to sections 3 and 4")
         if self.incumbent_resolved_op_retained:
-            raise ValueError("selected-family serving apply must not retain predecessor reads")
+            raise ValueError("selected-family serving write must not retain predecessor action reads")
+        if not self.apply_envelope_retained_for_authority:
+            raise ValueError("selected-family apply envelope remains the authority diagnostic input")
         if not (
             self.generic_phase_result_retained
             and self.unrelated_resolved_op_families_retained
@@ -67,6 +72,7 @@ def selected_family_predecessor_deletion() -> SelectedFamilyPredecessorDeletion:
         labels=SELECTED_FAMILY_LABELS,
         deleted_reads=PREDECESSOR_SEMANTIC_READS,
         incumbent_resolved_op_retained=False,
+        apply_envelope_retained_for_authority=True,
         generic_phase_result_retained=True,
         unrelated_resolved_op_families_retained=True,
         replay_xml_retained=True,

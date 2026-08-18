@@ -109,24 +109,25 @@ def bind_selected_family_serving_scope(
 ) -> Iterator[_FinlandSelectedFamilyServingScope | None]:
     """Activate serving only for the current process-pipeline apply call."""
 
-    if not selected_family_serving_is_active(
+    if selected_family_serving_is_active(
         amendment_id=amendment_id,
         target_statute_id=target_statute_id,
         population=population,
         admission=admission,
     ):
-        yield None
-        return
-    assert population is not None
-    assert admission is not None
-    token = _SELECTED_FAMILY_SERVING_SCOPE.set(
-        _FinlandSelectedFamilyServingScope(
-            population=population,
-            admission=admission,
+        assert population is not None
+        assert admission is not None
+        scope: _FinlandSelectedFamilyServingScope | None = (
+            _FinlandSelectedFamilyServingScope(
+                population=population,
+                admission=admission,
+            )
         )
-    )
+    else:
+        scope = None
+    token = _SELECTED_FAMILY_SERVING_SCOPE.set(scope)
     try:
-        yield _SELECTED_FAMILY_SERVING_SCOPE.get()
+        yield scope
     finally:
         _SELECTED_FAMILY_SERVING_SCOPE.reset(token)
 
