@@ -20,7 +20,7 @@ registry or a second replay compiler.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, TypeAlias, cast
 
@@ -2105,13 +2105,15 @@ def _derive_closed_projection_denotation_from_projection(
     payload = _ir_from_closed_projection(bundle["primary_ir"], path="primary_ir")
     if payload.kind is not IRNodeKind.SECTION or payload.label != "2":
         raise ValueError("primary_ir is not section 2")
-    marker_values = {
-        "lawvm_tail_policy": _TAIL_POLICY,
-        "lawvm_payload_completeness_kind": _COMPLETENESS_KIND,
-    }
-    if any(key in payload.attrs for key in marker_values):
-        raise ValueError("primary_ir already carries reconstruction-owned markers")
-    payload = replace(payload, attrs={**dict(payload.attrs), **marker_values})
+    leftover_completeness_attrs = (
+        "lawvm_tail_policy",
+        "lawvm_payload_completeness_kind",
+        "lawvm_materialization_policy",
+    )
+    if any(key in payload.attrs for key in leftover_completeness_attrs):
+        raise ValueError("primary_ir already carries leftover completeness attrs")
+    # Completeness is proved by the typed payload_completeness witness above.
+    # Reconstruction must not stamp leftover lawvm_* attrs onto live IR.
 
     prefix = prefix_snapshot.to_ir_node()
     target_before = resolve_required(prefix, target_path)

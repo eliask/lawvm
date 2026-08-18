@@ -1142,6 +1142,134 @@ class TestRepealSnapshotExpiryStripping:
         assert "snapshot_ownership" in uncovered_build
         assert 'attrs["lawvm_tail_policy"]' not in uncovered_build
 
+    def test_closed_projection_denotation_does_not_stamp_completeness_attrs(self):
+        """Pilot reconstruction proves completeness from the typed witness, not IR attrs."""
+        from lawvm.core.mutation_boundary_proof import (
+            PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+        )
+        from lawvm.core.promotion_chain_carriers.state_snapshot import (
+            ImmutableIRStateSnapshot,
+        )
+        from lawvm.core.tree_ops import resolve_required
+        from lawvm.finland.execution_subject_adapter import (
+            FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+            FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
+        )
+        from lawvm.finland.pilot_repeated_shadow import (
+            _derive_closed_projection_denotation,
+        )
+        from lawvm.substrate.canonical_json import canonical_json_bytes
+
+        section_ir = {
+            "kind": "section",
+            "label": "2",
+            "text": "reconstructed body",
+            "attrs": {},
+            "children": [],
+        }
+        projection = {
+            "applicability": None,
+            "elaboration_bundle": {
+                "assigned_subsection_ir": None,
+                "cross_ir": None,
+                "payload_completeness": {
+                    "detail": None,
+                    "kind": "complete",
+                    "reasons": [],
+                    "tail_policy": "replace_if_target_scope_requires",
+                },
+                "payload_materiality_kind": "payload",
+                "primary_ir": section_ir,
+                "selected_slot_ir": None,
+                "sparse_slot_bindings": [],
+            },
+            "execution_action": {"action": "REPLACE"},
+            "execution_provenance": None,
+            "mutation_boundary_binding": {
+                "legal_operation_projection_hash": "sha256:" + "ab" * 32,
+                "recipe_id": PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+                "strip_root_prefix": [["hcontainer", ""]],
+            },
+            "operation_identity": None,
+            "projection_schema": {
+                "adapter_id": "fi.execution_subject_adapter",
+                "adapter_version": FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+                "read_set_manifest_id": FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
+            },
+            "resolved_relocation": {
+                "destination_address": None,
+                "move_destination": None,
+            },
+            "resolved_target": {
+                "address": {
+                    "ordinals": [],
+                    "path": [["section", "2"]],
+                    "root": None,
+                    "special": None,
+                },
+                "effective_special_mode": None,
+                "target_unit_kind": "section",
+            },
+            "routing_intent": {
+                "kind": "Replace",
+                "move_destination_parent": None,
+                "move_source": None,
+                "relabel_destination": None,
+                "relabel_source": None,
+                "target_facet": None,
+                "target_family": "node",
+                "target_leaf_kind": "section",
+            },
+            "scope_confidence": None,
+            "source_execution_slice": None,
+        }
+        prefix = IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.HCONTAINER,
+                    label="",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="2", text="old body"),
+                    ),
+                ),
+            ),
+        )
+        derived = _derive_closed_projection_denotation(
+            canonical=canonical_json_bytes(projection).decode("utf-8"),
+            prefix_snapshot=ImmutableIRStateSnapshot(exclusively_owned_root=prefix),
+            target_path=(("hcontainer", ""), ("section", "2")),
+        )
+        reconstructed = derived.reconstructed_payload_snapshot.to_ir_node()
+        landed = resolve_required(
+            derived.reconstructed_candidate_snapshot.to_ir_node(),
+            (("hcontainer", ""), ("section", "2")),
+        )
+        assert reconstructed.text == "reconstructed body"
+        assert landed.text == "reconstructed body"
+        for node in (reconstructed, landed):
+            assert "lawvm_tail_policy" not in node.attrs
+            assert "lawvm_payload_completeness_kind" not in node.attrs
+            assert "lawvm_materialization_policy" not in node.attrs
+
+        stamped = dict(section_ir)
+        stamped["attrs"] = {
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        }
+        stamped_projection = dict(projection)
+        stamped_bundle = dict(projection["elaboration_bundle"])
+        stamped_bundle["primary_ir"] = stamped
+        stamped_projection["elaboration_bundle"] = stamped_bundle
+        with pytest.raises(ValueError, match="leftover completeness attrs"):
+            _derive_closed_projection_denotation(
+                canonical=canonical_json_bytes(stamped_projection).decode("utf-8"),
+                prefix_snapshot=ImmutableIRStateSnapshot(
+                    exclusively_owned_root=prefix
+                ),
+                target_path=(("hcontainer", ""), ("section", "2")),
+            )
+
     def test_container_repeal_snapshot_emits_repeal_not_payloadless_replace(self):
         """Whole-container repeal groups must emit explicit repeal semantics."""
         state = _make_state(_body())
