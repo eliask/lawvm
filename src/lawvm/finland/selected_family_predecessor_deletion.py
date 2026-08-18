@@ -289,6 +289,78 @@ def _refuse_unproved_root_claims(
             raise ValueError(message)
 
 
+_ENVELOPE_GRANT_KEYS = (
+    "apply_envelope_authorizes_mutation",
+    "compiled_envelope_authorizes",
+    "envelope_identity_authorizes_mutation",
+)
+
+
+def _refuse_envelope_grant_findings(
+    findings: object,
+    *,
+    message: str = (
+        "compile envelope identity is not a second serving action owner"
+    ),
+) -> None:
+    """Fail loud if findings treat leftover op_id/label identity as a grant."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _ENVELOPE_GRANT_KEYS):
+            raise ValueError(message)
+
+
+def refuse_selected_family_compile_envelope(
+    *,
+    receipts: object,
+    compiled_ops: object,
+    resolved_ops: object = None,
+    opted_in: bool,
+    findings: object = None,
+) -> None:
+    """Fail loud if leftover compile/apply envelope identity acts as an owner.
+
+    Compile may still emit generic ``ResolvedOp`` artifacts and apply
+    envelope fields (``op_id``, section label). Those leftovers are not a
+    second serving action owner. Temporal postprocessing cannot reintroduce
+    selected-family identity on an opted-in serving write, and cannot delete
+    it on the default unpaid route.
+    """
+
+    if type(opted_in) is not bool:
+        raise TypeError("opted_in must be bool")
+    _refuse_envelope_grant_findings(findings)
+    labels = _selected_family_identity_labels(compiled_ops, resolved_ops)
+    if (
+        opted_in
+        and process_path_has_any_serving_receipt(receipts)
+        and labels
+    ):
+        raise ValueError(
+            "compile envelope identity is not a second serving action owner"
+        )
+    if not opted_in and labels != SELECTED_FAMILY_LABELS:
+        raise ValueError(
+            "default unpaid process path must retain selected-family "
+            "ResolvedOp identity"
+        )
+
+
 def _refuse_unproved_account_roots(account: object) -> None:
     """Fail loud if an account claims unproved roots as first-class owners."""
 
@@ -517,8 +589,9 @@ def refuse_selected_family_serving_release(
     operations is still B-history publication, not a serving permit.
     The process PhaseResult product is not a serving permit.
     Branch, transaction, and after-state roots remain unproved and
-    cannot act as serving owners. Account flags cannot grant a portable
-    permit. This check does not require a cutover sink.
+    cannot act as serving owners. Leftover compile/apply envelope
+    identity is not a second serving action owner. Account flags cannot
+    grant a portable permit. This check does not require a cutover sink.
     """
 
     if type(opted_in) is not bool:
@@ -534,6 +607,7 @@ def refuse_selected_family_serving_release(
             raise ValueError("ADMITTED is not a portable mutation permit")
     _refuse_grant_shaped_findings(findings)
     _refuse_unproved_root_claims(findings)
+    _refuse_envelope_grant_findings(findings)
     gates = observe_selected_family_same_call_process_gates(
         receipts=receipts,
         compiled_ops=compiled_ops,

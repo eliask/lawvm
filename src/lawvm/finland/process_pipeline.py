@@ -3031,6 +3031,26 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
+        from lawvm.finland.selected_family_predecessor_deletion import (
+            SELECTED_FAMILY_AFFECTED_WORK_ID,
+            SELECTED_FAMILY_AFFECTING_WORK_ID,
+            refuse_selected_family_compile_envelope,
+        )
+
+        if (
+            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
+            and engine_statute_id(parent_id or ctx.id)
+            == SELECTED_FAMILY_AFFECTED_WORK_ID
+        ):
+            refuse_selected_family_compile_envelope(
+                receipts=apply_write_receipts,
+                compiled_ops=compiled_ops_out,
+                resolved_ops=resolved,
+                opted_in=(
+                    process_call.source_formula_occurrence_request is not None
+                ),
+                findings=process_findings,
+            )
         final_candidate_admission = admit_final_timeline_candidates(
             tuple(amendment_timeline_candidates),
             amendment_id=amendment_id,
