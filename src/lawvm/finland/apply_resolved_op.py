@@ -1580,13 +1580,34 @@ def apply_selected_family_serving_member(
     )
 
 
+def resolved_op_targets_selected_family_serving_section(resolved_op: object) -> bool:
+    """True when a ResolvedOp names a selected-family serving section.
+
+    Any action family that targets section 3 or 4, or a descendant of those
+    sections, would own serving through the generic apply fold.
+    """
+
+    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+
+    address = getattr(resolved_op, "resolved_target_address", None)
+    path = getattr(address, "path", None)
+    if path:
+        return any(
+            kind == "section" and label in SEEDED_MEMBER_LABELS
+            for kind, label in path
+        )
+    return (
+        getattr(resolved_op, "target_unit_kind", None) == "section"
+        and getattr(resolved_op, "resolved_target_label", None) in SEEDED_MEMBER_LABELS
+    )
+
+
 def _try_apply_selected_family_serving_replace(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult | None:
     """Reject leaked selected-family ResolvedOp identity. Serving writes elsewhere."""
 
-    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
     from lawvm.finland.amendment_member_serving import (
         current_selected_family_serving_scope,
     )
@@ -1594,13 +1615,7 @@ def _try_apply_selected_family_serving_replace(
     del sinks
     if current_selected_family_serving_scope() is None:
         return None
-    rop = request.rop
-    selected_section_replace = (
-        rop.target_unit_kind == "section"
-        and rop.is_replace_action
-        and rop.resolved_target_label in SEEDED_MEMBER_LABELS
-    )
-    if selected_section_replace:
+    if resolved_op_targets_selected_family_serving_section(request.rop):
         raise ValueError(
             "selected-family ResolvedOp identity must not be supplied to apply"
         )

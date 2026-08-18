@@ -426,12 +426,12 @@ def _require_selected_family_serving_completeness(resolved: list) -> None:
             "selected-family serving replace is not uniquely complete "
             "for both seeded labels"
         )
+    from lawvm.finland.apply_resolved_op import (
+        resolved_op_targets_selected_family_serving_section,
+    )
+
     for resolved_op in resolved:
-        if (
-            resolved_op.target_unit_kind == "section"
-            and resolved_op.is_replace_action
-            and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
-        ):
+        if resolved_op_targets_selected_family_serving_section(resolved_op):
             raise ValueError(
                 "selected-family ResolvedOp identity must not be supplied to apply"
             )
