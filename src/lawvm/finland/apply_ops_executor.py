@@ -389,6 +389,35 @@ def _retarget_same_wave_shifted_subsection_repeals(
     return next_resolved
 
 
+def _require_selected_family_serving_completeness(resolved: list) -> None:
+    """Fail loud when the same-call scope is active but the pair is not unique."""
+
+    from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
+    from lawvm.finland.amendment_member_serving import (
+        current_selected_family_serving_scope,
+    )
+
+    if current_selected_family_serving_scope() is None:
+        return
+    label_counts: dict[str, int] = {}
+    for resolved_op in resolved:
+        if (
+            resolved_op.target_unit_kind == "section"
+            and resolved_op.is_replace_action
+            and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
+        ):
+            label_counts[resolved_op.resolved_target_label] = (
+                label_counts.get(resolved_op.resolved_target_label, 0) + 1
+            )
+    if set(label_counts) != set(SEEDED_MEMBER_LABELS) or any(
+        count != 1 for count in label_counts.values()
+    ):
+        raise ValueError(
+            "selected-family serving replace is not uniquely complete "
+            "for both seeded labels"
+        )
+
+
 def _apply_ops_to_tree_typed(
     request: ApplyOpsRequest,
     sinks: ApplyOpsSinks,
@@ -973,6 +1002,7 @@ def _apply_ops_to_tree_typed(
     pilot_audit_end = pilot_audit_start
     pilot_terminal_disposition = ""
 
+    _require_selected_family_serving_completeness(resolved)
     for rop in resolved:
         group_key = rop.resolved_group_key_view
         if grp.is_group_boundary(group_key):
@@ -1063,9 +1093,6 @@ def _apply_ops_to_tree_typed(
                     temporal_target_statute=request.temporal_target_statute,
                     ordinary_candidate_dossier=request.ordinary_candidate_dossier,
                     fi_s2_member_account=request.fi_s2_member_account,
-                    selected_family_population=request.selected_family_population,
-                    selected_family_admission=request.selected_family_admission,
-                    selected_family_unique_labels=request.selected_family_unique_labels,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,

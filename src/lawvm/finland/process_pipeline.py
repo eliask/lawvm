@@ -2480,32 +2480,18 @@ def process_muutoslaki_resolved(
         selected_family_admission = (
             call_member_admissions[-1] if call_member_admissions else None
         )
-        selected_family_unique_labels: frozenset[str] = frozenset()
-        from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
         from lawvm.finland.amendment_member_serving import (
-            selected_family_serving_is_active,
+            bind_selected_family_serving_scope,
         )
 
-        if selected_family_serving_is_active(
+        with bind_selected_family_serving_scope(
             amendment_id=amendment_id,
             target_statute_id=ctx.id,
             population=selected_family_population,
             admission=selected_family_admission,
         ):
-            label_counts: dict[str, int] = {}
-            for resolved_op in resolved:
-                if (
-                    resolved_op.target_unit_kind == "section"
-                    and resolved_op.is_replace_action
-                    and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
-                ):
-                    label_counts[resolved_op.resolved_target_label] = (
-                        label_counts.get(resolved_op.resolved_target_label, 0) + 1
-                    )
-            if label_counts and all(count == 1 for count in label_counts.values()):
-                selected_family_unique_labels = frozenset(label_counts)
-        final_state = _apply_ops_to_tree_typed(
-            ApplyOpsRequest(
+            final_state = _apply_ops_to_tree_typed(
+                ApplyOpsRequest(
                 state=state,
                 ctx=ctx,
                 resolved=resolved,
@@ -2546,9 +2532,6 @@ def process_muutoslaki_resolved(
                 fi_s2_member_account=fi_s2_member_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
-                selected_family_population=selected_family_population,
-                selected_family_admission=selected_family_admission,
-                selected_family_unique_labels=selected_family_unique_labels,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
@@ -2592,7 +2575,7 @@ def process_muutoslaki_resolved(
                 ),
                 fi_creation_observations_out=fi_creation_observations_out,
             ),
-        )
+            )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
                 raise RuntimeError(

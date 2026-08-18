@@ -322,10 +322,6 @@ def _part_container_scope_repeal_host(
     return target[:-1] if target is not None else None
 
 if TYPE_CHECKING:
-    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
-    from lawvm.finland.amendment_member_effect import (
-        FinlandAmendmentMemberEffectPopulation,
-    )
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
     )
@@ -500,9 +496,6 @@ class ApplyResolvedOpRequest:
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
     fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
-    selected_family_population: "FinlandAmendmentMemberEffectPopulation | None" = None
-    selected_family_admission: "FinlandMemberAdmissionAccount | None" = None
-    selected_family_unique_labels: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if type(self.rop) is not ResolvedOp:
@@ -1225,7 +1218,7 @@ def _try_apply_selected_family_serving_replace(
     from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
     from lawvm.finland.amendment_member_serving import (
         apply_selected_family_serving_replace,
-        selected_family_serving_is_active,
+        current_selected_family_serving_scope,
         selected_family_serving_member,
     )
     from lawvm.finland.apply_events import _emit_apply_mutation_event_from_receipt
@@ -1236,17 +1229,9 @@ def _try_apply_selected_family_serving_replace(
         FiMutationBoundaryDisposition,
     )
 
-    if not selected_family_serving_is_active(
-        amendment_id=request.amendment_id,
-        target_statute_id=request.ctx.id,
-        population=request.selected_family_population,
-        admission=request.selected_family_admission,
-    ):
+    scope = current_selected_family_serving_scope()
+    if scope is None:
         return None
-    population = request.selected_family_population
-    admission = request.selected_family_admission
-    assert population is not None
-    assert admission is not None
     rop = request.rop
     selected_section_replace = (
         rop.target_unit_kind == "section"
@@ -1255,15 +1240,15 @@ def _try_apply_selected_family_serving_replace(
     )
     if not selected_section_replace:
         return None
-    if rop.resolved_target_label not in request.selected_family_unique_labels:
+    if sinks.findings_out is None:
         raise ValueError(
-            "selected-family serving replace is not uniquely bound for this label"
+            "selected-family serving replace requires a findings ledger"
         )
     member = selected_family_serving_member(
         section_label=rop.resolved_target_label,
         is_section_replace=True,
-        population=population,
-        admission=admission,
+        population=scope.population,
+        admission=scope.admission,
     )
     if member is None:
         raise ValueError(

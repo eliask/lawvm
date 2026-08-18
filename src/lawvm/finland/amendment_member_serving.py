@@ -8,6 +8,9 @@ intent or amendment ``lo`` action/target/payload fields.
 
 from __future__ import annotations
 
+import contextvars
+from contextlib import contextmanager
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
@@ -55,6 +58,22 @@ class FinlandMemberServingWrite:
         return False
 
 
+@dataclass(frozen=True, slots=True)
+class _FinlandSelectedFamilyServingScope:
+    """Process-call serving activation. Apply request carriers cannot reconstruct it."""
+
+    population: FinlandAmendmentMemberEffectPopulation
+    admission: FinlandMemberAdmissionAccount
+
+
+_SELECTED_FAMILY_SERVING_SCOPE: contextvars.ContextVar[_FinlandSelectedFamilyServingScope | None] = (
+    contextvars.ContextVar(
+        "lawvm_fi_selected_family_serving_scope",
+        default=None,
+    )
+)
+
+
 def selected_family_serving_is_active(
     *,
     amendment_id: str,
@@ -75,7 +94,47 @@ def selected_family_serving_is_active(
         or population.request.affected_work_id != SELECTED_FAMILY_AFFECTED_WORK_ID
     ):
         return False
+    if admission.population_root != population.population_root:
+        return False
     return admission.coverage_admitted == 2
+
+
+@contextmanager
+def bind_selected_family_serving_scope(
+    *,
+    amendment_id: str,
+    target_statute_id: str,
+    population: FinlandAmendmentMemberEffectPopulation | None,
+    admission: FinlandMemberAdmissionAccount | None,
+) -> Iterator[_FinlandSelectedFamilyServingScope | None]:
+    """Activate serving only for the current process-pipeline apply call."""
+
+    if not selected_family_serving_is_active(
+        amendment_id=amendment_id,
+        target_statute_id=target_statute_id,
+        population=population,
+        admission=admission,
+    ):
+        yield None
+        return
+    assert population is not None
+    assert admission is not None
+    token = _SELECTED_FAMILY_SERVING_SCOPE.set(
+        _FinlandSelectedFamilyServingScope(
+            population=population,
+            admission=admission,
+        )
+    )
+    try:
+        yield _SELECTED_FAMILY_SERVING_SCOPE.get()
+    finally:
+        _SELECTED_FAMILY_SERVING_SCOPE.reset(token)
+
+
+def current_selected_family_serving_scope() -> _FinlandSelectedFamilyServingScope | None:
+    """Return the same-call serving scope, or None when serving is inactive."""
+
+    return _SELECTED_FAMILY_SERVING_SCOPE.get()
 
 
 def selected_family_serving_member(
@@ -94,6 +153,8 @@ def selected_family_serving_member(
         None,
     )
     if member is None:
+        return None
+    if admission.population_root != population.population_root:
         return None
     if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
         return None
@@ -142,13 +203,8 @@ def apply_selected_family_serving_replace(
         affected_work_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         affected_tree=state.ir,
     )
-    if (
-        facts.disposition is not FinlandMemberPrestateDisposition.VERIFIED
-        or facts.resolved_path is None
-    ):
-        raise ValueError(
-            "serving write cannot resolve unique occupancy for the admitted member"
-        )
+    if facts.disposition is not FinlandMemberPrestateDisposition.VERIFIED or facts.resolved_path is None:
+        raise ValueError("serving write cannot resolve unique occupancy for the admitted member")
     landed_path = facts.resolved_path
     new_ir = replace_at_required(state.ir, landed_path, payload)
     new_state = state.with_ir(new_ir)
