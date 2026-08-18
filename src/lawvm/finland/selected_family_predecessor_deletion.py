@@ -301,6 +301,10 @@ _GENERIC_SURFACE_RELEASE_KEYS = (
     "generic_phase_result_authorizes_mutation",
     "unrelated_resolved_op_families_authorizes_mutation",
 )
+_HIDDEN_READER_RELEASE_KEYS = (
+    "hidden_reader_deletion_releases_serving",
+    "claimed_hidden_reader_absent_releases_serving",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -335,6 +339,10 @@ def _refuse_retained_surface_release_claims(
             raise ValueError(
                 "retained generic PhaseResult and unrelated ResolvedOp "
                 "families are not a serving release"
+            )
+        if any(detail.get(key) is True for key in _HIDDEN_READER_RELEASE_KEYS):
+            raise ValueError(
+                "claimed hidden-reader deletion is not a serving release"
             )
 
 
@@ -931,6 +939,13 @@ def refuse_selected_family_serving_release(
         ):
             raise ValueError(
                 "selected-family cutover cannot release serving"
+            )
+        if (
+            cutover.hidden_reader_absent is True
+            and observe_selected_family_hidden_reader_absent() is False
+        ):
+            raise ValueError(
+                "claimed hidden-reader deletion is not a serving release"
             )
         if (
             cutover.parity_matched is True

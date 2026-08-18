@@ -449,10 +449,18 @@ def assess_selected_family_cutover(
 
     if type(process_gates) is not FinlandSelectedFamilyProcessGateAccount:
         raise TypeError("process_gates must be FinlandSelectedFamilyProcessGateAccount")
-    if hidden_reader_absent is None:
-        hidden_reader_absent = observe_selected_family_hidden_reader_absent()
-    elif type(hidden_reader_absent) is not bool:
-        raise TypeError("hidden_reader_absent must be bool or None")
+    observed_hidden_reader_absent = observe_selected_family_hidden_reader_absent()
+    if hidden_reader_absent is not None:
+        if type(hidden_reader_absent) is not bool:
+            raise TypeError("hidden_reader_absent must be bool or None")
+        if (
+            hidden_reader_absent is True
+            and observed_hidden_reader_absent is False
+        ):
+            raise ValueError(
+                "claimed hidden-reader deletion is not a serving release"
+            )
+    hidden_reader_absent = observed_hidden_reader_absent
     deletion = selected_family_predecessor_deletion()
     compile_apply_unwritten = (
         apply_account.wrote_serving_state is False
