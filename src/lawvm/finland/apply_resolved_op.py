@@ -1340,7 +1340,11 @@ def _try_apply_selected_family_serving_replace(
         outcome="failed_after_write" if failed_after else "applied",
         rop=rop,
     )
-    observed_paths = tuple(receipt.declared_footprint)
+    observed_paths = (
+        tuple(audit.observed_changed_paths)
+        if failed_after
+        else tuple(receipt.declared_footprint)
+    )
     _enforce_per_op_apply_authority(
         request.state,
         write.state,
@@ -1351,6 +1355,15 @@ def _try_apply_selected_family_serving_replace(
         migration_ledger=request.migration_ledger,
         observed_paths=observed_paths,
     )
+    if failed_after:
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=request.state,
+            new_state=write.state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+        )
     path_states = tuple(
         FiLandedPathState(
             path=path,
