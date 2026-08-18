@@ -724,6 +724,12 @@ _FIND_SECTION_PERMIT_KEYS = (
     "section_lookup_releases_serving",
     "find_section_authorizes_mutation",
 )
+_INDEXED_SNAPSHOT_PERMIT_KEYS = (
+    "indexed_tree_snapshot_is_serving_permit",
+    "indexed_tree_snapshot_is_replacement_owner",
+    "indexed_snapshot_releases_serving",
+    "indexed_lookup_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2648,6 +2654,35 @@ def _refuse_find_section_permit_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _FIND_SECTION_PERMIT_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_indexed_snapshot_permit_claims(
+    findings: object,
+    *,
+    message: str = "IndexedTreeSnapshot is not a serving permit",
+) -> None:
+    """Fail loud if findings treat the indexed snapshot as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _INDEXED_SNAPSHOT_PERMIT_KEYS
+        ):
             raise ValueError(message)
 
 
@@ -4846,6 +4881,97 @@ def refuse_selected_family_find_section(
         message="ReplayResult.find_section is not a serving permit",
     )
     _refuse_find_section_permit_claims(findings)
+
+
+def refuse_selected_family_indexed_snapshot(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if IndexedTreeSnapshot acts as a serving permit.
+
+    ``ReplayState.indexed_snapshot`` is a retained lazy index over one
+    immutable IR root. Building it is not required on the unpaid path.
+    The surface is not executable serving authority and does not
+    replace Packet 3 serving. The property must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        states: list[object] = []
+        if type(product) is ReplayResult:
+            states.append(product.state)
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                states.append(output)
+        elif type(product) is ReplayState:
+            states.append(product)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, or None"
+            )
+        for state in states:
+            if type(state) is not ReplayState:
+                raise TypeError("indexed snapshot owner must be ReplayState")
+            accessor = getattr(type(state), "indexed_snapshot", None)
+            if type(accessor) is not property:
+                raise TypeError(
+                    "ReplayState.indexed_snapshot must remain a property"
+                )
+            try:
+                cached = object.__getattribute__(state, "_indexed_snapshot")
+            except AttributeError:
+                cached = None
+            if cached is None:
+                continue
+            if type(cached) is not IndexedTreeSnapshot:
+                raise TypeError(
+                    "ReplayState._indexed_snapshot must be IndexedTreeSnapshot"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(cached, name) and getattr(cached, name) is not False:
+                    raise ValueError(
+                        "IndexedTreeSnapshot is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="IndexedTreeSnapshot is not a serving permit",
+    )
+    _refuse_indexed_snapshot_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -7426,6 +7552,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "ReplayResult.find_section is not a serving permit"
             )
     for name in (
+        "indexed_tree_snapshot_is_serving_permit",
+        "indexed_tree_snapshot_is_replacement_owner",
+        "indexed_snapshot_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("IndexedTreeSnapshot is not a serving permit")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -8449,6 +8582,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_indexed_snapshot(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -8726,6 +8865,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_find_section(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_indexed_snapshot(
         product=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,

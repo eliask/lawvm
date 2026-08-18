@@ -3308,6 +3308,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_ingest_metadata,
             refuse_selected_family_projection_rows,
             refuse_selected_family_find_section,
+            refuse_selected_family_indexed_snapshot,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3470,6 +3471,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_find_section(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_indexed_snapshot(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
