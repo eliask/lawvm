@@ -176,6 +176,10 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "releases_serving", False)
         object.__setattr__(self, "authorizes_mutation", False)
 
+    @property
+    def predecessor_reads_deleted(self) -> bool:
+        return not self.incumbent_resolved_op_retained
+
 
 def _hash_digest(value: str) -> str:
     if value.startswith("sha256:"):
@@ -441,26 +445,23 @@ def assess_selected_family_cutover(
         not process_gates.selected_resolved_op_identity_absent
     )
     serving_reads_deleted = process_gates.selected_resolved_op_identity_absent
+    # Same-call opted-in facts only. Default unpaid identity/withholding is
+    # a different process_muutoslaki route and cannot be required here.
     if (
-        (
-            parity_matched
-            or process_gates.selected_resolved_op_identity_absent
-        )
-        and route_live
-        and default_unpaid
-        and compile_apply_unwritten
+        route_live
+        and default_unpaid is False
         and serving_reads_deleted
         and hidden_reader_absent
         and process_gates.serving_write_observed
-        and process_gates.default_serving_write_absent
+        and compile_apply_unwritten
         and deletion.generic_phase_result_retained
         and deletion.replay_xml_retained
         and process_gates.releases_serving is False
         and process_gates.authorizes_mutation is False
     ):
         detail = (
-            "cutover checks passed; opted-in serving write is live; selected-"
-            "family ResolvedOp identity is deleted; this is not a portable permit"
+            "opted-in predecessor ResolvedOp reads deleted; serving write live; "
+            "this is not a portable permit"
         )
     else:
         detail = (
@@ -486,6 +487,7 @@ def assess_selected_family_cutover_from_process_call(
     parity: FinlandMemberParityAccount | None,
     route_live: bool,
     default_unpaid: bool,
+    resolved_ops: object = None,
 ) -> FinlandSelectedFamilyCutoverAssessment | None:
     """Assess cutover from one process call's landed artifacts."""
 
@@ -493,8 +495,7 @@ def assess_selected_family_cutover_from_process_call(
         if route_live:
             return None
         from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_LABELS,
-            selected_family_compiled_replace_labels,
+            _selected_family_identity_labels,
         )
 
         gates = observe_selected_family_same_call_process_gates(
@@ -502,15 +503,15 @@ def assess_selected_family_cutover_from_process_call(
             compiled_ops=compiled_ops,
             compile_apply_unwritten=True,
             opted_in=False,
+            resolved_ops=resolved_ops,
         )
         return FinlandSelectedFamilyCutoverAssessment(
             parity_matched=False,
             route_live=False,
             default_unpaid=default_unpaid,
             serving_write_withheld=gates.serving_write_withheld,
-            incumbent_resolved_op_retained=(
-                selected_family_compiled_replace_labels(compiled_ops)
-                == SELECTED_FAMILY_LABELS
+            incumbent_resolved_op_retained=bool(
+                _selected_family_identity_labels(compiled_ops, resolved_ops)
             ),
             hidden_reader_absent=observe_selected_family_hidden_reader_absent(),
             detail=(
@@ -528,5 +529,6 @@ def assess_selected_family_cutover_from_process_call(
             compiled_ops=compiled_ops,
             compile_apply_unwritten=apply_account.wrote_serving_state is False,
             opted_in=route_live,
+            resolved_ops=resolved_ops,
         ),
     )

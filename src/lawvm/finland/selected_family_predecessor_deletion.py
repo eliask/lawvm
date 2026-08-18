@@ -114,6 +114,54 @@ def selected_family_compiled_replace_labels(
     return tuple(labels)
 
 
+def selected_family_resolved_op_identity_labels(
+    resolved_ops: object,
+) -> tuple[str, ...]:
+    """Return serving-section labels still present on live ResolvedOp rows."""
+
+    if resolved_ops is None:
+        return ()
+    if type(resolved_ops) is not list and type(resolved_ops) is not tuple:
+        raise TypeError("resolved_ops must be a sequence")
+    from lawvm.finland.apply_resolved_op import (
+        resolved_op_targets_selected_family_serving_section,
+    )
+
+    labels: list[str] = []
+    for resolved_op in resolved_ops:
+        if not resolved_op_targets_selected_family_serving_section(resolved_op):
+            continue
+        address = getattr(resolved_op, "resolved_target_address", None)
+        path = getattr(address, "path", None)
+        found = False
+        if path:
+            for kind, label in path:
+                if kind == "section" and label in SELECTED_FAMILY_LABELS:
+                    labels.append(str(label))
+                    found = True
+                    break
+        if not found:
+            label = getattr(resolved_op, "resolved_target_label", None)
+            if label in SELECTED_FAMILY_LABELS:
+                labels.append(str(label))
+    return tuple(labels)
+
+
+def _selected_family_identity_labels(
+    compiled_ops: object,
+    resolved_ops: object,
+) -> tuple[str, ...]:
+    compiled = selected_family_compiled_replace_labels(compiled_ops)
+    if resolved_ops is None:
+        return compiled
+    resolved = selected_family_resolved_op_identity_labels(resolved_ops)
+    seen: list[str] = []
+    for label in (*compiled, *resolved):
+        if label not in seen:
+            seen.append(label)
+    return tuple(seen)
+
+
 def _serving_write_receipts(receipts: object) -> tuple[WriteReceipt, ...]:
     """Return exact serving WriteReceipts; ignore other receipt families."""
 
@@ -257,12 +305,13 @@ def observe_selected_family_same_call_process_gates(
     compiled_ops: object,
     compile_apply_unwritten: bool,
     opted_in: bool,
+    resolved_ops: object = None,
 ) -> FinlandSelectedFamilyProcessGateAccount:
     """Observe deletion and serving facts from one process call."""
 
     if type(opted_in) is not bool:
         raise TypeError("opted_in must be bool")
-    labels = selected_family_compiled_replace_labels(compiled_ops)
+    labels = _selected_family_identity_labels(compiled_ops, resolved_ops)
     any_serving = process_path_has_any_serving_receipt(receipts)
     serving = process_path_has_serving_receipt(receipts)
     return FinlandSelectedFamilyProcessGateAccount(
