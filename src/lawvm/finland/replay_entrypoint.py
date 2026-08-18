@@ -577,6 +577,7 @@ def replay_xml(
             refuse_selected_family_amendment_transaction_rollback,
             refuse_selected_family_fold_timeline_authority_audit,
             refuse_selected_family_statute_graph,
+            refuse_selected_family_post_pit_projections,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1307,6 +1308,12 @@ def replay_xml(
         )
         refuse_selected_family_statute_graph(
             graph=None,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_post_pit_projections(
+            products=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

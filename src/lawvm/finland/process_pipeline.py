@@ -3278,6 +3278,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_amendment_transaction_rollback,
             refuse_selected_family_fold_timeline_authority_audit,
             refuse_selected_family_statute_graph,
+            refuse_selected_family_post_pit_projections,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3303,6 +3304,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_statute_graph(
                 graph=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_post_pit_projections(
+                products=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),
