@@ -3,12 +3,12 @@
   "counts": {
     "dead": 105,
     "live": 1552,
-    "test_only_live": 72
+    "test_only_live": 73
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 273,
-    "in_scope": 511
+    "cold": 274,
+    "in_scope": 512
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -35,7 +35,7 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
-    "lawvm.finland.amendment_member_effect_check",
+    "lawvm.finland.amendment_member_admission",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.editorial_adjudication",
     "lawvm.finland.exact_section_replace",
@@ -132,6 +132,7 @@
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
     "lawvm.finland.amendment_member_effect",
+    "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -557,6 +558,7 @@
     "lawvm.finland.agreement_residual_proof_projector": false,
     "lawvm.finland.amendment_chapter_precreate": true,
     "lawvm.finland.amendment_index": true,
+    "lawvm.finland.amendment_member_admission": false,
     "lawvm.finland.amendment_member_effect": false,
     "lawvm.finland.amendment_member_effect_check": false,
     "lawvm.finland.amendment_payload_lookup": true,
