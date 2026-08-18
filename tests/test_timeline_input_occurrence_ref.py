@@ -947,11 +947,16 @@ def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     assert [(node.label, node.text) for node in subsections] == [("1", "snapshot child")]
     import inspect
 
+    from lawvm.core import timeline as timeline_mod
     from lawvm.core import timeline_materialization as materialization
 
     source = inspect.getsource(materialization)
-    assert "lawvm_payload_completeness_kind" not in source
-    assert 'node.attrs.get("lawvm_materialization_policy")' not in source
+    pit_source = inspect.getsource(materialize_pit_ex)
+    compile_source = inspect.getsource(timeline_mod)
+    for blob in (source, pit_source, compile_source):
+        assert "lawvm_payload_completeness_kind" not in blob
+        assert "lawvm_materialization_policy" not in blob
+        assert "lawvm_tail_policy" not in blob
 
 
 def test_indexed_versions_name_snapshot_ownership() -> None:

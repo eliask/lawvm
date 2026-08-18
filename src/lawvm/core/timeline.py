@@ -78,7 +78,6 @@ from lawvm.core.timeline_lineage import (
 )
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionState as _MaterializationSelectionState,
-    SPARSE_PARENT_OVERLAY_POLICY as _SPARSE_PARENT_OVERLAY_POLICY,
     SPARSE_PRESERVED_TAIL_ATTR as _SPARSE_PRESERVED_TAIL_ATTR,
     apply_overlays as _apply_overlays_impl,
     admit_replay_bound_absences as _admit_replay_bound_absences,
@@ -5098,6 +5097,20 @@ def materialize_pit_ex(
     # should survive (e.g. a 2023 subsection amendment on the 2020 section).
     # Newness is determined by (effective, enacted); this preserves equal-effective
     # overrides where a later-enacted parent replaces stale child content.
+    snapshot_ownership = selected_timeline_snapshot_ownership(
+        active_versions,
+        version_index_account=version_index_account,
+        timelines=timelines,
+    )
+
+    def _parent_snapshot_ownership(
+        parent_addr: LegalAddress,
+    ) -> TimelineSnapshotOwnership:
+        fact = snapshot_ownership.get(parent_addr)
+        if fact is None:
+            return TimelineSnapshotOwnership.NODE_ONLY
+        return fact
+
     superseded: Set[LegalAddress] = set()
 
     def _parent_content_masks_child(
@@ -5124,8 +5137,10 @@ def materialize_pit_ex(
                 has_structural_children = True
                 break
         if parent_leaf == "section":
-            tail_policy = str(content.attrs.get("lawvm_tail_policy") or "")
-            if tail_policy == "replace_if_target_scope_requires":
+            if (
+                _parent_snapshot_ownership(parent_addr)
+                is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+            ):
                 return True
             # A newer section root masks only the child addresses it actually
             # carries. Older subsection/item timelines that are absent from the
@@ -5137,8 +5152,8 @@ def materialize_pit_ex(
             return parent_addr in base_addresses
         if active_descendant and parent_leaf in {"chapter", "part"}:
             return (
-                content.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-                and content.attrs.get("lawvm_payload_completeness_kind") == "complete"
+                _parent_snapshot_ownership(parent_addr)
+                is TimelineSnapshotOwnership.COMPLETE_SUBTREE
             )
 
         node = content
@@ -5163,7 +5178,8 @@ def materialize_pit_ex(
             node = found_child
         if (
             parent_leaf == "section"
-            and content.attrs.get("lawvm_materialization_policy") == _SPARSE_PARENT_OVERLAY_POLICY
+            and _parent_snapshot_ownership(parent_addr)
+            is TimelineSnapshotOwnership.SPARSE_OVERLAY
             and node.attrs.get("lawvm_repeal_placeholder") != "1"
             and (traversed_sparse_preserved_tail or not irnode_to_text(node).strip())
         ):
@@ -5216,10 +5232,8 @@ def materialize_pit_ex(
         if (
             parent_addr.leaf_kind() != "subsection"
             or parent_v.content is None
-            or parent_v.content.attrs.get("lawvm_tail_policy")
-            != "replace_if_target_scope_requires"
-            or parent_v.content.attrs.get("lawvm_payload_completeness_kind")
-            != "complete"
+            or _parent_snapshot_ownership(parent_addr)
+            is not TimelineSnapshotOwnership.COMPLETE_SUBTREE
             or parent_v.effective != child_v.effective
             or parent_v.enacted != child_v.enacted
         ):
@@ -5298,12 +5312,8 @@ def materialize_pit_ex(
                         or (
                             parent_v.effective == temporary_expiry
                             and parent_v.source is not None
-                            and parent_v.content.attrs.get("lawvm_tail_policy")
-                            == "replace_if_target_scope_requires"
-                            and parent_v.content.attrs.get(
-                                "lawvm_payload_completeness_kind"
-                            )
-                            == "complete"
+                            and _parent_snapshot_ownership(parent_addr)
+                            is TimelineSnapshotOwnership.COMPLETE_SUBTREE
                         )
                     )
                     and _parent_content_masks_child(
@@ -5504,11 +5514,6 @@ def materialize_pit_ex(
 
     # Step 2-3: Build body by overlaying onto base (preserves unlabeled nodes)
     # or reconstructing from timeline entries when no base is available.
-    snapshot_ownership = selected_timeline_snapshot_ownership(
-        active_versions,
-        version_index_account=version_index_account,
-        timelines=timelines,
-    )
     body = _materialize_body(
         active,
         active_versions,
