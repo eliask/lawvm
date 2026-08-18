@@ -19,12 +19,17 @@ from lawvm.core.timeline_occurrence import (
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
     TimelineTargetBindingMethod,
+    TimelineVersionDescendantPolicy,
+    TimelineVersionExecutionAccount,
+    TimelineVersionExecutionDisposition,
     TimelineVersionSeedDisposition,
+    assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
+    execute_timeline_bound_version_seed,
     seed_timeline_target_binding_account,
     unique_timeline_input_occurrence_ref,
 )
@@ -336,6 +341,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
     version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
+    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
     compile_timelines_ex(
         base,
         [first_op, second_op],
@@ -344,6 +350,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         binding_work_account_out=binding_work_accounts,
         target_binding_account_out=target_binding_accounts,
         version_seed_account_out=version_seed_accounts,
+        version_execution_account_out=version_execution_accounts,
     )
     assert len(binding_seed_inputs) == 1
     seed_input = binding_seed_inputs[0]
@@ -415,6 +422,38 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionSeedDisposition.NOT_REQUIRED,
         TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
     ]
+    assert len(version_execution_accounts) == 1
+    execution_account = version_execution_accounts[0]
+    assert type(execution_account) is TimelineVersionExecutionAccount
+    assert execution_account.executes_versions is True
+    assert execution_account.authorizes_mutation is False
+    assert execution_account.binds_targets is False
+    assert execution_account.seeds_versions is False
+    assert [
+        item.disposition for item in execution_account.operation_executions
+    ] == [
+        TimelineVersionExecutionDisposition.EXECUTED,
+        TimelineVersionExecutionDisposition.EXECUTED,
+    ]
+    assert [item.write_address for item in execution_account.operation_executions] == [
+        first_address,
+        second_address,
+    ]
+    first_delta = execution_account.operation_executions[0].deltas[0].version
+    second_delta = execution_account.operation_executions[1].deltas[0].version
+    assert first_delta.content is not None
+    assert first_delta.content.text == "new-1"
+    assert second_delta.content is not None
+    assert second_delta.content.text == "new-2"
+    assert seed_account.operation_seeds[0].version is not None
+    assert seed_account.operation_seeds[0].version.content is not None
+    assert seed_account.operation_seeds[0].version.content.text == "old-1"
+    assert [
+        item.disposition for item in execution_account.event_executions
+    ] == [
+        TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED,
+        TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED,
+    ]
     assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
         ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
     )
@@ -424,6 +463,56 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert first_content.text == "new-1"
     assert second_content is not None
     assert second_content.text == "new-2"
+
+
+def test_compile_timelines_records_write_family_payload_failure_on_executor() -> None:
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/t-version-exec-missing",
+        title="Version execution missing payload",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="missing-payload-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=None,
+        source=OperationSource(statute_id="2024/missing", effective="2024-01-01"),
+        group_id="missing-group",
+    )
+    event = TemporalEvent(
+        event_id="missing-event",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        effective="2024-01-01",
+        group_id="missing-group",
+    )
+    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        temporal_events=(event,),
+        version_execution_account_out=version_execution_accounts,
+    )
+    assert len(version_execution_accounts) == 1
+    execution = version_execution_accounts[0].operation_executions[0]
+    assert execution.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
+    assert execution.authorizes_mutation is False
+    assert execution.deltas == ()
+    assert any(issue.kind == "missing_replace_payload" for issue in compiled.issues)
+    latest = compiled.timelines[address].versions[-1].content
+    assert latest is not None
+    assert latest.text == "old"
 
 
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):
@@ -601,6 +690,102 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
         seed_timeline_target_binding_account(
             live,
             versions_by_address={},
+        )
+    from lawvm.core.ir import IRNode, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+
+    replace_op = LegalOperation(
+        op_id="seed-exec-replace",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=named_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
+    )
+    executed = execute_timeline_bound_version_seed(
+        seeded.operation_seeds[0],
+        replace_op,
+        write_address=named_target,
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        temporal_expires="",
+        temporal_applicability=(),
+        operation_applicability=(),
+        replay_origin=None,
+    )
+    assert executed.disposition is TimelineVersionExecutionDisposition.EXECUTED
+    assert executed.executes_versions is True
+    assert executed.authorizes_mutation is False
+    assert executed.descendant_policy is TimelineVersionDescendantPolicy.ALL
+    assert executed.deltas[0].version.content is not None
+    assert executed.deltas[0].version.content.text == "new"
+    assert seeded.operation_seeds[0].version is seed_version
+    missing_payload = LegalOperation(
+        op_id="seed-exec-missing",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=named_target,
+        payload=None,
+        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
+    )
+    failed = execute_timeline_bound_version_seed(
+        seeded.operation_seeds[0],
+        missing_payload,
+        write_address=named_target,
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        temporal_expires="",
+        temporal_applicability=(),
+        operation_applicability=(),
+        replay_origin=None,
+    )
+    assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
+    assert failed.executes_versions is False
+    assert failed.authorizes_mutation is False
+    assert failed.deltas == ()
+    assert failed.issues[0].kind == "missing_replace_payload"
+    renumber_op = LegalOperation(
+        op_id="seed-exec-renumber",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=named_target,
+        destination=LegalAddress(path=(("section", "2"),)),
+        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
+    )
+    skipped_renumber = execute_timeline_bound_version_seed(
+        seeded.operation_seeds[0],
+        renumber_op,
+        write_address=named_target,
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        temporal_expires="",
+        temporal_applicability=(),
+        operation_applicability=(),
+        replay_origin=None,
+    )
+    assert skipped_renumber.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
+    assert skipped_renumber.executes_versions is False
+    assert skipped_renumber.authorizes_mutation is False
+    assembled = assemble_timeline_version_execution_account(
+        seeded,
+        operation_executions=(executed,),
+    )
+    assert assembled.executes_versions is True
+    assert assembled.authorizes_mutation is False
+    assert assembled.operation_executions[0] is executed
+    other_target = LegalAddress(path=(("section", "9"),))
+    with pytest.raises(ValueError, match="seeded bound address"):
+        execute_timeline_bound_version_seed(
+            seeded.operation_seeds[0],
+            replace_op,
+            write_address=other_target,
+            effective="2024-01-01",
+            enacted="2024-01-01",
+            temporal_expires="",
+            temporal_applicability=(),
+            operation_applicability=(),
+            replay_origin=None,
         )
 
 

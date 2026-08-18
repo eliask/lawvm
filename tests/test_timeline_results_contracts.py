@@ -32,6 +32,8 @@ from lawvm.core.timeline_occurrence import (
     TimelineBoundVersionSeedAccount,
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
+    TimelineVersionExecutionAccount,
+    TimelineVersionExecutionDisposition,
     TimelineVersionSeedDisposition,
 )
 from lawvm.core.timeline_results import (
@@ -232,6 +234,11 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "target_binding_account_out" in source
     assert "seed_timeline_target_binding_account" in source
     assert "version_seed_account_out" in source
+    assert "execute_timeline_bound_version_seed" in source
+    assert "version_execution_account_out" in source
+    assert "assemble_timeline_version_execution_account" in source
+    assert "insert payload is missing" not in source
+    assert "replace payload is missing" not in source
     assert "_resolve_target" not in source
 
 
@@ -265,6 +272,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     binding_work_accounts: list[TimelineBindingWorkAccount] = []
     target_binding_accounts: list[TimelineTargetBindingAccount] = []
     version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
+    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
 
     result = compile_timelines_ex(
         base,
@@ -274,6 +282,7 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         binding_work_account_out=binding_work_accounts,
         target_binding_account_out=target_binding_accounts,
         version_seed_account_out=version_seed_accounts,
+        version_execution_account_out=version_execution_accounts,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -339,6 +348,21 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert seed_account.operation_seeds[0].version is not None
     assert seed_account.operation_seeds[0].version.content is not None
     assert seed_account.operation_seeds[0].version.content.text == "old"
+    assert len(version_execution_accounts) == 1
+    execution_account = version_execution_accounts[0]
+    assert execution_account.executes_versions is True
+    assert execution_account.authorizes_mutation is False
+    assert execution_account.binds_targets is False
+    assert execution_account.seeds_versions is False
+    assert (
+        execution_account.operation_executions[0].disposition
+        is TimelineVersionExecutionDisposition.EXECUTED
+    )
+    executed = execution_account.operation_executions[0]
+    assert executed.write_address == address
+    assert len(executed.deltas) == 1
+    assert executed.deltas[0].version.content is not None
+    assert executed.deltas[0].version.content.text == "new"
     content = result.timelines[address].versions[-1].content
     assert content is not None
     assert content.text == "new"

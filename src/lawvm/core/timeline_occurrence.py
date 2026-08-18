@@ -7,7 +7,9 @@ consumer names every occurrence's binding work from that seed.
 ``bind_timeline_binding_work_account`` binds those named source targets
 to already-owned timeline keys.  ``seed_timeline_target_binding_account``
 seeds the current ProvisionVersion at each accepted bound address.
-Authorizing mutation remains forbidden.
+``execute_timeline_bound_version_seed`` constructs write-family
+ProvisionVersion deltas from a seeded bound item, planned row, and
+typed operation.  Authorizing mutation remains forbidden.
 """
 
 from __future__ import annotations
@@ -18,8 +20,19 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
 from lawvm.contracts import WireValue
-from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
+)
+from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patch_replace
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
+from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
@@ -948,4 +961,496 @@ def seed_timeline_target_binding_account(
             _operation_seed(binding) for binding in binding_account.operation_bindings
         ),
         event_seeds=tuple(_event_seed(binding) for binding in binding_account.event_bindings),
+    )
+
+
+_DETACHED_HORIZON_REPEAL_TAG = "lawvm:materialize_as_absent_under_detached_horizon"
+_DETACHED_HORIZON_REPEAL_ATTR = "lawvm_materialize_as_absent_under_detached_horizon"
+_VERSION_EXECUTION_ISSUE_KINDS = frozenset(
+    {
+        "unsupported_text_action",
+        "missing_insert_payload",
+        "missing_replace_payload",
+    }
+)
+
+
+class TimelineVersionExecutionDisposition(StrEnum):
+    """Whether one seeded bound item produced a write-family version delta."""
+
+    EXECUTED = "executed"
+    SKIPPED_UNBOUND = "skipped_unbound"
+    SKIPPED_WITHHELD = "skipped_withheld"
+    SKIPPED_EXCLUDED = "skipped_excluded"
+    SKIPPED_UNAVAILABLE = "skipped_unavailable"
+    SKIPPED_NOT_REQUIRED = "skipped_not_required"
+    SKIPPED_RENUMBER_FAMILY = "skipped_renumber_family"
+    SKIPPED_PREWRITE = "skipped_prewrite"
+    FAILED_MISSING_PAYLOAD = "failed_missing_payload"
+    FAILED_UNSUPPORTED_ACTION = "failed_unsupported_action"
+
+
+_SKIP_DISPOSITION_BY_SEED = {
+    TimelineVersionSeedDisposition.SKIPPED_UNBOUND: (
+        TimelineVersionExecutionDisposition.SKIPPED_UNBOUND
+    ),
+    TimelineVersionSeedDisposition.SKIPPED_WITHHELD: (
+        TimelineVersionExecutionDisposition.SKIPPED_WITHHELD
+    ),
+    TimelineVersionSeedDisposition.SKIPPED_EXCLUDED: (
+        TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED
+    ),
+    TimelineVersionSeedDisposition.SKIPPED_UNAVAILABLE: (
+        TimelineVersionExecutionDisposition.SKIPPED_UNAVAILABLE
+    ),
+    TimelineVersionSeedDisposition.NOT_REQUIRED: (
+        TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED
+    ),
+}
+
+
+class TimelineVersionDescendantPolicy(StrEnum):
+    """How compile may index payload descendants after applying a delta."""
+
+    ALL = "all"
+    REQUESTED = "requested"
+    NONE = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionDelta:
+    """One proposed ProvisionVersion at an exact bound address.
+
+    This is a version-construction result.  It does not mutate timelines
+    or authorize mutation.
+    """
+
+    address: LegalAddress
+    version: ProvisionVersion
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress")
+        if type(self.version) is not ProvisionVersion:
+            raise TypeError("version must be ProvisionVersion")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineVersionDelta.replay_authorized is fixed false")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionExecutionIssue:
+    """Write-family construction residual.  Not a mutation authority."""
+
+    kind: str
+    message: str
+    address: LegalAddress | None = None
+    source_statute: str = ""
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not str or self.kind not in _VERSION_EXECUTION_ISSUE_KINDS:
+            raise ValueError("kind must be a write-family version-execution issue")
+        if type(self.message) is not str or not self.message.strip():
+            raise ValueError("message must be a non-empty string")
+        if self.address is not None and type(self.address) is not LegalAddress:
+            raise TypeError("address must be LegalAddress or None")
+        if type(self.source_statute) is not str:
+            raise TypeError("source_statute must be a string")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineVersionExecutionIssue.replay_authorized is fixed false"
+            )
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionExecution:
+    """One seeded item's write-family version-construction outcome."""
+
+    seed: TimelineBoundVersionSeed
+    disposition: TimelineVersionExecutionDisposition
+    write_address: LegalAddress | None = None
+    deltas: tuple[TimelineVersionDelta, ...] = ()
+    descendant_policy: TimelineVersionDescendantPolicy = (
+        TimelineVersionDescendantPolicy.NONE
+    )
+    issues: tuple[TimelineVersionExecutionIssue, ...] = ()
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.seed) is not TimelineBoundVersionSeed:
+            raise TypeError("seed must be an exact TimelineBoundVersionSeed")
+        if type(self.disposition) is not TimelineVersionExecutionDisposition:
+            raise TypeError("disposition must be TimelineVersionExecutionDisposition")
+        if self.write_address is not None and type(self.write_address) is not LegalAddress:
+            raise TypeError("write_address must be LegalAddress or None")
+        if type(self.deltas) is not tuple or any(
+            type(item) is not TimelineVersionDelta for item in self.deltas
+        ):
+            raise TypeError("deltas must contain exact TimelineVersionDelta values")
+        if type(self.descendant_policy) is not TimelineVersionDescendantPolicy:
+            raise TypeError("descendant_policy must be TimelineVersionDescendantPolicy")
+        if type(self.issues) is not tuple or any(
+            type(item) is not TimelineVersionExecutionIssue for item in self.issues
+        ):
+            raise TypeError("issues must contain exact TimelineVersionExecutionIssue values")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError("TimelineVersionExecution.replay_authorized is fixed false")
+        if self.disposition is TimelineVersionExecutionDisposition.EXECUTED:
+            if self.write_address is None:
+                raise ValueError("executed item must name the write address")
+            if len(self.deltas) != 1:
+                raise ValueError("executed item must carry exactly one version delta")
+            if self.deltas[0].address != self.write_address:
+                raise ValueError("executed delta must land at the write address")
+            if self.issues:
+                raise ValueError("executed item cannot carry construction issues")
+            if (
+                self.seed.disposition is TimelineVersionSeedDisposition.SEEDED
+                and self.seed.address != self.write_address
+            ):
+                raise ValueError("seeded bound address must be the write address")
+        else:
+            if self.deltas:
+                raise ValueError("non-executed item cannot carry a version delta")
+            if self.descendant_policy is not TimelineVersionDescendantPolicy.NONE:
+                raise ValueError("non-executed item cannot request descendant indexing")
+            if self.disposition in {
+                TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
+                TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
+            }:
+                if not self.issues:
+                    raise ValueError("failed item must carry a construction issue")
+            elif self.issues:
+                raise ValueError("skipped item cannot carry a construction issue")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+    @property
+    def executes_versions(self) -> bool:
+        return self.disposition is TimelineVersionExecutionDisposition.EXECUTED
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineVersionExecutionAccount:
+    """Write-family version executor over ``TimelineBoundVersionSeedAccount``.
+
+    Accepted seeded items may produce ProvisionVersion deltas.  The
+    account does not authorize mutation, bind targets, or seed versions.
+    """
+
+    seed_account: TimelineBoundVersionSeedAccount
+    input_account_root: str
+    operation_executions: tuple[TimelineVersionExecution, ...]
+    event_executions: tuple[TimelineVersionExecution, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.seed_account) is not TimelineBoundVersionSeedAccount:
+            raise TypeError("seed_account must be an exact TimelineBoundVersionSeedAccount")
+        _require_account_root(self.input_account_root)
+        if self.input_account_root != self.seed_account.input_account_root:
+            raise ValueError("version-execution account must reuse the seed-account root")
+        if type(self.operation_executions) is not tuple or any(
+            type(item) is not TimelineVersionExecution for item in self.operation_executions
+        ):
+            raise TypeError(
+                "operation_executions must contain exact TimelineVersionExecution values"
+            )
+        if type(self.event_executions) is not tuple or any(
+            type(item) is not TimelineVersionExecution for item in self.event_executions
+        ):
+            raise TypeError(
+                "event_executions must contain exact TimelineVersionExecution values"
+            )
+        if tuple(item.seed for item in self.operation_executions) != self.seed_account.operation_seeds:
+            raise ValueError("operation executions must conserve seed items in seed order")
+        if tuple(item.seed for item in self.event_executions) != self.seed_account.event_seeds:
+            raise ValueError("event executions must conserve seed items in seed order")
+        if type(self.replay_authorized) is not bool or self.replay_authorized:
+            raise ValueError(
+                "TimelineVersionExecutionAccount.replay_authorized is fixed false"
+            )
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def binds_targets(self) -> bool:
+        return False
+
+    @property
+    def seeds_versions(self) -> bool:
+        return False
+
+    @property
+    def executes_versions(self) -> bool:
+        return True
+
+
+def skip_timeline_bound_version_execution(
+    seed: TimelineBoundVersionSeed,
+    *,
+    disposition: TimelineVersionExecutionDisposition,
+    write_address: LegalAddress | None = None,
+) -> TimelineVersionExecution:
+    """Record that a seeded item did not produce a write-family delta."""
+
+    if type(seed) is not TimelineBoundVersionSeed:
+        raise TypeError("seed must be an exact TimelineBoundVersionSeed")
+    if type(disposition) is not TimelineVersionExecutionDisposition:
+        raise TypeError("disposition must be TimelineVersionExecutionDisposition")
+    if disposition is TimelineVersionExecutionDisposition.EXECUTED:
+        raise ValueError("skip cannot use the executed disposition")
+    if disposition in {
+        TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
+        TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
+    }:
+        raise ValueError("skip cannot use a failed construction disposition")
+    return TimelineVersionExecution(
+        seed=seed,
+        disposition=disposition,
+        write_address=write_address,
+    )
+
+
+def execute_timeline_bound_version_seed(
+    seed: TimelineBoundVersionSeed,
+    operation: LegalOperation,
+    *,
+    write_address: LegalAddress,
+    effective: str,
+    enacted: str,
+    temporal_expires: str,
+    temporal_applicability: Sequence[ScopePredicate],
+    operation_applicability: Sequence[ScopePredicate],
+    replay_origin: ProvisionWriteOrigin | None,
+    inherited_expires: str = "",
+) -> TimelineVersionExecution:
+    """Construct one write-family ProvisionVersion delta without mutating state.
+
+    The executor does not plan, bind aliases, interpret source text, or
+    authorize mutation.  RENUMBER stays skipped so compile can keep that
+    family on its existing write path.
+    """
+
+    if type(seed) is not TimelineBoundVersionSeed:
+        raise TypeError("seed must be an exact TimelineBoundVersionSeed")
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation must be an exact LegalOperation")
+    if type(write_address) is not LegalAddress:
+        raise TypeError("write_address must be LegalAddress")
+    if type(effective) is not str:
+        raise TypeError("effective must be a string")
+    if type(enacted) is not str:
+        raise TypeError("enacted must be a string")
+    if type(temporal_expires) is not str:
+        raise TypeError("temporal_expires must be a string")
+    if type(inherited_expires) is not str:
+        raise TypeError("inherited_expires must be a string")
+    if replay_origin is not None and type(replay_origin) is not ProvisionWriteOrigin:
+        raise TypeError("replay_origin must be ProvisionWriteOrigin or None")
+    if (
+        seed.disposition is TimelineVersionSeedDisposition.SEEDED
+        and seed.address != write_address
+    ):
+        raise ValueError("seeded bound address must be the write address")
+    if operation.action is StructuralAction.RENUMBER:
+        return skip_timeline_bound_version_execution(
+            seed,
+            disposition=TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY,
+            write_address=write_address,
+        )
+
+    source_statute = operation.source.statute_id if operation.source else "?"
+    if operation.action in (
+        StructuralAction.REPLACE,
+        StructuralAction.INSERT,
+        StructuralAction.HEADING_REPLACE,
+    ):
+        content = operation.payload
+    elif is_text_patch_replace(operation):
+        content = operation.payload
+    elif operation.action is StructuralAction.REPEAL:
+        if _DETACHED_HORIZON_REPEAL_TAG in operation.provenance_tags:
+            kind, label = write_address.path[-1] if write_address.path else ("section", "")
+            content = IRNode(
+                kind=IRNodeKind(kind),
+                label=label or None,
+                attrs={
+                    "lawvm_repeal_placeholder": "1",
+                    _DETACHED_HORIZON_REPEAL_ATTR: "1",
+                },
+            )
+        else:
+            content = None
+    else:
+        return TimelineVersionExecution(
+            seed=seed,
+            disposition=TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
+            write_address=write_address,
+            issues=(
+                TimelineVersionExecutionIssue(
+                    kind="unsupported_text_action",
+                    message=(
+                        "compile_timelines: rejecting text-level op from "
+                        f"{source_statute} — action {operation.action!r} is not "
+                        "executable in the node timeline lane"
+                    ),
+                    address=write_address,
+                    source_statute=source_statute,
+                ),
+            ),
+        )
+
+    if operation.action is StructuralAction.INSERT and content is None:
+        return TimelineVersionExecution(
+            seed=seed,
+            disposition=TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
+            write_address=write_address,
+            issues=(
+                TimelineVersionExecutionIssue(
+                    kind="missing_insert_payload",
+                    message=(
+                        f"compile_timelines: skipping op from {source_statute} — "
+                        f"insert payload is missing for target {write_address}"
+                    ),
+                    address=write_address,
+                    source_statute=source_statute,
+                ),
+            ),
+        )
+    if (
+        (
+            operation.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
+            or is_text_patch_replace(operation)
+        )
+        and content is None
+    ):
+        return TimelineVersionExecution(
+            seed=seed,
+            disposition=TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
+            write_address=write_address,
+            issues=(
+                TimelineVersionExecutionIssue(
+                    kind="missing_replace_payload",
+                    message=(
+                        f"compile_timelines: skipping op from {source_statute} — "
+                        f"replace payload is missing for target {write_address}"
+                    ),
+                    address=write_address,
+                    source_statute=source_statute,
+                ),
+            ),
+        )
+
+    expires = temporal_expires
+    if operation.action is StructuralAction.REPEAL:
+        expires = ""
+    repeal_placeholder = content_is_repeal_placeholder(content)
+    if (
+        not expires
+        and (
+            operation.action in (StructuralAction.REPLACE, StructuralAction.INSERT)
+            or is_text_patch_replace(operation)
+        )
+        and not repeal_placeholder
+    ):
+        expires = inherited_expires
+    variant_kind = "temporary" if expires else "permanent"
+    applicability = (
+        tuple(temporal_applicability)
+        if temporal_applicability
+        else tuple(operation_applicability)
+    )
+    version = ProvisionVersion(
+        effective=effective,
+        enacted=enacted,
+        expires=expires,
+        variant_kind=variant_kind,
+        content=content,
+        source=operation.source,
+        operation_sequence=operation.sequence,
+        applicability=list(applicability),
+        content_hash=irnode_content_hash(content),
+        replay_origin=replay_origin,
+    )
+    if operation.action is StructuralAction.REPLACE:
+        descendant_policy = TimelineVersionDescendantPolicy.ALL
+    elif operation.action is StructuralAction.INSERT:
+        descendant_policy = TimelineVersionDescendantPolicy.REQUESTED
+    else:
+        descendant_policy = TimelineVersionDescendantPolicy.NONE
+    return TimelineVersionExecution(
+        seed=seed,
+        disposition=TimelineVersionExecutionDisposition.EXECUTED,
+        write_address=write_address,
+        deltas=(TimelineVersionDelta(address=write_address, version=version),),
+        descendant_policy=descendant_policy,
+    )
+
+
+def assemble_timeline_version_execution_account(
+    seed_account: TimelineBoundVersionSeedAccount,
+    *,
+    operation_executions: Sequence[TimelineVersionExecution] = (),
+) -> TimelineVersionExecutionAccount:
+    """Conserve every seed item, filling unexecuted rows with typed skips."""
+
+    if type(seed_account) is not TimelineBoundVersionSeedAccount:
+        raise TypeError("seed_account must be an exact TimelineBoundVersionSeedAccount")
+    by_coordinate: dict[int, TimelineVersionExecution] = {}
+    for execution in operation_executions:
+        if type(execution) is not TimelineVersionExecution:
+            raise TypeError("operation_executions must contain exact TimelineVersionExecution values")
+        coordinate = execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
+        if coordinate in by_coordinate:
+            raise ValueError("duplicate version execution for one seed coordinate")
+        by_coordinate[coordinate] = execution
+
+    def _skip_for(seed: TimelineBoundVersionSeed) -> TimelineVersionExecution:
+        if seed.disposition is TimelineVersionSeedDisposition.SEEDED:
+            disposition = TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+        else:
+            disposition = _SKIP_DISPOSITION_BY_SEED[seed.disposition]
+        return skip_timeline_bound_version_execution(seed, disposition=disposition)
+
+    assembled_operations: list[TimelineVersionExecution] = []
+    for seed in seed_account.operation_seeds:
+        coordinate = seed.binding.work_item.occurrence_ref.occurrence_coordinate
+        execution = by_coordinate.pop(coordinate, None)
+        if execution is None:
+            assembled_operations.append(_skip_for(seed))
+            continue
+        if execution.seed is not seed:
+            raise ValueError("version execution must reuse the exact seed item")
+        assembled_operations.append(execution)
+    if by_coordinate:
+        raise ValueError("version execution does not belong to this seed account")
+    return TimelineVersionExecutionAccount(
+        seed_account=seed_account,
+        input_account_root=seed_account.input_account_root,
+        operation_executions=tuple(assembled_operations),
+        event_executions=tuple(
+            _skip_for(seed) for seed in seed_account.event_seeds
+        ),
     )

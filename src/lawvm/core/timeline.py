@@ -98,13 +98,20 @@ from lawvm.core.timeline_occurrence import (
     TimelineInputPopulationKind,
     TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
+    TimelineVersionDescendantPolicy,
+    TimelineVersionExecution,
+    TimelineVersionExecutionAccount,
+    TimelineVersionExecutionDisposition,
     TimelineVersionSeedDisposition,
+    assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
     bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
     consume_timeline_binding_seed_input,
+    execute_timeline_bound_version_seed,
     seed_timeline_target_binding_account,
+    skip_timeline_bound_version_execution,
     unique_timeline_input_occurrence_ref,
 )
 from lawvm.core.timeline_results import (
@@ -202,7 +209,6 @@ _PARENT_STRUCTURAL_CHILD_KINDS: dict[str, frozenset[IRNodeKind]] = {
     "section": frozenset((IRNodeKind.SUBSECTION, IRNodeKind.ITEM)),
 }
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = "lawvm_materialize_as_absent_under_detached_horizon"
-_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG = "lawvm:materialize_as_absent_under_detached_horizon"
 
 # Transparent payload carriers are not legal address components.  When two
 # labelled descendants therefore flatten into one path, sparse ordinals are
@@ -1060,6 +1066,7 @@ def compile_timelines(
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
+    version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
     compile_context_root_out: Optional[List[str]] = None,
     accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
 ) -> Timelines:
@@ -1116,6 +1123,10 @@ def compile_timelines(
                     account.  Accepted bound items seed the current
                     ProvisionVersion at the bound address; the account does
                     not authorize writes.
+        version_execution_account_out:
+                    Optional sink for the write-family version executor over
+                    that seed account.  The executor returns ProvisionVersion
+                    deltas; it does not authorize mutation.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -3113,6 +3124,11 @@ def compile_timelines(
         target_binding_account_out.append(target_binding_account)
     if version_seed_account_out is not None:
         version_seed_account_out.append(version_seed_account)
+    operation_seed_by_coordinate = {
+        seed.binding.work_item.occurrence_ref.occurrence_coordinate: seed
+        for seed in version_seed_account.operation_seeds
+    }
+    version_executions: list[TimelineVersionExecution] = []
     accepted_work_by_coordinate = {
         item.occurrence_ref.occurrence_coordinate: item
         for item in binding_work_account.operation_items
@@ -3451,6 +3467,19 @@ def compile_timelines(
                 continue
 
         if op.action is StructuralAction.RENUMBER:
+            renumber_seed = operation_seed_by_coordinate.get(
+                _ops_occurrence_index_for(selection_row)
+            )
+            if renumber_seed is not None:
+                version_executions.append(
+                    skip_timeline_bound_version_execution(
+                        renumber_seed,
+                        disposition=(
+                            TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
+                        ),
+                        write_address=target,
+                    )
+                )
             if op.range_migration is not None:
                 range_migration = op.range_migration
                 if type(range_migration) is not RangeMigrationSpec:
@@ -4078,179 +4107,79 @@ def compile_timelines(
             )
             continue
 
-        if op.action in (
-            StructuralAction.REPLACE,
-            StructuralAction.INSERT,
-            StructuralAction.HEADING_REPLACE,
-        ):
-            content = op.payload
-        elif is_text_patch_replace(op):
-            content = op.payload
-        elif op.action is StructuralAction.REPEAL:
-            if _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG in op.provenance_tags:
-                kind, label = target.path[-1] if target.path else ("section", "")
-                content = IRNode(
-                    kind=IRNodeKind(kind),
-                    label=label or None,
-                    attrs={
-                        "lawvm_repeal_placeholder": "1",
-                        _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR: "1",
-                    },
+        write_family_seed = operation_seed_by_coordinate.get(
+            _ops_occurrence_index_for(selection_row)
+        )
+        if write_family_seed is None:
+            raise RuntimeError("selected write-family row has no version seed")
+        inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
+            target,
+            effective,
+        )
+        execution = execute_timeline_bound_version_seed(
+            write_family_seed,
+            op,
+            write_address=target,
+            effective=effective,
+            enacted=enacted,
+            temporal_expires=(
+                temporal_overrides.expires if temporal_overrides.matched else ""
+            ),
+            temporal_applicability=temporal_overrides.applicability,
+            operation_applicability=op.applicability,
+            replay_origin=_replay_origin(
+                op,
+                target,
+                resolved_effective=effective,
+            ),
+            inherited_expires=inherited_expires,
+        )
+        version_executions.append(execution)
+        if execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
+            for issue in execution.issues:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind=cast(TimelineIssueKind, issue.kind),
+                    message=issue.message,
+                    address=issue.address,
+                    source_statute=issue.source_statute,
+                    emit_warnings=emit_warnings,
                 )
-            else:
-                content = None  # tombstone
-        else:
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="unsupported_text_action",
-                message=(
-                    "compile_timelines: rejecting text-level op from "
-                    f"{_src_id} — action {op.action!r} is not executable in the "
-                    "node timeline lane"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
             continue
-
-        if op.action is StructuralAction.INSERT and content is None:
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="missing_insert_payload",
-                message=(
-                    f"compile_timelines: skipping op from {_src_id} — insert payload is missing for target {target}"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-            continue
-        if (
-            (
-                op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
-                or is_text_patch_replace(op)
-            )
-            and content is None
-        ):
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="missing_replace_payload",
-                message=(
-                    f"compile_timelines: skipping op from {_src_id} — replace payload is missing for target {target}"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-            continue
-
+        executed_delta = execution.deltas[0]
         if target not in timelines:
             timelines[target] = ProvisionTimeline(address=target)
-
-        expires = temporal_overrides.expires if temporal_overrides.matched else ""
-        # A REPEAL closes the provision's legal lineage permanently.  The
-        # source act may itself be temporary (and therefore expose a matched
-        # expiry event), but letting that expiry attach to the repeal turns the
-        # tombstone into a temporary version.  At the expiry boundary the
-        # selector then falls back to the old permanent version and resurrects
-        # text that the repeal removed.  Keep the source expiry as provenance on
-        # the operation; it is not executable authority for a repeal's lifetime.
-        if op.action is StructuralAction.REPEAL:
-            expires = ""
-        # Replacing a live temporary provision without an explicit new expiry
-        # normally preserves the sunset date rather than making the provision
-        # permanent by accident. Inherit the active temporary expiry here.
-        # Exception: repeal placeholders must NEVER inherit a temporary expiry —
-        # repeal is permanent, even for temporary provisions. A repealed section
-        # doesn't come back when the parent law's sunset date passes.
-        _is_repeal_placeholder = _content_is_repeal_placeholder(content)
-        if (
-            not expires
-            and (
-                op.action in (StructuralAction.REPLACE, StructuralAction.INSERT)
-                or is_text_patch_replace(op)
-            )
-            and not _is_repeal_placeholder
-        ):
-            expires = _active_temporary_expiry_for_target_or_ancestor(target, effective)
-
-        if expires:
-            _variant_kind: Literal["permanent", "temporary"] = "temporary"
-        else:
-            _variant_kind = "permanent"
-
-        timelines[target] = _append_version(
-            timelines[target],
-            ProvisionVersion(
-                effective=effective,
-                enacted=enacted,
-                expires=expires,
-                variant_kind=_variant_kind,
-                content=content,
-                source=op.source,
-                operation_sequence=op.sequence,
-                applicability=(
-                    list(temporal_overrides.applicability)
-                    if temporal_overrides.applicability
-                    else list(op.applicability)
-                ),
-                content_hash=irnode_content_hash(content),
-                replay_origin=_replay_origin(
-                    op,
-                    target,
-                    resolved_effective=effective,
-                ),
-            ),
-        )
-        if op.action is StructuralAction.REPLACE:
+        timelines[target] = _append_version(timelines[target], executed_delta.version)
+        executed_version = executed_delta.version
+        if execution.descendant_policy is TimelineVersionDescendantPolicy.ALL:
             _seed_payload_descendants(
                 target,
-                content,
-                effective=effective,
-                enacted=enacted,
-                expires=expires,
-                variant_kind=_variant_kind,
-                source=op.source,
-                operation_sequence=op.sequence,
-                applicability=(
-                    list(temporal_overrides.applicability)
-                    if temporal_overrides.applicability
-                    else list(op.applicability)
-                ),
-                replay_origin=_replay_origin(
-                    op,
-                    target,
-                    resolved_effective=effective,
-                ),
+                executed_version.content,
+                effective=executed_version.effective,
+                enacted=executed_version.enacted,
+                expires=executed_version.expires,
+                variant_kind=executed_version.variant_kind,
+                source=executed_version.source,
+                operation_sequence=executed_version.operation_sequence,
+                applicability=list(executed_version.applicability),
+                replay_origin=executed_version.replay_origin,
             )
-        elif op.action is StructuralAction.INSERT:
+        elif execution.descendant_policy is TimelineVersionDescendantPolicy.REQUESTED:
             requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
                 op,
                 target,
             )
             _seed_payload_descendants(
                 target,
-                content,
-                effective=effective,
-                enacted=enacted,
-                expires=expires,
-                variant_kind=_variant_kind,
-                source=op.source,
-                operation_sequence=op.sequence,
-                applicability=(
-                    list(temporal_overrides.applicability)
-                    if temporal_overrides.applicability
-                    else list(op.applicability)
-                ),
-                replay_origin=_replay_origin(
-                    op,
-                    target,
-                    resolved_effective=effective,
-                ),
+                executed_version.content,
+                effective=executed_version.effective,
+                enacted=executed_version.enacted,
+                expires=executed_version.expires,
+                variant_kind=executed_version.variant_kind,
+                source=executed_version.source,
+                operation_sequence=executed_version.operation_sequence,
+                applicability=list(executed_version.applicability),
+                replay_origin=executed_version.replay_origin,
                 requested_paths=requested_paths,
                 requested_roots=requested_roots,
                 blocked_paths=blocked_paths,
@@ -4269,6 +4198,23 @@ def compile_timelines(
             latest_substantive_version_at_or_before=_latest_substantive_version_at_or_before,
         )
         standalone_index += 1
+
+    version_execution_account = assemble_timeline_version_execution_account(
+        version_seed_account,
+        operation_executions=version_executions,
+    )
+    if (
+        not version_execution_account.executes_versions
+        or version_execution_account.binds_targets
+        or version_execution_account.seeds_versions
+        or version_execution_account.authorizes_mutation
+    ):
+        raise RuntimeError(
+            "timeline version-execution account must execute versions without "
+            "binding, seeding, or authorizing"
+        )
+    if version_execution_account_out is not None:
+        version_execution_account_out.append(version_execution_account)
 
     # Step 3: sort each timeline chronologically
     for tl_address, tl in list(timelines.items()):
@@ -4297,6 +4243,7 @@ def compile_timelines_ex(
     binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
     target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
     version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
+    version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4309,7 +4256,9 @@ def compile_timelines_ex(
     the typed consumer of that seed.  ``target_binding_account_out`` is
     the live owned-key binder over that work account.
     ``version_seed_account_out`` is the pure seeder over those bound
-    addresses.  The seeder does not authorize mutation.
+    addresses.  ``version_execution_account_out`` is the write-family
+    version executor over those seeded items.  Neither account authorizes
+    mutation.
     """
     input_account = _build_timeline_compilation_input_account(
         base,
@@ -4344,6 +4293,7 @@ def compile_timelines_ex(
         binding_work_account_out=binding_work_account_out,
         target_binding_account_out=target_binding_account_out,
         version_seed_account_out=version_seed_account_out,
+        version_execution_account_out=version_execution_account_out,
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )
