@@ -3287,6 +3287,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_statute_graph,
             refuse_selected_family_post_pit_projections,
             refuse_selected_family_unproved_roots,
+            refuse_selected_family_source_adjudication,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3324,6 +3325,12 @@ def process_muutoslaki_resolved(
             )
             refuse_selected_family_unproved_roots(
                 account=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_source_adjudication(
+                adjudication=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
                 amendment_ids=(amendment_id,),

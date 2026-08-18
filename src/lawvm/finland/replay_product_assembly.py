@@ -153,6 +153,16 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         lineage=plan.amendment_records,
         commensurability=commensurability,
     )
+    from lawvm.finland.selected_family_predecessor_deletion import (
+        refuse_selected_family_source_adjudication,
+    )
+
+    refuse_selected_family_source_adjudication(
+        adjudication=source_adjudication,
+        findings=request.signals.findings,
+        parent_id=request.parent_id,
+        amendment_ids=plan.amendment_ids,
+    )
     horizon = choose_replay_horizon(
         ReplayHorizonRequest(
             mode=cast(Literal["official_consolidation", "legal_pit"], request.mode),
