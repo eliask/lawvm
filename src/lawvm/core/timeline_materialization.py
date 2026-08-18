@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Callable, Literal, Optional, Sequence
 
@@ -36,6 +37,10 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_legal_operation_projection,
+)
+from lawvm.core.timeline_occurrence import (
+    TimelineSnapshotOwnership,
+    selected_timeline_snapshot_ownership,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
@@ -203,17 +208,29 @@ def _node_has_duplicate_raw_children(node: IRNode) -> bool:
     return False
 
 
-def _node_is_complete_snapshot_owner(node: IRNode) -> bool:
-    """Return whether a selected node proves ownership of its full child surface."""
-    return (
-        node.attrs.get("lawvm_tail_policy") == "replace_if_target_scope_requires"
-        and node.attrs.get("lawvm_payload_completeness_kind") == "complete"
-    )
+_SNAPSHOT_OWNERSHIP: ContextVar[Mapping[LegalAddress, TimelineSnapshotOwnership] | None] = (
+    ContextVar("lawvm_timeline_snapshot_ownership", default=None)
+)
 
 
-def _node_preserves_unstated_tail(node: IRNode) -> bool:
-    """Return whether a selected node is a sparse overlay over prior content."""
-    return node.attrs.get("lawvm_materialization_policy") == SPARSE_PARENT_OVERLAY_POLICY
+def _ownership_at(address: LegalAddress) -> TimelineSnapshotOwnership:
+    ownership = _SNAPSHOT_OWNERSHIP.get()
+    if ownership is None:
+        return TimelineSnapshotOwnership.NODE_ONLY
+    fact = ownership.get(address)
+    if fact is None:
+        return TimelineSnapshotOwnership.NODE_ONLY
+    return fact
+
+
+def _address_is_complete_snapshot_owner(address: LegalAddress) -> bool:
+    """Return whether the selected version at address owns its full child surface."""
+    return _ownership_at(address) is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+
+
+def _address_preserves_unstated_tail(address: LegalAddress) -> bool:
+    """Return whether the selected version at address is a sparse overlay."""
+    return _ownership_at(address) is TimelineSnapshotOwnership.SPARSE_OVERLAY
 
 
 @dataclass(frozen=True, slots=True)
@@ -731,7 +748,7 @@ def _suppress_stale_descendant_overlays(
             ancestor_version = filtered_versions.get(ancestor)
             if ancestor_version is None:
                 continue
-            if not _node_is_complete_snapshot_owner(ancestor_content):
+            if not _address_is_complete_snapshot_owner(ancestor):
                 continue
             if _version_rank(ancestor_version) <= _version_rank(descendant_version):
                 continue
@@ -1033,7 +1050,9 @@ def apply_overlays(
         if duplicate_raw_counts.get(exact_key, 0) > 1 and (key in child_overrides or exact_key in child_overrides):
             override_key = key if key in child_overrides else exact_key
             override = child_overrides[override_key]
-            if override is not None and _node_is_complete_snapshot_owner(override):
+            if override is not None and _address_is_complete_snapshot_owner(
+                _child_address(parent_address, override_key)
+            ):
                 seen_overrides.add(key)
                 seen_overrides.add(exact_key)
                 if override_key in duplicate_replaced_keys:
@@ -1276,7 +1295,7 @@ def overlay_on_container(
                     content = active[exact_ordinal_addr]
                     if content is None:
                         continue
-                    if _node_preserves_unstated_tail(content):
+                    if _address_preserves_unstated_tail(exact_ordinal_addr):
                         children.append(
                             _merge_sparse_overlay_over_base(
                                 normalize_base_node(c),
@@ -1427,7 +1446,7 @@ def overlay_on_container(
                 content = active[addr]
                 if content is None:
                     continue
-                if _node_preserves_unstated_tail(content):
+                if _address_preserves_unstated_tail(addr):
                     children.append(
                         _merge_sparse_overlay_over_base(
                             normalize_base_node(c),
@@ -1598,8 +1617,36 @@ def materialize_body(
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
+    snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
 ) -> IRNode:
     """Build body from timeline entries, preserving unlabeled base content."""
+    if snapshot_ownership is None:
+        snapshot_ownership = selected_timeline_snapshot_ownership(active_versions)
+    ownership_token = _SNAPSHOT_OWNERSHIP.set(snapshot_ownership)
+    try:
+        return _materialize_body_with_ownership(
+            active,
+            active_versions,
+            base,
+            label_norm=label_norm,
+            issue_sink=issue_sink,
+            emit_warnings=emit_warnings,
+            record_issue=record_issue,
+        )
+    finally:
+        _SNAPSHOT_OWNERSHIP.reset(ownership_token)
+
+
+def _materialize_body_with_ownership(
+    active: dict[LegalAddress, Optional[IRNode]],
+    active_versions: dict[LegalAddress, ProvisionVersion],
+    base: Optional[IRStatute],
+    *,
+    label_norm: Optional[Callable[[str], str]] = None,
+    issue_sink: Any = None,
+    emit_warnings: bool = True,
+    record_issue: Callable[..., None],
+) -> IRNode:
     active, active_versions = _suppress_descendants_under_ancestor_tombstone(
         active,
         active_versions,
@@ -1708,8 +1755,44 @@ def materialize_root_nodes(
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
+    snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
 ) -> tuple[IRNode, ...]:
     """Materialize one rooted top-level IRNode list with timeline overlays applied."""
+    if snapshot_ownership is not None:
+        ownership_token = _SNAPSHOT_OWNERSHIP.set(snapshot_ownership)
+        try:
+            return _materialize_root_nodes_with_ownership(
+                base_nodes,
+                active,
+                root=root,
+                label_norm=label_norm,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            )
+        finally:
+            _SNAPSHOT_OWNERSHIP.reset(ownership_token)
+    return _materialize_root_nodes_with_ownership(
+        base_nodes,
+        active,
+        root=root,
+        label_norm=label_norm,
+        issue_sink=issue_sink,
+        emit_warnings=emit_warnings,
+        record_issue=record_issue,
+    )
+
+
+def _materialize_root_nodes_with_ownership(
+    base_nodes: Sequence[IRNode],
+    active: dict[LegalAddress, Optional[IRNode]],
+    *,
+    root: str | None = None,
+    label_norm: Optional[Callable[[str], str]] = None,
+    issue_sink: Any = None,
+    emit_warnings: bool = True,
+    record_issue: Callable[..., None],
+) -> tuple[IRNode, ...]:
     if root is not None and base_nodes:
         # Legacy timeline seeds predate explicit compartment roots and therefore
         # carry schedule/appendix addresses with ``root=None``.  This helper is

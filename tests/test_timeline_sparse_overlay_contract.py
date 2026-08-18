@@ -6,10 +6,8 @@ from typing import Any, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline_materialization import (
-    SPARSE_PARENT_OVERLAY_POLICY,
-    materialize_body,
-)
+from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
+from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_results import TimelineIssue
 
 
@@ -45,7 +43,6 @@ def test_duplicate_sparse_child_is_rejected_and_base_is_preserved() -> None:
     sparse = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
         children=(
             IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="candidate one"),
             IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="candidate two"),
@@ -60,6 +57,7 @@ def test_duplicate_sparse_child_is_rejected_and_base_is_preserved() -> None:
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_issue,
+        snapshot_ownership={section: TimelineSnapshotOwnership.SPARSE_OVERLAY},
     )
 
     materialized = body.children[0]
@@ -85,7 +83,6 @@ def test_unique_sparse_child_still_overrides_and_preserves_omitted_tail() -> Non
     sparse = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
         children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="new one"),),
     )
     issues: list[TimelineIssue] = []
@@ -97,6 +94,7 @@ def test_unique_sparse_child_still_overrides_and_preserves_omitted_tail() -> Non
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_issue,
+        snapshot_ownership={section: TimelineSnapshotOwnership.SPARSE_OVERLAY},
     )
 
     materialized = body.children[0]
@@ -130,7 +128,6 @@ def test_duplicate_sparse_unlabeled_child_is_rejected_and_base_is_preserved() ->
     sparse = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
         children=(
             IRNode(kind=IRNodeKind.INTRO, text="candidate intro one"),
             IRNode(kind=IRNodeKind.INTRO, text="candidate intro two"),
@@ -145,6 +142,7 @@ def test_duplicate_sparse_unlabeled_child_is_rejected_and_base_is_preserved() ->
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_issue,
+        snapshot_ownership={section: TimelineSnapshotOwnership.SPARSE_OVERLAY},
     )
 
     materialized = body.children[0]
@@ -183,7 +181,6 @@ def test_unique_sparse_unlabeled_child_still_overrides() -> None:
     sparse = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
-        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
         children=(IRNode(kind=IRNodeKind.INTRO, text="new intro"),),
     )
     issues: list[TimelineIssue] = []
@@ -195,6 +192,7 @@ def test_unique_sparse_unlabeled_child_still_overrides() -> None:
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_issue,
+        snapshot_ownership={section: TimelineSnapshotOwnership.SPARSE_OVERLAY},
     )
 
     assert [(child.label, child.text) for child in body.children[0].children] == [

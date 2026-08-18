@@ -3727,6 +3727,7 @@ def build_replay_products(
         expires_as_of=expires_as_of,
         lineage_plan=lineage_decision.lineage_plan,
         admission_context=absence_admission_context,
+        version_index_account=compiled_absence.version_index_account,
     )
     # StageResult-endgame: surface the materialization coverage account as the
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of

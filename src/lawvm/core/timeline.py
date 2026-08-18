@@ -104,6 +104,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecutionDisposition,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
+    selected_timeline_snapshot_ownership,
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     assemble_timeline_version_execution_account,
@@ -4325,6 +4326,9 @@ def compile_timelines_ex(
     plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
     compile_context_root_out: list[str] = []
     accepted_operations_out: list[tuple[LegalOperation, ...]] = []
+    compiled_version_index_accounts: list[TimelineVersionIndexAccount] = []
+    if version_index_account_out is None:
+        version_index_account_out = compiled_version_index_accounts
     timelines = compile_timelines(
         base,
         ops,
@@ -4453,6 +4457,9 @@ def compile_timelines_ex(
                 else "none"
             ),
         )
+    version_index_account = (
+        version_index_account_out[-1] if version_index_account_out else None
+    )
     return TimelineCompilationResult(
         timelines=timelines,
         issues=tuple(issues),
@@ -4461,6 +4468,7 @@ def compile_timelines_ex(
         base_seed_account=base_seed_account,
         preexecution_observation=preexecution_observation,
         timeline_plan=timeline_plan,
+        version_index_account=version_index_account,
     )
 
 
@@ -4563,6 +4571,7 @@ def materialize_pit_ex(
     migration_events: Tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    version_index_account: TimelineVersionIndexAccount | None = None,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at a specific point in time.
 
@@ -4592,6 +4601,9 @@ def materialize_pit_ex(
         admission_context: Complete compile-input operation context required to
                       authorize a selected ``content=None`` write. Without it,
                       absence is withheld and a blocking issue is emitted.
+        version_index_account: Indexed write-family snapshot ownership. When
+                      present, complete-subtree and sparse-overlay decisions
+                      consume those typed facts instead of ``lawvm_*`` attrs.
 
     Returns:
         A materialization result carrying the PIT statute and any explicit
@@ -5492,6 +5504,11 @@ def materialize_pit_ex(
 
     # Step 2-3: Build body by overlaying onto base (preserves unlabeled nodes)
     # or reconstructing from timeline entries when no base is available.
+    snapshot_ownership = selected_timeline_snapshot_ownership(
+        active_versions,
+        version_index_account=version_index_account,
+        timelines=timelines,
+    )
     body = _materialize_body(
         active,
         active_versions,
@@ -5500,6 +5517,7 @@ def materialize_pit_ex(
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_timeline_issue,
+        snapshot_ownership=snapshot_ownership,
     )
     supplements = _materialize_root_nodes(
         list(base.supplements) if base else [],
@@ -5509,6 +5527,7 @@ def materialize_pit_ex(
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_timeline_issue,
+        snapshot_ownership=snapshot_ownership,
     )
 
     statute_id = base.statute_id if base else "unknown/unknown"

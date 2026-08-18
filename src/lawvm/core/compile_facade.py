@@ -291,6 +291,7 @@ class CompileFacade:
             territory=territory,
             label_norm=label_norm,
             admission_context=compiled.absence_admission_context,
+            version_index_account=compiled.version_index_account,
         )
         if compiled.issues:
             combined_issues = compiled.issues + result.issues

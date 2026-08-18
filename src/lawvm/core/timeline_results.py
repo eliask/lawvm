@@ -33,6 +33,7 @@ from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
+    from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -2003,6 +2004,7 @@ class TimelineCompilationResult:
     # diagnostic observer and is intentionally absent from the durable result
     # artifact below.
     timeline_plan: "TimelineCompilationPlan | None" = None
+    version_index_account: "TimelineVersionIndexAccount | None" = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -2067,6 +2069,14 @@ class TimelineCompilationResult:
                 raise TypeError(
                     "TimelineCompilationResult.timeline_plan must contain an exact "
                     "TimelineCompilationPlan or None"
+                )
+        if self.version_index_account is not None:
+            from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
+
+            if type(self.version_index_account) is not TimelineVersionIndexAccount:
+                raise TypeError(
+                    "TimelineCompilationResult.version_index_account must contain "
+                    "an exact TimelineVersionIndexAccount or None"
                 )
 
     def to_wire_artifact(

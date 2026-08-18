@@ -1716,3 +1716,79 @@ def assemble_timeline_version_index(
             _index_item(execution) for execution in execution_account.event_executions
         ),
     )
+
+
+def timeline_snapshot_ownership_key(
+    address: LegalAddress,
+    version: ProvisionVersion,
+) -> tuple[object, ...]:
+    """Stable selected-version key for snapshot-ownership lookup."""
+
+    if type(address) is not LegalAddress:
+        raise TypeError("address must be an exact LegalAddress")
+    if type(version) is not ProvisionVersion:
+        raise TypeError("version must be an exact ProvisionVersion")
+    return (
+        address,
+        version.effective,
+        version.enacted,
+        version.operation_sequence,
+        version.content_hash,
+    )
+
+
+def selected_timeline_snapshot_ownership(
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+    *,
+    version_index_account: TimelineVersionIndexAccount | None = None,
+    timelines: Mapping[LegalAddress, ProvisionTimeline] | None = None,
+    explicit: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
+) -> dict[LegalAddress, TimelineSnapshotOwnership]:
+    """Resolve selected-address ownership from the index, then remaining versions.
+
+    Explicit address facts win.  Indexed facts win over on-the-spot
+    classification.  Materialization consumes this map; it does not reread
+    ``lawvm_*`` attrs.
+    """
+
+    facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
+    if version_index_account is not None:
+        if type(version_index_account) is not TimelineVersionIndexAccount:
+            raise TypeError(
+                "version_index_account must be an exact TimelineVersionIndexAccount"
+            )
+        for item in (
+            *version_index_account.operation_items,
+            *version_index_account.event_items,
+        ):
+            if (
+                item.disposition is TimelineVersionIndexDisposition.INDEXED
+                and item.address is not None
+                and item.version is not None
+                and item.snapshot_ownership is not None
+            ):
+                facts[timeline_snapshot_ownership_key(item.address, item.version)] = (
+                    item.snapshot_ownership
+                )
+    if timelines is not None:
+        for address, timeline in timelines.items():
+            if type(timeline) is not ProvisionTimeline:
+                raise TypeError("timelines must contain exact ProvisionTimeline values")
+            for version in timeline.versions:
+                key = timeline_snapshot_ownership_key(address, version)
+                if key not in facts:
+                    facts[key] = classify_timeline_snapshot_ownership(version)
+    selected: dict[LegalAddress, TimelineSnapshotOwnership] = {}
+    if explicit is not None:
+        for address, ownership in explicit.items():
+            if type(address) is not LegalAddress:
+                raise TypeError("explicit ownership keys must be LegalAddress")
+            if type(ownership) is not TimelineSnapshotOwnership:
+                raise TypeError("explicit ownership values must be TimelineSnapshotOwnership")
+            selected[address] = ownership
+    for address, version in active_versions.items():
+        if address in selected:
+            continue
+        key = timeline_snapshot_ownership_key(address, version)
+        selected[address] = facts.get(key, classify_timeline_snapshot_ownership(version))
+    return selected

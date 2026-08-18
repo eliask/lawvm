@@ -851,6 +851,109 @@ def test_binding_work_names_planned_source_target_without_live_binding() -> None
         )
 
 
+def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    base = IRStatute(
+        statute_id="test/snapshot-ownership-pit",
+        title="Indexed snapshot ownership",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="stale child"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    complete_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="snapshot child"),),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [
+            LegalOperation(
+                op_id="own-replace",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=parent,
+                payload=complete_payload,
+                source=OperationSource(statute_id="2024/own", effective="2024-01-01"),
+                group_id="own-group",
+            )
+        ],
+        base_date="2000-01-01",
+        temporal_events=(
+            TemporalEvent(
+                event_id="own-commence",
+                kind="commence",
+                scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(parent,)),
+                effective="2024-01-01",
+                group_id="own-group",
+            ),
+        ),
+    )
+    assert compiled.version_index_account is not None
+    indexed = [
+        item
+        for item in compiled.version_index_account.operation_items
+        if item.address == parent and item.snapshot_ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    ]
+    assert indexed
+    stripped_timelines = {
+        address: dc_replace(
+            timeline,
+            versions=tuple(
+                dc_replace(
+                    version,
+                    content=(
+                        None
+                        if version.content is None
+                        else dc_replace(version.content, attrs={})
+                    ),
+                )
+                for version in timeline.versions
+            ),
+        )
+        for address, timeline in compiled.timelines.items()
+    }
+    result = materialize_pit_ex(
+        stripped_timelines,
+        "2024-06-01",
+        base=base,
+        version_index_account=compiled.version_index_account,
+    )
+    section = result.statute.body.children[0]
+    assert section.kind is IRNodeKind.SECTION
+    subsections = [node for node in section.children if node.kind is IRNodeKind.SUBSECTION]
+    assert [(node.label, node.text) for node in subsections] == [("1", "snapshot child")]
+    import inspect
+
+    from lawvm.core import timeline_materialization as materialization
+
+    source = inspect.getsource(materialization)
+    assert "lawvm_payload_completeness_kind" not in source
+    assert 'node.attrs.get("lawvm_materialization_policy")' not in source
+
+
 def test_indexed_versions_name_snapshot_ownership() -> None:
     from lawvm.core.ir import IRNode, ProvisionVersion
     from lawvm.core.semantic_types import IRNodeKind

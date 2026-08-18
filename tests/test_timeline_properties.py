@@ -62,6 +62,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
     TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
+    TimelineSnapshotOwnership,
 )
 from lawvm.core.timeline import (
     current_address_from_migration_events,
@@ -6605,6 +6606,9 @@ def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot
         issue_sink=issues,
         emit_warnings=False,
         record_issue=_record_issue,
+        snapshot_ownership={
+            section_addr: TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+        },
     )
 
     chapter = _find_node_by_label(body, IRNodeKind.CHAPTER, "6")
