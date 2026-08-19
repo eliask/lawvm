@@ -3363,6 +3363,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_payload_destination_helpers,
             refuse_selected_family_target_scope_helpers,
             refuse_selected_family_scope_kind_helpers,
+            refuse_selected_family_insert_parent_helpers,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3855,6 +3856,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_scope_kind_helpers(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_insert_parent_helpers(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
