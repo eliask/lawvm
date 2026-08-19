@@ -3353,6 +3353,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_snapshot_ownership_classifiers,
             refuse_selected_family_snapshot_stamp_and_identity,
             refuse_selected_family_snapshot_lookup_and_index,
+            refuse_selected_family_committed_history_snapshot_recognizers,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3785,6 +3786,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_snapshot_lookup_and_index(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_committed_history_snapshot_recognizers(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
