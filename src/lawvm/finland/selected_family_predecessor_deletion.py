@@ -922,6 +922,12 @@ _REPLACED_PROVISION_SUBTREE_INDEX_OWNER_KEYS = (
     "replay_state_replaced_subtree_index_is_serving_permit",
     "replay_state_replaced_subtree_index_is_replacement_owner",
 )
+_APPLY_RUNTIME_SUBTREE_INDEX_OWNER_KEYS = (
+    "apply_runtime_replaced_subtree_index_is_serving_permit",
+    "apply_runtime_replaced_subtree_index_is_replacement_owner",
+    "apply_runtime_preserved_provision_index_is_serving_permit",
+    "apply_runtime_preserved_provision_index_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3860,6 +3866,38 @@ def _refuse_replaced_provision_subtree_index_owner_claims(
         if any(
             detail.get(key) is True
             for key in _REPLACED_PROVISION_SUBTREE_INDEX_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_apply_runtime_subtree_index_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "apply-runtime subtree index wrappers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those wrappers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _APPLY_RUNTIME_SUBTREE_INDEX_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -9408,6 +9446,95 @@ def refuse_selected_family_replaced_provision_subtree_index(
     _refuse_replaced_provision_subtree_index_owner_claims(findings)
 
 
+def refuse_selected_family_apply_runtime_subtree_index(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if apply-runtime subtree-index wrappers act as an owner.
+
+    ``apply_runtime_support._with_replaced_provision_subtree_index`` and
+    ``_with_preserved_provision_index`` are apply-path index reuse helpers.
+    Those wrappers are not grants and not Packet 3 replacement owners. The
+    earlier ReplayState constructor refuses stay on their keys. Production
+    refuse inspects the callables without invoking them or walking the IR
+    tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import apply_runtime_support as apply_runtime_mod
+
+    replaced = apply_runtime_mod._with_replaced_provision_subtree_index
+    preserved = apply_runtime_mod._with_preserved_provision_index
+    if not callable(replaced):
+        raise TypeError(
+            "_with_replaced_provision_subtree_index must be callable"
+        )
+    if not callable(preserved):
+        raise TypeError("_with_preserved_provision_index must be callable")
+    if product is not None:
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        states: tuple[object, ...] = ()
+        if type(product) is ReplayResult:
+            fold = product.replay_fold_state
+            if type(fold) is not ReplayState:
+                raise TypeError("replay_fold_state must be ReplayState")
+            states = (fold,)
+        elif type(product) is ReplayState:
+            states = (product,)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayState, or None"
+            )
+        for state in states:
+            if type(state) is not ReplayState:
+                raise TypeError("state must be ReplayState")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(state, name) and getattr(state, name) is True:
+                    raise ValueError(
+                        "apply-runtime subtree index wrappers "
+                        "are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "apply-runtime subtree index wrappers are not a serving owner"
+        ),
+    )
+    _refuse_apply_runtime_subtree_index_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -12285,6 +12412,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "replaced provision subtree index is not a serving owner"
             )
     for name in (
+        "apply_runtime_replaced_subtree_index_is_serving_permit",
+        "apply_runtime_replaced_subtree_index_is_replacement_owner",
+        "apply_runtime_preserved_provision_index_is_serving_permit",
+        "apply_runtime_preserved_provision_index_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "apply-runtime subtree index wrappers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -13506,6 +13643,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_apply_runtime_subtree_index(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -13981,6 +14124,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_replaced_provision_subtree_index(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_apply_runtime_subtree_index(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,

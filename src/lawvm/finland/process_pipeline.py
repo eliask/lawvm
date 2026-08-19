@@ -3341,6 +3341,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_chapter_part_and_materialized_state,
             refuse_selected_family_replay_fold_state_accessor,
             refuse_selected_family_replaced_provision_subtree_index,
+            refuse_selected_family_apply_runtime_subtree_index,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3701,6 +3702,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_replaced_provision_subtree_index(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_apply_runtime_subtree_index(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
