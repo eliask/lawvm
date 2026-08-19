@@ -584,6 +584,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     replay_result_materialization_spec_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    replay_state_find_section_path_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    replay_state_find_section_path_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    materialized_timeline_population_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    materialized_timeline_population_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -975,6 +987,20 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "replay_result_materialization_spec_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "replay_state_find_section_path_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "replay_state_find_section_path_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "materialized_timeline_population_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "materialized_timeline_population_is_replacement_owner",
             False,
         )
 

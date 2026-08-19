@@ -3313,6 +3313,8 @@ def process_muutoslaki_resolved(
             refuse_selected_family_replay_result_identity,
             refuse_selected_family_replay_state_lookups,
             refuse_selected_family_materialization_spec,
+            refuse_selected_family_find_section_path,
+            refuse_selected_family_materialized_timeline_population,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3505,6 +3507,18 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_materialization_spec(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_find_section_path(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_materialized_timeline_population(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

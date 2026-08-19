@@ -754,6 +754,18 @@ _MATERIALIZATION_SPEC_PERMIT_KEYS = (
     "typed_pit_spec_releases_serving",
     "typed_pit_spec_authorizes_mutation",
 )
+_FIND_SECTION_PATH_PERMIT_KEYS = (
+    "replay_state_find_section_path_is_serving_permit",
+    "replay_state_find_section_path_is_replacement_owner",
+    "section_path_lookup_releases_serving",
+    "find_section_path_authorizes_mutation",
+)
+_TIMELINE_POPULATION_PERMIT_KEYS = (
+    "materialized_timeline_population_is_serving_permit",
+    "materialized_timeline_population_is_replacement_owner",
+    "pit_population_projection_releases_serving",
+    "materialized_timeline_population_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2823,6 +2835,66 @@ def _refuse_materialization_spec_permit_claims(
             continue
         if any(
             detail.get(key) is True for key in _MATERIALIZATION_SPEC_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_find_section_path_permit_claims(
+    findings: object,
+    *,
+    message: str = "ReplayState.find_section_path is not a serving permit",
+) -> None:
+    """Fail loud if findings treat find_section_path as a permit or owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _FIND_SECTION_PATH_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_timeline_population_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "materialized timeline population is not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat the PIT population as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _TIMELINE_POPULATION_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -5432,6 +5504,159 @@ def refuse_selected_family_materialization_spec(
         message="materialization spec is not a serving permit",
     )
     _refuse_materialization_spec_permit_claims(findings)
+
+
+def refuse_selected_family_find_section_path(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if ReplayState.find_section_path acts as a serving permit.
+
+    ``ReplayState.find_section_path`` is a retained scoped path lookup
+    into the PIT IR. A located path is not executable serving authority
+    and does not replace Packet 3 serving. The method must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        lookup: object = None
+        require_lookup = True
+        if type(product) is ReplayResult:
+            lookup = getattr(product.state, "find_section_path", None)
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                lookup = getattr(output, "find_section_path", None)
+            else:
+                require_lookup = False
+        elif type(product) is ReplayState:
+            lookup = getattr(product, "find_section_path", None)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, or None"
+            )
+        if require_lookup and not callable(lookup):
+            raise TypeError("find_section_path must remain callable")
+    _refuse_grant_shaped_findings(
+        findings,
+        message="ReplayState.find_section_path is not a serving permit",
+    )
+    _refuse_find_section_path_permit_claims(findings)
+
+
+def refuse_selected_family_materialized_timeline_population(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if the PIT population acts as a serving permit.
+
+    ``ReplayProducts.materialized_timeline_population`` is a retained
+    exact-PIT-input projection. ``None`` is the unpaid reduced-product
+    field. Availability is conservation, not a grant. The field is not
+    executable serving authority and does not replace Packet 3 serving.
+    It must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not (
+        census.replay_xml_retained and census.materialize_pit_ex_retained
+    ):
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.finland.replay_products import (
+            FiMaterializedTimelinePopulationProjection,
+            ReplayProducts,
+        )
+        from lawvm.finland.statute import ReplayResult
+
+        population: object = None
+        if type(product) is ReplayResult:
+            population = product.products.materialized_timeline_population
+        elif type(product) is ReplayProducts:
+            population = product.materialized_timeline_population
+        elif type(product) is FiMaterializedTimelinePopulationProjection:
+            population = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "FiMaterializedTimelinePopulationProjection, or None"
+            )
+        if population is not None:
+            if type(population) is not FiMaterializedTimelinePopulationProjection:
+                raise TypeError(
+                    "materialized_timeline_population must be "
+                    "FiMaterializedTimelinePopulationProjection or None"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if (
+                    hasattr(population, name)
+                    and getattr(population, name) is not False
+                ):
+                    raise ValueError(
+                        "materialized timeline population is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="materialized timeline population is not a serving permit",
+    )
+    _refuse_timeline_population_permit_claims(findings)
 
 
 def refuse_selected_family_retained_route(
@@ -8047,6 +8272,24 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("materialization spec is not a serving permit")
     for name in (
+        "replay_state_find_section_path_is_serving_permit",
+        "replay_state_find_section_path_is_replacement_owner",
+        "section_path_lookup_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ReplayState.find_section_path is not a serving permit"
+            )
+    for name in (
+        "materialized_timeline_population_is_serving_permit",
+        "materialized_timeline_population_is_replacement_owner",
+        "pit_population_projection_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "materialized timeline population is not a serving permit"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -9100,6 +9343,18 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_find_section_path(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_materialized_timeline_population(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -9407,6 +9662,18 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_materialization_spec(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_find_section_path(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_materialized_timeline_population(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
