@@ -1024,6 +1024,12 @@ _TIMELINE_TARGET_HELPER_OWNER_KEYS = (
     "latest_target_op_for_path_is_serving_permit",
     "record_payload_descendant_paths_is_replacement_owner",
 )
+_PAYLOAD_TIMELINE_HELPER_OWNER_KEYS = (
+    "timeline_payload_target_exists_in_history_is_serving_permit",
+    "container_replace_prior_child_paths_is_replacement_owner",
+    "group_has_item_scoped_snapshot_mutations_is_serving_permit",
+    "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -4510,6 +4516,38 @@ def _refuse_timeline_target_helper_owner_claims(
         if any(
             detail.get(key) is True
             for key in _TIMELINE_TARGET_HELPER_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_timeline_helper_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload timeline helpers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_TIMELINE_HELPER_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -11737,6 +11775,113 @@ def refuse_selected_family_timeline_target_helpers(
     _refuse_timeline_target_helper_owner_claims(findings)
 
 
+def refuse_selected_family_payload_timeline_helpers(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if payload timeline helpers act as an owner.
+
+    ``_timeline_payload_target_exists_in_history`` reports whether a
+    prior operation payload contains a target path. A True/False
+    lookup is not a grant. ``_container_replace_prior_child_paths``
+    collects live direct-child paths a container REPLACE may need to
+    retire. That path map is not a Packet 3 replacement owner.
+    ``_group_has_item_scoped_snapshot_mutations`` and
+    ``_group_has_descendant_scoped_snapshot_mutations`` report whether
+    a group has child-scoped ops that must not promote a sparse
+    whole-section shell. A True/False classification is not a serving
+    owner. The earlier timeline-target and base-IR history refuses
+    stay on their keys. Production refuse inspects the callables
+    without invoking them or walking the IR tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import apply_runtime_support as apply_runtime_mod
+
+    payload_exists = apply_runtime_mod._timeline_payload_target_exists_in_history
+    prior_child_paths = apply_runtime_mod._container_replace_prior_child_paths
+    item_scoped = apply_runtime_mod._group_has_item_scoped_snapshot_mutations
+    descendant_scoped = (
+        apply_runtime_mod._group_has_descendant_scoped_snapshot_mutations
+    )
+    if not callable(payload_exists):
+        raise TypeError(
+            "_timeline_payload_target_exists_in_history must be callable"
+        )
+    if not callable(prior_child_paths):
+        raise TypeError(
+            "_container_replace_prior_child_paths must be callable"
+        )
+    if not callable(item_scoped):
+        raise TypeError(
+            "_group_has_item_scoped_snapshot_mutations must be callable"
+        )
+    if not callable(descendant_scoped):
+        raise TypeError(
+            "_group_has_descendant_scoped_snapshot_mutations must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload timeline helpers are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=("payload timeline helpers are not a serving owner"),
+    )
+    _refuse_payload_timeline_helper_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -14789,6 +14934,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "timeline target helpers are not a serving owner"
             )
     for name in (
+        "timeline_payload_target_exists_in_history_is_serving_permit",
+        "container_replace_prior_child_paths_is_replacement_owner",
+        "group_has_item_scoped_snapshot_mutations_is_serving_permit",
+        "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload timeline helpers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -16112,6 +16267,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_timeline_helpers(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -16689,6 +16850,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_timeline_target_helpers(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_timeline_helpers(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,

@@ -1068,6 +1068,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     record_payload_descendant_paths_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    timeline_payload_target_exists_in_history_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    container_replace_prior_child_paths_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    group_has_item_scoped_snapshot_mutations_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    group_has_descendant_scoped_snapshot_mutations_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1948,6 +1960,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "record_payload_descendant_paths_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "timeline_payload_target_exists_in_history_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "container_replace_prior_child_paths_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "group_has_item_scoped_snapshot_mutations_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
+            False,
         )
 
     @property
