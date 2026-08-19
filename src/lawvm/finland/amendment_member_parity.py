@@ -1454,6 +1454,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     prepare_sparse_subsection_payload_ir_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    flattened_list_row_from_text_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    flattened_list_rows_from_subsection_ir_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    collapse_flattened_list_rows_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    normalize_heading_tagged_subsection_payload_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2799,6 +2811,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "prepare_sparse_subsection_payload_ir_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "flattened_list_row_from_text_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "flattened_list_rows_from_subsection_ir_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "collapse_flattened_list_rows_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "normalize_heading_tagged_subsection_payload_is_replacement_owner",
             False,
         )
 
