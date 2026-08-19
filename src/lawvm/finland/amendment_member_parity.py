@@ -1080,6 +1080,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     group_has_descendant_scoped_snapshot_mutations_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    normalized_snapshot_text_len_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    payload_has_in_place_merge_child_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    section_payload_is_missing_descendant_insert_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    payload_has_heading_body_subsection_split_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1975,6 +1987,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "normalized_snapshot_text_len_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "payload_has_in_place_merge_child_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "section_payload_is_missing_descendant_insert_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "payload_has_heading_body_subsection_split_is_replacement_owner",
             False,
         )
 
