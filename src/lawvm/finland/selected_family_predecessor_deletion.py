@@ -1064,6 +1064,12 @@ _SUBSECTION_SLOT_ASSIGNMENT_OWNER_KEYS = (
     "build_subsection_slot_assignment_is_serving_permit",
     "build_subsection_slot_assignment_is_replacement_owner",
 )
+_PAYLOAD_NORMALIZE_SLOT_ASSIGNMENT_OWNER_KEYS = (
+    "payload_normalize_slot_assignment_is_serving_permit",
+    "payload_normalize_override_map_is_replacement_owner",
+    "payload_normalize_empty_slot_assignment_is_serving_permit",
+    "payload_normalize_assign_slots_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -4774,6 +4780,38 @@ def _refuse_subsection_slot_assignment_owner_claims(
         if any(
             detail.get(key) is True
             for key in _SUBSECTION_SLOT_ASSIGNMENT_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_normalize_slot_assignment_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload-normalize slot assignment is not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_NORMALIZE_SLOT_ASSIGNMENT_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -12686,6 +12724,108 @@ def refuse_selected_family_subsection_slot_assignment(
     _refuse_subsection_slot_assignment_owner_claims(findings)
 
 
+def refuse_selected_family_payload_normalize_slot_assignment(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if payload-normalize slot assignment acts as an owner.
+
+    ``payload_normalize._build_subsection_slot_assignment`` builds the
+    typed sparse subsection assignment product. That product is not a
+    grant. ``_build_subsection_override_map`` is a backward-compat
+    map wrapper over that product. ``_empty_subsection_slot_assignment``
+    returns an empty assignment. ``_assign_subsection_slots`` binds
+    payload slots to changed moments. Those helpers are not a Packet 3
+    replacement owner. The earlier apply-runtime wrapper refuse stays
+    on its keys. Production refuse inspects the callables without
+    invoking them or walking IR.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import payload_normalize as payload_normalize_mod
+
+    slot_assignment = payload_normalize_mod._build_subsection_slot_assignment
+    override_map = payload_normalize_mod._build_subsection_override_map
+    empty_assignment = payload_normalize_mod._empty_subsection_slot_assignment
+    assign_slots = payload_normalize_mod._assign_subsection_slots
+    if not callable(slot_assignment):
+        raise TypeError(
+            "payload_normalize._build_subsection_slot_assignment must be callable"
+        )
+    if not callable(override_map):
+        raise TypeError(
+            "payload_normalize._build_subsection_override_map must be callable"
+        )
+    if not callable(empty_assignment):
+        raise TypeError(
+            "payload_normalize._empty_subsection_slot_assignment must be callable"
+        )
+    if not callable(assign_slots):
+        raise TypeError(
+            "payload_normalize._assign_subsection_slots must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload-normalize slot assignment is not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=("payload-normalize slot assignment is not a serving owner"),
+    )
+    _refuse_payload_normalize_slot_assignment_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -15806,6 +15946,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "subsection slot assignment is not a serving owner"
             )
     for name in (
+        "payload_normalize_slot_assignment_is_serving_permit",
+        "payload_normalize_override_map_is_replacement_owner",
+        "payload_normalize_empty_slot_assignment_is_serving_permit",
+        "payload_normalize_assign_slots_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload-normalize slot assignment is not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -17171,6 +17321,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_normalize_slot_assignment(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -17790,6 +17946,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_subsection_slot_assignment(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_normalize_slot_assignment(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
