@@ -1106,6 +1106,12 @@ _PAYLOAD_NORMALIZE_TABLE_ROW_REWRITE_OWNER_KEYS = (
     "rewrite_named_row_table_replaces_is_serving_permit",
     "rewrite_partial_whole_section_table_is_replacement_owner",
 )
+_PAYLOAD_NORMALIZE_ORDERED_LIST_REWRITE_OWNER_KEYS = (
+    "rewrite_internal_ordered_list_inserts_is_serving_permit",
+    "infer_ordered_list_insert_targets_is_replacement_owner",
+    "source_targets_internal_ordered_list_is_serving_permit",
+    "sparse_internal_list_payload_slots_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -5040,6 +5046,38 @@ def _refuse_payload_normalize_table_row_rewrite_owner_claims(
         if any(
             detail.get(key) is True
             for key in _PAYLOAD_NORMALIZE_TABLE_ROW_REWRITE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_normalize_ordered_list_rewrite_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload-normalize ordered-list rewrite helpers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_NORMALIZE_ORDERED_LIST_REWRITE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -13704,6 +13742,118 @@ def refuse_selected_family_payload_normalize_table_row_rewrites(
     _refuse_payload_normalize_table_row_rewrite_owner_claims(findings)
 
 
+def refuse_selected_family_payload_normalize_ordered_list_rewrites(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if payload-normalize ordered-list rewrite helpers act as an owner.
+
+    ``payload_normalize._rewrite_internal_ordered_list_inserts``
+    rewrites a section-level insert into ordered-list members. That
+    rewrite is not a grant. ``_infer_ordered_list_insert_targets``
+    proposes insert labels from payload order. ``_source_targets_internal_ordered_list``
+    is a source-text prefilter. ``_sparse_internal_list_payload_slots``
+    collects sparse list payload slots. Those helpers are not a
+    Packet 3 replacement owner. The earlier table-row rewrite refuse
+    stays on its keys. Production refuse inspects the callables
+    without invoking them or walking IR.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import payload_normalize as payload_normalize_mod
+
+    rewrite_inserts = (
+        payload_normalize_mod._rewrite_internal_ordered_list_inserts
+    )
+    infer_targets = payload_normalize_mod._infer_ordered_list_insert_targets
+    source_targets = (
+        payload_normalize_mod._source_targets_internal_ordered_list
+    )
+    payload_slots = payload_normalize_mod._sparse_internal_list_payload_slots
+    if not callable(rewrite_inserts):
+        raise TypeError(
+            "payload_normalize._rewrite_internal_ordered_list_inserts "
+            "must be callable"
+        )
+    if not callable(infer_targets):
+        raise TypeError(
+            "payload_normalize._infer_ordered_list_insert_targets "
+            "must be callable"
+        )
+    if not callable(source_targets):
+        raise TypeError(
+            "payload_normalize._source_targets_internal_ordered_list "
+            "must be callable"
+        )
+    if not callable(payload_slots):
+        raise TypeError(
+            "payload_normalize._sparse_internal_list_payload_slots "
+            "must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload-normalize ordered-list rewrite helpers are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "payload-normalize ordered-list rewrite helpers are not a serving owner"
+        ),
+    )
+    _refuse_payload_normalize_ordered_list_rewrite_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -16894,6 +17044,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "payload-normalize table-row rewrite helpers are not a serving owner"
             )
     for name in (
+        "rewrite_internal_ordered_list_inserts_is_serving_permit",
+        "infer_ordered_list_insert_targets_is_replacement_owner",
+        "source_targets_internal_ordered_list_is_serving_permit",
+        "sparse_internal_list_payload_slots_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload-normalize ordered-list rewrite helpers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -18301,6 +18461,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_normalize_ordered_list_rewrites(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -18962,6 +19128,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_payload_normalize_table_row_rewrites(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_normalize_ordered_list_rewrites(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
