@@ -1104,6 +1104,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     emit_section_snapshot_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    has_exact_post_repeal_item_shift_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    exact_post_repeal_item_shift_authority_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    validate_section_source_descendant_scope_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    legacy_target_section_for_scope_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2030,6 +2042,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "emit_section_snapshot_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "has_exact_post_repeal_item_shift_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "exact_post_repeal_item_shift_authority_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "validate_section_source_descendant_scope_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "legacy_target_section_for_scope_is_replacement_owner", False
         )
 
     @property
