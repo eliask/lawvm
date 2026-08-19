@@ -1953,58 +1953,7 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_amendment_temporal_authority,
-            refuse_selected_family_fixed_entry_into_force_authority,
-            refuse_selected_family_excluded_target_state_commencement,
-            refuse_selected_family_source_bundle_admission,
-            refuse_selected_family_cross_source_commencement_trigger,
-            refuse_selected_family_activation_rule,
-        )
 
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            refuse_selected_family_amendment_temporal_authority(
-                authority=temporal_authority,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_fixed_entry_into_force_authority(
-                authority=temporal_authority,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_excluded_target_state_commencement(
-                authority=temporal_authority,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_source_bundle_admission(
-                admission=source_admission,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_cross_source_commencement_trigger(
-                authority=temporal_authority,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_activation_rule(
-                authority=temporal_authority,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
         amendment_effective_date = temporal_authority.effective_date
         amendment_expiry_date = temporal_authority.expiry_date
         amendment_issue_date = temporal_authority.issue_date
@@ -3111,14 +3060,6 @@ def process_muutoslaki_resolved(
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
             refuse_selected_family_compile_envelope,
-            refuse_selected_family_temporal_postprocessing,
-            refuse_selected_family_effect_lifecycle_override,
-            refuse_selected_family_cross_act_commencement,
-            refuse_selected_family_fold_timeline_authority_residuals,
-            refuse_selected_family_section_expiry_override,
-            refuse_selected_family_primary_timeline_ownership,
-            refuse_selected_family_source_anchor,
-            refuse_selected_family_amendment_op_id_account,
         )
 
         if (
@@ -3134,54 +3075,6 @@ def process_muutoslaki_resolved(
                     process_call.source_formula_occurrence_request is not None
                 ),
                 findings=process_findings,
-            )
-            refuse_selected_family_temporal_postprocessing(
-                context=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_effect_lifecycle_override(
-                overrides=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_cross_act_commencement(
-                carriers=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_fold_timeline_authority_residuals(
-                residuals=None,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_section_expiry_override(
-                overrides=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_primary_timeline_ownership(
-                ownership=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_source_anchor(
-                anchor=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_amendment_op_id_account(
-                account=temporal_postprocess,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
             )
         final_candidate_admission = admit_final_timeline_candidates(
             tuple(amendment_timeline_candidates),
@@ -3282,10 +3175,6 @@ def process_muutoslaki_resolved(
         from lawvm.finland.selected_family_predecessor_deletion import (
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_amendment_transaction_rollback,
-            refuse_selected_family_fold_timeline_authority_audit,
-            refuse_selected_family_statute_graph,
-            refuse_selected_family_post_pit_projections,
             refuse_selected_family_unproved_roots,
             refuse_selected_family_timeline_admission,
         )
@@ -3297,30 +3186,6 @@ def process_muutoslaki_resolved(
         ):
             refuse_selected_family_timeline_admission(
                 amendment_timeline_candidates
-            )
-            refuse_selected_family_amendment_transaction_rollback(
-                account=rollback_account,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_fold_timeline_authority_audit(
-                audit=None,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_statute_graph(
-                graph=None,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
-            refuse_selected_family_post_pit_projections(
-                products=None,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
             )
             refuse_selected_family_unproved_roots(
                 account=None,
@@ -3368,20 +3233,8 @@ def process_muutoslaki_resolved(
         from lawvm.finland.selected_family_predecessor_deletion import (
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_source_effects,
         )
 
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            refuse_selected_family_source_effects(
-                streams=runtime,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
         _run_process_stage(
             "fi.process.failed_op_governance",
             lambda: ProcessFailedOpGovernance(

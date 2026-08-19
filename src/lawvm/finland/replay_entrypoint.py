@@ -561,29 +561,10 @@ def replay_xml(
             refuse_selected_family_oracle_selector_info,
             refuse_selected_family_identity_ledger,
             refuse_selected_family_temporal_events,
-            refuse_selected_family_amendment_temporal_authority,
-            refuse_selected_family_fixed_entry_into_force_authority,
-            refuse_selected_family_excluded_target_state_commencement,
-            refuse_selected_family_source_bundle_admission,
-            refuse_selected_family_cross_source_commencement_trigger,
-            refuse_selected_family_activation_rule,
-            refuse_selected_family_temporal_postprocessing,
-            refuse_selected_family_effect_lifecycle_override,
-            refuse_selected_family_cross_act_commencement,
-            refuse_selected_family_fold_timeline_authority_residuals,
             refuse_selected_family_serving_write_withheld,
             refuse_selected_family_cutover_completeness,
-            refuse_selected_family_source_effects,
-            refuse_selected_family_amendment_transaction_rollback,
-            refuse_selected_family_fold_timeline_authority_audit,
-            refuse_selected_family_statute_graph,
-            refuse_selected_family_post_pit_projections,
             refuse_selected_family_unproved_roots,
             refuse_selected_family_compile_phase_result,
-            refuse_selected_family_section_expiry_override,
-            refuse_selected_family_primary_timeline_ownership,
-            refuse_selected_family_source_anchor,
-            refuse_selected_family_amendment_op_id_account,
             refuse_selected_family_replay_result,
             refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
@@ -1220,102 +1201,12 @@ def replay_xml(
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
         )
-        refuse_selected_family_amendment_temporal_authority(
-            authority=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_fixed_entry_into_force_authority(
-            authority=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_excluded_target_state_commencement(
-            authority=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_bundle_admission(
-            admission=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_cross_source_commencement_trigger(
-            authority=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_activation_rule(
-            authority=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_temporal_postprocessing(
-            context=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_effect_lifecycle_override(
-            overrides=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_cross_act_commencement(
-            carriers=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_fold_timeline_authority_residuals(
-            residuals=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
         refuse_selected_family_serving_write_withheld(
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_cutover_completeness(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_effects(
-            streams=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_amendment_transaction_rollback(
-            account=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_fold_timeline_authority_audit(
-            audit=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_statute_graph(
-            graph=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_post_pit_projections(
-            products=result,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
@@ -1328,30 +1219,6 @@ def replay_xml(
         )
         refuse_selected_family_compile_phase_result(
             compile_result=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_section_expiry_override(
-            overrides=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_primary_timeline_ownership(
-            ownership=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_anchor(
-            anchor=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_amendment_op_id_account(
-            account=None,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
