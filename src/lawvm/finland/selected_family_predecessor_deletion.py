@@ -1238,6 +1238,12 @@ _PAYLOAD_NORMALIZE_HEADING_ADJACENT_OWNER_KEYS = (
     "plain_content_only_subsection_has_inline_markup_is_serving_permit",
     "looks_like_body_subsection_text_is_replacement_owner",
 )
+_PAYLOAD_NORMALIZE_FLATTENED_LIST_COLLAPSE_OWNER_KEYS = (
+    "flattened_list_row_from_subsection_ir_is_serving_permit",
+    "paragraph_from_flattened_list_row_is_replacement_owner",
+    "subparagraph_from_flattened_list_row_is_serving_permit",
+    "collapse_flattened_list_rows_after_existing_paragraphs_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -5908,6 +5914,38 @@ def _refuse_payload_normalize_heading_adjacent_owner_claims(
         if any(
             detail.get(key) is True
             for key in _PAYLOAD_NORMALIZE_HEADING_ADJACENT_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_normalize_flattened_list_collapse_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload-normalize flattened-list collapse internals are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_NORMALIZE_FLATTENED_LIST_COLLAPSE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -17089,6 +17127,118 @@ def refuse_selected_family_payload_normalize_heading_adjacent_helpers(
     _refuse_payload_normalize_heading_adjacent_owner_claims(findings)
 
 
+def refuse_selected_family_payload_normalize_flattened_list_collapse_internals(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if flattened-list collapse internals act as an owner.
+
+    ``payload_normalize._flattened_list_row_from_subsection_ir`` returns
+    one flattened-list row when a subsection IR yields exactly one row.
+    That row is not a grant.
+    ``_paragraph_from_flattened_list_row`` builds a numbered paragraph
+    node from a row. ``_subparagraph_from_flattened_list_row`` builds a
+    lettered subitem node. ``_collapse_flattened_list_rows_after_existing_paragraphs``
+    appends remaining flattened rows onto already-built paragraphs.
+    Those helpers are not a Packet 3 replacement owner. The earlier
+    flattened-list refuse stays on its keys. Production refuse inspects
+    the callables without invoking them or walking IR.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import payload_normalize as payload_normalize_mod
+
+    row_from_sub = payload_normalize_mod._flattened_list_row_from_subsection_ir
+    paragraph_from_row = payload_normalize_mod._paragraph_from_flattened_list_row
+    subparagraph_from_row = (
+        payload_normalize_mod._subparagraph_from_flattened_list_row
+    )
+    collapse_after = (
+        payload_normalize_mod._collapse_flattened_list_rows_after_existing_paragraphs
+    )
+    if not callable(row_from_sub):
+        raise TypeError(
+            "payload_normalize._flattened_list_row_from_subsection_ir "
+            "must be callable"
+        )
+    if not callable(paragraph_from_row):
+        raise TypeError(
+            "payload_normalize._paragraph_from_flattened_list_row must be callable"
+        )
+    if not callable(subparagraph_from_row):
+        raise TypeError(
+            "payload_normalize._subparagraph_from_flattened_list_row "
+            "must be callable"
+        )
+    if not callable(collapse_after):
+        raise TypeError(
+            "payload_normalize._collapse_flattened_list_rows_after_existing_paragraphs "
+            "must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload-normalize flattened-list collapse internals are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "payload-normalize flattened-list collapse internals are not a serving owner"
+        ),
+    )
+    _refuse_payload_normalize_flattened_list_collapse_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -20503,6 +20653,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "payload-normalize heading-adjacent helpers are not a serving owner"
             )
     for name in (
+        "flattened_list_row_from_subsection_ir_is_serving_permit",
+        "paragraph_from_flattened_list_row_is_replacement_owner",
+        "subparagraph_from_flattened_list_row_is_serving_permit",
+        "collapse_flattened_list_rows_after_existing_paragraphs_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload-normalize flattened-list collapse internals are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -22048,6 +22208,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_normalize_flattened_list_collapse_internals(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -22847,6 +23013,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_payload_normalize_heading_adjacent_helpers(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_normalize_flattened_list_collapse_internals(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
