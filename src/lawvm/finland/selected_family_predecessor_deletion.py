@@ -210,10 +210,7 @@ def selected_family_serving_apply_fold_terminals(
         terminal = detail.get("serving_terminal")
         if label in SELECTED_FAMILY_LABELS and type(terminal) is str and terminal:
             terminals[str(label)] = terminal
-        if (
-            label in SELECTED_FAMILY_LABELS
-            and detail.get("disposition") == "APPLY_FAILED"
-        ):
+        if label in SELECTED_FAMILY_LABELS and detail.get("disposition") == "APPLY_FAILED":
             terminals[str(label)] = "failed_after_write"
     return terminals
 
@@ -262,10 +259,7 @@ _UNPROVED_ROOT_CLAIM_KEYS = (
 def _refuse_unproved_root_claims(
     findings: object,
     *,
-    message: str = (
-        "unproved branch, transaction, and after-state roots "
-        "are not serving owners"
-    ),
+    message: str = ("unproved branch, transaction, and after-state roots are not serving owners"),
 ) -> None:
     """Fail loud if findings treat unproved roots as owners or permits."""
 
@@ -724,12 +718,6 @@ _FIND_SECTION_PERMIT_KEYS = (
     "section_lookup_releases_serving",
     "find_section_authorizes_mutation",
 )
-_INDEXED_SNAPSHOT_PERMIT_KEYS = (
-    "indexed_tree_snapshot_is_serving_permit",
-    "indexed_tree_snapshot_is_replacement_owner",
-    "indexed_snapshot_releases_serving",
-    "indexed_lookup_authorizes_mutation",
-)
 _REPLAY_STATE_INDEX_PERMIT_KEYS = (
     "replay_state_index_is_serving_permit",
     "replay_state_index_is_replacement_owner",
@@ -916,163 +904,12 @@ _REPLAY_FOLD_STATE_ACCESSOR_OWNER_KEYS = (
     "replay_state_with_ir_is_serving_permit",
     "replay_state_with_ir_is_replacement_owner",
 )
-_REPLACED_PROVISION_SUBTREE_INDEX_OWNER_KEYS = (
-    "with_replaced_provision_subtree_index_is_serving_permit",
-    "with_replaced_provision_subtree_index_is_replacement_owner",
-    "replay_state_replaced_subtree_index_is_serving_permit",
-    "replay_state_replaced_subtree_index_is_replacement_owner",
-)
-_APPLY_RUNTIME_SUBTREE_INDEX_OWNER_KEYS = (
-    "apply_runtime_replaced_subtree_index_is_serving_permit",
-    "apply_runtime_replaced_subtree_index_is_replacement_owner",
-    "apply_runtime_preserved_provision_index_is_serving_permit",
-    "apply_runtime_preserved_provision_index_is_replacement_owner",
-)
-_APPLY_RUNTIME_LABEL_PATH_OWNER_KEYS = (
-    "same_norm_label_is_serving_permit",
-    "same_norm_label_is_replacement_owner",
-    "valid_target_path_hint_is_serving_permit",
-    "parent_direct_child_path_is_replacement_owner",
-)
-_GROUP_PATH_HINT_IDENTITY_LEDGER_OWNER_KEYS = (
-    "valid_target_group_path_hint_is_serving_permit",
-    "valid_target_group_path_hint_is_replacement_owner",
-    "replay_products_identity_ledger_is_serving_permit",
-    "replay_products_identity_ledger_is_replacement_owner",
-)
-_PLACEHOLDER_PATH_STRUCTURAL_AGGREGATE_OWNER_KEYS = (
-    "prefer_unique_substantive_section_path_is_serving_permit",
-    "prefer_unique_substantive_section_path_is_replacement_owner",
-    "aggregate_structural_stage_is_serving_permit",
-    "aggregate_structural_stage_is_replacement_owner",
-)
-_UNIQUE_SECTION_PATH_CANONICAL_AGGREGATE_OWNER_KEYS = (
-    "unique_substantive_section_path_is_serving_permit",
-    "unique_substantive_section_path_is_replacement_owner",
-    "aggregate_canonical_op_stage_is_serving_permit",
-    "aggregate_canonical_op_stage_is_replacement_owner",
-)
-_SNAPSHOT_SOURCE_IDENTITY_OWNER_KEYS = (
-    "snapshot_op_source_is_serving_permit",
-    "snapshot_op_id_is_replacement_owner",
-    "snapshot_section_los_for_identity_is_serving_permit",
-    "snapshot_child_evidence_hash_is_replacement_owner",
-)
-_LIVE_FOLD_SNAPSHOT_TIMELINE_SAFE_OWNER_KEYS = (
-    "prefer_live_fold_section_snapshot_is_serving_permit",
-    "prefer_live_fold_section_snapshot_is_replacement_owner",
-    "finland_timeline_safe_ops_is_serving_permit",
-    "finland_timeline_safe_ops_is_replacement_owner",
-)
-_SNAPSHOT_PATH_TUPLE_LABEL_NORM_OWNER_KEYS = (
-    "snapshot_path_tuple_for_dedup_is_serving_permit",
-    "snapshot_path_tuple_for_dedup_is_replacement_owner",
-    "fi_label_norm_is_serving_permit",
-    "fi_label_norm_is_replacement_owner",
-)
-_SLOT_IDENTITY_NORM_CHILD_SNAPSHOT_OWNER_KEYS = (
-    "fi_slot_identity_norm_is_serving_permit",
-    "fi_slot_identity_norm_is_replacement_owner",
-    "container_child_snapshot_op_id_is_serving_permit",
-    "section_child_snapshot_op_id_is_replacement_owner",
-)
-_SNAPSHOT_OWNERSHIP_CLASSIFIER_OWNER_KEYS = (
-    "complete_snapshot_owner_is_serving_permit",
-    "sparse_overlay_snapshot_is_replacement_owner",
-    "named_snapshot_ownership_is_serving_permit",
-    "inherit_parent_snapshot_ownership_is_replacement_owner",
-)
-_SNAPSHOT_STAMP_IDENTITY_OWNER_KEYS = (
-    "stamp_exact_section_snapshot_payload_is_serving_permit",
-    "stamp_complete_snapshot_owner_is_replacement_owner",
-    "normalize_snapshot_item_label_is_serving_permit",
-    "section_snapshot_identity_is_replacement_owner",
-)
-_SNAPSHOT_LOOKUP_INDEX_OWNER_KEYS = (
-    "record_unresolved_snapshot_child_candidate_is_serving_permit",
-    "add_section_snapshots_to_index_is_replacement_owner",
-    "prior_non_temporary_section_snapshot_payload_is_serving_permit",
-    "latest_section_snapshot_payload_is_replacement_owner",
-)
-_COMMITTED_HISTORY_SNAPSHOT_RECOGNIZER_OWNER_KEYS = (
-    "committed_exact_whole_section_history_row_is_serving_permit",
-    "valid_committed_history_source_is_replacement_owner",
-    "committed_exact_subsection_history_row_is_serving_permit",
-    "previous_section_snapshot_payload_is_replacement_owner",
-)
-_EXPIRED_TEMPORARY_SNAPSHOT_MERGE_OWNER_KEYS = (
-    "expired_temporary_section_merge_base_is_serving_permit",
-    "expired_temporary_section_merge_base_rebase_info_is_replacement_owner",
-    "expired_temporary_subsection_slot_can_be_consumed_is_serving_permit",
-    "append_snapshot_child_origin_unresolved_pathology_is_replacement_owner",
-)
-_MERGE_BASE_HISTORY_OWNER_KEYS = (
-    "op_source_for_merge_base_is_serving_permit",
-    "base_provision_index_for_replay_history_is_replacement_owner",
-    "base_target_exists_for_replay_history_is_serving_permit",
-    "section_node_from_base_ir_is_replacement_owner",
-)
-_BASE_IR_HISTORY_OWNER_KEYS = (
-    "base_node_cache_for_replay_history_is_serving_permit",
-    "subsection_node_from_base_ir_is_replacement_owner",
-    "prior_paragraph_labels_for_subsection_paths_is_serving_permit",
-    "add_prior_paragraph_label_events_to_index_is_replacement_owner",
-)
-_TIMELINE_TARGET_HELPER_OWNER_KEYS = (
-    "timeline_target_exists_is_serving_permit",
-    "timeline_exact_target_exists_in_history_is_replacement_owner",
-    "latest_target_op_for_path_is_serving_permit",
-    "record_payload_descendant_paths_is_replacement_owner",
-)
-_PAYLOAD_TIMELINE_HELPER_OWNER_KEYS = (
-    "timeline_payload_target_exists_in_history_is_serving_permit",
-    "container_replace_prior_child_paths_is_replacement_owner",
-    "group_has_item_scoped_snapshot_mutations_is_serving_permit",
-    "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
-)
-_SNAPSHOT_PAYLOAD_SURFACE_OWNER_KEYS = (
-    "normalized_snapshot_text_len_is_serving_permit",
-    "payload_has_in_place_merge_child_is_replacement_owner",
-    "section_payload_is_missing_descendant_insert_is_serving_permit",
-    "payload_has_heading_body_subsection_split_is_replacement_owner",
-)
-_PAYLOAD_DESTINATION_HELPER_OWNER_KEYS = (
-    "payload_contains_relative_target_is_serving_permit",
-    "resolved_destination_path_for_rop_is_replacement_owner",
-    "rebased_sparse_subsection_surface_exact_is_serving_permit",
-    "emit_section_snapshot_is_replacement_owner",
-)
-_TARGET_SCOPE_HELPER_OWNER_KEYS = (
-    "has_exact_post_repeal_item_shift_is_serving_permit",
-    "exact_post_repeal_item_shift_authority_is_replacement_owner",
-    "validate_section_source_descendant_scope_is_serving_permit",
-    "legacy_target_section_for_scope_is_replacement_owner",
-)
-_SCOPE_KIND_HELPER_OWNER_KEYS = (
-    "legacy_target_special_for_scope_is_serving_permit",
-    "container_kind_for_name_is_replacement_owner",
-    "paragraph_label_prefix_re_is_serving_permit",
-    "paragraph_label_prefix_re_is_replacement_owner",
-)
-_INSERT_PARENT_HELPER_OWNER_KEYS = (
-    "resolve_parallel_container_path_is_serving_permit",
-    "find_insert_parent_path_is_replacement_owner",
-    "find_chapter_insert_parent_path_is_serving_permit",
-    "build_subsection_override_map_is_replacement_owner",
-)
-_SUBSECTION_SLOT_ASSIGNMENT_OWNER_KEYS = (
-    "build_subsection_slot_assignment_is_serving_permit",
-    "build_subsection_slot_assignment_is_replacement_owner",
-)
 
 
 def _refuse_retained_surface_release_claims(
     findings: object,
     *,
-    message: str = (
-        "retained ProvisionTimeline and materialize_pit_ex "
-        "are not a serving release"
-    ),
+    message: str = ("retained ProvisionTimeline and materialize_pit_ex are not a serving release"),
 ) -> None:
     """Fail loud if findings treat retained census surfaces as a serving release."""
 
@@ -1095,27 +932,15 @@ def _refuse_retained_surface_release_claims(
         if any(detail.get(key) is True for key in _RETAINED_SURFACE_RELEASE_KEYS):
             raise ValueError(message)
         if any(detail.get(key) is True for key in _GENERIC_SURFACE_RELEASE_KEYS):
-            raise ValueError(
-                "retained generic PhaseResult and unrelated ResolvedOp "
-                "families are not a serving release"
-            )
+            raise ValueError("retained generic PhaseResult and unrelated ResolvedOp families are not a serving release")
         if any(detail.get(key) is True for key in _HIDDEN_READER_RELEASE_KEYS):
-            raise ValueError(
-                "claimed hidden-reader deletion is not a serving release"
-            )
+            raise ValueError("claimed hidden-reader deletion is not a serving release")
         if any(detail.get(key) is True for key in _PIT_RELEASE_KEYS):
-            raise ValueError(
-                "retained compile_timelines and materialize_pit_ex "
-                "are not a serving release"
-            )
+            raise ValueError("retained compile_timelines and materialize_pit_ex are not a serving release")
         if any(detail.get(key) is True for key in _DELETION_RELEASE_KEYS):
-            raise ValueError(
-                "same-wave predecessor-read deletion is not a serving release"
-            )
+            raise ValueError("same-wave predecessor-read deletion is not a serving release")
         if any(detail.get(key) is True for key in _ATOMIC_PAIR_RELEASE_KEYS):
-            raise ValueError(
-                "sequential serving writes are not an atomic pair"
-            )
+            raise ValueError("sequential serving writes are not an atomic pair")
 
 
 def _refuse_consistency_release_claims(
@@ -1175,10 +1000,7 @@ def _refuse_replay_result_release_claims(
 def _refuse_generic_family_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "generic PhaseResult and unrelated ResolvedOp families "
-        "are not a serving permit"
-    ),
+    message: str = ("generic PhaseResult and unrelated ResolvedOp families are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat generic compile/apply families as permits."""
 
@@ -1232,9 +1054,7 @@ def _refuse_certificate_clean_claim_claims(
 def _refuse_transition_account_totality_claims(
     findings: object,
     *,
-    message: str = (
-        "complete transition-account totality is not a serving owner"
-    ),
+    message: str = ("complete transition-account totality is not a serving owner"),
 ) -> None:
     """Fail loud if findings treat unproved transition-account totality as an owner."""
 
@@ -1315,9 +1135,7 @@ def _refuse_stage_result_claims(
 def _refuse_retained_route_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "replay_xml and ProvisionTimeline are not a serving permit"
-    ),
+    message: str = ("replay_xml and ProvisionTimeline are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat retained unpaid routes as serving permits."""
 
@@ -1479,9 +1297,7 @@ def _refuse_cnf_replay_dossier_permit_claims(
 def _refuse_source_history_qualification_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "source-history qualification is not a serving permit"
-    ),
+    message: str = ("source-history qualification is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat source-history qualification as a permit."""
 
@@ -1501,10 +1317,7 @@ def _refuse_source_history_qualification_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _SOURCE_HISTORY_QUALIFICATION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SOURCE_HISTORY_QUALIFICATION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1720,19 +1533,14 @@ def _refuse_amendment_temporal_authority_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _AMENDMENT_TEMPORAL_AUTHORITY_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _AMENDMENT_TEMPORAL_AUTHORITY_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_fixed_entry_into_force_authority_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "fixed entry-into-force authority is not a serving permit"
-    ),
+    message: str = ("fixed entry-into-force authority is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat admitted commencement as a permit."""
 
@@ -1752,19 +1560,14 @@ def _refuse_fixed_entry_into_force_authority_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _FIXED_ENTRY_INTO_FORCE_AUTHORITY_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _FIXED_ENTRY_INTO_FORCE_AUTHORITY_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_cross_source_commencement_trigger_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "cross-source commencement trigger is not a serving permit"
-    ),
+    message: str = ("cross-source commencement trigger is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat a later-instrument trigger as a permit."""
 
@@ -1784,10 +1587,7 @@ def _refuse_cross_source_commencement_trigger_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _CROSS_SOURCE_COMMENCEMENT_TRIGGER_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _CROSS_SOURCE_COMMENCEMENT_TRIGGER_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1841,9 +1641,7 @@ def _refuse_temporal_postprocessing_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _TEMPORAL_POSTPROCESSING_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _TEMPORAL_POSTPROCESSING_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1870,10 +1668,7 @@ def _refuse_effect_lifecycle_override_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _EFFECT_LIFECYCLE_OVERRIDE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _EFFECT_LIFECYCLE_OVERRIDE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1900,9 +1695,7 @@ def _refuse_section_expiry_override_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _SECTION_EXPIRY_OVERRIDE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SECTION_EXPIRY_OVERRIDE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1929,10 +1722,7 @@ def _refuse_primary_timeline_ownership_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _PRIMARY_TIMELINE_OWNERSHIP_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _PRIMARY_TIMELINE_OWNERSHIP_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -1986,19 +1776,14 @@ def _refuse_amendment_op_id_account_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _AMENDMENT_OP_ID_ACCOUNT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _AMENDMENT_OP_ID_ACCOUNT_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_excluded_target_state_commencement_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "excluded target-state commencement is not a serving permit"
-    ),
+    message: str = ("excluded target-state commencement is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat a target-state exclusion as a permit."""
 
@@ -2018,10 +1803,7 @@ def _refuse_excluded_target_state_commencement_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _EXCLUDED_TARGET_STATE_COMMENCEMENT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _EXCLUDED_TARGET_STATE_COMMENCEMENT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2048,10 +1830,7 @@ def _refuse_source_bundle_admission_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _SOURCE_BUNDLE_ADMISSION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SOURCE_BUNDLE_ADMISSION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2078,19 +1857,14 @@ def _refuse_cross_act_commencement_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _CROSS_ACT_COMMENCEMENT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _CROSS_ACT_COMMENCEMENT_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_fold_timeline_authority_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "fold-timeline authority residuals are not a serving permit"
-    ),
+    message: str = ("fold-timeline authority residuals are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat fold-timeline residuals as a permit."""
 
@@ -2110,19 +1884,14 @@ def _refuse_fold_timeline_authority_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _FOLD_TIMELINE_AUTHORITY_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _FOLD_TIMELINE_AUTHORITY_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_serving_write_withheld_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "serving_write_withheld=False is not a portable permit"
-    ),
+    message: str = ("serving_write_withheld=False is not a portable permit"),
 ) -> None:
     """Fail loud if findings treat a live write as a portable permit."""
 
@@ -2142,10 +1911,7 @@ def _refuse_serving_write_withheld_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _SERVING_WRITE_WITHHELD_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SERVING_WRITE_WITHHELD_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2172,18 +1938,14 @@ def _refuse_cutover_completeness_release_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _CUTOVER_COMPLETENESS_RELEASE_KEYS
-        ):
+        if any(detail.get(key) is True for key in _CUTOVER_COMPLETENESS_RELEASE_KEYS):
             raise ValueError(message)
 
 
 def _refuse_source_effect_stream_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "source effects and lifecycle events are not a serving permit"
-    ),
+    message: str = ("source effects and lifecycle events are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat effect streams as a permit or release."""
 
@@ -2203,18 +1965,14 @@ def _refuse_source_effect_stream_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _SOURCE_EFFECT_STREAM_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SOURCE_EFFECT_STREAM_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_amendment_transaction_rollback_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "amendment transaction rollback is not a serving permit"
-    ),
+    message: str = ("amendment transaction rollback is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat a rollback account as a permit."""
 
@@ -2234,10 +1992,7 @@ def _refuse_amendment_transaction_rollback_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _AMENDMENT_TRANSACTION_ROLLBACK_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _AMENDMENT_TRANSACTION_ROLLBACK_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2264,10 +2019,7 @@ def _refuse_fold_timeline_authority_audit_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _FOLD_TIMELINE_AUTHORITY_AUDIT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _FOLD_TIMELINE_AUTHORITY_AUDIT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2321,19 +2073,14 @@ def _refuse_post_pit_projection_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _POST_PIT_PROJECTION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _POST_PIT_PROJECTION_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_unproved_roots_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "unproved branch, transaction, and after-state roots "
-        "are not serving owners"
-    ),
+    message: str = ("unproved branch, transaction, and after-state roots are not serving owners"),
 ) -> None:
     """Fail loud if findings treat unproved roots as a permit or owner."""
 
@@ -2380,9 +2127,7 @@ def _refuse_compile_phase_result_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _COMPILE_PHASE_RESULT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _COMPILE_PHASE_RESULT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2409,9 +2154,7 @@ def _refuse_source_adjudication_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _SOURCE_ADJUDICATION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SOURCE_ADJUDICATION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2438,9 +2181,7 @@ def _refuse_replay_metadata_sink_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _REPLAY_METADATA_SINK_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_METADATA_SINK_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2494,9 +2235,7 @@ def _refuse_expression_source_pair_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _EXPRESSION_SOURCE_PAIR_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _EXPRESSION_SOURCE_PAIR_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2523,10 +2262,7 @@ def _refuse_expression_payload_source_ir_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _EXPRESSION_PAYLOAD_SOURCE_IR_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _EXPRESSION_PAYLOAD_SOURCE_IR_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2553,10 +2289,7 @@ def _refuse_absence_admission_context_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _ABSENCE_ADMISSION_CONTEXT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _ABSENCE_ADMISSION_CONTEXT_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2583,9 +2316,7 @@ def _refuse_fi_sv_effect_terminal_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _FI_SV_EFFECT_TERMINAL_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _FI_SV_EFFECT_TERMINAL_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2612,19 +2343,14 @@ def _refuse_materialization_coverage_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _MATERIALIZATION_COVERAGE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _MATERIALIZATION_COVERAGE_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_replay_product_state_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "replay fold and materialized states are not a serving permit"
-    ),
+    message: str = ("replay fold and materialized states are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat fold/PIT ReplayState as a permit."""
 
@@ -2644,9 +2370,7 @@ def _refuse_replay_product_state_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _REPLAY_PRODUCT_STATE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_PRODUCT_STATE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2673,10 +2397,7 @@ def _refuse_migration_event_stream_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _MIGRATION_EVENT_STREAM_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _MIGRATION_EVENT_STREAM_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2730,9 +2451,7 @@ def _refuse_work_identity_binding_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _WORK_IDENTITY_BINDING_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _WORK_IDENTITY_BINDING_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2759,9 +2478,7 @@ def _refuse_original_body_tree_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _ORIGINAL_BODY_TREE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _ORIGINAL_BODY_TREE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2815,9 +2532,7 @@ def _refuse_replay_result_ir_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _REPLAY_RESULT_IR_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_RESULT_IR_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2844,18 +2559,14 @@ def _refuse_attachment_supplement_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _ATTACHMENT_SUPPLEMENT_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _ATTACHMENT_SUPPLEMENT_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_physical_occurrence_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "source-revision physical occurrences are not a serving permit"
-    ),
+    message: str = ("source-revision physical occurrences are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat physical occurrences as a permit."""
 
@@ -2875,9 +2586,7 @@ def _refuse_physical_occurrence_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _PHYSICAL_OCCURRENCE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _PHYSICAL_OCCURRENCE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2904,9 +2613,7 @@ def _refuse_source_normalization_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _SOURCE_NORMALIZATION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _SOURCE_NORMALIZATION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -2991,35 +2698,6 @@ def _refuse_find_section_permit_claims(
             raise ValueError(message)
 
 
-def _refuse_indexed_snapshot_permit_claims(
-    findings: object,
-    *,
-    message: str = "IndexedTreeSnapshot is not a serving permit",
-) -> None:
-    """Fail loud if findings treat the indexed snapshot as a permit."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True for key in _INDEXED_SNAPSHOT_PERMIT_KEYS
-        ):
-            raise ValueError(message)
-
-
 def _refuse_replay_state_index_permit_claims(
     findings: object,
     *,
@@ -3043,9 +2721,7 @@ def _refuse_replay_state_index_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _REPLAY_STATE_INDEX_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_STATE_INDEX_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3072,10 +2748,7 @@ def _refuse_replay_result_identity_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_RESULT_IDENTITY_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_RESULT_IDENTITY_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3102,9 +2775,7 @@ def _refuse_replay_state_lookup_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _REPLAY_STATE_LOOKUP_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_STATE_LOOKUP_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3131,9 +2802,7 @@ def _refuse_materialization_spec_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _MATERIALIZATION_SPEC_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _MATERIALIZATION_SPEC_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3160,18 +2829,14 @@ def _refuse_find_section_path_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _FIND_SECTION_PATH_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _FIND_SECTION_PATH_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_timeline_population_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "materialized timeline population is not a serving permit"
-    ),
+    message: str = ("materialized timeline population is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat the PIT population as a permit."""
 
@@ -3191,9 +2856,7 @@ def _refuse_timeline_population_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _TIMELINE_POPULATION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _TIMELINE_POPULATION_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3247,19 +2910,14 @@ def _refuse_replay_result_timelines_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_RESULT_TIMELINES_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_RESULT_TIMELINES_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_duplicate_section_label_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "ReplayState.duplicate_section_labels is not a serving permit"
-    ),
+    message: str = ("ReplayState.duplicate_section_labels is not a serving permit"),
 ) -> None:
     """Fail loud if findings treat duplicate-label cache as a permit."""
 
@@ -3279,10 +2937,7 @@ def _refuse_duplicate_section_label_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _DUPLICATE_SECTION_LABEL_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _DUPLICATE_SECTION_LABEL_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3309,10 +2964,7 @@ def _refuse_materialization_stage_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _MATERIALIZATION_STAGE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _MATERIALIZATION_STAGE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3339,19 +2991,14 @@ def _refuse_replay_state_revision_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_STATE_REVISION_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_STATE_REVISION_PERMIT_KEYS):
             raise ValueError(message)
 
 
 def _refuse_structural_canonical_stage_permit_claims(
     findings: object,
     *,
-    message: str = (
-        "structural and canonical-op stages are not a serving permit"
-    ),
+    message: str = ("structural and canonical-op stages are not a serving permit"),
 ) -> None:
     """Fail loud if findings treat those StageResult fields as a permit."""
 
@@ -3371,10 +3018,7 @@ def _refuse_structural_canonical_stage_permit_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS
-        ):
+        if any(detail.get(key) is True for key in _STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS):
             raise ValueError(message)
 
 
@@ -3401,10 +3045,7 @@ def _refuse_apply_outcome_consistency_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS):
             raise ValueError(message)
 
 
@@ -3458,19 +3099,14 @@ def _refuse_replay_result_findings_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_RESULT_FINDINGS_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_RESULT_FINDINGS_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_lookup_cache_products_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "lookup caches and ReplayResult.products are not a serving owner"
-    ),
+    message: str = ("lookup caches and ReplayResult.products are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat caches or the products bag as an owner."""
 
@@ -3490,19 +3126,14 @@ def _refuse_lookup_cache_products_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _LOOKUP_CACHE_PRODUCTS_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _LOOKUP_CACHE_PRODUCTS_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_replay_state_ir_component_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "ReplayState.ir and run component accounts are not a serving owner"
-    ),
+    message: str = ("ReplayState.ir and run component accounts are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat fold IR or component accounts as an owner."""
 
@@ -3522,19 +3153,14 @@ def _refuse_replay_state_ir_component_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_STATE_IR_COMPONENT_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_STATE_IR_COMPONENT_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_run_subject_coverage_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "run subject and component coverage are not a serving owner"
-    ),
+    message: str = ("run subject and component coverage are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat subject or coverage as an owner."""
 
@@ -3554,9 +3180,7 @@ def _refuse_run_subject_coverage_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _RUN_SUBJECT_COVERAGE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _RUN_SUBJECT_COVERAGE_OWNER_KEYS):
             raise ValueError(message)
 
 
@@ -3583,18 +3207,14 @@ def _refuse_run_component_status_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _RUN_COMPONENT_STATUS_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _RUN_COMPONENT_STATUS_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_run_component_authority_surface_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "run component identity and AuthoritySurface are not a serving owner"
-    ),
+    message: str = ("run component identity and AuthoritySurface are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat component identity or authority as an owner."""
 
@@ -3614,19 +3234,14 @@ def _refuse_run_component_authority_surface_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _RUN_COMPONENT_AUTHORITY_SURFACE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _RUN_COMPONENT_AUTHORITY_SURFACE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_execution_authorization_neutral_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
-    ),
+    message: str = ("ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those authority carriers as an owner."""
 
@@ -3646,19 +3261,14 @@ def _refuse_execution_authorization_neutral_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _EXECUTION_AUTHORIZATION_NEUTRAL_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _EXECUTION_AUTHORIZATION_NEUTRAL_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_authorization_status_proofs_admission_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "authorization status and source admission are not a serving owner"
-    ),
+    message: str = ("authorization status and source admission are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3678,20 +3288,14 @@ def _refuse_authorization_status_proofs_admission_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _AUTHORIZATION_STATUS_PROOFS_ADMISSION_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _AUTHORIZATION_STATUS_PROOFS_ADMISSION_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_authorization_rule_admission_status_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "authorization rule, owner phase, and admission status "
-        "are not a serving owner"
-    ),
+    message: str = ("authorization rule, owner phase, and admission status are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3711,10 +3315,7 @@ def _refuse_authorization_rule_admission_status_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _AUTHORIZATION_RULE_ADMISSION_STATUS_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _AUTHORIZATION_RULE_ADMISSION_STATUS_OWNER_KEYS):
             raise ValueError(message)
 
 
@@ -3741,19 +3342,14 @@ def _refuse_disposition_policy_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True for key in _DISPOSITION_POLICY_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _DISPOSITION_POLICY_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_validator_default_lane_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "validator status, safe default, and source lane "
-        "are not a serving owner"
-    ),
+    message: str = ("validator status, safe default, and source lane are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3773,20 +3369,14 @@ def _refuse_validator_default_lane_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _VALIDATOR_DEFAULT_LANE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _VALIDATOR_DEFAULT_LANE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_detail_attestation_default_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "authorization detail and admission attestations "
-        "are not a serving owner"
-    ),
+    message: str = ("authorization detail and admission attestations are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3806,19 +3396,14 @@ def _refuse_detail_attestation_default_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _DETAIL_ATTESTATION_DEFAULT_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _DETAIL_ATTESTATION_DEFAULT_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_admission_detail_stage_evidence_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "admission detail and stage evidence are not a serving owner"
-    ),
+    message: str = ("admission detail and stage evidence are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3838,19 +3423,14 @@ def _refuse_admission_detail_stage_evidence_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _ADMISSION_DETAIL_STAGE_EVIDENCE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _ADMISSION_DETAIL_STAGE_EVIDENCE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_stage_findings_coverage_value_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "stage findings, coverage, and value are not a serving owner"
-    ),
+    message: str = ("stage findings, coverage, and value are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3870,19 +3450,14 @@ def _refuse_stage_findings_coverage_value_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_blocking_residual_replay_state_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "blocking residual and replay state accessor are not a serving owner"
-    ),
+    message: str = ("blocking residual and replay state accessor are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3902,20 +3477,14 @@ def _refuse_blocking_residual_replay_state_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _BLOCKING_RESIDUAL_REPLAY_STATE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _BLOCKING_RESIDUAL_REPLAY_STATE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_chapter_part_materialized_state_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "chapter lookup, part lookup, and materialized state "
-        "are not a serving owner"
-    ),
+    message: str = ("chapter lookup, part lookup, and materialized state are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3935,19 +3504,14 @@ def _refuse_chapter_part_materialized_state_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _CHAPTER_PART_MATERIALIZED_STATE_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _CHAPTER_PART_MATERIALIZED_STATE_OWNER_KEYS):
             raise ValueError(message)
 
 
 def _refuse_replay_fold_state_accessor_owner_claims(
     findings: object,
     *,
-    message: str = (
-        "replay fold state accessor and with_ir are not a serving owner"
-    ),
+    message: str = ("replay fold state accessor and with_ir are not a serving owner"),
 ) -> None:
     """Fail loud if findings treat those nested fields as an owner."""
 
@@ -3967,903 +3531,8 @@ def _refuse_replay_fold_state_accessor_owner_claims(
         detail = finding.detail
         if not isinstance(detail, Mapping):
             continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLAY_FOLD_STATE_ACCESSOR_OWNER_KEYS
-        ):
+        if any(detail.get(key) is True for key in _REPLAY_FOLD_STATE_ACCESSOR_OWNER_KEYS):
             raise ValueError(message)
-
-
-def _refuse_replaced_provision_subtree_index_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "replaced provision subtree index is not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat that constructor as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _REPLACED_PROVISION_SUBTREE_INDEX_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_apply_runtime_subtree_index_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "apply-runtime subtree index wrappers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those wrappers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _APPLY_RUNTIME_SUBTREE_INDEX_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_apply_runtime_label_path_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "apply-runtime label and path helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _APPLY_RUNTIME_LABEL_PATH_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_group_path_hint_identity_ledger_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "group path hint and products identity ledger "
-        "are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those nested fields as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _GROUP_PATH_HINT_IDENTITY_LEDGER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_placeholder_path_structural_aggregate_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "placeholder path preference and structural stage aggregate "
-        "are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _PLACEHOLDER_PATH_STRUCTURAL_AGGREGATE_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_unique_section_path_canonical_aggregate_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "unique substantive section path and canonical-op aggregate "
-        "are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _UNIQUE_SECTION_PATH_CANONICAL_AGGREGATE_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_source_identity_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot source, op id, and identity lookup are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_SOURCE_IDENTITY_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_live_fold_snapshot_timeline_safe_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "live-fold section snapshot and timeline-safe ops check "
-        "are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _LIVE_FOLD_SNAPSHOT_TIMELINE_SAFE_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_path_tuple_label_norm_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot path-tuple dedup and label norm are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_PATH_TUPLE_LABEL_NORM_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_slot_identity_norm_child_snapshot_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "slot identity norm and child snapshot ids are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SLOT_IDENTITY_NORM_CHILD_SNAPSHOT_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_ownership_classifier_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot ownership classifiers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those classifiers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_OWNERSHIP_CLASSIFIER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_stamp_identity_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot stamp and identity helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_STAMP_IDENTITY_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_lookup_index_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot lookup and index helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_LOOKUP_INDEX_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_committed_history_snapshot_recognizer_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "committed-history snapshot recognizers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those recognizers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _COMMITTED_HISTORY_SNAPSHOT_RECOGNIZER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_expired_temporary_snapshot_merge_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "expired-temporary snapshot merge helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _EXPIRED_TEMPORARY_SNAPSHOT_MERGE_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_merge_base_and_history_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "merge-base and history helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _MERGE_BASE_HISTORY_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_base_ir_history_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "base-IR history helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _BASE_IR_HISTORY_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_timeline_target_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "timeline target helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _TIMELINE_TARGET_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_payload_timeline_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "payload timeline helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _PAYLOAD_TIMELINE_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_snapshot_payload_surface_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "snapshot payload surface helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SNAPSHOT_PAYLOAD_SURFACE_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_payload_destination_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "payload destination helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _PAYLOAD_DESTINATION_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_target_scope_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "target scope helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _TARGET_SCOPE_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_scope_kind_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "scope kind helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SCOPE_KIND_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_insert_parent_helper_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "insert parent helpers are not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat those helpers as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _INSERT_PARENT_HELPER_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-def _refuse_subsection_slot_assignment_owner_claims(
-    findings: object,
-    *,
-    message: str = (
-        "subsection slot assignment is not a serving owner"
-    ),
-) -> None:
-    """Fail loud if findings treat that wrapper as an owner."""
-
-    if findings is None:
-        return
-    if type(message) is not str or not message:
-        raise TypeError("message must be a nonempty str")
-    if type(findings) is not list and type(findings) is not tuple:
-        raise TypeError("findings must be a sequence")
-    from collections.abc import Mapping
-
-    from lawvm.core.phase_result import Finding
-
-    for finding in findings:
-        if type(finding) is not Finding:
-            raise TypeError("findings must contain Finding values")
-        detail = finding.detail
-        if not isinstance(detail, Mapping):
-            continue
-        if any(
-            detail.get(key) is True
-            for key in _SUBSECTION_SLOT_ASSIGNMENT_OWNER_KEYS
-        ):
-            raise ValueError(message)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 _ENVELOPE_GRANT_KEYS = (
@@ -4876,9 +3545,7 @@ _ENVELOPE_GRANT_KEYS = (
 def _refuse_envelope_grant_findings(
     findings: object,
     *,
-    message: str = (
-        "compile envelope identity is not a second serving action owner"
-    ),
+    message: str = ("compile envelope identity is not a second serving action owner"),
 ) -> None:
     """Fail loud if findings treat leftover op_id/label identity as a grant."""
 
@@ -4923,19 +3590,10 @@ def refuse_selected_family_compile_envelope(
         raise TypeError("opted_in must be bool")
     _refuse_envelope_grant_findings(findings)
     labels = _selected_family_identity_labels(compiled_ops, resolved_ops)
-    if (
-        opted_in
-        and process_path_has_any_serving_receipt(receipts)
-        and labels
-    ):
-        raise ValueError(
-            "compile envelope identity is not a second serving action owner"
-        )
+    if opted_in and process_path_has_any_serving_receipt(receipts) and labels:
+        raise ValueError("compile envelope identity is not a second serving action owner")
     if not opted_in and labels != SELECTED_FAMILY_LABELS:
-        raise ValueError(
-            "default unpaid process path must retain selected-family "
-            "ResolvedOp identity"
-        )
+        raise ValueError("default unpaid process path must retain selected-family ResolvedOp identity")
 
 
 def refuse_selected_family_replay_xml_route(
@@ -4960,9 +3618,7 @@ def refuse_selected_family_replay_xml_route(
         return
     labels = selected_family_compiled_replace_labels(compiled_ops)
     if labels != SELECTED_FAMILY_LABELS:
-        raise ValueError(
-            "replay_xml must retain selected-family ResolvedOp identity"
-        )
+        raise ValueError("replay_xml must retain selected-family ResolvedOp identity")
 
 
 def refuse_selected_family_replay_pit_release(
@@ -4992,11 +3648,7 @@ def refuse_selected_family_replay_pit_release(
         ids = tuple(amendment_ids)
     except TypeError as exc:
         raise TypeError("amendment_ids must be a sequence") from exc
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     _refuse_grant_shaped_findings(
         findings,
@@ -5034,11 +3686,7 @@ def refuse_selected_family_apply_outcome_consistency(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if consistency is not None:
         from lawvm.finland.apply_replay_authorization import (
@@ -5046,18 +3694,12 @@ def refuse_selected_family_apply_outcome_consistency(
         )
 
         if type(consistency) is not ApplyOutcomeConsistency:
-            raise TypeError(
-                "consistency must be ApplyOutcomeConsistency or None"
-            )
+            raise TypeError("consistency must be ApplyOutcomeConsistency or None")
         if consistency.authorizes_mutation is not False:
-            raise ValueError(
-                "apply-outcome CONSISTENT is not a serving permit"
-            )
+            raise ValueError("apply-outcome CONSISTENT is not a serving permit")
         for name in ("releases_serving", "effect_execution_authorization"):
             if hasattr(consistency, name) and getattr(consistency, name) is True:
-                raise ValueError(
-                    "apply-outcome CONSISTENT is not a serving permit"
-                )
+                raise ValueError("apply-outcome CONSISTENT is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="apply-outcome CONSISTENT is not a serving permit",
@@ -5093,11 +3735,7 @@ def refuse_selected_family_replay_result(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.finland.statute import ReplayResult
@@ -5112,9 +3750,7 @@ def refuse_selected_family_replay_result(
             continue
         for name in ("authorizes_mutation", "releases_serving"):
             if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                raise ValueError(
-                    "ReplayResult success is not a serving permit"
-                )
+                raise ValueError("ReplayResult success is not a serving permit")
     _refuse_grant_shaped_findings(
         result.findings,
         message="ReplayResult success is not a serving permit",
@@ -5151,11 +3787,7 @@ def refuse_selected_family_certificate_clean_claim(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if consistency is not None:
         from lawvm.finland.apply_replay_authorization import (
@@ -5163,18 +3795,12 @@ def refuse_selected_family_certificate_clean_claim(
         )
 
         if type(consistency) is not ApplyOutcomeConsistency:
-            raise TypeError(
-                "consistency must be ApplyOutcomeConsistency or None"
-            )
+            raise TypeError("consistency must be ApplyOutcomeConsistency or None")
         if consistency.authorizes_mutation is not False:
-            raise ValueError(
-                "certificate clean-claim is not a serving permit"
-            )
+            raise ValueError("certificate clean-claim is not a serving permit")
         for name in ("releases_serving", "effect_execution_authorization"):
             if hasattr(consistency, name) and getattr(consistency, name) is True:
-                raise ValueError(
-                    "certificate clean-claim is not a serving permit"
-                )
+                raise ValueError("certificate clean-claim is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="certificate clean-claim is not a serving permit",
@@ -5210,18 +3836,12 @@ def refuse_selected_family_transition_account_totality(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     _refuse_unproved_account_roots(account)
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "complete transition-account totality is not a serving owner"
-        ),
+        message=("complete transition-account totality is not a serving owner"),
     )
     _refuse_transition_account_totality_claims(findings)
 
@@ -5288,11 +3908,7 @@ def refuse_selected_family_stage_result(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     from lawvm.core.stage_result import StageResult
 
@@ -5348,20 +3964,11 @@ def refuse_selected_family_generic_families(
         if type(compile_result) is not PhaseResult:
             raise TypeError("compile_result must be PhaseResult")
         for name in ("authorizes_mutation", "releases_serving"):
-            if (
-                hasattr(compile_result, name)
-                and getattr(compile_result, name) is not False
-            ):
-                raise ValueError(
-                    "generic PhaseResult and unrelated ResolvedOp families "
-                    "are not a serving permit"
-                )
+            if hasattr(compile_result, name) and getattr(compile_result, name) is not False:
+                raise ValueError("generic PhaseResult and unrelated ResolvedOp families are not a serving permit")
         _refuse_grant_shaped_findings(
             compile_result.findings(),
-            message=(
-                "generic PhaseResult and unrelated ResolvedOp families "
-                "are not a serving permit"
-            ),
+            message=("generic PhaseResult and unrelated ResolvedOp families are not a serving permit"),
         )
         _refuse_generic_family_permit_claims(compile_result.findings())
     _refuse_generic_family_permit_claims(findings)
@@ -5396,11 +4003,7 @@ def refuse_selected_family_compile_phase_result(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.generic_phase_result_retained:
@@ -5412,21 +4015,14 @@ def refuse_selected_family_compile_phase_result(
             raise TypeError("compile_result must be PhaseResult")
         output = compile_result.output
         if output is not None and type(output) is not list and type(output) is not tuple:
-            raise TypeError(
-                "compile PhaseResult output must remain a list or tuple"
-            )
+            raise TypeError("compile PhaseResult output must remain a list or tuple")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
             "releases_serving",
         ):
-            if (
-                hasattr(compile_result, name)
-                and getattr(compile_result, name) is not False
-            ):
-                raise ValueError(
-                    "compile PhaseResult is not a serving permit"
-                )
+            if hasattr(compile_result, name) and getattr(compile_result, name) is not False:
+                raise ValueError("compile PhaseResult is not a serving permit")
         _refuse_compile_phase_result_permit_claims(compile_result.findings())
     _refuse_grant_shaped_findings(
         findings,
@@ -5465,11 +4061,7 @@ def refuse_selected_family_source_adjudication(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if adjudication is not None:
         from lawvm.finland.replay_products import ReplayProducts
@@ -5483,19 +4075,14 @@ def refuse_selected_family_source_adjudication(
             carrier = adjudication.source_adjudication
         if carrier is not None:
             if type(carrier) is not SourceAdjudication:
-                raise TypeError(
-                    "adjudication must be SourceAdjudication, "
-                    "ReplayProducts, ReplayResult, or None"
-                )
+                raise TypeError("adjudication must be SourceAdjudication, ReplayProducts, ReplayResult, or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "source adjudication is not a serving permit"
-                    )
+                    raise ValueError("source adjudication is not a serving permit")
             commensurability = carrier.commensurability
             if commensurability is not None:
                 for name in (
@@ -5503,13 +4090,8 @@ def refuse_selected_family_source_adjudication(
                     "replay_authorized",
                     "releases_serving",
                 ):
-                    if (
-                        hasattr(commensurability, name)
-                        and getattr(commensurability, name) is not False
-                    ):
-                        raise ValueError(
-                            "source adjudication is not a serving permit"
-                        )
+                    if hasattr(commensurability, name) and getattr(commensurability, name) is not False:
+                        raise ValueError("source adjudication is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source adjudication is not a serving permit",
@@ -5547,11 +4129,7 @@ def refuse_selected_family_replay_metadata_sink(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if sink is not None:
         from lawvm.finland.replay_metadata import (
@@ -5566,10 +4144,7 @@ def refuse_selected_family_replay_metadata_sink(
         elif type(sink) is FiReplayCompileMetadata:
             carriers.append(sink)
         else:
-            raise TypeError(
-                "sink must be FiReplayMetadataSink, "
-                "FiReplayCompileMetadata, or None"
-            )
+            raise TypeError("sink must be FiReplayMetadataSink, FiReplayCompileMetadata, or None")
         for carrier in carriers:
             for name in (
                 "authorizes_mutation",
@@ -5577,9 +4152,7 @@ def refuse_selected_family_replay_metadata_sink(
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "replay metadata sink is not a serving permit"
-                    )
+                    raise ValueError("replay metadata sink is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="replay metadata sink is not a serving permit",
@@ -5616,11 +4189,7 @@ def refuse_selected_family_effect_relations(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if relations is not None:
         from lawvm.core.effect_lifecycle import EffectRelation
@@ -5643,18 +4212,14 @@ def refuse_selected_family_effect_relations(
             raise TypeError("effect_relations must be a sequence")
         for relation in tuple(rows):
             if type(relation) is not EffectRelation:
-                raise TypeError(
-                    "effect_relations must contain EffectRelation values"
-                )
+                raise TypeError("effect_relations must contain EffectRelation values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(relation, name) and getattr(relation, name) is not False:
-                    raise ValueError(
-                        "effect relations are not a serving permit"
-                    )
+                    raise ValueError("effect relations are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="effect relations are not a serving permit",
@@ -5691,11 +4256,7 @@ def refuse_selected_family_expression_source_pair(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if pair is not None:
         from lawvm.finland.expression_lane import FinlandExpressionSourcePair
@@ -5706,19 +4267,14 @@ def refuse_selected_family_expression_source_pair(
             carrier = pair.base_expression_source_pair
         if carrier is not None:
             if type(carrier) is not FinlandExpressionSourcePair:
-                raise TypeError(
-                    "pair must be FinlandExpressionSourcePair, "
-                    "ReplayResult, or None"
-                )
+                raise TypeError("pair must be FinlandExpressionSourcePair, ReplayResult, or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "expression source pair is not a serving permit"
-                    )
+                    raise ValueError("expression source pair is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="expression source pair is not a serving permit",
@@ -5755,11 +4311,7 @@ def refuse_selected_family_expression_payload_source_ir(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if payload_ir is not None:
         from lawvm.core.ir import IRNode
@@ -5770,18 +4322,14 @@ def refuse_selected_family_expression_payload_source_ir(
             carrier = payload_ir.base_expression_payload_source_ir
         if carrier is not None:
             if type(carrier) is not IRNode:
-                raise TypeError(
-                    "payload_ir must be IRNode, ReplayResult, or None"
-                )
+                raise TypeError("payload_ir must be IRNode, ReplayResult, or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "expression payload source IR is not a serving permit"
-                    )
+                    raise ValueError("expression payload source IR is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="expression payload source IR is not a serving permit",
@@ -5818,11 +4366,7 @@ def refuse_selected_family_absence_admission_context(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.materialize_pit_ex_retained:
@@ -5840,18 +4384,13 @@ def refuse_selected_family_absence_admission_context(
         if carrier is not None:
             if type(carrier) is not TimelineAbsenceAdmissionContext:
                 raise TypeError(
-                    "context must be TimelineAbsenceAdmissionContext, "
-                    "ReplayProducts, ReplayResult, or None"
+                    "context must be TimelineAbsenceAdmissionContext, ReplayProducts, ReplayResult, or None"
                 )
             if carrier.replay_authorized is not False:
-                raise ValueError(
-                    "absence admission context is not a serving permit"
-                )
+                raise ValueError("absence admission context is not a serving permit")
             for name in ("authorizes_mutation", "releases_serving"):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "absence admission context is not a serving permit"
-                    )
+                    raise ValueError("absence admission context is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="absence admission context is not a serving permit",
@@ -5890,11 +4429,7 @@ def refuse_selected_family_fi_sv_effect_terminals(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if products is not None:
         from lawvm.finland.effect_terminal_account import (
@@ -5908,9 +4443,7 @@ def refuse_selected_family_fi_sv_effect_terminals(
         if type(products) is ReplayResult:
             bundle = products.products
         if type(bundle) is not ReplayProducts:
-            raise TypeError(
-                "products must be ReplayProducts, ReplayResult, or None"
-            )
+            raise TypeError("products must be ReplayProducts, ReplayResult, or None")
         rows = bundle.fi_sv_effect_terminal_account
         if type(rows) is str or type(rows) is bytes:
             raise TypeError("fi_sv_effect_terminal_account must be a sequence")
@@ -5919,18 +4452,12 @@ def refuse_selected_family_fi_sv_effect_terminals(
         carriers: list[object] = []
         for row in tuple(rows):
             if type(row) is not FiSvEffectTerminal:
-                raise TypeError(
-                    "fi_sv_effect_terminal_account must contain "
-                    "FiSvEffectTerminal values"
-                )
+                raise TypeError("fi_sv_effect_terminal_account must contain FiSvEffectTerminal values")
             carriers.append(row)
         coverage = bundle.fi_sv_effect_terminal_coverage
         if coverage is not None:
             if type(coverage) is not FiSvEffectTerminalCoverage:
-                raise TypeError(
-                    "fi_sv_effect_terminal_coverage must be "
-                    "FiSvEffectTerminalCoverage or None"
-                )
+                raise TypeError("fi_sv_effect_terminal_coverage must be FiSvEffectTerminalCoverage or None")
             carriers.append(coverage)
         for carrier in carriers:
             for name in (
@@ -5939,9 +4466,7 @@ def refuse_selected_family_fi_sv_effect_terminals(
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "FI/SV effect terminals are not a serving permit"
-                    )
+                    raise ValueError("FI/SV effect terminals are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="FI/SV effect terminals are not a serving permit",
@@ -5979,11 +4504,7 @@ def refuse_selected_family_materialization_coverage(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.materialize_pit_ex_retained:
@@ -6000,25 +4521,18 @@ def refuse_selected_family_materialization_coverage(
         if type(products) is ReplayResult:
             bundle = products.products
         if type(bundle) is not ReplayProducts:
-            raise TypeError(
-                "products must be ReplayProducts, ReplayResult, or None"
-            )
+            raise TypeError("products must be ReplayProducts, ReplayResult, or None")
         coverage = bundle.materialization_coverage
         if coverage is not None:
             if type(coverage) is not MaterializationCoverage:
-                raise TypeError(
-                    "materialization_coverage must be "
-                    "MaterializationCoverage or None"
-                )
+                raise TypeError("materialization_coverage must be MaterializationCoverage or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(coverage, name) and getattr(coverage, name) is not False:
-                    raise ValueError(
-                        "materialization coverage is not a serving permit"
-                    )
+                    raise ValueError("materialization coverage is not a serving permit")
         issues = bundle.materialization_issues
         if type(issues) is str or type(issues) is bytes:
             raise TypeError("materialization_issues must be a sequence")
@@ -6026,18 +4540,14 @@ def refuse_selected_family_materialization_coverage(
             raise TypeError("materialization_issues must be a sequence")
         for issue in tuple(issues):
             if type(issue) is not TimelineIssue:
-                raise TypeError(
-                    "materialization_issues must contain TimelineIssue values"
-                )
+                raise TypeError("materialization_issues must contain TimelineIssue values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(issue, name) and getattr(issue, name) is not False:
-                    raise ValueError(
-                        "materialization coverage is not a serving permit"
-                    )
+                    raise ValueError("materialization coverage is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="materialization coverage is not a serving permit",
@@ -6074,16 +4584,10 @@ def refuse_selected_family_replay_product_states(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.materialize_pit_ex_retained
-    ):
+    if not (census.replay_xml_retained and census.materialize_pit_ex_retained):
         raise ValueError("generic serving surfaces must remain")
     if states is not None:
         from lawvm.core.phase_result import PhaseResult
@@ -6102,27 +4606,19 @@ def refuse_selected_family_replay_product_states(
         elif type(states) is ReplayState:
             carriers.append(states)
         else:
-            raise TypeError(
-                "states must be ReplayState, PhaseResult, "
-                "ReplayProducts, ReplayResult, or None"
-            )
+            raise TypeError("states must be ReplayState, PhaseResult, ReplayProducts, ReplayResult, or None")
         for carrier in carriers:
             if carrier is None:
                 continue
             if type(carrier) is not ReplayState:
-                raise TypeError(
-                    "fold and materialized states must be ReplayState"
-                )
+                raise TypeError("fold and materialized states must be ReplayState")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "replay fold and materialized states "
-                        "are not a serving permit"
-                    )
+                    raise ValueError("replay fold and materialized states are not a serving permit")
             tree = carrier.ir
             if tree is not None:
                 for name in (
@@ -6131,15 +4627,10 @@ def refuse_selected_family_replay_product_states(
                     "releases_serving",
                 ):
                     if hasattr(tree, name) and getattr(tree, name) is not False:
-                        raise ValueError(
-                            "replay fold and materialized states "
-                            "are not a serving permit"
-                        )
+                        raise ValueError("replay fold and materialized states are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "replay fold and materialized states are not a serving permit"
-        ),
+        message=("replay fold and materialized states are not a serving permit"),
     )
     _refuse_replay_product_state_permit_claims(findings)
 
@@ -6173,11 +4664,7 @@ def refuse_selected_family_migration_events(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if events is not None:
         from lawvm.core.phase_result import PhaseResult
@@ -6200,18 +4687,14 @@ def refuse_selected_family_migration_events(
             raise TypeError("migration_events must be a sequence")
         for event in tuple(rows):
             if type(event) is not MigrationEvent:
-                raise TypeError(
-                    "migration_events must contain MigrationEvent values"
-                )
+                raise TypeError("migration_events must contain MigrationEvent values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(event, name) and getattr(event, name) is not False:
-                    raise ValueError(
-                        "migration events are not a serving permit"
-                    )
+                    raise ValueError("migration events are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="migration events are not a serving permit",
@@ -6248,11 +4731,7 @@ def refuse_selected_family_statute_context(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if context is not None:
         from lawvm.finland.statute import ReplayResult, StatuteContext
@@ -6261,9 +4740,7 @@ def refuse_selected_family_statute_context(
         if type(context) is ReplayResult:
             carrier = context.ctx
         if type(carrier) is not StatuteContext:
-            raise TypeError(
-                "context must be StatuteContext, ReplayResult, or None"
-            )
+            raise TypeError("context must be StatuteContext, ReplayResult, or None")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
@@ -6325,11 +4802,7 @@ def refuse_selected_family_work_identity_binding(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if binding is not None:
         from lawvm.finland.statute import ReplayResult, StatuteContext
@@ -6342,23 +4815,14 @@ def refuse_selected_family_work_identity_binding(
             carrier = binding.work_identity_binding
         if carrier is not None:
             if type(carrier) is not FiBaseWorkIdentityBinding:
-                raise TypeError(
-                    "binding must be FiBaseWorkIdentityBinding, "
-                    "StatuteContext, ReplayResult, or None"
-                )
+                raise TypeError("binding must be FiBaseWorkIdentityBinding, StatuteContext, ReplayResult, or None")
             if carrier.authorizes_mutation is not False:
-                raise ValueError(
-                    "base work identity binding is not a serving permit"
-                )
+                raise ValueError("base work identity binding is not a serving permit")
             if carrier.replay_authorized is not False:
-                raise ValueError(
-                    "base work identity binding is not a serving permit"
-                )
+                raise ValueError("base work identity binding is not a serving permit")
             for name in ("releases_serving",):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "base work identity binding is not a serving permit"
-                    )
+                    raise ValueError("base work identity binding is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="base work identity binding is not a serving permit",
@@ -6396,11 +4860,7 @@ def refuse_selected_family_original_body_tree(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6414,9 +4874,7 @@ def refuse_selected_family_original_body_tree(
         if type(tree) is ReplayResult:
             source = tree.ctx.operative_body_xml_bytes
             if type(source) is not bytes or not source:
-                raise TypeError(
-                    "ReplayResult original-body source must be nonempty bytes"
-                )
+                raise TypeError("ReplayResult original-body source must be nonempty bytes")
             try:
                 cached = object.__getattribute__(tree, "_tree_cache")
             except AttributeError:
@@ -6426,16 +4884,11 @@ def refuse_selected_family_original_body_tree(
         elif type(tree) is StatuteContext:
             source = tree.operative_body_xml_bytes
             if type(source) is not bytes or not source:
-                raise TypeError(
-                    "StatuteContext original-body source must be nonempty bytes"
-                )
+                raise TypeError("StatuteContext original-body source must be nonempty bytes")
         elif isinstance(tree, etree._Element):
             carriers.append(tree)
         else:
-            raise TypeError(
-                "tree must be ReplayResult, StatuteContext, "
-                "an lxml element, or None"
-            )
+            raise TypeError("tree must be ReplayResult, StatuteContext, an lxml element, or None")
         for carrier in carriers:
             for name in (
                 "authorizes_mutation",
@@ -6443,9 +4896,7 @@ def refuse_selected_family_original_body_tree(
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "original-body source tree is not a serving permit"
-                    )
+                    raise ValueError("original-body source tree is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="original-body source tree is not a serving permit",
@@ -6482,11 +4933,7 @@ def refuse_selected_family_serialize_text(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6509,9 +4956,7 @@ def refuse_selected_family_serialize_text(
         elif type(product) is ReplayState:
             ir = product.ir
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if ir is not None:
             if type(ir) is not IRNode:
                 raise TypeError("serialized-text source IR must be IRNode")
@@ -6521,9 +4966,7 @@ def refuse_selected_family_serialize_text(
                 "releases_serving",
             ):
                 if hasattr(ir, name) and getattr(ir, name) is not False:
-                    raise ValueError(
-                        "serialized PIT text is not a serving permit"
-                    )
+                    raise ValueError("serialized PIT text is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="serialized PIT text is not a serving permit",
@@ -6561,11 +5004,7 @@ def refuse_selected_family_replay_result_ir(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6585,9 +5024,7 @@ def refuse_selected_family_replay_result_ir(
         elif type(product) is ReplayState:
             ir = product.ir
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if ir is not None:
             if type(ir) is not IRNode:
                 raise TypeError("ReplayResult.ir must be IRNode")
@@ -6597,9 +5034,7 @@ def refuse_selected_family_replay_result_ir(
                 "releases_serving",
             ):
                 if hasattr(ir, name) and getattr(ir, name) is not False:
-                    raise ValueError(
-                        "ReplayResult.ir is not a serving permit"
-                    )
+                    raise ValueError("ReplayResult.ir is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayResult.ir is not a serving permit",
@@ -6638,11 +5073,7 @@ def refuse_selected_family_attachment_supplements(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6657,24 +5088,17 @@ def refuse_selected_family_attachment_supplements(
         elif type(supplements) is StatuteContext:
             carrier = supplements.attachment_supplements
         if type(carrier) is not tuple:
-            raise TypeError(
-                "supplements must be a tuple, StatuteContext, "
-                "ReplayResult, or None"
-            )
+            raise TypeError("supplements must be a tuple, StatuteContext, ReplayResult, or None")
         for item in carrier:
             if type(item) is not AttachmentIRSupplement:
-                raise TypeError(
-                    "attachment_supplements must contain AttachmentIRSupplement"
-                )
+                raise TypeError("attachment_supplements must contain AttachmentIRSupplement")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(item, name) and getattr(item, name) is not False:
-                    raise ValueError(
-                        "attachment supplements are not a serving permit"
-                    )
+                    raise ValueError("attachment supplements are not a serving permit")
             tree = item.ir
             for name in (
                 "authorizes_mutation",
@@ -6682,9 +5106,7 @@ def refuse_selected_family_attachment_supplements(
                 "releases_serving",
             ):
                 if hasattr(tree, name) and getattr(tree, name) is not False:
-                    raise ValueError(
-                        "attachment supplements are not a serving permit"
-                    )
+                    raise ValueError("attachment supplements are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="attachment supplements are not a serving permit",
@@ -6723,11 +5145,7 @@ def refuse_selected_family_physical_occurrences(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6744,15 +5162,11 @@ def refuse_selected_family_physical_occurrences(
         elif type(occurrences) is StatuteContext:
             carrier = occurrences.source_revision_physical_occurrences
         if type(carrier) is not tuple:
-            raise TypeError(
-                "occurrences must be a tuple, StatuteContext, "
-                "ReplayResult, or None"
-            )
+            raise TypeError("occurrences must be a tuple, StatuteContext, ReplayResult, or None")
         for item in carrier:
             if type(item) is not FinlandSourceRevisionPhysicalOccurrence:
                 raise TypeError(
-                    "source_revision_physical_occurrences must contain "
-                    "FinlandSourceRevisionPhysicalOccurrence"
+                    "source_revision_physical_occurrences must contain FinlandSourceRevisionPhysicalOccurrence"
                 )
             for name in (
                 "authorizes_mutation",
@@ -6760,15 +5174,10 @@ def refuse_selected_family_physical_occurrences(
                 "releases_serving",
             ):
                 if hasattr(item, name) and getattr(item, name) is not False:
-                    raise ValueError(
-                        "source-revision physical occurrences "
-                        "are not a serving permit"
-                    )
+                    raise ValueError("source-revision physical occurrences are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "source-revision physical occurrences are not a serving permit"
-        ),
+        message=("source-revision physical occurrences are not a serving permit"),
     )
     _refuse_physical_occurrence_permit_claims(findings)
 
@@ -6802,11 +5211,7 @@ def refuse_selected_family_source_normalization_facts(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6820,43 +5225,31 @@ def refuse_selected_family_source_normalization_facts(
         if type(evidence) is ReplayResult:
             carrier = evidence.ctx
         if type(carrier) is not StatuteContext:
-            raise TypeError(
-                "evidence must be StatuteContext, ReplayResult, or None"
-            )
+            raise TypeError("evidence must be StatuteContext, ReplayResult, or None")
         facts = carrier.source_normalization_facts
         observations = carrier.base_observations
         if type(facts) is not tuple or type(observations) is not tuple:
-            raise TypeError(
-                "source_normalization_facts and base_observations must be tuples"
-            )
+            raise TypeError("source_normalization_facts and base_observations must be tuples")
         for item in facts:
             if type(item) is not SourceNormalizationFact:
-                raise TypeError(
-                    "source_normalization_facts must contain SourceNormalizationFact"
-                )
+                raise TypeError("source_normalization_facts must contain SourceNormalizationFact")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(item, name) and getattr(item, name) is not False:
-                    raise ValueError(
-                        "source normalization facts are not a serving permit"
-                    )
+                    raise ValueError("source normalization facts are not a serving permit")
         for item in observations:
             if type(item) is not ElaborationObservation:
-                raise TypeError(
-                    "base_observations must contain ElaborationObservation"
-                )
+                raise TypeError("base_observations must contain ElaborationObservation")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(item, name) and getattr(item, name) is not False:
-                    raise ValueError(
-                        "source normalization facts are not a serving permit"
-                    )
+                    raise ValueError("source normalization facts are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source normalization facts are not a serving permit",
@@ -6894,11 +5287,7 @@ def refuse_selected_family_ingest_metadata(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6912,10 +5301,7 @@ def refuse_selected_family_ingest_metadata(
         elif type(metadata) is StatuteContext:
             carrier = metadata.ingest_metadata
         if not isinstance(carrier, Mapping) or type(carrier) is str:
-            raise TypeError(
-                "metadata must be a mapping, StatuteContext, "
-                "ReplayResult, or None"
-            )
+            raise TypeError("metadata must be a mapping, StatuteContext, ReplayResult, or None")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
@@ -6960,11 +5346,7 @@ def refuse_selected_family_projection_rows(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -6977,18 +5359,13 @@ def refuse_selected_family_projection_rows(
             projector = getattr(product, "projection_rows", None)
             pathology = getattr(product, "source_pathology_rows", None)
             if not callable(projector) or not callable(pathology):
-                raise TypeError(
-                    "ReplayResult.projection_rows and "
-                    "source_pathology_rows must remain callable"
-                )
+                raise TypeError("ReplayResult.projection_rows and source_pathology_rows must remain callable")
         elif type(product) is PhaseResult:
             ledger = getattr(product, "findings", None)
             if not callable(ledger):
                 raise TypeError("PhaseResult.findings must remain callable")
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, or None")
     _refuse_grant_shaped_findings(
         findings,
         message="projection rows are not a serving permit",
@@ -7025,11 +5402,7 @@ def refuse_selected_family_find_section(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7051,9 +5424,7 @@ def refuse_selected_family_find_section(
         elif type(product) is ReplayState:
             lookup = getattr(product, "find_section", None)
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if require_lookup and not callable(lookup):
             raise TypeError("find_section must remain callable")
     _refuse_grant_shaped_findings(
@@ -7061,97 +5432,6 @@ def refuse_selected_family_find_section(
         message="ReplayResult.find_section is not a serving permit",
     )
     _refuse_find_section_permit_claims(findings)
-
-
-def refuse_selected_family_indexed_snapshot(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if IndexedTreeSnapshot acts as a serving permit.
-
-    ``ReplayState.indexed_snapshot`` is a retained lazy index over one
-    immutable IR root. Building it is not required on the unpaid path.
-    The surface is not executable serving authority and does not
-    replace Packet 3 serving. The property must remain.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    if product is not None:
-        from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot
-        from lawvm.core.phase_result import PhaseResult
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        states: list[object] = []
-        if type(product) is ReplayResult:
-            states.append(product.state)
-        elif type(product) is PhaseResult:
-            output = product.output
-            if type(output) is ReplayState:
-                states.append(output)
-        elif type(product) is ReplayState:
-            states.append(product)
-        else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
-        for state in states:
-            if type(state) is not ReplayState:
-                raise TypeError("indexed snapshot owner must be ReplayState")
-            accessor = getattr(type(state), "indexed_snapshot", None)
-            if type(accessor) is not property:
-                raise TypeError(
-                    "ReplayState.indexed_snapshot must remain a property"
-                )
-            try:
-                cached = object.__getattribute__(state, "_indexed_snapshot")
-            except AttributeError:
-                cached = None
-            if cached is None:
-                continue
-            if type(cached) is not IndexedTreeSnapshot:
-                raise TypeError(
-                    "ReplayState._indexed_snapshot must be IndexedTreeSnapshot"
-                )
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-            ):
-                if hasattr(cached, name) and getattr(cached, name) is not False:
-                    raise ValueError(
-                        "IndexedTreeSnapshot is not a serving permit"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message="IndexedTreeSnapshot is not a serving permit",
-    )
-    _refuse_indexed_snapshot_permit_claims(findings)
 
 
 def refuse_selected_family_replay_state_indexes(
@@ -7184,11 +5464,7 @@ def refuse_selected_family_replay_state_indexes(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7207,18 +5483,14 @@ def refuse_selected_family_replay_state_indexes(
         elif type(product) is ReplayState:
             states.append(product)
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         for state in states:
             if type(state) is not ReplayState:
                 raise TypeError("label index owner must be ReplayState")
             for name in ("index", "provision_index"):
                 accessor = getattr(type(state), name, None)
                 if type(accessor) is not property:
-                    raise TypeError(
-                        f"ReplayState.{name} must remain a property"
-                    )
+                    raise TypeError(f"ReplayState.{name} must remain a property")
             for cache_name in ("_index", "_provision_index"):
                 try:
                     cached = object.__getattribute__(state, cache_name)
@@ -7227,18 +5499,14 @@ def refuse_selected_family_replay_state_indexes(
                 if cached is None:
                     continue
                 if not isinstance(cached, Mapping):
-                    raise TypeError(
-                        f"ReplayState.{cache_name} must be a label index mapping"
-                    )
+                    raise TypeError(f"ReplayState.{cache_name} must be a label index mapping")
                 for name in (
                     "authorizes_mutation",
                     "replay_authorized",
                     "releases_serving",
                 ):
                     if hasattr(cached, name) and getattr(cached, name) is not False:
-                        raise ValueError(
-                            "ReplayState indexes are not a serving permit"
-                        )
+                        raise ValueError("ReplayState indexes are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayState indexes are not a serving permit",
@@ -7276,11 +5544,7 @@ def refuse_selected_family_replay_result_identity(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7292,9 +5556,7 @@ def refuse_selected_family_replay_result_identity(
         if type(product) is ReplayResult:
             carrier = product.ctx
         if type(carrier) is not StatuteContext:
-            raise TypeError(
-                "product must be ReplayResult, StatuteContext, or None"
-            )
+            raise TypeError("product must be ReplayResult, StatuteContext, or None")
         if type(carrier.id) is not str or not carrier.id:
             raise TypeError("identity id must be a nonempty str")
         if type(carrier.title) is not str:
@@ -7307,9 +5569,7 @@ def refuse_selected_family_replay_result_identity(
             "releases_serving",
         ):
             if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                raise ValueError(
-                    "ReplayResult identity is not a serving permit"
-                )
+                raise ValueError("ReplayResult identity is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayResult identity is not a serving permit",
@@ -7347,11 +5607,7 @@ def refuse_selected_family_replay_state_lookups(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7370,9 +5626,7 @@ def refuse_selected_family_replay_state_lookups(
         elif type(product) is ReplayState:
             state = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if state is not None:
             if type(state) is not ReplayState:
                 raise TypeError("lookup owner must be ReplayState")
@@ -7417,16 +5671,10 @@ def refuse_selected_family_materialization_spec(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.materialize_pit_ex_retained
-    ):
+    if not (census.replay_xml_retained and census.materialize_pit_ex_retained):
         raise ValueError("generic serving surfaces must remain")
     if product is not None:
         from lawvm.finland.replay_products import (
@@ -7439,33 +5687,24 @@ def refuse_selected_family_materialization_spec(
         if type(product) is ReplayResult:
             accessor = getattr(type(product), "materialization_spec", None)
             if type(accessor) is not property:
-                raise TypeError(
-                    "ReplayResult.materialization_spec must remain a property"
-                )
+                raise TypeError("ReplayResult.materialization_spec must remain a property")
             spec = product.materialization_spec
         elif type(product) is ReplayProducts:
             spec = product.materialization_spec
         elif type(product) is MaterializationSpec:
             spec = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "MaterializationSpec, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayProducts, MaterializationSpec, or None")
         if spec is not None:
             if type(spec) is not MaterializationSpec:
-                raise TypeError(
-                    "materialization_spec must be MaterializationSpec or None"
-                )
+                raise TypeError("materialization_spec must be MaterializationSpec or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(spec, name) and getattr(spec, name) is not False:
-                    raise ValueError(
-                        "materialization spec is not a serving permit"
-                    )
+                    raise ValueError("materialization spec is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="materialization spec is not a serving permit",
@@ -7502,11 +5741,7 @@ def refuse_selected_family_find_section_path(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7528,9 +5763,7 @@ def refuse_selected_family_find_section_path(
         elif type(product) is ReplayState:
             lookup = getattr(product, "find_section_path", None)
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if require_lookup and not callable(lookup):
             raise TypeError("find_section_path must remain callable")
     _refuse_grant_shaped_findings(
@@ -7571,16 +5804,10 @@ def refuse_selected_family_materialized_timeline_population(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.materialize_pit_ex_retained
-    ):
+    if not (census.replay_xml_retained and census.materialize_pit_ex_retained):
         raise ValueError("generic serving surfaces must remain")
     if product is not None:
         from lawvm.finland.replay_products import (
@@ -7598,27 +5825,20 @@ def refuse_selected_family_materialized_timeline_population(
             population = product
         else:
             raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "FiMaterializedTimelinePopulationProjection, or None"
+                "product must be ReplayResult, ReplayProducts, FiMaterializedTimelinePopulationProjection, or None"
             )
         if population is not None:
             if type(population) is not FiMaterializedTimelinePopulationProjection:
                 raise TypeError(
-                    "materialized_timeline_population must be "
-                    "FiMaterializedTimelinePopulationProjection or None"
+                    "materialized_timeline_population must be FiMaterializedTimelinePopulationProjection or None"
                 )
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(population, name)
-                    and getattr(population, name) is not False
-                ):
-                    raise ValueError(
-                        "materialized timeline population is not a serving permit"
-                    )
+                if hasattr(population, name) and getattr(population, name) is not False:
+                    raise ValueError("materialized timeline population is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="materialized timeline population is not a serving permit",
@@ -7657,11 +5877,7 @@ def refuse_selected_family_indexed_lookups(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7680,9 +5896,7 @@ def refuse_selected_family_indexed_lookups(
         elif type(product) is ReplayState:
             state = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         if state is not None:
             if type(state) is not ReplayState:
                 raise TypeError("indexed lookup owner must be ReplayState")
@@ -7727,16 +5941,10 @@ def refuse_selected_family_replay_result_timelines(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.provision_timeline_retained
-    ):
+    if not (census.replay_xml_retained and census.provision_timeline_retained):
         raise ValueError("generic serving surfaces must remain")
     if product is not None:
         from lawvm.finland.replay_products import ReplayProducts
@@ -7746,19 +5954,14 @@ def refuse_selected_family_replay_result_timelines(
         if type(product) is ReplayResult:
             accessor = getattr(type(product), "timelines", None)
             if type(accessor) is not property:
-                raise TypeError(
-                    "ReplayResult.timelines must remain a property"
-                )
+                raise TypeError("ReplayResult.timelines must remain a property")
             timelines = product.timelines
         elif type(product) is ReplayProducts:
             timelines = product.timelines
         elif isinstance(product, Mapping):
             timelines = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "a timelines mapping, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayProducts, a timelines mapping, or None")
         if timelines is not None:
             if not isinstance(timelines, Mapping):
                 raise TypeError("timelines must be a mapping or None")
@@ -7767,13 +5970,8 @@ def refuse_selected_family_replay_result_timelines(
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(timelines, name)
-                    and getattr(timelines, name) is not False
-                ):
-                    raise ValueError(
-                        "ReplayResult.timelines is not a serving permit"
-                    )
+                if hasattr(timelines, name) and getattr(timelines, name) is not False:
+                    raise ValueError("ReplayResult.timelines is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayResult.timelines is not a serving permit",
@@ -7813,11 +6011,7 @@ def refuse_selected_family_duplicate_section_labels(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -7836,40 +6030,28 @@ def refuse_selected_family_duplicate_section_labels(
         elif type(product) is ReplayState:
             states.append(product)
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         for state in states:
             if type(state) is not ReplayState:
-                raise TypeError(
-                    "duplicate-section-label owner must be ReplayState"
-                )
+                raise TypeError("duplicate-section-label owner must be ReplayState")
             accessor = getattr(type(state), "duplicate_section_labels", None)
             if type(accessor) is not property:
-                raise TypeError(
-                    "ReplayState.duplicate_section_labels must remain a property"
-                )
+                raise TypeError("ReplayState.duplicate_section_labels must remain a property")
             try:
-                cached = object.__getattribute__(
-                    state, "_duplicate_section_labels"
-                )
+                cached = object.__getattribute__(state, "_duplicate_section_labels")
             except AttributeError:
                 cached = None
             if cached is None:
                 continue
             if not isinstance(cached, Set) or type(cached) is str:
-                raise TypeError(
-                    "ReplayState._duplicate_section_labels must be a set"
-                )
+                raise TypeError("ReplayState._duplicate_section_labels must be a set")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(cached, name) and getattr(cached, name) is not False:
-                    raise ValueError(
-                        "ReplayState.duplicate_section_labels is not a serving permit"
-                    )
+                    raise ValueError("ReplayState.duplicate_section_labels is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayState.duplicate_section_labels is not a serving permit",
@@ -7907,16 +6089,10 @@ def refuse_selected_family_materialization_stage(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.materialize_pit_ex_retained
-    ):
+    if not (census.replay_xml_retained and census.materialize_pit_ex_retained):
         raise ValueError("generic serving surfaces must remain")
     if product is not None:
         from lawvm.core.stage_result import StageResult
@@ -7931,35 +6107,20 @@ def refuse_selected_family_materialization_stage(
         elif type(product) is StageResult:
             stage = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "StageResult, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayProducts, StageResult, or None")
         if stage is not None:
             if type(stage) is not StageResult:
-                raise TypeError(
-                    "materialization_stage must be StageResult or None"
-                )
+                raise TypeError("materialization_stage must be StageResult or None")
             authorization = getattr(stage, "authority", None)
-            if (
-                authorization is not None
-                and getattr(
-                    authorization, "effect_execution_authorization", False
-                )
-                is True
-            ):
-                raise ValueError(
-                    "materialization stage is not a serving permit"
-                )
+            if authorization is not None and getattr(authorization, "effect_execution_authorization", False) is True:
+                raise ValueError("materialization stage is not a serving permit")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(stage, name) and getattr(stage, name) is not False:
-                    raise ValueError(
-                        "materialization stage is not a serving permit"
-                    )
+                    raise ValueError("materialization stage is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="materialization stage is not a serving permit",
@@ -7997,11 +6158,7 @@ def refuse_selected_family_replay_state_revision(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8020,17 +6177,13 @@ def refuse_selected_family_replay_state_revision(
         elif type(product) is ReplayState:
             states.append(product)
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, or None")
         for state in states:
             if type(state) is not ReplayState:
                 raise TypeError("revision owner must be ReplayState")
             accessor = getattr(type(state), "snapshot_rev", None)
             if type(accessor) is not property:
-                raise TypeError(
-                    "ReplayState.snapshot_rev must remain a property"
-                )
+                raise TypeError("ReplayState.snapshot_rev must remain a property")
             if type(state.revision) is not int:
                 raise TypeError("ReplayState.revision must be int")
             if state.snapshot_rev != state.revision:
@@ -8041,9 +6194,7 @@ def refuse_selected_family_replay_state_revision(
                 "releases_serving",
             ):
                 if hasattr(state, name) and getattr(state, name) is not False:
-                    raise ValueError(
-                        "ReplayState revision is not a serving permit"
-                    )
+                    raise ValueError("ReplayState revision is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayState revision is not a serving permit",
@@ -8081,11 +6232,7 @@ def refuse_selected_family_structural_canonical_stages(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8101,9 +6248,7 @@ def refuse_selected_family_structural_canonical_stages(
         elif type(product) is ReplayProducts:
             products = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayProducts, or None")
         for name in ("structural_stage", "canonical_op_stage"):
             stage = getattr(products, name)
             if stage is None:
@@ -8111,28 +6256,15 @@ def refuse_selected_family_structural_canonical_stages(
             if type(stage) is not StageResult:
                 raise TypeError(f"{name} must be StageResult or None")
             authorization = getattr(stage, "authority", None)
-            if (
-                authorization is not None
-                and getattr(
-                    authorization, "effect_execution_authorization", False
-                )
-                is True
-            ):
-                raise ValueError(
-                    "structural and canonical-op stages are not a serving permit"
-                )
+            if authorization is not None and getattr(authorization, "effect_execution_authorization", False) is True:
+                raise ValueError("structural and canonical-op stages are not a serving permit")
             for grant_name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(stage, grant_name)
-                    and getattr(stage, grant_name) is not False
-                ):
-                    raise ValueError(
-                        "structural and canonical-op stages are not a serving permit"
-                    )
+                if hasattr(stage, grant_name) and getattr(stage, grant_name) is not False:
+                    raise ValueError("structural and canonical-op stages are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="structural and canonical-op stages are not a serving permit",
@@ -8169,11 +6301,7 @@ def refuse_selected_family_apply_outcome_consistency_owner(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8191,34 +6319,22 @@ def refuse_selected_family_apply_outcome_consistency_owner(
         elif type(product) is ReplayProducts:
             products = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayProducts, or None")
         if type(products) is not ReplayProducts:
             raise TypeError("product.products must be ReplayProducts")
         consistency = products.apply_outcome_consistency
         if consistency is not None:
             if type(consistency) is not ApplyOutcomeConsistency:
-                raise TypeError(
-                    "apply_outcome_consistency must be "
-                    "ApplyOutcomeConsistency or None"
-                )
+                raise TypeError("apply_outcome_consistency must be ApplyOutcomeConsistency or None")
             if consistency.authorizes_mutation is not False:
-                raise ValueError(
-                    "apply-outcome consistency is not a serving owner"
-                )
+                raise ValueError("apply-outcome consistency is not a serving owner")
             for name in (
                 "releases_serving",
                 "effect_execution_authorization",
                 "replay_authorized",
             ):
-                if (
-                    hasattr(consistency, name)
-                    and getattr(consistency, name) is True
-                ):
-                    raise ValueError(
-                        "apply-outcome consistency is not a serving owner"
-                    )
+                if hasattr(consistency, name) and getattr(consistency, name) is True:
+                    raise ValueError("apply-outcome consistency is not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
         message="apply-outcome consistency is not a serving owner",
@@ -8256,11 +6372,7 @@ def refuse_selected_family_strict_assessment_owner(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8279,24 +6391,16 @@ def refuse_selected_family_strict_assessment_owner(
         elif type(product) is FiReplayRunAccount:
             account = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, FiReplayRunAccount, or None"
-            )
+            raise TypeError("product must be ReplayResult, FiReplayRunAccount, or None")
         if account is not None:
             if type(account) is not FiReplayRunAccount:
-                raise TypeError(
-                    "run_account must be FiReplayRunAccount or None"
-                )
+                raise TypeError("run_account must be FiReplayRunAccount or None")
             assessment = account.strict_assessment
             execution = account.strict_execution
             if type(assessment) is not FiStrictAssessment:
-                raise TypeError(
-                    "strict_assessment must be FiStrictAssessment"
-                )
+                raise TypeError("strict_assessment must be FiStrictAssessment")
             if type(execution) is not FiStrictExecutionAssessment:
-                raise TypeError(
-                    "strict_execution must be FiStrictExecutionAssessment"
-                )
+                raise TypeError("strict_execution must be FiStrictExecutionAssessment")
             for carrier in (assessment, execution):
                 for name in (
                     "authorizes_mutation",
@@ -8304,13 +6408,8 @@ def refuse_selected_family_strict_assessment_owner(
                     "releases_serving",
                     "effect_execution_authorization",
                 ):
-                    if (
-                        hasattr(carrier, name)
-                        and getattr(carrier, name) is True
-                    ):
-                        raise ValueError(
-                            "strict assessment is not a serving owner"
-                        )
+                    if hasattr(carrier, name) and getattr(carrier, name) is True:
+                        raise ValueError("strict assessment is not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
         message="strict assessment is not a serving owner",
@@ -8348,11 +6447,7 @@ def refuse_selected_family_replay_result_findings(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8367,9 +6462,7 @@ def refuse_selected_family_replay_result_findings(
         elif type(product) is PhaseResult:
             ledger = product.findings()
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, or None")
         if type(ledger) is not list and type(ledger) is not tuple:
             raise TypeError("findings must be a sequence")
         for item in ledger:
@@ -8382,9 +6475,7 @@ def refuse_selected_family_replay_result_findings(
             "effect_execution_authorization",
         ):
             if hasattr(ledger, name) and getattr(ledger, name) is True:
-                raise ValueError(
-                    "ReplayResult.findings is not a serving owner"
-                )
+                raise ValueError("ReplayResult.findings is not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
         message="ReplayResult.findings is not a serving owner",
@@ -8424,11 +6515,7 @@ def refuse_selected_family_lookup_caches_and_products(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8452,10 +6539,7 @@ def refuse_selected_family_lookup_caches_and_products(
         elif type(product) is ReplayProducts:
             products = product
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, "
-                "ReplayProducts, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, ReplayProducts, or None")
         if state is not None:
             if type(state) is not ReplayState:
                 raise TypeError("lookup-cache owner must be ReplayState")
@@ -8469,19 +6553,11 @@ def refuse_selected_family_lookup_caches_and_products(
                     "releases_serving",
                     "effect_execution_authorization",
                 ):
-                    if (
-                        hasattr(cache, grant_name)
-                        and getattr(cache, grant_name) is True
-                    ):
-                        raise ValueError(
-                            "lookup caches and ReplayResult.products "
-                            "are not a serving owner"
-                        )
+                    if hasattr(cache, grant_name) and getattr(cache, grant_name) is True:
+                        raise ValueError("lookup caches and ReplayResult.products are not a serving owner")
         if products is not None:
             if type(products) is not ReplayProducts:
-                raise TypeError(
-                    "ReplayResult.products must be ReplayProducts"
-                )
+                raise TypeError("ReplayResult.products must be ReplayProducts")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
@@ -8489,15 +6565,10 @@ def refuse_selected_family_lookup_caches_and_products(
                 "effect_execution_authorization",
             ):
                 if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "lookup caches and ReplayResult.products "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("lookup caches and ReplayResult.products are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "lookup caches and ReplayResult.products are not a serving owner"
-        ),
+        message=("lookup caches and ReplayResult.products are not a serving owner"),
     )
     _refuse_lookup_cache_products_owner_claims(findings)
 
@@ -8534,11 +6605,7 @@ def refuse_selected_family_replay_state_ir_and_component_accounts(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8569,10 +6636,7 @@ def refuse_selected_family_replay_state_ir_and_component_accounts(
         elif type(product) is FiReplayRunAccount:
             accounts = product.component_accounts
         else:
-            raise TypeError(
-                "product must be ReplayResult, PhaseResult, ReplayState, "
-                "FiReplayRunAccount, or None"
-            )
+            raise TypeError("product must be ReplayResult, PhaseResult, ReplayState, FiReplayRunAccount, or None")
         if state is not None:
             if type(state) is not ReplayState:
                 raise TypeError("fold-IR owner must be ReplayState")
@@ -8586,19 +6650,13 @@ def refuse_selected_family_replay_state_ir_and_component_accounts(
                 "effect_execution_authorization",
             ):
                 if hasattr(ir, name) and getattr(ir, name) is True:
-                    raise ValueError(
-                        "ReplayState.ir and run component accounts "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("ReplayState.ir and run component accounts are not a serving owner")
         if accounts is not None:
             if type(accounts) is not tuple:
                 raise TypeError("component_accounts must be a tuple")
             for account in accounts:
                 if type(account) is not FiReplayRunComponentAccount:
-                    raise TypeError(
-                        "component_accounts must contain "
-                        "FiReplayRunComponentAccount values"
-                    )
+                    raise TypeError("component_accounts must contain FiReplayRunComponentAccount values")
                 for name in (
                     "authorizes_mutation",
                     "replay_authorized",
@@ -8606,15 +6664,10 @@ def refuse_selected_family_replay_state_ir_and_component_accounts(
                     "effect_execution_authorization",
                 ):
                     if hasattr(account, name) and getattr(account, name) is True:
-                        raise ValueError(
-                            "ReplayState.ir and run component accounts "
-                            "are not a serving owner"
-                        )
+                        raise ValueError("ReplayState.ir and run component accounts are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "ReplayState.ir and run component accounts are not a serving owner"
-        ),
+        message=("ReplayState.ir and run component accounts are not a serving owner"),
     )
     _refuse_replay_state_ir_component_owner_claims(findings)
 
@@ -8650,11 +6703,7 @@ def refuse_selected_family_run_subject_and_component_coverage(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8673,23 +6722,17 @@ def refuse_selected_family_run_subject_and_component_coverage(
             run_account = product.run_account
             if type(run_account) is FiReplayRunAccount:
                 subject = run_account.subject
-                coverages = tuple(
-                    account.coverage
-                    for account in run_account.component_accounts
-                )
+                coverages = tuple(account.coverage for account in run_account.component_accounts)
         elif type(product) is FiReplayRunAccount:
             subject = product.subject
-            coverages = tuple(
-                account.coverage for account in product.component_accounts
-            )
+            coverages = tuple(account.coverage for account in product.component_accounts)
         elif type(product) is FiReplayRunSubject:
             subject = product
         elif type(product) is CoverageCertificate:
             coverages = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, FiReplayRunAccount, "
-                "FiReplayRunSubject, CoverageCertificate, or None"
+                "product must be ReplayResult, FiReplayRunAccount, FiReplayRunSubject, CoverageCertificate, or None"
             )
         if subject is not None:
             if type(subject) is not FiReplayRunSubject:
@@ -8701,15 +6744,10 @@ def refuse_selected_family_run_subject_and_component_coverage(
                 "effect_execution_authorization",
             ):
                 if hasattr(subject, name) and getattr(subject, name) is True:
-                    raise ValueError(
-                        "run subject and component coverage "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("run subject and component coverage are not a serving owner")
         for coverage in coverages:
             if type(coverage) is not CoverageCertificate:
-                raise TypeError(
-                    "component coverage must be CoverageCertificate"
-                )
+                raise TypeError("component coverage must be CoverageCertificate")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
@@ -8717,15 +6755,10 @@ def refuse_selected_family_run_subject_and_component_coverage(
                 "effect_execution_authorization",
             ):
                 if hasattr(coverage, name) and getattr(coverage, name) is True:
-                    raise ValueError(
-                        "run subject and component coverage "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("run subject and component coverage are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "run subject and component coverage are not a serving owner"
-        ),
+        message=("run subject and component coverage are not a serving owner"),
     )
     _refuse_run_subject_coverage_owner_claims(findings)
 
@@ -8761,11 +6794,7 @@ def refuse_selected_family_run_and_component_status(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8784,19 +6813,12 @@ def refuse_selected_family_run_and_component_status(
             run_account = product.run_account
             if type(run_account) is FiReplayRunAccount:
                 run_status = run_account.status
-                component_statuses = tuple(
-                    account.status
-                    for account in run_account.component_accounts
-                )
+                component_statuses = tuple(account.status for account in run_account.component_accounts)
         elif type(product) is FiReplayRunAccount:
             run_status = product.status
-            component_statuses = tuple(
-                account.status for account in product.component_accounts
-            )
+            component_statuses = tuple(account.status for account in product.component_accounts)
         else:
-            raise TypeError(
-                "product must be ReplayResult, FiReplayRunAccount, or None"
-            )
+            raise TypeError("product must be ReplayResult, FiReplayRunAccount, or None")
         if run_status is not None:
             if type(run_status) is not FiReplayRunStatus:
                 raise TypeError("run status must be FiReplayRunStatus")
@@ -8806,18 +6828,11 @@ def refuse_selected_family_run_and_component_status(
                 "releases_serving",
                 "effect_execution_authorization",
             ):
-                if (
-                    hasattr(run_status, name)
-                    and getattr(run_status, name) is True
-                ):
-                    raise ValueError(
-                        "run and component status are not a serving owner"
-                    )
+                if hasattr(run_status, name) and getattr(run_status, name) is True:
+                    raise ValueError("run and component status are not a serving owner")
         for status in component_statuses:
             if type(status) is not FiReplayComponentStatus:
-                raise TypeError(
-                    "component status must be FiReplayComponentStatus"
-                )
+                raise TypeError("component status must be FiReplayComponentStatus")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
@@ -8825,9 +6840,7 @@ def refuse_selected_family_run_and_component_status(
                 "effect_execution_authorization",
             ):
                 if hasattr(status, name) and getattr(status, name) is True:
-                    raise ValueError(
-                        "run and component status are not a serving owner"
-                    )
+                    raise ValueError("run and component status are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
         message="run and component status are not a serving owner",
@@ -8869,11 +6882,7 @@ def refuse_selected_family_run_component_and_authority_surface(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -8892,10 +6901,7 @@ def refuse_selected_family_run_component_and_authority_surface(
         if type(product) is ReplayResult:
             run_account = product.run_account
             if type(run_account) is FiReplayRunAccount:
-                components = tuple(
-                    account.component
-                    for account in run_account.component_accounts
-                )
+                components = tuple(account.component for account in run_account.component_accounts)
             products = product.products
             if type(products) is ReplayProducts:
                 for name in (
@@ -8907,58 +6913,37 @@ def refuse_selected_family_run_component_and_authority_surface(
                     if type(stage) is StageResult:
                         surfaces = (*surfaces, stage.authority)
         elif type(product) is FiReplayRunAccount:
-            components = tuple(
-                account.component for account in product.component_accounts
-            )
+            components = tuple(account.component for account in product.component_accounts)
         elif type(product) is AuthoritySurface:
             surfaces = (product,)
         else:
-            raise TypeError(
-                "product must be ReplayResult, FiReplayRunAccount, "
-                "AuthoritySurface, or None"
-            )
+            raise TypeError("product must be ReplayResult, FiReplayRunAccount, AuthoritySurface, or None")
         for component in components:
             if type(component) is not FiReplayRunComponent:
-                raise TypeError(
-                    "run component must be FiReplayRunComponent"
-                )
+                raise TypeError("run component must be FiReplayRunComponent")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
                 "effect_execution_authorization",
             ):
-                if (
-                    hasattr(component, name)
-                    and getattr(component, name) is True
-                ):
-                    raise ValueError(
-                        "run component identity and AuthoritySurface "
-                        "are not a serving owner"
-                    )
+                if hasattr(component, name) and getattr(component, name) is True:
+                    raise ValueError("run component identity and AuthoritySurface are not a serving owner")
         for surface in surfaces:
             if type(surface) is not AuthoritySurface:
                 raise TypeError("authority must be AuthoritySurface")
             if surface.effect_execution_authorization is True:
-                raise ValueError(
-                    "run component identity and AuthoritySurface "
-                    "are not a serving owner"
-                )
+                raise ValueError("run component identity and AuthoritySurface are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(surface, name) and getattr(surface, name) is True:
-                    raise ValueError(
-                        "run component identity and AuthoritySurface "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("run component identity and AuthoritySurface are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "run component identity and AuthoritySurface are not a serving owner"
-        ),
+        message=("run component identity and AuthoritySurface are not a serving owner"),
     )
     _refuse_run_component_authority_surface_owner_claims(findings)
 
@@ -8997,11 +6982,7 @@ def refuse_selected_family_execution_authorization_and_neutral(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9034,10 +7015,7 @@ def refuse_selected_family_execution_authorization_and_neutral(
         elif type(product) is ExecutionAuthorization:
             authorizations = (product,)
         else:
-            raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, or None"
-            )
+            raise TypeError("product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, or None")
         for surface in surfaces:
             if type(surface) is not AuthoritySurface:
                 raise TypeError("authority must be AuthoritySurface")
@@ -9050,32 +7028,19 @@ def refuse_selected_family_execution_authorization_and_neutral(
             authorizations = (*authorizations, authorization)
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "ExecutionAuthorization and NEUTRAL_AUTHORITY "
-                    "are not a serving owner"
-                )
+                raise ValueError("ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "ExecutionAuthorization and NEUTRAL_AUTHORITY "
-                        "are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
-        ),
+        message=("ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"),
     )
     _refuse_execution_authorization_neutral_owner_claims(findings)
 
@@ -9114,11 +7079,7 @@ def refuse_selected_family_authorization_status_and_source_admission(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9164,41 +7125,27 @@ def refuse_selected_family_authorization_status_and_source_admission(
             admissions = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, SourceBundleAdmission, or None"
+                "product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, SourceBundleAdmission, or None"
             )
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if type(authorization.authorization_status) is not str:
                 raise TypeError("authorization_status must be str")
             if type(authorization.required_proofs) is not tuple:
                 raise TypeError("required_proofs must be a tuple")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "authorization status and source admission "
-                    "are not a serving owner"
-                )
+                raise ValueError("authorization status and source admission are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "authorization status and source admission "
-                        "are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("authorization status and source admission are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
@@ -9206,15 +7153,10 @@ def refuse_selected_family_authorization_status_and_source_admission(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "authorization status and source admission "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("authorization status and source admission are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "authorization status and source admission are not a serving owner"
-        ),
+        message=("authorization status and source admission are not a serving owner"),
     )
     _refuse_authorization_status_proofs_admission_owner_claims(findings)
 
@@ -9252,11 +7194,7 @@ def refuse_selected_family_authorization_rule_and_admission_status(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9302,41 +7240,27 @@ def refuse_selected_family_authorization_rule_and_admission_status(
             admissions = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, SourceBundleAdmission, or None"
+                "product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, SourceBundleAdmission, or None"
             )
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if type(authorization.authorization_rule_id) is not str:
                 raise TypeError("authorization_rule_id must be str")
             if type(authorization.owner_phase) is not str:
                 raise TypeError("owner_phase must be str")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "authorization rule, owner phase, and admission "
-                    "status are not a serving owner"
-                )
+                raise ValueError("authorization rule, owner phase, and admission status are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "authorization rule, owner phase, and admission "
-                        "status are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("authorization rule, owner phase, and admission status are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             if type(admission.admission_status) is not str:
                 raise TypeError("admission_status must be str")
             for name in (
@@ -9346,16 +7270,10 @@ def refuse_selected_family_authorization_rule_and_admission_status(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "authorization rule, owner phase, and admission "
-                        "status are not a serving owner"
-                    )
+                    raise ValueError("authorization rule, owner phase, and admission status are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "authorization rule, owner phase, and admission status "
-            "are not a serving owner"
-        ),
+        message=("authorization rule, owner phase, and admission status are not a serving owner"),
     )
     _refuse_authorization_rule_admission_status_owner_claims(findings)
 
@@ -9393,11 +7311,7 @@ def refuse_selected_family_disposition_and_policy_id(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9443,39 +7357,27 @@ def refuse_selected_family_disposition_and_policy_id(
             admissions = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, SourceBundleAdmission, or None"
+                "product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, SourceBundleAdmission, or None"
             )
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if type(authorization.strict_disposition) is not str:
                 raise TypeError("strict_disposition must be str")
             if type(authorization.quirks_disposition) is not str:
                 raise TypeError("quirks_disposition must be str")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "disposition and policy id are not a serving owner"
-                )
+                raise ValueError("disposition and policy id are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "disposition and policy id are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("disposition and policy id are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             if type(admission.policy_id) is not str:
                 raise TypeError("policy_id must be str")
             for name in (
@@ -9485,9 +7387,7 @@ def refuse_selected_family_disposition_and_policy_id(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "disposition and policy id are not a serving owner"
-                    )
+                    raise ValueError("disposition and policy id are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
         message="disposition and policy id are not a serving owner",
@@ -9529,11 +7429,7 @@ def refuse_selected_family_validator_defaults_and_source_lane(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9579,14 +7475,11 @@ def refuse_selected_family_validator_defaults_and_source_lane(
             admissions = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, SourceBundleAdmission, or None"
+                "product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, SourceBundleAdmission, or None"
             )
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if type(authorization.validator_status) is not str:
                 raise TypeError("validator_status must be str")
             if type(authorization.safe_default) is not str:
@@ -9594,28 +7487,17 @@ def refuse_selected_family_validator_defaults_and_source_lane(
             if type(authorization.forbidden_shortcuts) is not tuple:
                 raise TypeError("forbidden_shortcuts must be a tuple")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "validator status, safe default, and source lane "
-                    "are not a serving owner"
-                )
+                raise ValueError("validator status, safe default, and source lane are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "validator status, safe default, and source lane "
-                        "are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("validator status, safe default, and source lane are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             if type(admission.assertion_id) is not str:
                 raise TypeError("assertion_id must be str")
             if type(admission.source_lane) is not str:
@@ -9627,16 +7509,10 @@ def refuse_selected_family_validator_defaults_and_source_lane(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "validator status, safe default, and source lane "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("validator status, safe default, and source lane are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "validator status, safe default, and source lane "
-            "are not a serving owner"
-        ),
+        message=("validator status, safe default, and source lane are not a serving owner"),
     )
     _refuse_validator_default_lane_owner_claims(findings)
 
@@ -9675,11 +7551,7 @@ def refuse_selected_family_detail_and_admission_attestations(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9725,39 +7597,25 @@ def refuse_selected_family_detail_and_admission_attestations(
             admissions = (product,)
         else:
             raise TypeError(
-                "product must be ReplayResult, AuthoritySurface, "
-                "ExecutionAuthorization, SourceBundleAdmission, or None"
+                "product must be ReplayResult, AuthoritySurface, ExecutionAuthorization, SourceBundleAdmission, or None"
             )
         for authorization in authorizations:
             if type(authorization) is not ExecutionAuthorization:
-                raise TypeError(
-                    "authorization must be ExecutionAuthorization"
-                )
+                raise TypeError("authorization must be ExecutionAuthorization")
             if not isinstance(authorization.detail, Mapping):
                 raise TypeError("detail must be a mapping")
             if authorization.effect_execution_authorization is True:
-                raise ValueError(
-                    "authorization detail and admission attestations "
-                    "are not a serving owner"
-                )
+                raise ValueError("authorization detail and admission attestations are not a serving owner")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(authorization, name)
-                    and getattr(authorization, name) is True
-                ):
-                    raise ValueError(
-                        "authorization detail and admission attestations "
-                        "are not a serving owner"
-                    )
+                if hasattr(authorization, name) and getattr(authorization, name) is True:
+                    raise ValueError("authorization detail and admission attestations are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             if type(admission.missing_attestation_kinds) is not tuple:
                 raise TypeError("missing_attestation_kinds must be a tuple")
             if type(admission.blocking_attestation_ids) is not tuple:
@@ -9773,16 +7631,10 @@ def refuse_selected_family_detail_and_admission_attestations(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "authorization detail and admission attestations "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("authorization detail and admission attestations are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "authorization detail and admission attestations "
-            "are not a serving owner"
-        ),
+        message=("authorization detail and admission attestations are not a serving owner"),
     )
     _refuse_detail_attestation_default_owner_claims(findings)
 
@@ -9821,11 +7673,7 @@ def refuse_selected_family_admission_detail_and_stage_evidence(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -9893,32 +7741,19 @@ def refuse_selected_family_admission_detail_and_stage_evidence(
             authorization = surface.authorization
             if authorization is not None:
                 if type(authorization) is not ExecutionAuthorization:
-                    raise TypeError(
-                        "authorization must be ExecutionAuthorization"
-                    )
+                    raise TypeError("authorization must be ExecutionAuthorization")
                 if authorization.effect_execution_authorization is True:
-                    raise ValueError(
-                        "admission detail and stage evidence "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("admission detail and stage evidence are not a serving owner")
                 for name in (
                     "authorizes_mutation",
                     "replay_authorized",
                     "releases_serving",
                 ):
-                    if (
-                        hasattr(authorization, name)
-                        and getattr(authorization, name) is True
-                    ):
-                        raise ValueError(
-                            "admission detail and stage evidence "
-                            "are not a serving owner"
-                        )
+                    if hasattr(authorization, name) and getattr(authorization, name) is True:
+                        raise ValueError("admission detail and stage evidence are not a serving owner")
         for admission in admissions:
             if type(admission) is not SourceBundleAdmission:
-                raise TypeError(
-                    "source_admission must be SourceBundleAdmission"
-                )
+                raise TypeError("source_admission must be SourceBundleAdmission")
             if not isinstance(admission.detail, Mapping):
                 raise TypeError("detail must be a mapping")
             for name in (
@@ -9928,15 +7763,10 @@ def refuse_selected_family_admission_detail_and_stage_evidence(
                 "effect_execution_authorization",
             ):
                 if hasattr(admission, name) and getattr(admission, name) is True:
-                    raise ValueError(
-                        "admission detail and stage evidence "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("admission detail and stage evidence are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "admission detail and stage evidence are not a serving owner"
-        ),
+        message=("admission detail and stage evidence are not a serving owner"),
     )
     _refuse_admission_detail_stage_evidence_owner_claims(findings)
 
@@ -9974,11 +7804,7 @@ def refuse_selected_family_stage_findings_coverage_and_value(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -10027,32 +7853,19 @@ def refuse_selected_family_stage_findings_coverage_and_value(
             authorization = surface.authorization
             if authorization is not None:
                 if type(authorization) is not ExecutionAuthorization:
-                    raise TypeError(
-                        "authorization must be ExecutionAuthorization"
-                    )
+                    raise TypeError("authorization must be ExecutionAuthorization")
                 if authorization.effect_execution_authorization is True:
-                    raise ValueError(
-                        "stage findings, coverage, and value "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("stage findings, coverage, and value are not a serving owner")
                 for name in (
                     "authorizes_mutation",
                     "replay_authorized",
                     "releases_serving",
                 ):
-                    if (
-                        hasattr(authorization, name)
-                        and getattr(authorization, name) is True
-                    ):
-                        raise ValueError(
-                            "stage findings, coverage, and value "
-                            "are not a serving owner"
-                        )
+                    if hasattr(authorization, name) and getattr(authorization, name) is True:
+                        raise ValueError("stage findings, coverage, and value are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "stage findings, coverage, and value are not a serving owner"
-        ),
+        message=("stage findings, coverage, and value are not a serving owner"),
     )
     _refuse_stage_findings_coverage_value_owner_claims(findings)
 
@@ -10089,11 +7902,7 @@ def refuse_selected_family_blocking_residual_and_replay_state(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -10135,33 +7944,19 @@ def refuse_selected_family_blocking_residual_and_replay_state(
             authorization = surface.authorization
             if authorization is not None:
                 if type(authorization) is not ExecutionAuthorization:
-                    raise TypeError(
-                        "authorization must be ExecutionAuthorization"
-                    )
+                    raise TypeError("authorization must be ExecutionAuthorization")
                 if authorization.effect_execution_authorization is True:
-                    raise ValueError(
-                        "blocking residual and replay state accessor "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("blocking residual and replay state accessor are not a serving owner")
                 for name in (
                     "authorizes_mutation",
                     "replay_authorized",
                     "releases_serving",
                 ):
-                    if (
-                        hasattr(authorization, name)
-                        and getattr(authorization, name) is True
-                    ):
-                        raise ValueError(
-                            "blocking residual and replay state accessor "
-                            "are not a serving owner"
-                        )
+                    if hasattr(authorization, name) and getattr(authorization, name) is True:
+                        raise ValueError("blocking residual and replay state accessor are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "blocking residual and replay state accessor "
-            "are not a serving owner"
-        ),
+        message=("blocking residual and replay state accessor are not a serving owner"),
     )
     _refuse_blocking_residual_replay_state_owner_claims(findings)
 
@@ -10198,11 +7993,7 @@ def refuse_selected_family_chapter_part_and_materialized_state(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -10219,9 +8010,7 @@ def refuse_selected_family_chapter_part_and_materialized_state(
         elif type(product) is ReplayState:
             states = (product,)
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayState, or None")
         for state in states:
             if type(state) is not ReplayState:
                 raise TypeError("state must be ReplayState")
@@ -10236,16 +8025,10 @@ def refuse_selected_family_chapter_part_and_materialized_state(
                 "effect_execution_authorization",
             ):
                 if hasattr(state, name) and getattr(state, name) is True:
-                    raise ValueError(
-                        "chapter lookup, part lookup, and materialized state "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("chapter lookup, part lookup, and materialized state are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "chapter lookup, part lookup, and materialized state "
-            "are not a serving owner"
-        ),
+        message=("chapter lookup, part lookup, and materialized state are not a serving owner"),
     )
     _refuse_chapter_part_materialized_state_owner_claims(findings)
 
@@ -10282,11 +8065,7 @@ def refuse_selected_family_replay_fold_state_accessor(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.replay_xml_retained:
@@ -10303,9 +8082,7 @@ def refuse_selected_family_replay_fold_state_accessor(
         elif type(product) is ReplayState:
             states = (product,)
         else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayState, or None"
-            )
+            raise TypeError("product must be ReplayResult, ReplayState, or None")
         for state in states:
             if type(state) is not ReplayState:
                 raise TypeError("state must be ReplayState")
@@ -10318,2548 +8095,12 @@ def refuse_selected_family_replay_fold_state_accessor(
                 "effect_execution_authorization",
             ):
                 if hasattr(state, name) and getattr(state, name) is True:
-                    raise ValueError(
-                        "replay fold state accessor and with_ir "
-                        "are not a serving owner"
-                    )
+                    raise ValueError("replay fold state accessor and with_ir are not a serving owner")
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "replay fold state accessor and with_ir are not a serving owner"
-        ),
+        message=("replay fold state accessor and with_ir are not a serving owner"),
     )
     _refuse_replay_fold_state_accessor_owner_claims(findings)
-
-
-def refuse_selected_family_replaced_provision_subtree_index(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if replaced-provision subtree index acts as an owner.
-
-    ``ReplayState.with_replaced_provision_subtree_index`` returns a new
-    fold state with an updated provision index. That constructor is not a
-    grant and not a Packet 3 replacement owner. The earlier with_ir refuse
-    stays on its keys. Production refuse inspects the callable without
-    invoking it or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    if product is not None:
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        states: tuple[object, ...] = ()
-        if type(product) is ReplayResult:
-            fold = product.replay_fold_state
-            if type(fold) is not ReplayState:
-                raise TypeError("replay_fold_state must be ReplayState")
-            states = (fold,)
-        elif type(product) is ReplayState:
-            states = (product,)
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayState, or None"
-            )
-        for state in states:
-            if type(state) is not ReplayState:
-                raise TypeError("state must be ReplayState")
-            if not callable(state.with_replaced_provision_subtree_index):
-                raise TypeError(
-                    "with_replaced_provision_subtree_index must be callable"
-                )
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(state, name) and getattr(state, name) is True:
-                    raise ValueError(
-                        "replaced provision subtree index is not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message="replaced provision subtree index is not a serving owner",
-    )
-    _refuse_replaced_provision_subtree_index_owner_claims(findings)
-
-
-def refuse_selected_family_apply_runtime_subtree_index(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if apply-runtime subtree-index wrappers act as an owner.
-
-    ``apply_runtime_support._with_replaced_provision_subtree_index`` and
-    ``_with_preserved_provision_index`` are apply-path index reuse helpers.
-    Those wrappers are not grants and not Packet 3 replacement owners. The
-    earlier ReplayState constructor refuses stay on their keys. Production
-    refuse inspects the callables without invoking them or walking the IR
-    tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    replaced = apply_runtime_mod._with_replaced_provision_subtree_index
-    preserved = apply_runtime_mod._with_preserved_provision_index
-    if not callable(replaced):
-        raise TypeError(
-            "_with_replaced_provision_subtree_index must be callable"
-        )
-    if not callable(preserved):
-        raise TypeError("_with_preserved_provision_index must be callable")
-    if product is not None:
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        states: tuple[object, ...] = ()
-        if type(product) is ReplayResult:
-            fold = product.replay_fold_state
-            if type(fold) is not ReplayState:
-                raise TypeError("replay_fold_state must be ReplayState")
-            states = (fold,)
-        elif type(product) is ReplayState:
-            states = (product,)
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayState, or None"
-            )
-        for state in states:
-            if type(state) is not ReplayState:
-                raise TypeError("state must be ReplayState")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(state, name) and getattr(state, name) is True:
-                    raise ValueError(
-                        "apply-runtime subtree index wrappers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "apply-runtime subtree index wrappers are not a serving owner"
-        ),
-    )
-    _refuse_apply_runtime_subtree_index_owner_claims(findings)
-
-
-def refuse_selected_family_apply_runtime_label_and_path_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if apply-runtime label or path helpers act as an owner.
-
-    ``_same_norm_label``, ``_valid_target_path_hint``,
-    ``_parent_has_direct_child_with_same_label``, and
-    ``_parent_direct_child_path_with_same_label`` are apply-path lookup
-    helpers. A label equality or path hint is not a grant and not a
-    Packet 3 replacement owner. The earlier apply-runtime wrapper refuse
-    stays on its keys. Production refuse inspects the callables without
-    invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    for name in (
-        "_same_norm_label",
-        "_valid_target_path_hint",
-        "_parent_has_direct_child_with_same_label",
-        "_parent_direct_child_path_with_same_label",
-    ):
-        helper = getattr(apply_runtime_mod, name)
-        if not callable(helper):
-            raise TypeError(f"{name} must be callable")
-    if product is not None:
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        states: tuple[object, ...] = ()
-        if type(product) is ReplayResult:
-            fold = product.replay_fold_state
-            if type(fold) is not ReplayState:
-                raise TypeError("replay_fold_state must be ReplayState")
-            states = (fold,)
-        elif type(product) is ReplayState:
-            states = (product,)
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayState, or None"
-            )
-        for state in states:
-            if type(state) is not ReplayState:
-                raise TypeError("state must be ReplayState")
-            for grant_name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if (
-                    hasattr(state, grant_name)
-                    and getattr(state, grant_name) is True
-                ):
-                    raise ValueError(
-                        "apply-runtime label and path helpers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "apply-runtime label and path helpers are not a serving owner"
-        ),
-    )
-    _refuse_apply_runtime_label_path_owner_claims(findings)
-
-
-def refuse_selected_family_group_path_hint_and_identity_ledger(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if group path hint or products identity ledger acts as owner.
-
-    ``_valid_target_group_path_hint`` is an apply-path lookup helper. A
-    path hint is not a grant. ``ReplayProducts.identity_ledger`` is a
-    read-only lineage snapshot accessor. That property is not a Packet 3
-    replacement owner. The earlier IdentityLedger and label/path-helper
-    refuses stay on their keys. Production refuse inspects the helper
-    and the property without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    helper = apply_runtime_mod._valid_target_group_path_hint
-    if not callable(helper):
-        raise TypeError("_valid_target_group_path_hint must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            ledger = getattr(type(products), "identity_ledger", None)
-            if type(ledger) is not property:
-                raise TypeError("identity_ledger must be a property")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "group path hint and products identity ledger "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "group path hint and products identity ledger "
-            "are not a serving owner"
-        ),
-    )
-    _refuse_group_path_hint_identity_ledger_owner_claims(findings)
-
-
-def refuse_selected_family_placeholder_path_and_structural_aggregate(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if placeholder-path preference or stage aggregate acts as owner.
-
-    ``_prefer_unique_substantive_section_path_over_placeholder`` is an
-    apply-path lookup helper. A preferred path is not a grant.
-    ``aggregate_structural_stage`` folds per-op structural accounts. That
-    aggregate is not a Packet 3 replacement owner. The earlier
-    structural-stage and group-path-hint refuses stay on their keys.
-    Production refuse inspects the callables without invoking them or
-    walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-    from lawvm.finland import replay_products as replay_products_mod
-
-    prefer = (
-        apply_runtime_mod._prefer_unique_substantive_section_path_over_placeholder
-    )
-    aggregate = replay_products_mod.aggregate_structural_stage
-    if not callable(prefer):
-        raise TypeError(
-            "_prefer_unique_substantive_section_path_over_placeholder "
-            "must be callable"
-        )
-    if not callable(aggregate):
-        raise TypeError("aggregate_structural_stage must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "placeholder path preference and structural stage "
-                        "aggregate are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "placeholder path preference and structural stage aggregate "
-            "are not a serving owner"
-        ),
-    )
-    _refuse_placeholder_path_structural_aggregate_owner_claims(findings)
-
-
-def refuse_selected_family_unique_section_path_and_canonical_aggregate(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if unique section path or canonical-op aggregate acts as owner.
-
-    ``_unique_substantive_section_path`` is an apply-path lookup helper. A
-    unique substantive path is not a grant. ``aggregate_canonical_op_stage``
-    folds per-amendment canonical-op accounts. That aggregate is not a
-    Packet 3 replacement owner. The earlier placeholder-path and
-    canonical-op-stage refuses stay on their keys. Production refuse
-    inspects the callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-    from lawvm.finland import replay_products as replay_products_mod
-
-    unique_path = apply_runtime_mod._unique_substantive_section_path
-    aggregate = replay_products_mod.aggregate_canonical_op_stage
-    if not callable(unique_path):
-        raise TypeError("_unique_substantive_section_path must be callable")
-    if not callable(aggregate):
-        raise TypeError("aggregate_canonical_op_stage must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "unique substantive section path and canonical-op "
-                        "aggregate are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "unique substantive section path and canonical-op aggregate "
-            "are not a serving owner"
-        ),
-    )
-    _refuse_unique_section_path_canonical_aggregate_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_source_and_identity(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot source or identity helpers act as an owner.
-
-    ``_snapshot_op_source``, ``_snapshot_op_id``,
-    ``_snapshot_section_los_for_identity``, and
-    ``_snapshot_child_evidence_hash`` are apply-path snapshot helpers. A
-    source record, snapshot id, identity lookup, or evidence hash is not
-    a grant and not a Packet 3 replacement owner. The earlier unique-path
-    refuse stays on its keys. Production refuse inspects the callables
-    without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    for name in (
-        "_snapshot_op_source",
-        "_snapshot_op_id",
-        "_snapshot_section_los_for_identity",
-        "_snapshot_child_evidence_hash",
-    ):
-        helper = getattr(apply_runtime_mod, name)
-        if not callable(helper):
-            raise TypeError(f"{name} must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for grant_name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if (
-                    hasattr(products, grant_name)
-                    and getattr(products, grant_name) is True
-                ):
-                    raise ValueError(
-                        "snapshot source, op id, and identity lookup "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot source, op id, and identity lookup "
-            "are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_source_identity_owner_claims(findings)
-
-
-def refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if live-fold snapshot or timeline-safe ops act as an owner.
-
-    ``_prefer_live_fold_section_snapshot_for_descendant_scoped_group`` is
-    an apply-path snapshot helper. A denser live fold is not a grant.
-    ``_assert_finland_timeline_safe_ops`` is a replay-products check.
-    That check is not a Packet 3 replacement owner. The earlier snapshot
-    source/identity refuse stays on its keys. Production refuse inspects
-    the callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-    from lawvm.finland import replay_products as replay_products_mod
-
-    prefer = (
-        apply_runtime_mod._prefer_live_fold_section_snapshot_for_descendant_scoped_group
-    )
-    safe_ops = replay_products_mod._assert_finland_timeline_safe_ops
-    if not callable(prefer):
-        raise TypeError(
-            "_prefer_live_fold_section_snapshot_for_descendant_scoped_group "
-            "must be callable"
-        )
-    if not callable(safe_ops):
-        raise TypeError("_assert_finland_timeline_safe_ops must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "live-fold section snapshot and timeline-safe ops "
-                        "check are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "live-fold section snapshot and timeline-safe ops check "
-            "are not a serving owner"
-        ),
-    )
-    _refuse_live_fold_snapshot_timeline_safe_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_path_tuple_and_label_norm(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot path-tuple dedup or label norm acts as an owner.
-
-    ``_snapshot_path_tuple_for_dedup`` is evidence-only pathology-key
-    plumbing. A tuple or empty tuple is not a grant. ``fi_label_norm``
-    normalizes Finnish labels for timeline materialization. A normalized
-    label is not a Packet 3 replacement owner. The earlier snapshot
-    source/identity refuse stays on its keys. Production refuse inspects
-    the callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-    from lawvm.finland import replay_products as replay_products_mod
-
-    path_tuple = apply_runtime_mod._snapshot_path_tuple_for_dedup
-    label_norm = replay_products_mod.fi_label_norm
-    if not callable(path_tuple):
-        raise TypeError("_snapshot_path_tuple_for_dedup must be callable")
-    if not callable(label_norm):
-        raise TypeError("fi_label_norm must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "snapshot path-tuple dedup and label norm "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot path-tuple dedup and label norm are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_path_tuple_label_norm_owner_claims(findings)
-
-
-def refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if slot identity norm or child snapshot ids act as an owner.
-
-    ``fi_slot_identity_norm`` normalizes Finnish labels for sibling
-    slot-collision diagnostics. A normalized token is not a grant.
-    ``_container_child_snapshot_op_id`` and
-    ``_section_child_snapshot_op_id`` mint evidence-only snapshot
-    identities. ``_container_child_snapshot_authority`` classifies an
-    already-typed omission shell. Those strings and authority records
-    are not Packet 3 replacement owners. The earlier snapshot
-    source/identity and path-tuple/label-norm refuses stay on their
-    keys. Production refuse inspects the callables without invoking
-    them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-    from lawvm.finland import replay_products as replay_products_mod
-
-    slot_norm = replay_products_mod.fi_slot_identity_norm
-    container_child_id = apply_runtime_mod._container_child_snapshot_op_id
-    section_child_id = apply_runtime_mod._section_child_snapshot_op_id
-    container_authority = apply_runtime_mod._container_child_snapshot_authority
-    collision_messages = replay_products_mod._fi_label_collision_invariant_messages
-    root_num_text = replay_products_mod._fi_root_num_text
-    if not callable(slot_norm):
-        raise TypeError("fi_slot_identity_norm must be callable")
-    if not callable(container_child_id):
-        raise TypeError("_container_child_snapshot_op_id must be callable")
-    if not callable(section_child_id):
-        raise TypeError("_section_child_snapshot_op_id must be callable")
-    if not callable(container_authority):
-        raise TypeError("_container_child_snapshot_authority must be callable")
-    if not callable(collision_messages):
-        raise TypeError(
-            "_fi_label_collision_invariant_messages must be callable"
-        )
-    if not callable(root_num_text):
-        raise TypeError("_fi_root_num_text must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "slot identity norm and child snapshot ids "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "slot identity norm and child snapshot ids are not a serving owner"
-        ),
-    )
-    _refuse_slot_identity_norm_child_snapshot_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_ownership_classifiers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot-ownership classifiers act as an owner.
-
-    ``_legal_operation_is_complete_snapshot_owner`` and
-    ``_legal_operation_is_sparse_overlay_snapshot`` read a prior
-    ``LegalOperation.snapshot_ownership`` field. A True/False
-    classification is not a grant.
-    ``_named_snapshot_ownership_from_completeness`` names ownership
-    from a typed completeness witness. That name is not a Packet 3
-    replacement owner. ``_inherit_parent_snapshot_ownership_attrs``
-    returns the child unchanged; parent ownership is copied onto the
-    child LegalOperation field, not onto payload attrs. The earlier
-    snapshot source/identity, path-tuple/label-norm, and slot-norm
-    refuses stay on their keys. Production refuse inspects the
-    callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    complete_owner = apply_runtime_mod._legal_operation_is_complete_snapshot_owner
-    sparse_overlay = apply_runtime_mod._legal_operation_is_sparse_overlay_snapshot
-    named_ownership = apply_runtime_mod._named_snapshot_ownership_from_completeness
-    inherit_attrs = apply_runtime_mod._inherit_parent_snapshot_ownership_attrs
-    if not callable(complete_owner):
-        raise TypeError(
-            "_legal_operation_is_complete_snapshot_owner must be callable"
-        )
-    if not callable(sparse_overlay):
-        raise TypeError(
-            "_legal_operation_is_sparse_overlay_snapshot must be callable"
-        )
-    if not callable(named_ownership):
-        raise TypeError(
-            "_named_snapshot_ownership_from_completeness must be callable"
-        )
-    if not callable(inherit_attrs):
-        raise TypeError(
-            "_inherit_parent_snapshot_ownership_attrs must be callable"
-        )
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "snapshot ownership classifiers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot ownership classifiers are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_ownership_classifier_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_stamp_and_identity(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot stamp or identity helpers act as an owner.
-
-    ``_stamp_exact_section_snapshot_payload`` and
-    ``_stamp_complete_snapshot_owner`` return the payload unchanged.
-    Complete-subtree ownership is named on the emitted
-    ``LegalOperation``, never stamped onto ``IRNode.attrs``. An
-    unchanged payload is not a grant. ``_normalize_snapshot_item_label``
-    normalizes FI item labels without Roman-to-Arabic conversion. A
-    normalized token is not a Packet 3 replacement owner.
-    ``_section_snapshot_identity`` builds a lookup identity from a
-    path. That identity is not a serving owner. The earlier snapshot
-    source/identity, path-tuple/label-norm, slot-norm, and ownership-
-    classifier refuses stay on their keys. Production refuse inspects
-    the callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    stamp_exact = apply_runtime_mod._stamp_exact_section_snapshot_payload
-    stamp_complete = apply_runtime_mod._stamp_complete_snapshot_owner
-    normalize_item = apply_runtime_mod._normalize_snapshot_item_label
-    section_identity = apply_runtime_mod._section_snapshot_identity
-    if not callable(stamp_exact):
-        raise TypeError(
-            "_stamp_exact_section_snapshot_payload must be callable"
-        )
-    if not callable(stamp_complete):
-        raise TypeError("_stamp_complete_snapshot_owner must be callable")
-    if not callable(normalize_item):
-        raise TypeError("_normalize_snapshot_item_label must be callable")
-    if not callable(section_identity):
-        raise TypeError("_section_snapshot_identity must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "snapshot stamp and identity helpers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot stamp and identity helpers are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_stamp_identity_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_lookup_and_index(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot lookup or index helpers act as an owner.
-
-    ``_record_unresolved_snapshot_child_candidate`` counts equal
-    intrinsic child candidates within one production traversal. A
-    candidate count is not a grant. ``_add_section_snapshots_to_index``
-    indexes committed exact whole-section history rows. An index is
-    not a Packet 3 replacement owner.
-    ``_prior_non_temporary_section_snapshot_payload`` resolves the
-    permanent payload before an expired temporary snapshot.
-    ``_latest_section_snapshot_payload`` returns the latest matching
-    snapshot LO. Those lookups are not serving owners. The earlier
-    snapshot source/identity, path-tuple, slot-norm, ownership-
-    classifier, and stamp/identity refuses stay on their keys.
-    Production refuse inspects the callables without invoking them
-    or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    record_candidate = apply_runtime_mod._record_unresolved_snapshot_child_candidate
-    add_index = apply_runtime_mod._add_section_snapshots_to_index
-    prior_payload = apply_runtime_mod._prior_non_temporary_section_snapshot_payload
-    latest_payload = apply_runtime_mod._latest_section_snapshot_payload
-    if not callable(record_candidate):
-        raise TypeError(
-            "_record_unresolved_snapshot_child_candidate must be callable"
-        )
-    if not callable(add_index):
-        raise TypeError("_add_section_snapshots_to_index must be callable")
-    if not callable(prior_payload):
-        raise TypeError(
-            "_prior_non_temporary_section_snapshot_payload must be callable"
-        )
-    if not callable(latest_payload):
-        raise TypeError("_latest_section_snapshot_payload must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "snapshot lookup and index helpers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot lookup and index helpers are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_lookup_index_owner_claims(findings)
-
-
-def refuse_selected_family_committed_history_snapshot_recognizers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if committed-history snapshot recognizers act as an owner.
-
-    ``_is_committed_exact_whole_section_history_row`` and
-    ``_is_committed_exact_subsection_history_row`` recognize typed
-    exact section/subsection-state rows without ID conventions. A
-    True/False classification is not a grant.
-    ``_has_valid_committed_history_source`` checks that a source has a
-    statute id and an ISO effective date. That check is not a Packet 3
-    replacement owner. ``_previous_section_snapshot_payload`` returns
-    the second-latest matching snapshot LO. That lookup is not a
-    serving owner. The earlier snapshot source/identity, lookup/index,
-    and stamp/identity refuses stay on their keys. Production refuse
-    inspects the callables without invoking them or walking the IR
-    tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    whole_section = apply_runtime_mod._is_committed_exact_whole_section_history_row
-    valid_source = apply_runtime_mod._has_valid_committed_history_source
-    subsection = apply_runtime_mod._is_committed_exact_subsection_history_row
-    previous_payload = apply_runtime_mod._previous_section_snapshot_payload
-    if not callable(whole_section):
-        raise TypeError(
-            "_is_committed_exact_whole_section_history_row must be callable"
-        )
-    if not callable(valid_source):
-        raise TypeError("_has_valid_committed_history_source must be callable")
-    if not callable(subsection):
-        raise TypeError(
-            "_is_committed_exact_subsection_history_row must be callable"
-        )
-    if not callable(previous_payload):
-        raise TypeError("_previous_section_snapshot_payload must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "committed-history snapshot recognizers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "committed-history snapshot recognizers are not a serving owner"
-        ),
-    )
-    _refuse_committed_history_snapshot_recognizer_owner_claims(findings)
-
-
-def refuse_selected_family_expired_temporary_snapshot_merge(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if expired-temporary snapshot merge helpers act as an owner.
-
-    ``_expired_temporary_section_merge_base`` returns a safer structural
-    merge base when the latest snapshot is temporary but already
-    expired. That payload is not a grant.
-    ``_expired_temporary_section_merge_base_rebase_info`` classifies
-    whether the fallback rebased to a safe live snapshot. A rebase
-    label is not a Packet 3 replacement owner.
-    ``_expired_temporary_subsection_slot_can_be_consumed`` reports
-    whether a permanent INSERT may occupy an expired temp slot. A
-    True/False classification is not a serving owner.
-    ``_append_snapshot_child_origin_unresolved_pathology`` appends one
-    exact-witness unresolved-origin receipt. That pathology is not a
-    grant. The earlier snapshot source/identity, lookup/index, and
-    committed-history recognizer refuses stay on their keys.
-    Production refuse inspects the callables without invoking them
-    or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    merge_base = apply_runtime_mod._expired_temporary_section_merge_base
-    rebase_info = apply_runtime_mod._expired_temporary_section_merge_base_rebase_info
-    slot_consumed = apply_runtime_mod._expired_temporary_subsection_slot_can_be_consumed
-    append_pathology = apply_runtime_mod._append_snapshot_child_origin_unresolved_pathology
-    if not callable(merge_base):
-        raise TypeError(
-            "_expired_temporary_section_merge_base must be callable"
-        )
-    if not callable(rebase_info):
-        raise TypeError(
-            "_expired_temporary_section_merge_base_rebase_info must be callable"
-        )
-    if not callable(slot_consumed):
-        raise TypeError(
-            "_expired_temporary_subsection_slot_can_be_consumed must be callable"
-        )
-    if not callable(append_pathology):
-        raise TypeError(
-            "_append_snapshot_child_origin_unresolved_pathology must be callable"
-        )
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "expired-temporary snapshot merge helpers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "expired-temporary snapshot merge helpers are not a serving owner"
-        ),
-    )
-    _refuse_expired_temporary_snapshot_merge_owner_claims(findings)
-
-
-def refuse_selected_family_merge_base_and_history(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if merge-base or history helpers act as an owner.
-
-    ``_op_source_for_merge_base`` reads the typed source on an
-    AmendmentOp or ResolvedOp. That source record is not a grant.
-    ``_base_provision_index_for_replay_history`` caches a provision
-    label index over the base IR. An index is not a Packet 3
-    replacement owner. ``_base_target_exists_for_replay_history``
-    reports whether a target path exists on the base IR. A True/False
-    lookup is not a serving owner. ``_section_node_from_base_ir``
-    resolves a section node from the base IR. That node is not a
-    grant. The earlier snapshot source/identity, lookup/index, and
-    expired-temporary merge refuses stay on their keys. Production
-    refuse inspects the callables without invoking them or walking
-    the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    op_source = apply_runtime_mod._op_source_for_merge_base
-    provision_index = apply_runtime_mod._base_provision_index_for_replay_history
-    target_exists = apply_runtime_mod._base_target_exists_for_replay_history
-    section_node = apply_runtime_mod._section_node_from_base_ir
-    if not callable(op_source):
-        raise TypeError("_op_source_for_merge_base must be callable")
-    if not callable(provision_index):
-        raise TypeError(
-            "_base_provision_index_for_replay_history must be callable"
-        )
-    if not callable(target_exists):
-        raise TypeError(
-            "_base_target_exists_for_replay_history must be callable"
-        )
-    if not callable(section_node):
-        raise TypeError("_section_node_from_base_ir must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "merge-base and history helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "merge-base and history helpers are not a serving owner"
-        ),
-    )
-    _refuse_merge_base_and_history_owner_claims(findings)
-
-
-def refuse_selected_family_base_ir_history(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if base-IR history helpers act as an owner.
-
-    ``_base_node_cache_for_replay_history`` returns a path-keyed cache
-    on a replay-history capture list. A cache is not a grant.
-    ``_subsection_node_from_base_ir`` resolves a subsection node from
-    the base IR. That node is not a Packet 3 replacement owner.
-    ``_prior_paragraph_labels_for_subsection_paths`` collects prior
-    paragraph labels for subsection paths. A label set is not a
-    serving owner. ``_add_prior_paragraph_label_events_to_index``
-    indexes paragraph-label events from committed history. That
-    index is not a grant. The earlier merge-base/history and
-    section-node refuses stay on their keys. Production refuse
-    inspects the callables without invoking them or walking the IR
-    tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    node_cache = apply_runtime_mod._base_node_cache_for_replay_history
-    subsection_node = apply_runtime_mod._subsection_node_from_base_ir
-    prior_labels = apply_runtime_mod._prior_paragraph_labels_for_subsection_paths
-    add_events = apply_runtime_mod._add_prior_paragraph_label_events_to_index
-    if not callable(node_cache):
-        raise TypeError(
-            "_base_node_cache_for_replay_history must be callable"
-        )
-    if not callable(subsection_node):
-        raise TypeError("_subsection_node_from_base_ir must be callable")
-    if not callable(prior_labels):
-        raise TypeError(
-            "_prior_paragraph_labels_for_subsection_paths must be callable"
-        )
-    if not callable(add_events):
-        raise TypeError(
-            "_add_prior_paragraph_label_events_to_index must be callable"
-        )
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "base-IR history helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("base-IR history helpers are not a serving owner"),
-    )
-    _refuse_base_ir_history_owner_claims(findings)
-
-
-def refuse_selected_family_timeline_target_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if timeline target helpers act as an owner.
-
-    ``_timeline_target_exists`` reports whether a target path already
-    exists in the base IR or prior replay history. A True/False
-    lookup is not a grant. ``_timeline_exact_target_exists_in_history``
-    reports whether an exact path appears in committed history. That
-    lookup is not a Packet 3 replacement owner.
-    ``_latest_target_op_for_path`` returns the latest matching
-    history LO for a path. That LO is not a serving owner.
-    ``_record_payload_descendant_paths`` records labelled descendant
-    paths under a payload. That index update is not a grant. The
-    earlier base-IR history and merge-base refuses stay on their
-    keys. Production refuse inspects the callables without invoking
-    them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    target_exists = apply_runtime_mod._timeline_target_exists
-    exact_exists = apply_runtime_mod._timeline_exact_target_exists_in_history
-    latest_op = apply_runtime_mod._latest_target_op_for_path
-    record_paths = apply_runtime_mod._record_payload_descendant_paths
-    if not callable(target_exists):
-        raise TypeError("_timeline_target_exists must be callable")
-    if not callable(exact_exists):
-        raise TypeError(
-            "_timeline_exact_target_exists_in_history must be callable"
-        )
-    if not callable(latest_op):
-        raise TypeError("_latest_target_op_for_path must be callable")
-    if not callable(record_paths):
-        raise TypeError("_record_payload_descendant_paths must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "timeline target helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("timeline target helpers are not a serving owner"),
-    )
-    _refuse_timeline_target_helper_owner_claims(findings)
-
-
-def refuse_selected_family_payload_timeline_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if payload timeline helpers act as an owner.
-
-    ``_timeline_payload_target_exists_in_history`` reports whether a
-    prior operation payload contains a target path. A True/False
-    lookup is not a grant. ``_container_replace_prior_child_paths``
-    collects live direct-child paths a container REPLACE may need to
-    retire. That path map is not a Packet 3 replacement owner.
-    ``_group_has_item_scoped_snapshot_mutations`` and
-    ``_group_has_descendant_scoped_snapshot_mutations`` report whether
-    a group has child-scoped ops that must not promote a sparse
-    whole-section shell. A True/False classification is not a serving
-    owner. The earlier timeline-target and base-IR history refuses
-    stay on their keys. Production refuse inspects the callables
-    without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    payload_exists = apply_runtime_mod._timeline_payload_target_exists_in_history
-    prior_child_paths = apply_runtime_mod._container_replace_prior_child_paths
-    item_scoped = apply_runtime_mod._group_has_item_scoped_snapshot_mutations
-    descendant_scoped = (
-        apply_runtime_mod._group_has_descendant_scoped_snapshot_mutations
-    )
-    if not callable(payload_exists):
-        raise TypeError(
-            "_timeline_payload_target_exists_in_history must be callable"
-        )
-    if not callable(prior_child_paths):
-        raise TypeError(
-            "_container_replace_prior_child_paths must be callable"
-        )
-    if not callable(item_scoped):
-        raise TypeError(
-            "_group_has_item_scoped_snapshot_mutations must be callable"
-        )
-    if not callable(descendant_scoped):
-        raise TypeError(
-            "_group_has_descendant_scoped_snapshot_mutations must be callable"
-        )
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "payload timeline helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("payload timeline helpers are not a serving owner"),
-    )
-    _refuse_payload_timeline_helper_owner_claims(findings)
-
-
-def refuse_selected_family_snapshot_payload_surface(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if snapshot payload surface helpers act as an owner.
-
-    ``_normalized_snapshot_text_len`` returns whitespace-normalized
-    payload text length. A length is not a grant.
-    ``_payload_has_in_place_merge_child`` reports whether a payload
-    child carries an in-place merge attr. A True/False surface check
-    is not a Packet 3 replacement owner.
-    ``_section_payload_is_missing_descendant_insert`` reports whether
-    a same-group descendant INSERT is absent from a complete section
-    payload. That classification is not a serving owner.
-    ``_payload_has_heading_body_subsection_split`` reports whether a
-    heading/body subsection-split normalization rule fired. That
-    surface check is not a grant. The earlier payload-timeline
-    refuses stay on their keys. Production refuse inspects the
-    callables without invoking them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    text_len = apply_runtime_mod._normalized_snapshot_text_len
-    in_place_merge = apply_runtime_mod._payload_has_in_place_merge_child
-    missing_insert = apply_runtime_mod._section_payload_is_missing_descendant_insert
-    heading_split = apply_runtime_mod._payload_has_heading_body_subsection_split
-    if not callable(text_len):
-        raise TypeError("_normalized_snapshot_text_len must be callable")
-    if not callable(in_place_merge):
-        raise TypeError("_payload_has_in_place_merge_child must be callable")
-    if not callable(missing_insert):
-        raise TypeError(
-            "_section_payload_is_missing_descendant_insert must be callable"
-        )
-    if not callable(heading_split):
-        raise TypeError(
-            "_payload_has_heading_body_subsection_split must be callable"
-        )
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "snapshot payload surface helpers "
-                        "are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=(
-            "snapshot payload surface helpers are not a serving owner"
-        ),
-    )
-    _refuse_snapshot_payload_surface_owner_claims(findings)
-
-
-def refuse_selected_family_payload_destination_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if payload destination helpers act as an owner.
-
-    ``_payload_contains_relative_target`` walks a payload for a
-    relative path. A True/False lookup is not a grant.
-    ``_resolved_destination_path_for_rop`` returns a best-effort
-    destination path for a renumbered late-waist op. That path is
-    not a Packet 3 replacement owner.
-    ``_is_rebased_sparse_subsection_surface_exact`` reports whether
-    sparse omission alignment produced an exact section surface.
-    That classification is not a serving owner.
-    ``_emit_section_snapshot`` emits a snapshot onto the caller's
-    replay-history ledger. Emitting a snapshot is not a grant. The
-    earlier snapshot-payload-surface refuses stay on their keys.
-    Production refuse inspects the callables without invoking them
-    or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    relative_target = apply_runtime_mod._payload_contains_relative_target
-    dest_path = apply_runtime_mod._resolved_destination_path_for_rop
-    rebased_exact = apply_runtime_mod._is_rebased_sparse_subsection_surface_exact
-    emit_snapshot = apply_runtime_mod._emit_section_snapshot
-    if not callable(relative_target):
-        raise TypeError("_payload_contains_relative_target must be callable")
-    if not callable(dest_path):
-        raise TypeError(
-            "_resolved_destination_path_for_rop must be callable"
-        )
-    if not callable(rebased_exact):
-        raise TypeError(
-            "_is_rebased_sparse_subsection_surface_exact must be callable"
-        )
-    if not callable(emit_snapshot):
-        raise TypeError("_emit_section_snapshot must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "payload destination helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("payload destination helpers are not a serving owner"),
-    )
-    _refuse_payload_destination_helper_owner_claims(findings)
-
-
-def refuse_selected_family_target_scope_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if target scope helpers act as an owner.
-
-    ``_has_exact_post_repeal_item_shift`` reports whether an exact
-    repeal op owns the typed item-shift effect. A True/False check
-    is not a grant. ``_is_exact_post_repeal_item_shift_authority``
-    authorizes that parser-owned FI item shift at replay consumers.
-    That authorization check is not a Packet 3 replacement owner.
-    ``_validate_section_source_descendant_scope`` validates a
-    lowering-owned descendant-scope carrier. A validation result is
-    not a serving owner. ``_legacy_target_section_for_scope`` reads
-    the section/part label from a scope view. That label is not a
-    grant. The earlier payload-destination refuses stay on their
-    keys. Production refuse inspects the callables without invoking
-    them or walking the IR tree.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    has_shift = apply_runtime_mod._has_exact_post_repeal_item_shift
-    shift_authority = apply_runtime_mod._is_exact_post_repeal_item_shift_authority
-    validate_scope = apply_runtime_mod._validate_section_source_descendant_scope
-    legacy_section = apply_runtime_mod._legacy_target_section_for_scope
-    if not callable(has_shift):
-        raise TypeError("_has_exact_post_repeal_item_shift must be callable")
-    if not callable(shift_authority):
-        raise TypeError(
-            "_is_exact_post_repeal_item_shift_authority must be callable"
-        )
-    if not callable(validate_scope):
-        raise TypeError(
-            "_validate_section_source_descendant_scope must be callable"
-        )
-    if not callable(legacy_section):
-        raise TypeError("_legacy_target_section_for_scope must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "target scope helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("target scope helpers are not a serving owner"),
-    )
-    _refuse_target_scope_helper_owner_claims(findings)
-
-
-def refuse_selected_family_scope_kind_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if scope kind helpers act as an owner.
-
-    ``_legacy_target_special_for_scope`` reads a heading/special
-    label from a scope view. That label is not a grant.
-    ``_container_kind_for_name`` maps a kind name to an IRNodeKind.
-    That mapping is not a Packet 3 replacement owner.
-    ``_paragraph_label_prefix_re`` compiles a paragraph label prefix
-    stripper. A compiled pattern is not a serving owner. The earlier
-    target-scope refuses stay on their keys. Production refuse
-    inspects the callables without invoking them or compiling a
-    pattern.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    legacy_special = apply_runtime_mod._legacy_target_special_for_scope
-    container_kind = apply_runtime_mod._container_kind_for_name
-    prefix_re = apply_runtime_mod._paragraph_label_prefix_re
-    if not callable(legacy_special):
-        raise TypeError("_legacy_target_special_for_scope must be callable")
-    if not callable(container_kind):
-        raise TypeError("_container_kind_for_name must be callable")
-    if not callable(prefix_re):
-        raise TypeError("_paragraph_label_prefix_re must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "scope kind helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("scope kind helpers are not a serving owner"),
-    )
-    _refuse_scope_kind_helper_owner_claims(findings)
-
-
-def refuse_selected_family_insert_parent_helpers(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if insert parent helpers act as an owner.
-
-    ``_resolve_parallel_container_path`` maps a base-XML container
-    path onto the live replay tree. That path is not a grant.
-    ``_find_insert_parent_path`` locates a parent for a section or
-    container insert. That parent path is not a Packet 3 replacement
-    owner. ``_find_chapter_insert_parent_path`` locates a parent for
-    a new chapter in a part-structured statute. That path is not a
-    serving permit. ``_build_subsection_override_map`` is a
-    backward-compat wrapper over payload-normalize. The map is not
-    a replacement owner. The earlier scope-kind refuses stay on
-    their keys. Production refuse inspects the callables without
-    invoking them or walking IR.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    resolve_parallel = apply_runtime_mod._resolve_parallel_container_path
-    find_insert = apply_runtime_mod._find_insert_parent_path
-    find_chapter = apply_runtime_mod._find_chapter_insert_parent_path
-    override_map = apply_runtime_mod._build_subsection_override_map
-    if not callable(resolve_parallel):
-        raise TypeError("_resolve_parallel_container_path must be callable")
-    if not callable(find_insert):
-        raise TypeError("_find_insert_parent_path must be callable")
-    if not callable(find_chapter):
-        raise TypeError("_find_chapter_insert_parent_path must be callable")
-    if not callable(override_map):
-        raise TypeError("_build_subsection_override_map must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "insert parent helpers are not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("insert parent helpers are not a serving owner"),
-    )
-    _refuse_insert_parent_helper_owner_claims(findings)
-
-
-def refuse_selected_family_subsection_slot_assignment(
-    *,
-    product: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if subsection slot assignment acts as an owner.
-
-    ``_build_subsection_slot_assignment`` is a backward-compat
-    wrapper over payload-normalize. The typed assignment it
-    delegates to is not a grant and not a Packet 3 replacement
-    owner. The earlier insert-parent refuse stays on its keys,
-    including the sibling ``_build_subsection_override_map``
-    wrapper. Production refuse inspects the callable without
-    invoking it or walking IR.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.replay_xml_retained:
-        raise ValueError("generic serving surfaces must remain")
-    from lawvm.finland import apply_runtime_support as apply_runtime_mod
-
-    slot_assignment = apply_runtime_mod._build_subsection_slot_assignment
-    if not callable(slot_assignment):
-        raise TypeError("_build_subsection_slot_assignment must be callable")
-    if product is not None:
-        from lawvm.finland.replay_products import ReplayProducts
-        from lawvm.finland.statute import ReplayResult, ReplayState
-
-        products: object = None
-        if type(product) is ReplayResult:
-            products = product.products
-        elif type(product) is ReplayProducts:
-            products = product
-        elif type(product) is ReplayState:
-            products = None
-        else:
-            raise TypeError(
-                "product must be ReplayResult, ReplayProducts, "
-                "ReplayState, or None"
-            )
-        if products is not None:
-            if type(products) is not ReplayProducts:
-                raise TypeError("products must be ReplayProducts")
-            for name in (
-                "authorizes_mutation",
-                "replay_authorized",
-                "releases_serving",
-                "effect_execution_authorization",
-            ):
-                if hasattr(products, name) and getattr(products, name) is True:
-                    raise ValueError(
-                        "subsection slot assignment is not a serving owner"
-                    )
-    _refuse_grant_shaped_findings(
-        findings,
-        message=("subsection slot assignment is not a serving owner"),
-    )
-    _refuse_subsection_slot_assignment_owner_claims(findings)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def refuse_selected_family_retained_route(
@@ -12890,23 +8131,15 @@ def refuse_selected_family_retained_route(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
-    if not (
-        census.replay_xml_retained and census.provision_timeline_retained
-    ):
+    if not (census.replay_xml_retained and census.provision_timeline_retained):
         raise ValueError("generic serving surfaces must remain")
     if timelines is not None:
         for name in ("authorizes_mutation", "releases_serving"):
             if hasattr(timelines, name) and getattr(timelines, name) is not False:
-                raise ValueError(
-                    "replay_xml and ProvisionTimeline are not a serving permit"
-                )
+                raise ValueError("replay_xml and ProvisionTimeline are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="replay_xml and ProvisionTimeline are not a serving permit",
@@ -12942,21 +8175,14 @@ def refuse_selected_family_materialize_pit_permit(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.materialize_pit_ex_retained:
         raise ValueError("generic serving surfaces must remain")
     if materialization_spec is not None:
         for name in ("authorizes_mutation", "releases_serving"):
-            if (
-                hasattr(materialization_spec, name)
-                and getattr(materialization_spec, name) is not False
-            ):
+            if hasattr(materialization_spec, name) and getattr(materialization_spec, name) is not False:
                 raise ValueError("materialize_pit_ex is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
@@ -12994,11 +8220,7 @@ def refuse_selected_family_compile_timelines_permit(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     census = selected_family_predecessor_deletion()
     if not census.provision_timeline_retained:
@@ -13074,11 +8296,7 @@ def refuse_selected_family_replay_run_account(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if account is not None:
         from lawvm.finland.statute import FiReplayRunAccount
@@ -13086,18 +8304,12 @@ def refuse_selected_family_replay_run_account(
         if type(account) is not FiReplayRunAccount:
             raise TypeError("account must be FiReplayRunAccount or None")
         if account.authorizes_mutation is not False:
-            raise ValueError(
-                "FiReplayRunAccount COMPLETE is not a serving permit"
-            )
+            raise ValueError("FiReplayRunAccount COMPLETE is not a serving permit")
         if account.replay_authorized is not False:
-            raise ValueError(
-                "FiReplayRunAccount COMPLETE is not a serving permit"
-            )
+            raise ValueError("FiReplayRunAccount COMPLETE is not a serving permit")
         for name in ("releases_serving",):
             if hasattr(account, name) and getattr(account, name) is not False:
-                raise ValueError(
-                    "FiReplayRunAccount COMPLETE is not a serving permit"
-                )
+                raise ValueError("FiReplayRunAccount COMPLETE is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="FiReplayRunAccount COMPLETE is not a serving permit",
@@ -13133,11 +8345,7 @@ def refuse_selected_family_cnf_replay_dossier(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if dossier is not None:
         from lawvm.core.cnf_replay_dossier import CNFReplayDossier
@@ -13186,11 +8394,7 @@ def refuse_selected_family_source_history_qualification(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if qualification is not None:
         from lawvm.finland.source_history_qualification import (
@@ -13198,30 +8402,16 @@ def refuse_selected_family_source_history_qualification(
         )
 
         if type(qualification) is not FiReplaySourceHistoryQualification:
-            raise TypeError(
-                "qualification must be FiReplaySourceHistoryQualification "
-                "or None"
-            )
+            raise TypeError("qualification must be FiReplaySourceHistoryQualification or None")
         if qualification.authorizes_mutation is not False:
-            raise ValueError(
-                "source-history qualification is not a serving permit"
-            )
+            raise ValueError("source-history qualification is not a serving permit")
         if qualification.replay_authorized is not False:
-            raise ValueError(
-                "source-history qualification is not a serving permit"
-            )
+            raise ValueError("source-history qualification is not a serving permit")
         if qualification.grants_execution_permit is not False:
-            raise ValueError(
-                "source-history qualification is not a serving permit"
-            )
+            raise ValueError("source-history qualification is not a serving permit")
         for name in ("releases_serving",):
-            if (
-                hasattr(qualification, name)
-                and getattr(qualification, name) is not False
-            ):
-                raise ValueError(
-                    "source-history qualification is not a serving permit"
-                )
+            if hasattr(qualification, name) and getattr(qualification, name) is not False:
+                raise ValueError("source-history qualification is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source-history qualification is not a serving permit",
@@ -13257,36 +8447,22 @@ def refuse_selected_family_source_compilation(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if product is not None:
         from lawvm.finland.replay_products import FiSourceCompilationProduct
 
         if type(product) is not FiSourceCompilationProduct:
-            raise TypeError(
-                "product must be FiSourceCompilationProduct or None"
-            )
+            raise TypeError("product must be FiSourceCompilationProduct or None")
         if product.authorizes_mutation is not False:
-            raise ValueError(
-                "FiSourceCompilationProduct is not a serving permit"
-            )
+            raise ValueError("FiSourceCompilationProduct is not a serving permit")
         if product.replay_authorized is not False:
-            raise ValueError(
-                "FiSourceCompilationProduct is not a serving permit"
-            )
+            raise ValueError("FiSourceCompilationProduct is not a serving permit")
         if product.grants_execution_permit is not False:
-            raise ValueError(
-                "FiSourceCompilationProduct is not a serving permit"
-            )
+            raise ValueError("FiSourceCompilationProduct is not a serving permit")
         for name in ("releases_serving",):
             if hasattr(product, name) and getattr(product, name) is not False:
-                raise ValueError(
-                    "FiSourceCompilationProduct is not a serving permit"
-                )
+                raise ValueError("FiSourceCompilationProduct is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="FiSourceCompilationProduct is not a serving permit",
@@ -13322,11 +8498,7 @@ def refuse_selected_family_cnf_owner_frontier(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if frontier is not None:
         from lawvm.core.cnf_owner_frontier import CNFReplayOwnerFrontier
@@ -13343,9 +8515,7 @@ def refuse_selected_family_cnf_owner_frontier(
             raise ValueError("CNFReplayOwnerFrontier is not a serving permit")
         for name in ("releases_serving",):
             if hasattr(frontier, name) and getattr(frontier, name) is not False:
-                raise ValueError(
-                    "CNFReplayOwnerFrontier is not a serving permit"
-                )
+                raise ValueError("CNFReplayOwnerFrontier is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="CNFReplayOwnerFrontier is not a serving permit",
@@ -13381,11 +8551,7 @@ def refuse_selected_family_source_read_results(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if source_read_results is not None:
         if type(source_read_results) is str or type(source_read_results) is bytes:
@@ -13396,9 +8562,7 @@ def refuse_selected_family_source_read_results(
 
         for result in tuple(source_read_results):
             if type(result) is not SourceReadResult:
-                raise TypeError(
-                    "source_read_results must contain SourceReadResult values"
-                )
+                raise TypeError("source_read_results must contain SourceReadResult values")
             authority = result.account.authority
             if authority.authorization is not None:
                 raise ValueError("source-read results are not a serving permit")
@@ -13410,9 +8574,7 @@ def refuse_selected_family_source_read_results(
                 "releases_serving",
             ):
                 if hasattr(result, name) and getattr(result, name) is not False:
-                    raise ValueError(
-                        "source-read results are not a serving permit"
-                    )
+                    raise ValueError("source-read results are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source-read results are not a serving permit",
@@ -13448,11 +8610,7 @@ def refuse_selected_family_write_receipts(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if receipts is not None:
         if type(receipts) is str or type(receipts) is bytes:
@@ -13507,11 +8665,7 @@ def refuse_selected_family_oracle_selector_info(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if info is not None:
         from lawvm.finland.statute import OracleSelectorInfo
@@ -13563,11 +8717,7 @@ def refuse_selected_family_identity_ledger(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if ledger is not None:
         from lawvm.core.identity_ledger import IdentityLedger
@@ -13616,11 +8766,7 @@ def refuse_selected_family_temporal_events(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if temporal_events is not None:
         if type(temporal_events) is str or type(temporal_events) is bytes:
@@ -13631,18 +8777,14 @@ def refuse_selected_family_temporal_events(
 
         for event in tuple(temporal_events):
             if type(event) is not TemporalEvent:
-                raise TypeError(
-                    "temporal_events must contain TemporalEvent values"
-                )
+                raise TypeError("temporal_events must contain TemporalEvent values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(event, name) and getattr(event, name) is not False:
-                    raise ValueError(
-                        "temporal events are not a serving permit"
-                    )
+                    raise ValueError("temporal events are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="temporal events are not a serving permit",
@@ -13678,11 +8820,7 @@ def refuse_selected_family_amendment_temporal_authority(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if authority is not None:
         from lawvm.finland.process_temporal_authority import (
@@ -13690,18 +8828,14 @@ def refuse_selected_family_amendment_temporal_authority(
         )
 
         if type(authority) is not AmendmentTemporalAuthority:
-            raise TypeError(
-                "authority must be AmendmentTemporalAuthority or None"
-            )
+            raise TypeError("authority must be AmendmentTemporalAuthority or None")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
             "releases_serving",
         ):
             if hasattr(authority, name) and getattr(authority, name) is not False:
-                raise ValueError(
-                    "amendment temporal authority is not a serving permit"
-                )
+                raise ValueError("amendment temporal authority is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="amendment temporal authority is not a serving permit",
@@ -13737,11 +8871,7 @@ def refuse_selected_family_fixed_entry_into_force_authority(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if authority is not None:
         from lawvm.finland.effective_date_authority import (
@@ -13756,22 +8886,14 @@ def refuse_selected_family_fixed_entry_into_force_authority(
             admitted = authority.fixed_entry_into_force_authority
         if admitted is not None:
             if type(admitted) is not FixedEntryIntoForceAuthority:
-                raise TypeError(
-                    "authority must be FixedEntryIntoForceAuthority, "
-                    "AmendmentTemporalAuthority, or None"
-                )
+                raise TypeError("authority must be FixedEntryIntoForceAuthority, AmendmentTemporalAuthority, or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(admitted, name)
-                    and getattr(admitted, name) is not False
-                ):
-                    raise ValueError(
-                        "fixed entry-into-force authority is not a serving permit"
-                    )
+                if hasattr(admitted, name) and getattr(admitted, name) is not False:
+                    raise ValueError("fixed entry-into-force authority is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="fixed entry-into-force authority is not a serving permit",
@@ -13808,11 +8930,7 @@ def refuse_selected_family_cross_source_commencement_trigger(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if authority is not None:
         from lawvm.finland.effective_date_authority import (
@@ -13827,22 +8945,14 @@ def refuse_selected_family_cross_source_commencement_trigger(
             trigger = authority.cross_source_commencement_trigger
         if trigger is not None:
             if type(trigger) is not CrossSourceCommencementTrigger:
-                raise TypeError(
-                    "authority must be CrossSourceCommencementTrigger, "
-                    "AmendmentTemporalAuthority, or None"
-                )
+                raise TypeError("authority must be CrossSourceCommencementTrigger, AmendmentTemporalAuthority, or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(trigger, name)
-                    and getattr(trigger, name) is not False
-                ):
-                    raise ValueError(
-                        "cross-source commencement trigger is not a serving permit"
-                    )
+                if hasattr(trigger, name) and getattr(trigger, name) is not False:
+                    raise ValueError("cross-source commencement trigger is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="cross-source commencement trigger is not a serving permit",
@@ -13879,11 +8989,7 @@ def refuse_selected_family_activation_rule(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if authority is not None:
         from lawvm.core.temporal import ActivationRule
@@ -13903,10 +9009,7 @@ def refuse_selected_family_activation_rule(
         elif type(authority) is ActivationRule:
             rules.append(authority)
         else:
-            raise TypeError(
-                "authority must be ActivationRule, "
-                "AmendmentTemporalAuthority, or None"
-            )
+            raise TypeError("authority must be ActivationRule, AmendmentTemporalAuthority, or None")
         for rule in rules:
             if type(rule) is not ActivationRule:
                 raise TypeError("activation rule must be ActivationRule")
@@ -13916,9 +9019,7 @@ def refuse_selected_family_activation_rule(
                 "releases_serving",
             ):
                 if hasattr(rule, name) and getattr(rule, name) is not False:
-                    raise ValueError(
-                        "activation rule is not a serving permit"
-                    )
+                    raise ValueError("activation rule is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="activation rule is not a serving permit",
@@ -13955,11 +9056,7 @@ def refuse_selected_family_temporal_postprocessing(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if context is not None:
         from lawvm.finland.process_temporal_postprocessing import (
@@ -13967,18 +9064,14 @@ def refuse_selected_family_temporal_postprocessing(
         )
 
         if type(context) is not ProcessTemporalPostprocessContext:
-            raise TypeError(
-                "context must be ProcessTemporalPostprocessContext or None"
-            )
+            raise TypeError("context must be ProcessTemporalPostprocessContext or None")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
             "releases_serving",
         ):
             if hasattr(context, name) and getattr(context, name) is not False:
-                raise ValueError(
-                    "temporal postprocessing is not a serving permit"
-                )
+                raise ValueError("temporal postprocessing is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="temporal postprocessing is not a serving permit",
@@ -14015,11 +9108,7 @@ def refuse_selected_family_effect_lifecycle_override(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if overrides is not None:
         from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
@@ -14036,18 +9125,14 @@ def refuse_selected_family_effect_lifecycle_override(
             raise TypeError("overrides must be a sequence")
         for note in tuple(notes):
             if type(note) is not EffectLifecycleOverride:
-                raise TypeError(
-                    "overrides must contain EffectLifecycleOverride values"
-                )
+                raise TypeError("overrides must contain EffectLifecycleOverride values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "effect lifecycle override is not a serving permit"
-                    )
+                    raise ValueError("effect lifecycle override is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="effect lifecycle override is not a serving permit",
@@ -14084,11 +9169,7 @@ def refuse_selected_family_section_expiry_override(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if overrides is not None:
         from lawvm.finland.metadata import TemporarySectionExpiryOverride
@@ -14105,19 +9186,14 @@ def refuse_selected_family_section_expiry_override(
             raise TypeError("overrides must be a sequence")
         for note in tuple(notes):
             if type(note) is not TemporarySectionExpiryOverride:
-                raise TypeError(
-                    "overrides must contain TemporarySectionExpiryOverride "
-                    "values"
-                )
+                raise TypeError("overrides must contain TemporarySectionExpiryOverride values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "section expiry override is not a serving permit"
-                    )
+                    raise ValueError("section expiry override is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="section expiry override is not a serving permit",
@@ -14154,11 +9230,7 @@ def refuse_selected_family_primary_timeline_ownership(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if ownership is not None:
         from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
@@ -14175,18 +9247,14 @@ def refuse_selected_family_primary_timeline_ownership(
             raise TypeError("ownership must be a sequence")
         for note in tuple(notes):
             if type(note) is not PrimaryTimelineOwnership:
-                raise TypeError(
-                    "ownership must contain PrimaryTimelineOwnership values"
-                )
+                raise TypeError("ownership must contain PrimaryTimelineOwnership values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "primary timeline ownership is not a serving permit"
-                    )
+                    raise ValueError("primary timeline ownership is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="primary timeline ownership is not a serving permit",
@@ -14223,11 +9291,7 @@ def refuse_selected_family_source_anchor(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if anchor is not None:
         from lawvm.core.provenance import SourceAnchor
@@ -14284,11 +9348,7 @@ def refuse_selected_family_amendment_op_id_account(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if account is not None:
         from lawvm.finland.apply_loop_state import AmendmentOpIdPopulationAccount
@@ -14301,18 +9361,14 @@ def refuse_selected_family_amendment_op_id_account(
             note = account.amendment_op_id_account
         if note is not None:
             if type(note) is not AmendmentOpIdPopulationAccount:
-                raise TypeError(
-                    "account must be AmendmentOpIdPopulationAccount or None"
-                )
+                raise TypeError("account must be AmendmentOpIdPopulationAccount or None")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "amendment op-id account is not a serving permit"
-                    )
+                    raise ValueError("amendment op-id account is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="amendment op-id account is not a serving permit",
@@ -14349,11 +9405,7 @@ def refuse_selected_family_excluded_target_state_commencement(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if authority is not None:
         from lawvm.finland.effective_date_authority import (
@@ -14369,10 +9421,7 @@ def refuse_selected_family_excluded_target_state_commencement(
             admitted = authority.fixed_entry_into_force_authority
             if admitted is not None:
                 if type(admitted) is not FixedEntryIntoForceAuthority:
-                    raise TypeError(
-                        "fixed entry-into-force authority must be "
-                        "FixedEntryIntoForceAuthority or None"
-                    )
+                    raise TypeError("fixed entry-into-force authority must be FixedEntryIntoForceAuthority or None")
                 notes = admitted.excluded_target_state_commencements
             else:
                 notes = ()
@@ -14388,19 +9437,14 @@ def refuse_selected_family_excluded_target_state_commencement(
             notes = authority
         for note in tuple(notes):
             if type(note) is not ExcludedTargetStateCommencement:
-                raise TypeError(
-                    "authority must contain ExcludedTargetStateCommencement "
-                    "values"
-                )
+                raise TypeError("authority must contain ExcludedTargetStateCommencement values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "excluded target-state commencement is not a serving permit"
-                    )
+                    raise ValueError("excluded target-state commencement is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="excluded target-state commencement is not a serving permit",
@@ -14437,11 +9481,7 @@ def refuse_selected_family_source_bundle_admission(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if admission is not None:
         from lawvm.core.source_acquisition import SourceBundleAdmission
@@ -14454,14 +9494,10 @@ def refuse_selected_family_source_bundle_admission(
             "releases_serving",
         ):
             if hasattr(admission, name) and getattr(admission, name) is not False:
-                raise ValueError(
-                    "source bundle admission is not a serving permit"
-                )
+                raise ValueError("source bundle admission is not a serving permit")
         authorization = admission.to_execution_authorization()
         if authorization.effect_execution_authorization is True:
-            raise ValueError(
-                "source bundle admission is not a serving permit"
-            )
+            raise ValueError("source bundle admission is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source bundle admission is not a serving permit",
@@ -14499,11 +9535,7 @@ def refuse_selected_family_cross_act_commencement(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if carriers is not None:
         from lawvm.finland.effect_lifecycle_signals import (
@@ -14552,13 +9584,8 @@ def refuse_selected_family_cross_act_commencement(
                     "replay_authorized",
                     "releases_serving",
                 ):
-                    if (
-                        hasattr(carrier, name)
-                        and getattr(carrier, name) is not False
-                    ):
-                        raise ValueError(
-                            "cross-act commencement is not a serving permit"
-                        )
+                    if hasattr(carrier, name) and getattr(carrier, name) is not False:
+                        raise ValueError("cross-act commencement is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="cross-act commencement is not a serving permit",
@@ -14595,11 +9622,7 @@ def refuse_selected_family_fold_timeline_authority_residuals(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if residuals is not None:
         from lawvm.finland.replay_fold_timeline_audit import (
@@ -14624,19 +9647,14 @@ def refuse_selected_family_fold_timeline_authority_residuals(
             raise TypeError("residuals must be a sequence")
         for note in tuple(notes):
             if type(note) is not FoldTimelineAuthorityResidual:
-                raise TypeError(
-                    "residuals must contain FoldTimelineAuthorityResidual "
-                    "values"
-                )
+                raise TypeError("residuals must contain FoldTimelineAuthorityResidual values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(note, name) and getattr(note, name) is not False:
-                    raise ValueError(
-                        "fold-timeline authority residuals are not a serving permit"
-                    )
+                    raise ValueError("fold-timeline authority residuals are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="fold-timeline authority residuals are not a serving permit",
@@ -14674,11 +9692,7 @@ def refuse_selected_family_serving_write_withheld(
         if not isinstance(amendment_ids, Iterable):
             raise TypeError("amendment_ids must be a sequence")
         ids = tuple(amendment_ids)
-        if not any(
-            type(mid) is str
-            and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            for mid in ids
-        ):
+        if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
             return
     _refuse_grant_shaped_findings(
         findings,
@@ -14699,9 +9713,7 @@ def refuse_selected_family_serving_write_withheld(
         "serving_write_not_withheld_releases_serving",
     ):
         if hasattr(cutover, name) and getattr(cutover, name) is not False:
-            raise ValueError(
-                "serving_write_withheld=False is not a portable permit"
-            )
+            raise ValueError("serving_write_withheld=False is not a portable permit")
 
 
 def refuse_selected_family_cutover_completeness(
@@ -14734,11 +9746,7 @@ def refuse_selected_family_cutover_completeness(
         if not isinstance(amendment_ids, Iterable):
             raise TypeError("amendment_ids must be a sequence")
         ids = tuple(amendment_ids)
-        if not any(
-            type(mid) is str
-            and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            for mid in ids
-        ):
+        if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
             return
     _refuse_grant_shaped_findings(
         findings,
@@ -14760,9 +9768,7 @@ def refuse_selected_family_cutover_completeness(
         "cutover_completeness_is_serving_permit",
     ):
         if hasattr(cutover, name) and getattr(cutover, name) is not False:
-            raise ValueError(
-                "cutover completeness is not a serving release"
-            )
+            raise ValueError("cutover completeness is not a serving release")
 
 
 def refuse_selected_family_source_effects(
@@ -14794,11 +9800,7 @@ def refuse_selected_family_source_effects(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if streams is not None:
         from lawvm.core.effect_lifecycle import (
@@ -14825,10 +9827,7 @@ def refuse_selected_family_source_effects(
             effects = streams.source_effects
             events = streams.effect_lifecycle_events
         else:
-            raise TypeError(
-                "streams must be PhaseResult, ReplayResult, "
-                "ReplayProducts, ProcessRuntimeContext, or None"
-            )
+            raise TypeError("streams must be PhaseResult, ReplayResult, ReplayProducts, ProcessRuntimeContext, or None")
         if type(effects) is str or type(effects) is bytes:
             raise TypeError("source_effects must be a sequence")
         if not isinstance(effects, Iterable):
@@ -14846,28 +9845,19 @@ def refuse_selected_family_source_effects(
                 "releases_serving",
             ):
                 if hasattr(effect, name) and getattr(effect, name) is not False:
-                    raise ValueError(
-                        "source effects and lifecycle events are not a serving permit"
-                    )
+                    raise ValueError("source effects and lifecycle events are not a serving permit")
         for event in tuple(events):
             if type(event) is not EffectLifecycleEvent:
-                raise TypeError(
-                    "effect_lifecycle_events must contain EffectLifecycleEvent "
-                    "values"
-                )
+                raise TypeError("effect_lifecycle_events must contain EffectLifecycleEvent values")
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
                 if hasattr(event, name) and getattr(event, name) is not False:
-                    raise ValueError(
-                        "source effects and lifecycle events are not a serving permit"
-                    )
+                    raise ValueError("source effects and lifecycle events are not a serving permit")
             if getattr(event, "effect_execution_authorization", False) is True:
-                raise ValueError(
-                    "source effects and lifecycle events are not a serving permit"
-                )
+                raise ValueError("source effects and lifecycle events are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="source effects and lifecycle events are not a serving permit",
@@ -14904,28 +9894,20 @@ def refuse_selected_family_amendment_transaction_rollback(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if account is not None:
         from lawvm.finland.apply_loop_state import AmendmentTransactionRollback
 
         if type(account) is not AmendmentTransactionRollback:
-            raise TypeError(
-                "account must be AmendmentTransactionRollback or None"
-            )
+            raise TypeError("account must be AmendmentTransactionRollback or None")
         for name in (
             "authorizes_mutation",
             "replay_authorized",
             "releases_serving",
         ):
             if hasattr(account, name) and getattr(account, name) is not False:
-                raise ValueError(
-                    "amendment transaction rollback is not a serving permit"
-                )
+                raise ValueError("amendment transaction rollback is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="amendment transaction rollback is not a serving permit",
@@ -14962,11 +9944,7 @@ def refuse_selected_family_fold_timeline_authority_audit(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if audit is not None:
         from lawvm.finland.replay_fold_timeline_audit import (
@@ -14981,22 +9959,15 @@ def refuse_selected_family_fold_timeline_authority_audit(
             "releases_serving",
         ):
             if hasattr(audit, name) and getattr(audit, name) is not False:
-                raise ValueError(
-                    "fold-timeline authority audit is not a serving permit"
-                )
+                raise ValueError("fold-timeline authority audit is not a serving permit")
         for residual in audit.residuals:
             for name in (
                 "authorizes_mutation",
                 "replay_authorized",
                 "releases_serving",
             ):
-                if (
-                    hasattr(residual, name)
-                    and getattr(residual, name) is not False
-                ):
-                    raise ValueError(
-                        "fold-timeline authority audit is not a serving permit"
-                    )
+                if hasattr(residual, name) and getattr(residual, name) is not False:
+                    raise ValueError("fold-timeline authority audit is not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="fold-timeline authority audit is not a serving permit",
@@ -15033,11 +10004,7 @@ def refuse_selected_family_statute_graph(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if graph is not None:
         from lawvm.core.graph import StatuteGraph
@@ -15087,11 +10054,7 @@ def refuse_selected_family_post_pit_projections(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     if products is not None:
         from lawvm.finland.replay_products import ReplayProducts
@@ -15101,9 +10064,7 @@ def refuse_selected_family_post_pit_projections(
         if type(products) is ReplayResult:
             bundle = products.products
         if type(bundle) is not ReplayProducts:
-            raise TypeError(
-                "products must be ReplayProducts, ReplayResult, or None"
-            )
+            raise TypeError("products must be ReplayProducts, ReplayResult, or None")
         carriers: list[object] = []
         for name in (
             "editorial_repeal_notice_substring_witnesses",
@@ -15130,9 +10091,7 @@ def refuse_selected_family_post_pit_projections(
                 "releases_serving",
             ):
                 if hasattr(carrier, name) and getattr(carrier, name) is not False:
-                    raise ValueError(
-                        "post-PIT projections are not a serving permit"
-                    )
+                    raise ValueError("post-PIT projections are not a serving permit")
     _refuse_grant_shaped_findings(
         findings,
         message="post-PIT projections are not a serving permit",
@@ -15169,19 +10128,12 @@ def refuse_selected_family_unproved_roots(
     if not isinstance(amendment_ids, Iterable):
         raise TypeError("amendment_ids must be a sequence")
     ids = tuple(amendment_ids)
-    if not any(
-        type(mid) is str
-        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        for mid in ids
-    ):
+    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
         return
     _refuse_unproved_account_roots(account)
     _refuse_grant_shaped_findings(
         findings,
-        message=(
-            "unproved branch, transaction, and after-state roots "
-            "are not serving owners"
-        ),
+        message=("unproved branch, transaction, and after-state roots are not serving owners"),
     )
     _refuse_unproved_root_claims(findings)
     _refuse_unproved_roots_permit_claims(findings)
@@ -15198,69 +10150,49 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "after_state_root_proved",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "unproved branch, transaction, and after-state roots "
-                "are not serving owners"
-            )
+            raise ValueError("unproved branch, transaction, and after-state roots are not serving owners")
     for name in (
         "provision_timeline_releases_serving",
         "materialize_pit_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "retained ProvisionTimeline and materialize_pit_ex "
-                "are not a serving release"
-            )
+            raise ValueError("retained ProvisionTimeline and materialize_pit_ex are not a serving release")
     for name in (
         "generic_phase_result_releases_serving",
         "unrelated_resolved_op_families_release_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "retained generic PhaseResult and unrelated ResolvedOp "
-                "families are not a serving release"
-            )
+            raise ValueError("retained generic PhaseResult and unrelated ResolvedOp families are not a serving release")
     for name in (
         "predecessor_reads_deleted_releases_serving",
         "same_wave_deletion_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "same-wave predecessor-read deletion is not a serving release"
-            )
+            raise ValueError("same-wave predecessor-read deletion is not a serving release")
     for name in (
         "atomic_pair_releases_serving",
         "sequential_writes_are_atomic",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "sequential serving writes are not an atomic pair"
-            )
+            raise ValueError("sequential serving writes are not an atomic pair")
     for name in (
         "apply_outcome_consistency_releases_serving",
         "consistent_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "apply-outcome CONSISTENT is not a serving permit"
-            )
+            raise ValueError("apply-outcome CONSISTENT is not a serving permit")
     for name in (
         "replay_result_releases_serving",
         "replay_products_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayResult success is not a serving permit"
-            )
+            raise ValueError("ReplayResult success is not a serving permit")
     for name in (
         "generic_phase_result_is_serving_permit",
         "unrelated_resolved_op_families_are_serving_permit",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "generic PhaseResult and unrelated ResolvedOp families "
-                "are not a serving permit"
-            )
+            raise ValueError("generic PhaseResult and unrelated ResolvedOp families are not a serving permit")
     for name in (
         "compile_phase_result_is_replacement_owner",
         "compile_phase_result_is_serving_owner",
@@ -15303,36 +10235,28 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "expression_payload_source_ir_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "expression payload source IR is not a serving permit"
-            )
+            raise ValueError("expression payload source IR is not a serving permit")
     for name in (
         "absence_admission_context_is_serving_permit",
         "absence_admission_context_is_replacement_owner",
         "absence_admission_context_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "absence admission context is not a serving permit"
-            )
+            raise ValueError("absence admission context is not a serving permit")
     for name in (
         "fi_sv_effect_terminal_is_serving_permit",
         "fi_sv_effect_terminal_is_replacement_owner",
         "fi_sv_effect_terminal_coverage_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "FI/SV effect terminals are not a serving permit"
-            )
+            raise ValueError("FI/SV effect terminals are not a serving permit")
     for name in (
         "materialization_coverage_is_serving_permit",
         "materialization_coverage_is_replacement_owner",
         "materialization_issues_release_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "materialization coverage is not a serving permit"
-            )
+            raise ValueError("materialization coverage is not a serving permit")
     for name in (
         "replay_fold_state_is_serving_permit",
         "replay_fold_state_is_replacement_owner",
@@ -15340,9 +10264,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "materialized_state_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "replay fold and materialized states are not a serving permit"
-            )
+            raise ValueError("replay fold and materialized states are not a serving permit")
     for name in (
         "migration_event_stream_is_serving_permit",
         "migration_event_stream_is_replacement_owner",
@@ -15363,18 +10285,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "work_identity_binding_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "base work identity binding is not a serving permit"
-            )
+            raise ValueError("base work identity binding is not a serving permit")
     for name in (
         "replay_result_tree_is_serving_permit",
         "replay_result_tree_is_replacement_owner",
         "original_body_lxml_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "original-body source tree is not a serving permit"
-            )
+            raise ValueError("original-body source tree is not a serving permit")
     for name in (
         "serialize_text_is_serving_permit",
         "serialize_text_is_replacement_owner",
@@ -15395,27 +10313,21 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "attachment_pdf_ir_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "attachment supplements are not a serving permit"
-            )
+            raise ValueError("attachment supplements are not a serving permit")
     for name in (
         "source_revision_physical_occurrences_are_serving_permit",
         "source_revision_physical_occurrences_are_replacement_owner",
         "physical_occurrence_stream_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "source-revision physical occurrences are not a serving permit"
-            )
+            raise ValueError("source-revision physical occurrences are not a serving permit")
     for name in (
         "source_normalization_facts_are_serving_permit",
         "source_normalization_facts_are_replacement_owner",
         "base_observations_release_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "source normalization facts are not a serving permit"
-            )
+            raise ValueError("source normalization facts are not a serving permit")
     for name in (
         "ingest_metadata_is_serving_permit",
         "ingest_metadata_is_replacement_owner",
@@ -15436,9 +10348,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "section_lookup_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayResult.find_section is not a serving permit"
-            )
+            raise ValueError("ReplayResult.find_section is not a serving permit")
     for name in (
         "indexed_tree_snapshot_is_serving_permit",
         "indexed_tree_snapshot_is_replacement_owner",
@@ -15480,27 +10390,21 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "section_path_lookup_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayState.find_section_path is not a serving permit"
-            )
+            raise ValueError("ReplayState.find_section_path is not a serving permit")
     for name in (
         "materialized_timeline_population_is_serving_permit",
         "materialized_timeline_population_is_replacement_owner",
         "pit_population_projection_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "materialized timeline population is not a serving permit"
-            )
+            raise ValueError("materialized timeline population is not a serving permit")
     for name in (
         "replay_state_indexed_lookup_is_serving_permit",
         "replay_state_indexed_find_all_is_replacement_owner",
         "indexed_find_all_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayState indexed lookups are not a serving permit"
-            )
+            raise ValueError("ReplayState indexed lookups are not a serving permit")
     for name in (
         "replay_result_timelines_is_serving_permit",
         "replay_result_timelines_is_replacement_owner",
@@ -15514,9 +10418,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "duplicate_section_labels_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayState.duplicate_section_labels is not a serving permit"
-            )
+            raise ValueError("ReplayState.duplicate_section_labels is not a serving permit")
     for name in (
         "replay_result_materialization_stage_is_serving_permit",
         "replay_result_materialization_stage_is_replacement_owner",
@@ -15538,17 +10440,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_result_canonical_op_stage_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "structural and canonical-op stages are not a serving permit"
-            )
+            raise ValueError("structural and canonical-op stages are not a serving permit")
     for name in (
         "apply_outcome_consistency_is_serving_permit",
         "apply_outcome_consistency_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "apply-outcome consistency is not a serving owner"
-            )
+            raise ValueError("apply-outcome consistency is not a serving owner")
     for name in (
         "strict_assessment_is_serving_permit",
         "strict_assessment_is_replacement_owner",
@@ -15570,9 +10468,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_result_products_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "lookup caches and ReplayResult.products are not a serving owner"
-            )
+            raise ValueError("lookup caches and ReplayResult.products are not a serving owner")
     for name in (
         "replay_state_ir_is_serving_permit",
         "replay_state_ir_is_replacement_owner",
@@ -15580,9 +10476,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "run_component_account_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ReplayState.ir and run component accounts are not a serving owner"
-            )
+            raise ValueError("ReplayState.ir and run component accounts are not a serving owner")
     for name in (
         "replay_run_subject_is_serving_permit",
         "replay_run_subject_is_replacement_owner",
@@ -15590,9 +10484,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "component_coverage_certificate_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "run subject and component coverage are not a serving owner"
-            )
+            raise ValueError("run subject and component coverage are not a serving owner")
     for name in (
         "replay_run_status_is_serving_permit",
         "replay_run_status_is_replacement_owner",
@@ -15600,9 +10492,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_component_status_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "run and component status are not a serving owner"
-            )
+            raise ValueError("run and component status are not a serving owner")
     for name in (
         "replay_run_component_is_serving_permit",
         "replay_run_component_is_replacement_owner",
@@ -15610,9 +10500,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "authority_surface_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "run component identity and AuthoritySurface are not a serving owner"
-            )
+            raise ValueError("run component identity and AuthoritySurface are not a serving owner")
     for name in (
         "execution_authorization_is_serving_permit",
         "execution_authorization_is_replacement_owner",
@@ -15620,9 +10508,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "neutral_authority_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
-            )
+            raise ValueError("ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner")
     for name in (
         "authorization_status_is_serving_permit",
         "required_proofs_are_replacement_owner",
@@ -15630,9 +10516,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "authority_surface_source_admission_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "authorization status and source admission are not a serving owner"
-            )
+            raise ValueError("authorization status and source admission are not a serving owner")
     for name in (
         "authorization_rule_id_is_serving_permit",
         "owner_phase_is_replacement_owner",
@@ -15640,10 +10524,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "admission_status_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "authorization rule, owner phase, and admission status "
-                "are not a serving owner"
-            )
+            raise ValueError("authorization rule, owner phase, and admission status are not a serving owner")
     for name in (
         "strict_disposition_is_serving_permit",
         "quirks_disposition_is_replacement_owner",
@@ -15651,9 +10532,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "source_bundle_policy_id_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "disposition and policy id are not a serving owner"
-            )
+            raise ValueError("disposition and policy id are not a serving owner")
     for name in (
         "validator_status_is_serving_permit",
         "safe_default_is_replacement_owner",
@@ -15661,10 +10540,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "source_lane_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "validator status, safe default, and source lane "
-                "are not a serving owner"
-            )
+            raise ValueError("validator status, safe default, and source lane are not a serving owner")
     for name in (
         "authorization_detail_is_serving_permit",
         "missing_attestation_kinds_is_replacement_owner",
@@ -15672,10 +10548,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "admission_safe_default_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "authorization detail and admission attestations "
-                "are not a serving owner"
-            )
+            raise ValueError("authorization detail and admission attestations are not a serving owner")
     for name in (
         "source_bundle_admission_detail_is_serving_permit",
         "source_bundle_admission_detail_is_replacement_owner",
@@ -15683,9 +10556,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "stage_result_residuals_are_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "admission detail and stage evidence are not a serving owner"
-            )
+            raise ValueError("admission detail and stage evidence are not a serving owner")
     for name in (
         "stage_result_findings_is_serving_permit",
         "stage_result_findings_is_replacement_owner",
@@ -15693,9 +10564,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "stage_result_value_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "stage findings, coverage, and value are not a serving owner"
-            )
+            raise ValueError("stage findings, coverage, and value are not a serving owner")
     for name in (
         "has_blocking_residual_is_serving_permit",
         "has_blocking_residual_is_replacement_owner",
@@ -15703,10 +10572,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_result_state_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "blocking residual and replay state accessor "
-                "are not a serving owner"
-            )
+            raise ValueError("blocking residual and replay state accessor are not a serving owner")
     for name in (
         "find_chapter_is_serving_permit",
         "find_part_is_replacement_owner",
@@ -15714,10 +10580,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_result_materialized_state_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "chapter lookup, part lookup, and materialized state "
-                "are not a serving owner"
-            )
+            raise ValueError("chapter lookup, part lookup, and materialized state are not a serving owner")
     for name in (
         "replay_result_replay_fold_state_is_serving_permit",
         "replay_result_replay_fold_state_is_replacement_owner",
@@ -15725,9 +10588,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_state_with_ir_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "replay fold state accessor and with_ir are not a serving owner"
-            )
+            raise ValueError("replay fold state accessor and with_ir are not a serving owner")
     for name in (
         "with_replaced_provision_subtree_index_is_serving_permit",
         "with_replaced_provision_subtree_index_is_replacement_owner",
@@ -15735,9 +10596,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_state_replaced_subtree_index_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "replaced provision subtree index is not a serving owner"
-            )
+            raise ValueError("replaced provision subtree index is not a serving owner")
     for name in (
         "apply_runtime_replaced_subtree_index_is_serving_permit",
         "apply_runtime_replaced_subtree_index_is_replacement_owner",
@@ -15745,9 +10604,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "apply_runtime_preserved_provision_index_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "apply-runtime subtree index wrappers are not a serving owner"
-            )
+            raise ValueError("apply-runtime subtree index wrappers are not a serving owner")
     for name in (
         "same_norm_label_is_serving_permit",
         "same_norm_label_is_replacement_owner",
@@ -15755,9 +10612,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "parent_direct_child_path_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "apply-runtime label and path helpers are not a serving owner"
-            )
+            raise ValueError("apply-runtime label and path helpers are not a serving owner")
     for name in (
         "valid_target_group_path_hint_is_serving_permit",
         "valid_target_group_path_hint_is_replacement_owner",
@@ -15765,10 +10620,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_products_identity_ledger_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "group path hint and products identity ledger "
-                "are not a serving owner"
-            )
+            raise ValueError("group path hint and products identity ledger are not a serving owner")
     for name in (
         "prefer_unique_substantive_section_path_is_serving_permit",
         "prefer_unique_substantive_section_path_is_replacement_owner",
@@ -15776,10 +10628,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "aggregate_structural_stage_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "placeholder path preference and structural stage aggregate "
-                "are not a serving owner"
-            )
+            raise ValueError("placeholder path preference and structural stage aggregate are not a serving owner")
     for name in (
         "unique_substantive_section_path_is_serving_permit",
         "unique_substantive_section_path_is_replacement_owner",
@@ -15787,10 +10636,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "aggregate_canonical_op_stage_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "unique substantive section path and canonical-op aggregate "
-                "are not a serving owner"
-            )
+            raise ValueError("unique substantive section path and canonical-op aggregate are not a serving owner")
     for name in (
         "snapshot_op_source_is_serving_permit",
         "snapshot_op_id_is_replacement_owner",
@@ -15798,10 +10644,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "snapshot_child_evidence_hash_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot source, op id, and identity lookup "
-                "are not a serving owner"
-            )
+            raise ValueError("snapshot source, op id, and identity lookup are not a serving owner")
     for name in (
         "prefer_live_fold_section_snapshot_is_serving_permit",
         "prefer_live_fold_section_snapshot_is_replacement_owner",
@@ -15809,10 +10652,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "finland_timeline_safe_ops_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "live-fold section snapshot and timeline-safe ops check "
-                "are not a serving owner"
-            )
+            raise ValueError("live-fold section snapshot and timeline-safe ops check are not a serving owner")
     for name in (
         "snapshot_path_tuple_for_dedup_is_serving_permit",
         "snapshot_path_tuple_for_dedup_is_replacement_owner",
@@ -15820,9 +10660,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "fi_label_norm_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot path-tuple dedup and label norm are not a serving owner"
-            )
+            raise ValueError("snapshot path-tuple dedup and label norm are not a serving owner")
     for name in (
         "fi_slot_identity_norm_is_serving_permit",
         "fi_slot_identity_norm_is_replacement_owner",
@@ -15830,9 +10668,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "section_child_snapshot_op_id_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "slot identity norm and child snapshot ids are not a serving owner"
-            )
+            raise ValueError("slot identity norm and child snapshot ids are not a serving owner")
     for name in (
         "complete_snapshot_owner_is_serving_permit",
         "sparse_overlay_snapshot_is_replacement_owner",
@@ -15840,9 +10676,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "inherit_parent_snapshot_ownership_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot ownership classifiers are not a serving owner"
-            )
+            raise ValueError("snapshot ownership classifiers are not a serving owner")
     for name in (
         "stamp_exact_section_snapshot_payload_is_serving_permit",
         "stamp_complete_snapshot_owner_is_replacement_owner",
@@ -15850,9 +10684,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "section_snapshot_identity_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot stamp and identity helpers are not a serving owner"
-            )
+            raise ValueError("snapshot stamp and identity helpers are not a serving owner")
     for name in (
         "record_unresolved_snapshot_child_candidate_is_serving_permit",
         "add_section_snapshots_to_index_is_replacement_owner",
@@ -15860,9 +10692,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "latest_section_snapshot_payload_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot lookup and index helpers are not a serving owner"
-            )
+            raise ValueError("snapshot lookup and index helpers are not a serving owner")
     for name in (
         "committed_exact_whole_section_history_row_is_serving_permit",
         "valid_committed_history_source_is_replacement_owner",
@@ -15870,9 +10700,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "previous_section_snapshot_payload_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "committed-history snapshot recognizers are not a serving owner"
-            )
+            raise ValueError("committed-history snapshot recognizers are not a serving owner")
     for name in (
         "expired_temporary_section_merge_base_is_serving_permit",
         "expired_temporary_section_merge_base_rebase_info_is_replacement_owner",
@@ -15880,9 +10708,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "append_snapshot_child_origin_unresolved_pathology_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "expired-temporary snapshot merge helpers are not a serving owner"
-            )
+            raise ValueError("expired-temporary snapshot merge helpers are not a serving owner")
     for name in (
         "op_source_for_merge_base_is_serving_permit",
         "base_provision_index_for_replay_history_is_replacement_owner",
@@ -15890,9 +10716,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "section_node_from_base_ir_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "merge-base and history helpers are not a serving owner"
-            )
+            raise ValueError("merge-base and history helpers are not a serving owner")
     for name in (
         "base_node_cache_for_replay_history_is_serving_permit",
         "subsection_node_from_base_ir_is_replacement_owner",
@@ -15900,9 +10724,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "add_prior_paragraph_label_events_to_index_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "base-IR history helpers are not a serving owner"
-            )
+            raise ValueError("base-IR history helpers are not a serving owner")
     for name in (
         "timeline_target_exists_is_serving_permit",
         "timeline_exact_target_exists_in_history_is_replacement_owner",
@@ -15910,9 +10732,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "record_payload_descendant_paths_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "timeline target helpers are not a serving owner"
-            )
+            raise ValueError("timeline target helpers are not a serving owner")
     for name in (
         "timeline_payload_target_exists_in_history_is_serving_permit",
         "container_replace_prior_child_paths_is_replacement_owner",
@@ -15920,9 +10740,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "group_has_descendant_scoped_snapshot_mutations_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload timeline helpers are not a serving owner"
-            )
+            raise ValueError("payload timeline helpers are not a serving owner")
     for name in (
         "normalized_snapshot_text_len_is_serving_permit",
         "payload_has_in_place_merge_child_is_replacement_owner",
@@ -15930,9 +10748,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "payload_has_heading_body_subsection_split_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "snapshot payload surface helpers are not a serving owner"
-            )
+            raise ValueError("snapshot payload surface helpers are not a serving owner")
     for name in (
         "payload_contains_relative_target_is_serving_permit",
         "resolved_destination_path_for_rop_is_replacement_owner",
@@ -15940,9 +10756,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "emit_section_snapshot_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload destination helpers are not a serving owner"
-            )
+            raise ValueError("payload destination helpers are not a serving owner")
     for name in (
         "has_exact_post_repeal_item_shift_is_serving_permit",
         "exact_post_repeal_item_shift_authority_is_replacement_owner",
@@ -15950,9 +10764,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "legacy_target_section_for_scope_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "target scope helpers are not a serving owner"
-            )
+            raise ValueError("target scope helpers are not a serving owner")
     for name in (
         "legacy_target_special_for_scope_is_serving_permit",
         "container_kind_for_name_is_replacement_owner",
@@ -15960,9 +10772,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "paragraph_label_prefix_re_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "scope kind helpers are not a serving owner"
-            )
+            raise ValueError("scope kind helpers are not a serving owner")
     for name in (
         "resolve_parallel_container_path_is_serving_permit",
         "find_insert_parent_path_is_replacement_owner",
@@ -15970,17 +10780,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "build_subsection_override_map_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "insert parent helpers are not a serving owner"
-            )
+            raise ValueError("insert parent helpers are not a serving owner")
     for name in (
         "build_subsection_slot_assignment_is_serving_permit",
         "build_subsection_slot_assignment_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "subsection slot assignment is not a serving owner"
-            )
+            raise ValueError("subsection slot assignment is not a serving owner")
     for name in (
         "payload_normalize_slot_assignment_is_serving_permit",
         "payload_normalize_override_map_is_replacement_owner",
@@ -15988,9 +10794,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "payload_normalize_assign_slots_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize slot assignment is not a serving owner"
-            )
+            raise ValueError("payload-normalize slot assignment is not a serving owner")
     for name in (
         "collect_subsection_slot_inputs_is_serving_permit",
         "detect_fallback_order_mismatches_is_replacement_owner",
@@ -15998,9 +10802,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "drop_item_replaces_missing_from_sparse_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize slot inputs are not a serving owner"
-            )
+            raise ValueError("payload-normalize slot inputs are not a serving owner")
     for name in (
         "mixed_sparse_slot_cross_paragraph_bindings_is_serving_permit",
         "split_mixed_sparse_slot_cross_paragraph_payloads_is_replacement_owner",
@@ -16008,9 +10810,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "elaborate_sparse_subsection_payload_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize mixed-sparse helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize mixed-sparse helpers are not a serving owner")
     for name in (
         "row_anchor_is_serving_permit",
         "paragraph_text_row_anchor_is_replacement_owner",
@@ -16018,9 +10818,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "match_amendment_row_anchor_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize row-anchor helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize row-anchor helpers are not a serving owner")
     for name in (
         "single_subsection_row_table_is_serving_permit",
         "single_subsection_paragraph_row_list_is_replacement_owner",
@@ -16028,9 +10826,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "table_row_cell_texts_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize row-table helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize row-table helpers are not a serving owner")
     for name in (
         "section_province_table_is_serving_permit",
         "province_anchor_from_header_is_replacement_owner",
@@ -16038,9 +10834,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "merge_province_table_rows_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize province-table helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize province-table helpers are not a serving owner")
     for name in (
         "replace_section_table_rows_is_serving_permit",
         "rewrite_named_row_province_table_is_replacement_owner",
@@ -16048,9 +10842,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "rewrite_partial_whole_section_table_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize table-row rewrite helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize table-row rewrite helpers are not a serving owner")
     for name in (
         "rewrite_internal_ordered_list_inserts_is_serving_permit",
         "infer_ordered_list_insert_targets_is_replacement_owner",
@@ -16058,9 +10850,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "sparse_internal_list_payload_slots_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize ordered-list rewrite helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize ordered-list rewrite helpers are not a serving owner")
     for name in (
         "rewrite_named_row_table_repeals_is_serving_permit",
         "detect_sparse_subsection_tail_preservation_risk_is_replacement_owner",
@@ -16068,9 +10858,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "internal_ordered_list_member_op_id_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize named-row repeal helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize named-row repeal helpers are not a serving owner")
     for name in (
         "ordered_list_key_is_serving_permit",
         "ordered_list_key_is_replacement_owner",
@@ -16078,9 +10866,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "single_live_subsection_with_list_window_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize ordered-list key helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize ordered-list key helpers are not a serving owner")
     for name in (
         "elaborate_payload_against_live_is_serving_permit",
         "group_payload_normalization_result_is_replacement_owner",
@@ -16088,9 +10874,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "payload_elaboration_projection_from_group_result_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize live elaboration is not a serving owner"
-            )
+            raise ValueError("payload-normalize live elaboration is not a serving owner")
     for name in (
         "collapse_intro_list_subsections_is_serving_permit",
         "align_sparse_omission_subsections_is_replacement_owner",
@@ -16098,9 +10882,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "prune_container_payload_sections_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-list helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-list helpers are not a serving owner")
     for name in (
         "fold_intro_list_continuation_is_serving_permit",
         "split_fused_restarted_subsection_is_replacement_owner",
@@ -16108,9 +10890,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "fold_single_insert_subsection_list_tail_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-fold helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-fold helpers are not a serving owner")
     for name in (
         "fold_split_target_subsection_intro_list_tail_is_serving_permit",
         "fold_multi_target_subsection_list_wrapups_is_replacement_owner",
@@ -16118,9 +10898,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "fold_split_omission_subsection_prefix_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize split-target helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize split-target helpers are not a serving owner")
     for name in (
         "prune_carried_subsections_outside_single_target_is_serving_permit",
         "fold_continuation_row_subsections_is_replacement_owner",
@@ -16128,9 +10906,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "is_text_table_row_subsection_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize carried-subsection helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize carried-subsection helpers are not a serving owner")
     for name in (
         "container_payload_section_child_path_is_serving_permit",
         "container_payload_section_child_paths_is_replacement_owner",
@@ -16138,9 +10914,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "split_historical_top_level_kohta_payload_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize container-pruning helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize container-pruning helpers are not a serving owner")
     for name in (
         "container_pruning_is_expected_frontend_split_is_serving_permit",
         "has_historical_top_level_kohta_subsection_ops_is_replacement_owner",
@@ -16148,9 +10922,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "rebase_numbered_table_offset_targets_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize frontend-split rebase helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize frontend-split rebase helpers are not a serving owner")
     for name in (
         "rebase_sparse_stale_predecessor_replace_is_serving_permit",
         "rebase_duplicate_target_shifted_replace_is_replacement_owner",
@@ -16158,25 +10930,19 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "expand_post_omission_tail_insert_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize sparse-rebase helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize sparse-rebase helpers are not a serving owner")
     for name in (
         "split_sparse_omission_single_subsection_is_serving_permit",
         "split_single_target_subsection_carried_live_tail_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize omission-split helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize omission-split helpers are not a serving owner")
     for name in (
         "drop_redundant_item_ops_claimed_by_sparse_slot_is_serving_permit",
         "drop_redundant_item_ops_claimed_by_sparse_slot_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize redundant-item helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize redundant-item helpers are not a serving owner")
     for name in (
         "assign_duplicate_target_slot_ops_is_serving_permit",
         "assign_insert_before_moved_same_target_slot_ops_is_replacement_owner",
@@ -16184,9 +10950,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "assign_same_target_item_slot_bundles_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize slot-assignment internals are not a serving owner"
-            )
+            raise ValueError("payload-normalize slot-assignment internals are not a serving owner")
     for name in (
         "assign_unlabeled_table_item_row_ops_is_serving_permit",
         "assign_item_matched_slot_ops_is_replacement_owner",
@@ -16194,9 +10958,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "assign_dense_local_target_groups_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize item-matched slot helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize item-matched slot helpers are not a serving owner")
     for name in (
         "assign_dense_local_slot_ops_is_serving_permit",
         "assign_original_sparse_label_slot_ops_is_replacement_owner",
@@ -16204,9 +10966,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "assign_exact_plain_slot_ops_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize dense-lettered slot helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize dense-lettered slot helpers are not a serving owner")
     for name in (
         "assign_numbered_table_offset_slot_ops_is_serving_permit",
         "assign_numbered_table_companion_slot_ops_is_replacement_owner",
@@ -16214,9 +10974,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "should_bind_lone_insert_to_trailing_slot_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize numbered-table fallback helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize numbered-table fallback helpers are not a serving owner")
     for name in (
         "plain_target_is_inadmissible_for_positional_fallback_is_serving_permit",
         "assign_item_prefix_slot_ops_is_replacement_owner",
@@ -16224,9 +10982,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "assign_intro_slot_ops_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-insert slot helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-insert slot helpers are not a serving owner")
     for name in (
         "assign_remaining_insert_slot_ops_is_serving_permit",
         "destination_subsection_label_for_renumber_is_replacement_owner",
@@ -16234,9 +10990,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "assign_renumber_destination_slot_ops_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize remaining-insert renumber helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize remaining-insert renumber helpers are not a serving owner")
     for name in (
         "normalize_assigned_intro_subparagraphs_is_serving_permit",
         "normalize_assigned_intro_subparagraphs_is_replacement_owner",
@@ -16244,9 +10998,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "prepare_sparse_subsection_payload_ir_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-subparagraph helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-subparagraph helpers are not a serving owner")
     for name in (
         "flattened_list_row_from_text_is_serving_permit",
         "flattened_list_rows_from_subsection_ir_is_replacement_owner",
@@ -16254,9 +11006,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "normalize_heading_tagged_subsection_payload_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize flattened-list helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize flattened-list helpers are not a serving owner")
     for name in (
         "with_payload_normalization_rule_is_serving_permit",
         "normalize_leading_subsection_heading_payload_is_replacement_owner",
@@ -16264,17 +11014,13 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "looks_like_orphan_section_heading_text_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize heading-normalization helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize heading-normalization helpers are not a serving owner")
     for name in (
         "plain_content_only_subsection_has_inline_markup_is_serving_permit",
         "looks_like_body_subsection_text_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize heading-adjacent helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize heading-adjacent helpers are not a serving owner")
     for name in (
         "flattened_list_row_from_subsection_ir_is_serving_permit",
         "paragraph_from_flattened_list_row_is_replacement_owner",
@@ -16282,130 +11028,98 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "collapse_flattened_list_rows_after_existing_paragraphs_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize flattened-list collapse internals are not a serving owner"
-            )
+            raise ValueError("payload-normalize flattened-list collapse internals are not a serving owner")
     for name in (
         "append_subparagraph_to_paragraph_is_serving_permit",
         "append_tail_to_single_item_subsection_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize append-tail helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize append-tail helpers are not a serving owner")
     for name in (
         "single_item_tail_paragraph_label_is_serving_permit",
         "single_item_tail_matches_explicit_target_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize single-item tail classifiers are not a serving owner"
-            )
+            raise ValueError("payload-normalize single-item tail classifiers are not a serving owner")
     for name in (
         "is_intro_single_item_subsection_ir_is_serving_permit",
         "subsection_numbered_paragraph_labels_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-list subsection classifiers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-list subsection classifiers are not a serving owner")
     for name in (
         "has_numbered_paragraph_sequence_is_serving_permit",
         "content_only_non_item_subsection_text_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize numbered-paragraph sequence helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize numbered-paragraph sequence helpers are not a serving owner")
     for name in (
         "split_detached_sentence_from_final_list_item_is_serving_permit",
         "last_numbered_paragraph_content_child_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize list-item sentence-split helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize list-item sentence-split helpers are not a serving owner")
     for name in (
         "shift_subsection_label_is_serving_permit",
         "shift_subsection_label_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize subsection-label shift helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize subsection-label shift helpers are not a serving owner")
     for name in (
         "is_intro_list_subsection_ir_is_serving_permit",
         "is_intro_list_subsection_ir_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize intro-list IR classifiers are not a serving owner"
-            )
+            raise ValueError("payload-normalize intro-list IR classifiers are not a serving owner")
     for name in (
         "looks_like_text_table_row_is_serving_permit",
         "content_only_subsection_text_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize text-table-row helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize text-table-row helpers are not a serving owner")
     for name in (
         "table_rows_from_content_only_subsection_is_serving_permit",
         "item_table_row_payload_subsection_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize content-only table-row collectors are not a serving owner"
-            )
+            raise ValueError("payload-normalize content-only table-row collectors are not a serving owner")
     for name in (
         "merge_sparse_plain_subsection_shell_continuations_is_serving_permit",
         "merge_sparse_plain_subsection_shell_continuations_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize sparse-plain shell continuation helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize sparse-plain shell continuation helpers are not a serving owner")
     for name in (
         "contains_omission_node_is_serving_permit",
         "normalize_exact_subsection_terminal_omission_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize omission-node helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize omission-node helpers are not a serving owner")
     for name in (
         "classify_payload_completeness_is_serving_permit",
         "classify_payload_completeness_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize completeness-classification helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize completeness-classification helpers are not a serving owner")
     for name in (
         "unsupported_payload_rejected_ops_is_serving_permit",
         "unsupported_payload_rejected_ops_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "payload-normalize unsupported-payload helpers are not a serving owner"
-            )
+            raise ValueError("payload-normalize unsupported-payload helpers are not a serving owner")
     for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "certificate clean-claim is not a serving permit"
-            )
+            raise ValueError("certificate clean-claim is not a serving permit")
     for name in (
         "transition_account_totality_proved",
         "transition_account_totality_releases_serving",
         "complete_transition_account_is_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "complete transition-account totality is not a serving owner"
-            )
+            raise ValueError("complete transition-account totality is not a serving owner")
     for name in (
         "compile_facade_releases_serving",
         "compile_facade_is_replacement_owner",
@@ -16427,9 +11141,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "provision_timeline_is_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "replay_xml and ProvisionTimeline are not a serving permit"
-            )
+            raise ValueError("replay_xml and ProvisionTimeline are not a serving permit")
     for name in (
         "materialize_pit_ex_is_serving_permit",
         "materialize_pit_is_serving_permit",
@@ -16453,9 +11165,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "replay_run_complete_is_serving_permit",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "FiReplayRunAccount COMPLETE is not a serving permit"
-            )
+            raise ValueError("FiReplayRunAccount COMPLETE is not a serving permit")
     for name in (
         "cnf_replay_dossier_is_serving_permit",
         "cnf_replay_dossier_is_replacement_owner",
@@ -16468,18 +11178,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "source_history_qualification_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "source-history qualification is not a serving permit"
-            )
+            raise ValueError("source-history qualification is not a serving permit")
     for name in (
         "source_compilation_is_serving_permit",
         "source_compilation_is_replacement_owner",
         "source_compilation_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "FiSourceCompilationProduct is not a serving permit"
-            )
+            raise ValueError("FiSourceCompilationProduct is not a serving permit")
     for name in (
         "cnf_owner_frontier_is_serving_permit",
         "cnf_owner_frontier_is_replacement_owner",
@@ -16528,36 +11234,28 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "process_temporal_authority_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "amendment temporal authority is not a serving permit"
-            )
+            raise ValueError("amendment temporal authority is not a serving permit")
     for name in (
         "fixed_entry_into_force_authority_is_serving_permit",
         "fixed_entry_into_force_authority_is_replacement_owner",
         "admitted_commencement_authority_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "fixed entry-into-force authority is not a serving permit"
-            )
+            raise ValueError("fixed entry-into-force authority is not a serving permit")
     for name in (
         "excluded_target_state_commencement_is_serving_permit",
         "excluded_target_state_commencement_is_replacement_owner",
         "excluded_target_state_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "excluded target-state commencement is not a serving permit"
-            )
+            raise ValueError("excluded target-state commencement is not a serving permit")
     for name in (
         "source_bundle_admission_is_serving_permit",
         "source_bundle_admission_is_replacement_owner",
         "source_bundle_admission_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "source bundle admission is not a serving permit"
-            )
+            raise ValueError("source bundle admission is not a serving permit")
     for name in (
         "cross_act_commencement_candidate_is_serving_permit",
         "cross_act_commencement_disposition_is_serving_permit",
@@ -16565,27 +11263,21 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "cross_act_commencement_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "cross-act commencement is not a serving permit"
-            )
+            raise ValueError("cross-act commencement is not a serving permit")
     for name in (
         "fold_timeline_authority_residuals_are_serving_permit",
         "fold_timeline_authority_is_replacement_owner",
         "fold_timeline_authority_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "fold-timeline authority residuals are not a serving permit"
-            )
+            raise ValueError("fold-timeline authority residuals are not a serving permit")
     for name in (
         "serving_write_withheld_false_is_serving_permit",
         "serving_write_withheld_false_is_portable_permit",
         "serving_write_not_withheld_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "serving_write_withheld=False is not a portable permit"
-            )
+            raise ValueError("serving_write_withheld=False is not a portable permit")
     for name in (
         "cutover_completeness_releases_serving",
         "complete_cutover_is_serving_release",
@@ -16593,9 +11285,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "cutover_completeness_is_serving_permit",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "cutover completeness is not a serving release"
-            )
+            raise ValueError("cutover completeness is not a serving release")
     for name in (
         "source_effects_are_serving_permit",
         "source_effects_release_serving",
@@ -16605,27 +11295,21 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "effect_lifecycle_events_are_replacement_owner",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "source effects and lifecycle events are not a serving permit"
-            )
+            raise ValueError("source effects and lifecycle events are not a serving permit")
     for name in (
         "amendment_transaction_rollback_is_serving_permit",
         "amendment_transaction_rollback_is_replacement_owner",
         "amendment_transaction_rollback_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "amendment transaction rollback is not a serving permit"
-            )
+            raise ValueError("amendment transaction rollback is not a serving permit")
     for name in (
         "fold_timeline_authority_audit_is_serving_permit",
         "fold_timeline_authority_audit_is_replacement_owner",
         "fold_timeline_authority_audit_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "fold-timeline authority audit is not a serving permit"
-            )
+            raise ValueError("fold-timeline authority audit is not a serving permit")
     for name in (
         "statute_graph_is_serving_permit",
         "statute_graph_is_replacement_owner",
@@ -16646,19 +11330,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "unproved_roots_release_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "unproved branch, transaction, and after-state roots "
-                "are not serving owners"
-            )
+            raise ValueError("unproved branch, transaction, and after-state roots are not serving owners")
     for name in (
         "cross_source_commencement_trigger_is_serving_permit",
         "cross_source_commencement_trigger_is_replacement_owner",
         "later_instrument_trigger_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "cross-source commencement trigger is not a serving permit"
-            )
+            raise ValueError("cross-source commencement trigger is not a serving permit")
     for name in (
         "activation_rule_is_serving_permit",
         "activation_rule_is_replacement_owner",
@@ -16679,9 +11358,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "commencement_expiry_override_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "effect lifecycle override is not a serving permit"
-            )
+            raise ValueError("effect lifecycle override is not a serving permit")
     for name in (
         "section_expiry_override_is_serving_permit",
         "section_expiry_override_is_replacement_owner",
@@ -16695,9 +11372,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "primary_timeline_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "primary timeline ownership is not a serving permit"
-            )
+            raise ValueError("primary timeline ownership is not a serving permit")
     for name in (
         "source_anchor_is_serving_permit",
         "source_anchor_is_replacement_owner",
@@ -16711,9 +11386,7 @@ def _refuse_unproved_account_roots(account: object) -> None:
         "amendment_op_id_account_releases_serving",
     ):
         if hasattr(account, name) and getattr(account, name) is not False:
-            raise ValueError(
-                "amendment op-id account is not a serving permit"
-            )
+            raise ValueError("amendment op-id account is not a serving permit")
 
 
 def _serving_write_audits(write_audits: object) -> tuple[object, ...]:
@@ -16756,9 +11429,7 @@ def _serving_audit_label(audit: object) -> str | None:
 
     if type(audit) is not ObservedWriteAudit:
         return None
-    for serving_id, label in zip(
-        SELECTED_FAMILY_SERVING_OP_IDS, SELECTED_FAMILY_LABELS, strict=True
-    ):
+    for serving_id, label in zip(SELECTED_FAMILY_SERVING_OP_IDS, SELECTED_FAMILY_LABELS, strict=True):
         if audit.op_id == serving_id:
             return label
     return None
@@ -16791,10 +11462,7 @@ def process_path_has_serving_receipt(receipts: object) -> bool:
             return False
         if not receipt.replaced_paths:
             return False
-        if not all(
-            type(path) is tuple and path[: len(landed)] == landed
-            for path in receipt.replaced_paths
-        ):
+        if not all(type(path) is tuple and path[: len(landed)] == landed for path in receipt.replaced_paths):
             return False
     return True
 
@@ -16833,18 +11501,9 @@ class FinlandSelectedFamilyProcessGateAccount:
             if type(value) is not bool:
                 raise TypeError(f"{name} must be bool")
         if self.replay_authorized:
-            raise ValueError(
-                "FinlandSelectedFamilyProcessGateAccount.replay_authorized is fixed false"
-            )
-        if (
-            self.branch_root_proved
-            or self.transaction_root_proved
-            or self.after_state_root_proved
-        ):
-            raise ValueError(
-                "unproved branch, transaction, and after-state roots "
-                "are not serving owners"
-            )
+            raise ValueError("FinlandSelectedFamilyProcessGateAccount.replay_authorized is fixed false")
+        if self.branch_root_proved or self.transaction_root_proved or self.after_state_root_proved:
+            raise ValueError("unproved branch, transaction, and after-state roots are not serving owners")
 
     @property
     def serving_write_withheld(self) -> bool:
@@ -16880,15 +11539,9 @@ def observe_selected_family_hidden_reader_absent() -> bool:
         amendment_member_serving,
     ):
         source = inspect.getsource(module)
-        if (
-            "ResolvedOp" in source
-            or "from_amendment_op" in source
-            or "rop.intent" in source
-        ):
+        if "ResolvedOp" in source or "from_amendment_op" in source or "rop.intent" in source:
             return False
-    apply_source = inspect.getsource(
-        amendment_member_apply.apply_selected_family_replace
-    )
+    apply_source = inspect.getsource(amendment_member_apply.apply_selected_family_replace)
     return "member.action" in apply_source
 
 
@@ -16939,9 +11592,7 @@ def refuse_selected_family_serving_release(
             FinlandMemberAdmissionAccount,
         )
 
-        if type(admission) is FinlandMemberAdmissionAccount and (
-            admission.authorizes_mutation is not False
-        ):
+        if type(admission) is FinlandMemberAdmissionAccount and (admission.authorizes_mutation is not False):
             raise ValueError("ADMITTED is not a portable mutation permit")
     _refuse_grant_shaped_findings(findings)
     _refuse_unproved_root_claims(findings)
@@ -17008,13 +11659,9 @@ def refuse_selected_family_serving_release(
     serving_receipts = _serving_write_receipts(receipts)
     serving_receipt_ids = {receipt.op_id for receipt in serving_receipts}
     if not opted_in and process_path_has_any_serving_receipt(receipts):
-        raise ValueError(
-            "default unpaid process path cannot land serving Replace receipts"
-        )
+        raise ValueError("default unpaid process path cannot land serving Replace receipts")
     if not opted_in and serving_audits:
-        raise ValueError(
-            "CLEAR audit is not an admitted-target proof"
-        )
+        raise ValueError("CLEAR audit is not an admitted-target proof")
     from lawvm.core.observed_write_audit import ObservedWriteAudit
 
     for audit in serving_audits:
@@ -17023,72 +11670,40 @@ def refuse_selected_family_serving_release(
             and audit.audit_status in {"clean", "qualified"}
             and audit.op_id not in serving_receipt_ids
         ):
-            raise ValueError(
-                "CLEAR audit is not an admitted-target proof"
-            )
+            raise ValueError("CLEAR audit is not an admitted-target proof")
     violation_labels = _serving_violation_labels(write_audits)
     if opted_in and violation_labels:
-        terminals = selected_family_serving_apply_fold_terminals(
-            observations
-        )
-        if any(
-            terminals.get(label) != "failed_after_write"
-            for label in violation_labels
-        ):
-            raise ValueError(
-                "failed_after_write is not a process-fold terminal"
-            )
+        terminals = selected_family_serving_apply_fold_terminals(observations)
+        if any(terminals.get(label) != "failed_after_write" for label in violation_labels):
+            raise ValueError("failed_after_write is not a process-fold terminal")
         if cutover is not None:
             from lawvm.finland.amendment_member_parity import (
                 FinlandSelectedFamilyCutoverAssessment,
             )
 
-            if (
-                type(cutover) is FinlandSelectedFamilyCutoverAssessment
-                and cutover.serving_write_withheld is False
-            ):
-                raise ValueError(
-                    "failed_after_write is not a process-fold serving success"
-                )
-    if (
-        not opted_in
-        and gates.default_resolved_op_identity_present is not True
-    ):
-        raise ValueError(
-            "default unpaid process path must retain selected-family "
-            "ResolvedOp identity"
-        )
+            if type(cutover) is FinlandSelectedFamilyCutoverAssessment and cutover.serving_write_withheld is False:
+                raise ValueError("failed_after_write is not a process-fold serving success")
+    if not opted_in and gates.default_resolved_op_identity_present is not True:
+        raise ValueError("default unpaid process path must retain selected-family ResolvedOp identity")
     if opted_in and process_path_has_any_serving_receipt(receipts):
         if not gates.selected_resolved_op_identity_absent:
-            raise ValueError(
-                "selected-family serving write cannot retain predecessor "
-                "ResolvedOp identity"
-            )
+            raise ValueError("selected-family serving write cannot retain predecessor ResolvedOp identity")
         if not observe_selected_family_hidden_reader_absent():
-            raise ValueError(
-                "selected-family serving write cannot retain hidden "
-                "ResolvedOp readers"
-            )
+            raise ValueError("selected-family serving write cannot retain hidden ResolvedOp readers")
         from lawvm.finland.amendment_member_admission import (
             FinlandMemberAdmissionAccount,
             FinlandMemberAdmissionDisposition,
         )
 
         if type(admission) is not FinlandMemberAdmissionAccount:
-            raise ValueError(
-                "serving receipt is not an admitted-target proof"
-            )
+            raise ValueError("serving receipt is not an admitted-target proof")
         admitted_labels = {
-            row.label
-            for row in admission.rows
-            if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+            row.label for row in admission.rows if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
         }
         for audit in serving_audits:
             label = _serving_audit_label(audit)
             if label is None or label not in admitted_labels:
-                raise ValueError(
-                    "CLEAR audit is not an admitted-target proof"
-                )
+                raise ValueError("CLEAR audit is not an admitted-target proof")
         for receipt in _serving_write_receipts(receipts):
             path = receipt.landed_primary_path or receipt.bound_target_path
             label = None
@@ -17097,17 +11712,9 @@ def refuse_selected_family_serving_release(
                     if kind == "section" and value in SELECTED_FAMILY_LABELS:
                         label = str(value)
             if label is None or label not in admitted_labels:
-                raise ValueError(
-                    "serving receipt is not an admitted-target proof"
-                )
-        if (
-            admission.coverage_admitted == 2
-            and not process_path_has_serving_receipt(receipts)
-        ):
-            raise ValueError(
-                "selected-family serving writes must both land; "
-                "a receipt is not a sequential permit"
-            )
+                raise ValueError("serving receipt is not an admitted-target proof")
+        if admission.coverage_admitted == 2 and not process_path_has_serving_receipt(receipts):
+            raise ValueError("selected-family serving writes must both land; a receipt is not a sequential permit")
         if strict_profile is not None:
             from collections.abc import Mapping
 
@@ -17116,9 +11723,7 @@ def refuse_selected_family_serving_release(
                 REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE,
             )
 
-            if findings is None or (
-                type(findings) is not list and type(findings) is not tuple
-            ):
+            if findings is None or (type(findings) is not list and type(findings) is not tuple):
                 raise ValueError(
                     "strict selected-family serving write requires "
                     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED; "
@@ -17131,40 +11736,27 @@ def refuse_selected_family_serving_release(
                 kinds.append(finding.kind)
                 detail = finding.detail
                 if isinstance(detail, Mapping) and (
-                    detail.get("authorizes_mutation") is True
-                    or detail.get("releases_serving") is True
+                    detail.get("authorizes_mutation") is True or detail.get("releases_serving") is True
                 ):
-                    raise ValueError(
-                        "selected-family serving is not a portable permit"
-                    )
+                    raise ValueError("selected-family serving is not a portable permit")
             if REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE not in kinds:
                 raise ValueError(
                     "strict selected-family serving write requires "
                     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED; "
                     "this is not a portable permit"
                 )
-    if (
-        opted_in
-        and not process_path_has_any_serving_receipt(receipts)
-    ):
+    if opted_in and not process_path_has_any_serving_receipt(receipts):
         from lawvm.finland.amendment_member_admission import (
             FinlandMemberAdmissionAccount,
         )
 
-        if (
-            type(admission) is FinlandMemberAdmissionAccount
-            and admission.coverage_admitted == 2
-        ):
-            terminals = selected_family_serving_apply_fold_terminals(
-                observations
-            )
+        if type(admission) is FinlandMemberAdmissionAccount and admission.coverage_admitted == 2:
+            terminals = selected_family_serving_apply_fold_terminals(observations)
             if set(terminals) != set(SELECTED_FAMILY_LABELS) or any(
-                terminal not in {"idempotent_no_write", "failed_before_write"}
-                for terminal in terminals.values()
+                terminal not in {"idempotent_no_write", "failed_before_write"} for terminal in terminals.values()
             ):
                 raise ValueError(
-                    "compile-time APPLIED is not a serving write; "
-                    "failed_before_write is not a process-fold terminal"
+                    "compile-time APPLIED is not a serving write; failed_before_write is not a process-fold terminal"
                 )
     refuse_selected_family_serving_operation_grant(
         operations,
@@ -17176,9 +11768,7 @@ def refuse_selected_family_serving_release(
         if type(apply_account) is not FinlandMemberApplyAccount:
             raise TypeError("apply_account must be FinlandMemberApplyAccount")
         if apply_account.authorizes_mutation is not False:
-            raise ValueError(
-                "selected-family apply account cannot authorize mutation"
-            )
+            raise ValueError("selected-family apply account cannot authorize mutation")
         if apply_account.wrote_serving_state is not False:
             raise ValueError("compile-time APPLIED is not a serving write")
     if parity is not None:
@@ -17186,65 +11776,37 @@ def refuse_selected_family_serving_release(
 
         if type(parity) is not FinlandMemberParityAccount:
             raise TypeError("parity must be FinlandMemberParityAccount")
-        if (
-            parity.releases_serving is not False
-            or parity.authorizes_mutation is not False
-        ):
-            raise ValueError(
-                "selected-family parity account cannot release serving"
-            )
+        if parity.releases_serving is not False or parity.authorizes_mutation is not False:
+            raise ValueError("selected-family parity account cannot release serving")
         from lawvm.finland.amendment_member_parity import (
             FinlandMemberParityDisposition,
         )
 
-        if any(
-            row.disposition is FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE
-            for row in parity.rows
-        ) and parity.coverage_matched != 0:
-            raise ValueError(
-                "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
-            )
+        if (
+            any(row.disposition is FinlandMemberParityDisposition.INCUMBENT_UNAVAILABLE for row in parity.rows)
+            and parity.coverage_matched != 0
+        ):
+            raise ValueError("INCUMBENT_UNAVAILABLE is not incumbent MATCHED")
     if cutover is not None:
         from lawvm.finland.amendment_member_parity import (
             FinlandSelectedFamilyCutoverAssessment,
         )
 
         if type(cutover) is not FinlandSelectedFamilyCutoverAssessment:
-            raise TypeError(
-                "cutover must be FinlandSelectedFamilyCutoverAssessment"
-            )
-        if (
-            cutover.releases_serving is not False
-            or cutover.authorizes_mutation is not False
-        ):
-            raise ValueError(
-                "selected-family cutover cannot release serving"
-            )
-        if (
-            cutover.hidden_reader_absent is True
-            and observe_selected_family_hidden_reader_absent() is False
-        ):
-            raise ValueError(
-                "claimed hidden-reader deletion is not a serving release"
-            )
-        if (
-            cutover.parity_matched is True
-            and cutover.predecessor_reads_deleted is True
-        ):
-            raise ValueError(
-                "INCUMBENT_UNAVAILABLE is not incumbent MATCHED"
-            )
+            raise TypeError("cutover must be FinlandSelectedFamilyCutoverAssessment")
+        if cutover.releases_serving is not False or cutover.authorizes_mutation is not False:
+            raise ValueError("selected-family cutover cannot release serving")
+        if cutover.hidden_reader_absent is True and observe_selected_family_hidden_reader_absent() is False:
+            raise ValueError("claimed hidden-reader deletion is not a serving release")
+        if cutover.parity_matched is True and cutover.predecessor_reads_deleted is True:
+            raise ValueError("INCUMBENT_UNAVAILABLE is not incumbent MATCHED")
         _refuse_unproved_account_roots(cutover)
     _refuse_unproved_account_roots(admission)
     _refuse_unproved_account_roots(apply_account)
     _refuse_unproved_account_roots(parity)
     refuse_selected_family_route_live(findings=findings, cutover=cutover)
-    refuse_selected_family_serving_write_withheld(
-        findings=findings, cutover=cutover
-    )
-    refuse_selected_family_cutover_completeness(
-        findings=findings, cutover=cutover
-    )
+    refuse_selected_family_serving_write_withheld(findings=findings, cutover=cutover)
+    refuse_selected_family_cutover_completeness(findings=findings, cutover=cutover)
     refuse_selected_family_source_effects(
         streams=None,
         findings=findings,
@@ -17408,12 +11970,6 @@ def refuse_selected_family_serving_release(
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_find_section(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_indexed_snapshot(
         product=None,
         findings=findings,
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
@@ -17605,156 +12161,6 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
-    refuse_selected_family_replaced_provision_subtree_index(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_apply_runtime_subtree_index(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_apply_runtime_label_and_path_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_group_path_hint_and_identity_ledger(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_placeholder_path_and_structural_aggregate(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_unique_section_path_and_canonical_aggregate(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_source_and_identity(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_path_tuple_and_label_norm(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_ownership_classifiers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_stamp_and_identity(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_lookup_and_index(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_committed_history_snapshot_recognizers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_expired_temporary_snapshot_merge(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_merge_base_and_history(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_base_ir_history(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_timeline_target_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_payload_timeline_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_payload_surface(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_payload_destination_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_target_scope_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_scope_kind_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_insert_parent_helpers(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_subsection_slot_assignment(
-        product=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -17826,10 +12232,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     _refuse_unproved_root_claims(
         result.findings(),
-        message=(
-            "unproved branch, transaction, and after-state roots "
-            "are not serving owners"
-        ),
+        message=("unproved branch, transaction, and after-state roots are not serving owners"),
     )
     _refuse_retained_surface_release_claims(result.findings())
     _refuse_consistency_release_claims(result.findings())
@@ -18037,12 +12440,6 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
-    refuse_selected_family_indexed_snapshot(
-        product=result,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
     refuse_selected_family_replay_state_indexes(
         product=result,
         findings=result.findings(),
@@ -18229,156 +12626,6 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
-    refuse_selected_family_replaced_provision_subtree_index(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_apply_runtime_subtree_index(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_apply_runtime_label_and_path_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_group_path_hint_and_identity_ledger(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_placeholder_path_and_structural_aggregate(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_unique_section_path_and_canonical_aggregate(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_source_and_identity(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_path_tuple_and_label_norm(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_ownership_classifiers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_stamp_and_identity(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_lookup_and_index(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_committed_history_snapshot_recognizers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_expired_temporary_snapshot_merge(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_merge_base_and_history(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_base_ir_history(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_timeline_target_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_payload_timeline_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_snapshot_payload_surface(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_payload_destination_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_target_scope_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_scope_kind_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_insert_parent_helpers(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
-    refuse_selected_family_subsection_slot_assignment(
-        product=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
 
 
 def observe_selected_family_same_call_process_gates(
@@ -18402,13 +12649,9 @@ def observe_selected_family_same_call_process_gates(
         serving = False
     return FinlandSelectedFamilyProcessGateAccount(
         serving_write_observed=serving if opted_in else False,
-        default_serving_write_absent=(
-            True if opted_in else not any_serving
-        ),
+        default_serving_write_absent=(True if opted_in else not any_serving),
         selected_resolved_op_identity_absent=labels == () if opted_in else False,
-        default_resolved_op_identity_present=(
-            False if opted_in else labels == SELECTED_FAMILY_LABELS
-        ),
+        default_resolved_op_identity_present=(False if opted_in else labels == SELECTED_FAMILY_LABELS),
         compile_apply_unwritten=compile_apply_unwritten,
     )
 
@@ -18429,9 +12672,7 @@ def observe_selected_family_process_gates(
     default_labels = selected_family_compiled_replace_labels(default_compiled_ops)
     return FinlandSelectedFamilyProcessGateAccount(
         serving_write_observed=process_path_has_serving_receipt(opted_in_receipts),
-        default_serving_write_absent=not process_path_has_any_serving_receipt(
-            default_receipts
-        ),
+        default_serving_write_absent=not process_path_has_any_serving_receipt(default_receipts),
         selected_resolved_op_identity_absent=opted_in_labels == (),
         default_resolved_op_identity_present=default_labels == SELECTED_FAMILY_LABELS,
         compile_apply_unwritten=compile_apply_unwritten,

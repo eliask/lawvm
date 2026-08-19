@@ -601,7 +601,6 @@ def replay_xml(
             refuse_selected_family_ingest_metadata,
             refuse_selected_family_projection_rows,
             refuse_selected_family_find_section,
-            refuse_selected_family_indexed_snapshot,
             refuse_selected_family_replay_state_indexes,
             refuse_selected_family_replay_result_identity,
             refuse_selected_family_replay_state_lookups,
@@ -633,31 +632,6 @@ def replay_xml(
             refuse_selected_family_blocking_residual_and_replay_state,
             refuse_selected_family_chapter_part_and_materialized_state,
             refuse_selected_family_replay_fold_state_accessor,
-            refuse_selected_family_replaced_provision_subtree_index,
-            refuse_selected_family_apply_runtime_subtree_index,
-            refuse_selected_family_apply_runtime_label_and_path_helpers,
-            refuse_selected_family_group_path_hint_and_identity_ledger,
-            refuse_selected_family_placeholder_path_and_structural_aggregate,
-            refuse_selected_family_unique_section_path_and_canonical_aggregate,
-            refuse_selected_family_snapshot_source_and_identity,
-            refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops,
-            refuse_selected_family_snapshot_path_tuple_and_label_norm,
-            refuse_selected_family_slot_identity_norm_and_child_snapshot_ids,
-            refuse_selected_family_snapshot_ownership_classifiers,
-            refuse_selected_family_snapshot_stamp_and_identity,
-            refuse_selected_family_snapshot_lookup_and_index,
-            refuse_selected_family_committed_history_snapshot_recognizers,
-            refuse_selected_family_expired_temporary_snapshot_merge,
-            refuse_selected_family_merge_base_and_history,
-            refuse_selected_family_base_ir_history,
-            refuse_selected_family_timeline_target_helpers,
-            refuse_selected_family_payload_timeline_helpers,
-            refuse_selected_family_snapshot_payload_surface,
-            refuse_selected_family_payload_destination_helpers,
-            refuse_selected_family_target_scope_helpers,
-            refuse_selected_family_scope_kind_helpers,
-            refuse_selected_family_insert_parent_helpers,
-            refuse_selected_family_subsection_slot_assignment,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1536,12 +1510,6 @@ def replay_xml(
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
         )
-        refuse_selected_family_indexed_snapshot(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
         refuse_selected_family_replay_state_indexes(
             product=result,
             findings=result.findings,
@@ -1723,156 +1691,6 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_replay_fold_state_accessor(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_replaced_provision_subtree_index(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_apply_runtime_subtree_index(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_apply_runtime_label_and_path_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_group_path_hint_and_identity_ledger(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_placeholder_path_and_structural_aggregate(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_unique_section_path_and_canonical_aggregate(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_source_and_identity(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_path_tuple_and_label_norm(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_ownership_classifiers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_stamp_and_identity(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_lookup_and_index(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_committed_history_snapshot_recognizers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_expired_temporary_snapshot_merge(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_merge_base_and_history(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_base_ir_history(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_timeline_target_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_payload_timeline_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_snapshot_payload_surface(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_payload_destination_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_target_scope_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_scope_kind_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_insert_parent_helpers(
-            product=result,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_subsection_slot_assignment(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
