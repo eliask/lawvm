@@ -898,6 +898,12 @@ _STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS = (
     "stage_result_coverage_is_serving_permit",
     "stage_result_value_is_replacement_owner",
 )
+_BLOCKING_RESIDUAL_REPLAY_STATE_OWNER_KEYS = (
+    "has_blocking_residual_is_serving_permit",
+    "has_blocking_residual_is_replacement_owner",
+    "replay_result_state_is_serving_permit",
+    "replay_result_state_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3707,6 +3713,38 @@ def _refuse_stage_findings_coverage_value_owner_claims(
         if any(
             detail.get(key) is True
             for key in _STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_blocking_residual_replay_state_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "blocking residual and replay state accessor are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those nested fields as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _BLOCKING_RESIDUAL_REPLAY_STATE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -8902,6 +8940,115 @@ def refuse_selected_family_stage_findings_coverage_and_value(
     _refuse_stage_findings_coverage_value_owner_claims(findings)
 
 
+def refuse_selected_family_blocking_residual_and_replay_state(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if blocking residual or ReplayResult.state acts as an owner.
+
+    ``StageResult.has_blocking_residual`` is a residual-ledger predicate.
+    True or False is not a grant. ``ReplayResult.state`` is the PIT
+    ReplayState accessor. That tree is not a Packet 3 replacement owner.
+    The earlier StageResult, fold-state, and materialized-state refuses
+    stay on their keys. Production refuse inspects those nested fields
+    without forcing unpaid stage builds or walking the IR tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.execution_authorization import ExecutionAuthorization
+        from lawvm.core.stage_result import AuthoritySurface, StageResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        stages: tuple[object, ...] = ()
+        if type(product) is ReplayResult:
+            state = product.state
+            if type(state) is not ReplayState:
+                raise TypeError("state must be ReplayState")
+            products = product.products
+            if type(products) is ReplayProducts:
+                for name in (
+                    "structural_stage",
+                    "canonical_op_stage",
+                    "materialization_stage",
+                ):
+                    stage = getattr(products, name)
+                    if type(stage) is not StageResult:
+                        continue
+                    stages = (*stages, stage)
+        elif type(product) is StageResult:
+            stages = (product,)
+        else:
+            raise TypeError("product must be ReplayResult, StageResult, or None")
+        for stage in stages:
+            if type(stage) is not StageResult:
+                raise TypeError("stage must be StageResult")
+            if type(stage.has_blocking_residual) is not bool:
+                raise TypeError("has_blocking_residual must be bool")
+            surface = stage.authority
+            if type(surface) is not AuthoritySurface:
+                raise TypeError("authority must be AuthoritySurface")
+            authorization = surface.authorization
+            if authorization is not None:
+                if type(authorization) is not ExecutionAuthorization:
+                    raise TypeError(
+                        "authorization must be ExecutionAuthorization"
+                    )
+                if authorization.effect_execution_authorization is True:
+                    raise ValueError(
+                        "blocking residual and replay state accessor "
+                        "are not a serving owner"
+                    )
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                ):
+                    if (
+                        hasattr(authorization, name)
+                        and getattr(authorization, name) is True
+                    ):
+                        raise ValueError(
+                            "blocking residual and replay state accessor "
+                            "are not a serving owner"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "blocking residual and replay state accessor "
+            "are not a serving owner"
+        ),
+    )
+    _refuse_blocking_residual_replay_state_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -11737,6 +11884,17 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "stage findings, coverage, and value are not a serving owner"
             )
     for name in (
+        "has_blocking_residual_is_serving_permit",
+        "has_blocking_residual_is_replacement_owner",
+        "replay_result_state_is_serving_permit",
+        "replay_result_state_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "blocking residual and replay state accessor "
+                "are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -12934,6 +13092,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_blocking_residual_and_replay_state(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -13385,6 +13549,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_stage_findings_coverage_and_value(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_blocking_residual_and_replay_state(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
