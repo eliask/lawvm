@@ -1322,6 +1322,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     is_text_table_row_subsection_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    container_payload_section_child_path_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    container_payload_section_child_paths_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    container_pruning_is_expected_heading_only_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    split_historical_top_level_kohta_payload_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2484,6 +2496,24 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "is_text_table_row_subsection_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "container_payload_section_child_path_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "container_payload_section_child_paths_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "container_pruning_is_expected_heading_only_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "split_historical_top_level_kohta_payload_is_replacement_owner",
+            False,
         )
 
     @property
