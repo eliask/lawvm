@@ -625,6 +625,7 @@ def replay_xml(
             refuse_selected_family_execution_authorization_and_neutral,
             refuse_selected_family_authorization_status_and_source_admission,
             refuse_selected_family_authorization_rule_and_admission_status,
+            refuse_selected_family_disposition_and_policy_id,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1642,6 +1643,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_authorization_rule_and_admission_status(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_disposition_and_policy_id(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
