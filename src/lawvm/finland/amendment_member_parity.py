@@ -984,6 +984,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     inherit_parent_snapshot_ownership_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    stamp_exact_section_snapshot_payload_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    stamp_complete_snapshot_owner_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    normalize_snapshot_item_label_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    section_snapshot_identity_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1758,6 +1770,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "inherit_parent_snapshot_ownership_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "stamp_exact_section_snapshot_payload_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "stamp_complete_snapshot_owner_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "normalize_snapshot_item_label_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "section_snapshot_identity_is_replacement_owner", False
         )
 
     @property
