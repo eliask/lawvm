@@ -682,6 +682,7 @@ def replay_xml(
             refuse_selected_family_payload_normalize_item_matched_slot_helpers,
             refuse_selected_family_payload_normalize_dense_lettered_slot_helpers,
             refuse_selected_family_payload_normalize_numbered_table_fallback_helpers,
+            refuse_selected_family_payload_normalize_intro_insert_slot_helpers,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -2041,6 +2042,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_payload_normalize_numbered_table_fallback_helpers(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_payload_normalize_intro_insert_slot_helpers(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,

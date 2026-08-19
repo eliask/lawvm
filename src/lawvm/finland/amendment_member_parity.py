@@ -1418,6 +1418,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     should_bind_lone_insert_to_trailing_slot_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    plain_target_is_inadmissible_for_positional_fallback_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_item_prefix_slot_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    assign_highest_insert_slot_op_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_intro_slot_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2714,6 +2726,20 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "should_bind_lone_insert_to_trailing_slot_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self,
+            "plain_target_is_inadmissible_for_positional_fallback_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "assign_item_prefix_slot_ops_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "assign_highest_insert_slot_op_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "assign_intro_slot_ops_is_replacement_owner", False
         )
 
     @property
