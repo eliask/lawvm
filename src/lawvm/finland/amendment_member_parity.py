@@ -1170,6 +1170,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     drop_item_replaces_missing_from_sparse_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    mixed_sparse_slot_cross_paragraph_bindings_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    split_mixed_sparse_slot_cross_paragraph_payloads_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    record_duplicate_item_slot_bindings_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    elaborate_sparse_subsection_payload_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2166,6 +2178,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "drop_item_replaces_missing_from_sparse_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "mixed_sparse_slot_cross_paragraph_bindings_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "split_mixed_sparse_slot_cross_paragraph_payloads_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "record_duplicate_item_slot_bindings_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "elaborate_sparse_subsection_payload_is_replacement_owner", False
         )
 
     @property

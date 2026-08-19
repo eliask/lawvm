@@ -3367,6 +3367,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_subsection_slot_assignment,
             refuse_selected_family_payload_normalize_slot_assignment,
             refuse_selected_family_payload_normalize_slot_inputs,
+            refuse_selected_family_payload_normalize_mixed_sparse,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3883,6 +3884,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_payload_normalize_slot_inputs(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_payload_normalize_mixed_sparse(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
