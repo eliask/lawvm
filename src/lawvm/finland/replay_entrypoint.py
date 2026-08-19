@@ -674,6 +674,7 @@ def replay_xml(
             refuse_selected_family_payload_normalize_split_target_helpers,
             refuse_selected_family_payload_normalize_carried_subsection_helpers,
             refuse_selected_family_payload_normalize_container_pruning_helpers,
+            refuse_selected_family_payload_normalize_frontend_split_rebase_helpers,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1985,6 +1986,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_payload_normalize_container_pruning_helpers(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_payload_normalize_frontend_split_rebase_helpers(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
