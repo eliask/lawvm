@@ -615,6 +615,7 @@ def replay_xml(
             refuse_selected_family_replay_state_revision,
             refuse_selected_family_structural_canonical_stages,
             refuse_selected_family_apply_outcome_consistency_owner,
+            refuse_selected_family_strict_assessment_owner,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1572,6 +1573,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_apply_outcome_consistency_owner(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_strict_assessment_owner(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,

@@ -808,6 +808,12 @@ _APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS = (
     "apply_outcome_consistency_is_packet3_replacement",
     "apply_outcome_carrier_authorizes_mutation",
 )
+_STRICT_ASSESSMENT_OWNER_KEYS = (
+    "strict_assessment_is_serving_permit",
+    "strict_assessment_is_replacement_owner",
+    "strict_execution_assessment_is_serving_permit",
+    "strict_execution_assessment_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3149,6 +3155,33 @@ def _refuse_apply_outcome_consistency_owner_claims(
             detail.get(key) is True
             for key in _APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS
         ):
+            raise ValueError(message)
+
+
+def _refuse_strict_assessment_owner_claims(
+    findings: object,
+    *,
+    message: str = "strict assessment is not a serving owner",
+) -> None:
+    """Fail loud if findings treat strict assessment as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(detail.get(key) is True for key in _STRICT_ASSESSMENT_OWNER_KEYS):
             raise ValueError(message)
 
 
@@ -6512,6 +6545,98 @@ def refuse_selected_family_apply_outcome_consistency_owner(
     _refuse_apply_outcome_consistency_owner_claims(findings)
 
 
+def refuse_selected_family_strict_assessment_owner(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if strict assessment acts as a serving owner.
+
+    ``FiStrictAssessment`` is a post-hoc profile/verdict report.
+    ``FiStrictExecutionAssessment`` withholds native strict execution.
+    AVAILABLE, a compile verdict, or UNAVAILABLE execution is not a
+    Packet 3 replacement owner. The unpaid route keeps both carriers.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.finland.statute import (
+            FiReplayRunAccount,
+            FiStrictAssessment,
+            FiStrictExecutionAssessment,
+            ReplayResult,
+        )
+
+        account: object = None
+        if type(product) is ReplayResult:
+            account = product.run_account
+        elif type(product) is FiReplayRunAccount:
+            account = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, FiReplayRunAccount, or None"
+            )
+        if account is not None:
+            if type(account) is not FiReplayRunAccount:
+                raise TypeError(
+                    "run_account must be FiReplayRunAccount or None"
+                )
+            assessment = account.strict_assessment
+            execution = account.strict_execution
+            if type(assessment) is not FiStrictAssessment:
+                raise TypeError(
+                    "strict_assessment must be FiStrictAssessment"
+                )
+            if type(execution) is not FiStrictExecutionAssessment:
+                raise TypeError(
+                    "strict_execution must be FiStrictExecutionAssessment"
+                )
+            for carrier in (assessment, execution):
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                    "effect_execution_authorization",
+                ):
+                    if (
+                        hasattr(carrier, name)
+                        and getattr(carrier, name) is True
+                    ):
+                        raise ValueError(
+                            "strict assessment is not a serving owner"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="strict assessment is not a serving owner",
+    )
+    _refuse_strict_assessment_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9200,6 +9325,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "apply-outcome consistency is not a serving owner"
             )
     for name in (
+        "strict_assessment_is_serving_permit",
+        "strict_assessment_is_replacement_owner",
+        "strict_execution_assessment_is_serving_permit",
+        "strict_execution_assessment_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("strict assessment is not a serving owner")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10307,6 +10440,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_strict_assessment_owner(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -10668,6 +10807,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_apply_outcome_consistency_owner(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_strict_assessment_owner(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
