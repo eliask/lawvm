@@ -1286,6 +1286,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     prune_container_payload_sections_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    fold_intro_list_continuation_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    split_fused_restarted_subsection_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    split_flattened_insert_subsection_tail_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    fold_single_insert_subsection_list_tail_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2408,6 +2420,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "prune_container_payload_sections_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "fold_intro_list_continuation_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "split_fused_restarted_subsection_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "split_flattened_insert_subsection_tail_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "fold_single_insert_subsection_list_tail_is_replacement_owner", False
         )
 
     @property
