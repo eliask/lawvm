@@ -778,6 +778,18 @@ _REPLAY_RESULT_TIMELINES_PERMIT_KEYS = (
     "compiled_provision_timelines_releases_serving",
     "replay_result_timelines_authorizes_mutation",
 )
+_DUPLICATE_SECTION_LABEL_PERMIT_KEYS = (
+    "replay_state_duplicate_section_labels_is_serving_permit",
+    "replay_state_duplicate_section_labels_is_replacement_owner",
+    "duplicate_section_labels_releases_serving",
+    "duplicate_section_labels_authorizes_mutation",
+)
+_MATERIALIZATION_STAGE_PERMIT_KEYS = (
+    "replay_result_materialization_stage_is_serving_permit",
+    "replay_result_materialization_stage_is_replacement_owner",
+    "materialization_stage_account_releases_serving",
+    "replay_result_materialization_stage_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -2964,6 +2976,68 @@ def _refuse_replay_result_timelines_permit_claims(
         if any(
             detail.get(key) is True
             for key in _REPLAY_RESULT_TIMELINES_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_duplicate_section_label_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "ReplayState.duplicate_section_labels is not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat duplicate-label cache as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _DUPLICATE_SECTION_LABEL_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_materialization_stage_permit_claims(
+    findings: object,
+    *,
+    message: str = "materialization stage is not a serving permit",
+) -> None:
+    """Fail loud if findings treat materialization StageResult as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _MATERIALIZATION_STAGE_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -5883,6 +5957,192 @@ def refuse_selected_family_replay_result_timelines(
     _refuse_replay_result_timelines_permit_claims(findings)
 
 
+def refuse_selected_family_duplicate_section_labels(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if duplicate-section labels act as a serving permit.
+
+    ``ReplayState.duplicate_section_labels`` is a retained lazy set of
+    labels that appear under more than one labeled chapter. Building it
+    walks the IR tree. Production refuse inspects the property and the
+    cache without invoking the builder. It is not executable serving
+    authority and does not replace Packet 3 serving. The property must
+    remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable, Set
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        states: list[object] = []
+        if type(product) is ReplayResult:
+            states.append(product.state)
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                states.append(output)
+        elif type(product) is ReplayState:
+            states.append(product)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, or None"
+            )
+        for state in states:
+            if type(state) is not ReplayState:
+                raise TypeError(
+                    "duplicate-section-label owner must be ReplayState"
+                )
+            accessor = getattr(type(state), "duplicate_section_labels", None)
+            if type(accessor) is not property:
+                raise TypeError(
+                    "ReplayState.duplicate_section_labels must remain a property"
+                )
+            try:
+                cached = object.__getattribute__(
+                    state, "_duplicate_section_labels"
+                )
+            except AttributeError:
+                cached = None
+            if cached is None:
+                continue
+            if not isinstance(cached, Set) or type(cached) is str:
+                raise TypeError(
+                    "ReplayState._duplicate_section_labels must be a set"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(cached, name) and getattr(cached, name) is not False:
+                    raise ValueError(
+                        "ReplayState.duplicate_section_labels is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="ReplayState.duplicate_section_labels is not a serving permit",
+    )
+    _refuse_duplicate_section_label_permit_claims(findings)
+
+
+def refuse_selected_family_materialization_stage(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if materialization StageResult acts as a serving permit.
+
+    ``ReplayProducts.materialization_stage`` is a retained PIT
+    StageResult account. ``None`` is the unpaid reduced-product field.
+    It is not executable serving authority and does not replace Packet
+    3 serving. The field must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not (
+        census.replay_xml_retained and census.materialize_pit_ex_retained
+    ):
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.stage_result import StageResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        stage: object = None
+        if type(product) is ReplayResult:
+            stage = product.products.materialization_stage
+        elif type(product) is ReplayProducts:
+            stage = product.materialization_stage
+        elif type(product) is StageResult:
+            stage = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "StageResult, or None"
+            )
+        if stage is not None:
+            if type(stage) is not StageResult:
+                raise TypeError(
+                    "materialization_stage must be StageResult or None"
+                )
+            authorization = getattr(stage, "authority", None)
+            if (
+                authorization is not None
+                and getattr(
+                    authorization, "effect_execution_authorization", False
+                )
+                is True
+            ):
+                raise ValueError(
+                    "materialization stage is not a serving permit"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(stage, name) and getattr(stage, name) is not False:
+                    raise ValueError(
+                        "materialization stage is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="materialization stage is not a serving permit",
+    )
+    _refuse_materialization_stage_permit_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -8530,6 +8790,22 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("ReplayResult.timelines is not a serving permit")
     for name in (
+        "replay_state_duplicate_section_labels_is_serving_permit",
+        "replay_state_duplicate_section_labels_is_replacement_owner",
+        "duplicate_section_labels_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ReplayState.duplicate_section_labels is not a serving permit"
+            )
+    for name in (
+        "replay_result_materialization_stage_is_serving_permit",
+        "replay_result_materialization_stage_is_replacement_owner",
+        "materialization_stage_account_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("materialization stage is not a serving permit")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -9607,6 +9883,18 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_duplicate_section_labels(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_materialization_stage(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -9938,6 +10226,18 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_replay_result_timelines(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_duplicate_section_labels(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_materialization_stage(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
