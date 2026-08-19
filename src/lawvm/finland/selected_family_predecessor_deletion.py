@@ -892,6 +892,12 @@ _ADMISSION_DETAIL_STAGE_EVIDENCE_OWNER_KEYS = (
     "stage_result_evidence_is_serving_permit",
     "stage_result_residuals_are_replacement_owner",
 )
+_STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS = (
+    "stage_result_findings_is_serving_permit",
+    "stage_result_findings_is_replacement_owner",
+    "stage_result_coverage_is_serving_permit",
+    "stage_result_value_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3669,6 +3675,38 @@ def _refuse_admission_detail_stage_evidence_owner_claims(
         if any(
             detail.get(key) is True
             for key in _ADMISSION_DETAIL_STAGE_EVIDENCE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_stage_findings_coverage_value_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "stage findings, coverage, and value are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those nested fields as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _STAGE_FINDINGS_COVERAGE_VALUE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -8748,6 +8786,122 @@ def refuse_selected_family_admission_detail_and_stage_evidence(
     _refuse_admission_detail_stage_evidence_owner_claims(findings)
 
 
+def refuse_selected_family_stage_findings_coverage_and_value(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if stage findings, coverage, or value acts as an owner.
+
+    ``StageResult.findings`` is a classification ledger. A findings tuple
+    is not a grant. ``coverage`` is a partition account;
+    ``totality_claimed``, ``is_partition``, and ``is_clean`` are not
+    grants. ``value`` is the stage's primary output and is not a Packet 3
+    replacement owner. The earlier StageResult, findings-ledger, and
+    component-coverage refuses stay on their keys. Production refuse
+    inspects those nested fields without forcing unpaid stage builds.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.execution_authorization import ExecutionAuthorization
+        from lawvm.core.stage_result import (
+            AuthoritySurface,
+            CoverageCertificate,
+            StageResult,
+        )
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        stages: tuple[object, ...] = ()
+        if type(product) is ReplayResult:
+            products = product.products
+            if type(products) is ReplayProducts:
+                for name in (
+                    "structural_stage",
+                    "canonical_op_stage",
+                    "materialization_stage",
+                ):
+                    stage = getattr(products, name)
+                    if type(stage) is not StageResult:
+                        continue
+                    stages = (*stages, stage)
+        elif type(product) is StageResult:
+            stages = (product,)
+        else:
+            raise TypeError("product must be ReplayResult, StageResult, or None")
+        for stage in stages:
+            if type(stage) is not StageResult:
+                raise TypeError("stage must be StageResult")
+            if type(stage.findings) is not tuple:
+                raise TypeError("findings must be a tuple")
+            if type(stage.coverage) is not CoverageCertificate:
+                raise TypeError("coverage must be CoverageCertificate")
+            if type(stage.coverage.totality_claimed) is not bool:
+                raise TypeError("totality_claimed must be bool")
+            if not hasattr(stage, "value"):
+                raise TypeError("stage must carry a value")
+            surface = stage.authority
+            if type(surface) is not AuthoritySurface:
+                raise TypeError("authority must be AuthoritySurface")
+            authorization = surface.authorization
+            if authorization is not None:
+                if type(authorization) is not ExecutionAuthorization:
+                    raise TypeError(
+                        "authorization must be ExecutionAuthorization"
+                    )
+                if authorization.effect_execution_authorization is True:
+                    raise ValueError(
+                        "stage findings, coverage, and value "
+                        "are not a serving owner"
+                    )
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                ):
+                    if (
+                        hasattr(authorization, name)
+                        and getattr(authorization, name) is True
+                    ):
+                        raise ValueError(
+                            "stage findings, coverage, and value "
+                            "are not a serving owner"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "stage findings, coverage, and value are not a serving owner"
+        ),
+    )
+    _refuse_stage_findings_coverage_value_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -11573,6 +11727,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "admission detail and stage evidence are not a serving owner"
             )
     for name in (
+        "stage_result_findings_is_serving_permit",
+        "stage_result_findings_is_replacement_owner",
+        "stage_result_coverage_is_serving_permit",
+        "stage_result_value_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "stage findings, coverage, and value are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -12764,6 +12928,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_stage_findings_coverage_and_value(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -13209,6 +13379,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_admission_detail_and_stage_evidence(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_stage_findings_coverage_and_value(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
