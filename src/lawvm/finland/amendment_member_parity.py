@@ -1382,6 +1382,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     assign_same_target_item_slot_bundles_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    assign_unlabeled_table_item_row_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_item_matched_slot_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    assign_shared_sparse_item_slot_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_dense_local_target_groups_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2634,6 +2646,18 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "assign_same_target_item_slot_bundles_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self, "assign_unlabeled_table_item_row_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "assign_item_matched_slot_ops_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "assign_shared_sparse_item_slot_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "assign_dense_local_target_groups_is_replacement_owner", False
         )
 
     @property
