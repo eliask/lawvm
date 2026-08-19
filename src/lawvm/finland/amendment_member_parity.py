@@ -720,6 +720,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     authority_surface_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    execution_authorization_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    execution_authorization_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    neutral_authority_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    neutral_authority_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1246,6 +1258,16 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(self, "authority_surface_is_serving_permit", False)
         object.__setattr__(
             self, "authority_surface_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "execution_authorization_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "execution_authorization_is_replacement_owner", False
+        )
+        object.__setattr__(self, "neutral_authority_is_serving_permit", False)
+        object.__setattr__(
+            self, "neutral_authority_is_replacement_owner", False
         )
 
     @property

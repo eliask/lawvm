@@ -850,6 +850,12 @@ _RUN_COMPONENT_AUTHORITY_SURFACE_OWNER_KEYS = (
     "authority_surface_is_serving_permit",
     "authority_surface_is_replacement_owner",
 )
+_EXECUTION_AUTHORIZATION_NEUTRAL_OWNER_KEYS = (
+    "execution_authorization_is_serving_permit",
+    "execution_authorization_is_replacement_owner",
+    "neutral_authority_is_serving_permit",
+    "neutral_authority_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3403,6 +3409,38 @@ def _refuse_run_component_authority_surface_owner_claims(
         if any(
             detail.get(key) is True
             for key in _RUN_COMPONENT_AUTHORITY_SURFACE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_execution_authorization_neutral_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those authority carriers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _EXECUTION_AUTHORIZATION_NEUTRAL_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -7504,6 +7542,123 @@ def refuse_selected_family_run_component_and_authority_surface(
     _refuse_run_component_authority_surface_owner_claims(findings)
 
 
+def refuse_selected_family_execution_authorization_and_neutral(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if ExecutionAuthorization or NEUTRAL_AUTHORITY acts as an owner.
+
+    ``AuthoritySurface.authorization`` is an optional reporting carrier.
+    ``None`` is the unpaid/neutral field. ``executable=True`` with
+    ``effect_execution_authorization=False`` is the existing neutral
+    apply-path shape and is not a grant. ``NEUTRAL_AUTHORITY`` is the
+    identity surface and is not a Packet 3 replacement owner. The
+    earlier StageResult and AuthoritySurface identity refuses stay on
+    their keys. Production refuse inspects those nested carriers
+    without forcing unpaid stage builds.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.execution_authorization import ExecutionAuthorization
+        from lawvm.core.stage_result import (
+            NEUTRAL_AUTHORITY,
+            AuthoritySurface,
+            StageResult,
+        )
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        surfaces: tuple[object, ...] = ()
+        authorizations: tuple[object, ...] = ()
+        if type(product) is ReplayResult:
+            products = product.products
+            if type(products) is ReplayProducts:
+                for name in (
+                    "structural_stage",
+                    "canonical_op_stage",
+                    "materialization_stage",
+                ):
+                    stage = getattr(products, name)
+                    if type(stage) is StageResult:
+                        surfaces = (*surfaces, stage.authority)
+        elif type(product) is AuthoritySurface:
+            surfaces = (product,)
+        elif type(product) is ExecutionAuthorization:
+            authorizations = (product,)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, AuthoritySurface, "
+                "ExecutionAuthorization, or None"
+            )
+        for surface in surfaces:
+            if type(surface) is not AuthoritySurface:
+                raise TypeError("authority must be AuthoritySurface")
+            if surface is NEUTRAL_AUTHORITY or surface.is_neutral:
+                authorization = None
+            else:
+                authorization = surface.authorization
+            if authorization is None:
+                continue
+            authorizations = (*authorizations, authorization)
+        for authorization in authorizations:
+            if type(authorization) is not ExecutionAuthorization:
+                raise TypeError(
+                    "authorization must be ExecutionAuthorization"
+                )
+            if authorization.effect_execution_authorization is True:
+                raise ValueError(
+                    "ExecutionAuthorization and NEUTRAL_AUTHORITY "
+                    "are not a serving owner"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if (
+                    hasattr(authorization, name)
+                    and getattr(authorization, name) is True
+                ):
+                    raise ValueError(
+                        "ExecutionAuthorization and NEUTRAL_AUTHORITY "
+                        "are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
+        ),
+    )
+    _refuse_execution_authorization_neutral_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -10256,6 +10411,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "run component identity and AuthoritySurface are not a serving owner"
             )
     for name in (
+        "execution_authorization_is_serving_permit",
+        "execution_authorization_is_replacement_owner",
+        "neutral_authority_is_serving_permit",
+        "neutral_authority_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ExecutionAuthorization and NEUTRAL_AUTHORITY are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -11405,6 +11570,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_execution_authorization_and_neutral(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -11808,6 +11979,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_run_component_and_authority_surface(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_execution_authorization_and_neutral(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
