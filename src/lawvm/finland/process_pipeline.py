@@ -3323,6 +3323,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_structural_canonical_stages,
             refuse_selected_family_apply_outcome_consistency_owner,
             refuse_selected_family_strict_assessment_owner,
+            refuse_selected_family_replay_result_findings,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3575,6 +3576,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_strict_assessment_owner(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_replay_result_findings(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

@@ -814,6 +814,12 @@ _STRICT_ASSESSMENT_OWNER_KEYS = (
     "strict_execution_assessment_is_serving_permit",
     "strict_execution_assessment_is_replacement_owner",
 )
+_REPLAY_RESULT_FINDINGS_OWNER_KEYS = (
+    "replay_result_findings_is_serving_permit",
+    "replay_result_findings_is_replacement_owner",
+    "findings_ledger_is_serving_permit",
+    "findings_ledger_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3182,6 +3188,36 @@ def _refuse_strict_assessment_owner_claims(
         if not isinstance(detail, Mapping):
             continue
         if any(detail.get(key) is True for key in _STRICT_ASSESSMENT_OWNER_KEYS):
+            raise ValueError(message)
+
+
+def _refuse_replay_result_findings_owner_claims(
+    findings: object,
+    *,
+    message: str = "ReplayResult.findings is not a serving owner",
+) -> None:
+    """Fail loud if findings treat the findings ledger as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _REPLAY_RESULT_FINDINGS_OWNER_KEYS
+        ):
             raise ValueError(message)
 
 
@@ -6637,6 +6673,80 @@ def refuse_selected_family_strict_assessment_owner(
     _refuse_strict_assessment_owner_claims(findings)
 
 
+def refuse_selected_family_replay_result_findings(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if the findings ledger acts as a serving owner.
+
+    ``ReplayResult.findings`` is the replay-owned evidence ledger.
+    A non-empty ledger, a required authorization-proof finding, or a
+    clean ledger is not a Packet 3 replacement owner. The unpaid route
+    keeps the ledger.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import Finding, PhaseResult
+        from lawvm.finland.statute import ReplayResult
+
+        ledger: object = None
+        if type(product) is ReplayResult:
+            ledger = product.findings
+        elif type(product) is PhaseResult:
+            ledger = product.findings()
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, or None"
+            )
+        if type(ledger) is not list and type(ledger) is not tuple:
+            raise TypeError("findings must be a sequence")
+        for item in ledger:
+            if type(item) is not Finding:
+                raise TypeError("findings must contain Finding values")
+        for name in (
+            "authorizes_mutation",
+            "replay_authorized",
+            "releases_serving",
+            "effect_execution_authorization",
+        ):
+            if hasattr(ledger, name) and getattr(ledger, name) is True:
+                raise ValueError(
+                    "ReplayResult.findings is not a serving owner"
+                )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="ReplayResult.findings is not a serving owner",
+    )
+    _refuse_replay_result_findings_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9333,6 +9443,12 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("strict assessment is not a serving owner")
     for name in (
+        "replay_result_findings_is_serving_permit",
+        "replay_result_findings_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("ReplayResult.findings is not a serving owner")
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10446,6 +10562,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_replay_result_findings(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -10814,6 +10936,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_strict_assessment_owner(
         product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_replay_result_findings(
+        product=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
