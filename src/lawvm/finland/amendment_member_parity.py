@@ -1020,6 +1020,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     previous_section_snapshot_payload_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    expired_temporary_section_merge_base_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    expired_temporary_section_merge_base_rebase_info_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    expired_temporary_subsection_slot_can_be_consumed_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    append_snapshot_child_origin_unresolved_pathology_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1838,6 +1850,24 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "previous_section_snapshot_payload_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "expired_temporary_section_merge_base_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "expired_temporary_section_merge_base_rebase_info_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "expired_temporary_subsection_slot_can_be_consumed_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "append_snapshot_child_origin_unresolved_pathology_is_replacement_owner",
+            False,
         )
 
     @property
