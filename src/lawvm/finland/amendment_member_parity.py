@@ -1158,6 +1158,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     payload_normalize_assign_slots_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    collect_subsection_slot_inputs_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    detect_fallback_order_mismatches_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    attach_terminal_section_omission_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    drop_item_replaces_missing_from_sparse_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2142,6 +2154,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "payload_normalize_assign_slots_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "collect_subsection_slot_inputs_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "detect_fallback_order_mismatches_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "attach_terminal_section_omission_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "drop_item_replaces_missing_from_sparse_is_replacement_owner", False
         )
 
     @property
