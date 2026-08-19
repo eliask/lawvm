@@ -1204,6 +1204,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     table_row_cell_texts_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    section_province_table_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    province_anchor_from_header_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    layout_province_table_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    merge_province_table_rows_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2238,6 +2250,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "table_row_cell_texts_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "section_province_table_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "province_anchor_from_header_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "layout_province_table_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "merge_province_table_rows_is_replacement_owner", False
         )
 
     @property
