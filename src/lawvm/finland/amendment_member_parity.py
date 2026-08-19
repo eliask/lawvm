@@ -1346,6 +1346,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     rebase_numbered_table_offset_targets_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    rebase_sparse_stale_predecessor_replace_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    rebase_duplicate_target_shifted_replace_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    rebase_replaced_renumber_sources_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    expand_post_omission_tail_insert_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2546,6 +2558,22 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "rebase_numbered_table_offset_targets_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self,
+            "rebase_sparse_stale_predecessor_replace_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "rebase_duplicate_target_shifted_replace_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "rebase_replaced_renumber_sources_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "expand_post_omission_tail_insert_is_replacement_owner", False
         )
 
     @property

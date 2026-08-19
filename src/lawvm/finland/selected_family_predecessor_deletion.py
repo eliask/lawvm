@@ -1166,6 +1166,12 @@ _PAYLOAD_NORMALIZE_FRONTEND_SPLIT_REBASE_OWNER_KEYS = (
     "rebase_item_targets_to_sparse_slot_labels_is_serving_permit",
     "rebase_numbered_table_offset_targets_is_replacement_owner",
 )
+_PAYLOAD_NORMALIZE_SPARSE_REBASE_OWNER_KEYS = (
+    "rebase_sparse_stale_predecessor_replace_is_serving_permit",
+    "rebase_duplicate_target_shifted_replace_is_replacement_owner",
+    "rebase_replaced_renumber_sources_is_serving_permit",
+    "expand_post_omission_tail_insert_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -5420,6 +5426,38 @@ def _refuse_payload_normalize_frontend_split_rebase_owner_claims(
         if any(
             detail.get(key) is True
             for key in _PAYLOAD_NORMALIZE_FRONTEND_SPLIT_REBASE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_normalize_sparse_rebase_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload-normalize sparse-rebase helpers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_NORMALIZE_SPARSE_REBASE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -15194,6 +15232,125 @@ def refuse_selected_family_payload_normalize_frontend_split_rebase_helpers(
     _refuse_payload_normalize_frontend_split_rebase_owner_claims(findings)
 
 
+def refuse_selected_family_payload_normalize_sparse_rebase_helpers(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if payload-normalize sparse-rebase helpers act as an owner.
+
+    ``payload_normalize._rebase_sparse_stale_predecessor_replace`` rebases
+    one sparse plain REPLACE when the live predecessor owns the slot.
+    That rebase is not a grant.
+    ``_rebase_duplicate_target_shifted_replace`` rebases a duplicate-target
+    REPLACE onto its shifted successor slot.
+    ``_rebase_replaced_renumber_sources_to_destinations`` rebases
+    same-wave REPLACE sources onto typed renumber destinations.
+    ``_expand_post_omission_tail_insert_subsections`` expands a lone tail
+    INSERT across unlabeled post-omission siblings. Those helpers are not
+    a Packet 3 replacement owner. The earlier frontend-split rebase refuse
+    stays on its keys. Production refuse inspects the callables without
+    invoking them or walking IR.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import payload_normalize as payload_normalize_mod
+
+    rebase_stale = (
+        payload_normalize_mod._rebase_sparse_stale_predecessor_replace
+    )
+    rebase_duplicate = (
+        payload_normalize_mod._rebase_duplicate_target_shifted_replace
+    )
+    rebase_renumber = (
+        payload_normalize_mod._rebase_replaced_renumber_sources_to_destinations
+    )
+    expand_tail = (
+        payload_normalize_mod._expand_post_omission_tail_insert_subsections
+    )
+    if not callable(rebase_stale):
+        raise TypeError(
+            "payload_normalize._rebase_sparse_stale_predecessor_replace "
+            "must be callable"
+        )
+    if not callable(rebase_duplicate):
+        raise TypeError(
+            "payload_normalize._rebase_duplicate_target_shifted_replace "
+            "must be callable"
+        )
+    if not callable(rebase_renumber):
+        raise TypeError(
+            "payload_normalize._rebase_replaced_renumber_sources_to_destinations "
+            "must be callable"
+        )
+    if not callable(expand_tail):
+        raise TypeError(
+            "payload_normalize._expand_post_omission_tail_insert_subsections "
+            "must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload-normalize sparse-rebase helpers are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "payload-normalize sparse-rebase helpers are not a serving owner"
+        ),
+    )
+    _refuse_payload_normalize_sparse_rebase_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -18484,6 +18641,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "payload-normalize frontend-split rebase helpers are not a serving owner"
             )
     for name in (
+        "rebase_sparse_stale_predecessor_replace_is_serving_permit",
+        "rebase_duplicate_target_shifted_replace_is_replacement_owner",
+        "rebase_replaced_renumber_sources_is_serving_permit",
+        "expand_post_omission_tail_insert_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload-normalize sparse-rebase helpers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -19951,6 +20118,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_normalize_sparse_rebase_helpers(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -20672,6 +20845,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_payload_normalize_frontend_split_rebase_helpers(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_normalize_sparse_rebase_helpers(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
