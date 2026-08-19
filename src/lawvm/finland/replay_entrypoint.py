@@ -694,6 +694,7 @@ def replay_xml(
             refuse_selected_family_payload_normalize_intro_list_subsection_classifiers,
             refuse_selected_family_payload_normalize_numbered_paragraph_sequence_helpers,
             refuse_selected_family_payload_normalize_list_item_sentence_split_helpers,
+            refuse_selected_family_payload_normalize_subsection_label_shift_helpers,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -2125,6 +2126,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_payload_normalize_list_item_sentence_split_helpers(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_payload_normalize_subsection_label_shift_helpers(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
