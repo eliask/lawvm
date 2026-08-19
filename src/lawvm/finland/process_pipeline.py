@@ -3398,6 +3398,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_payload_normalize_flattened_list_collapse_internals,
             refuse_selected_family_payload_normalize_append_tail_helpers,
             refuse_selected_family_payload_normalize_single_item_tail_classifiers,
+            refuse_selected_family_payload_normalize_intro_list_subsection_classifiers,
             refuse_selected_family_timeline_admission,
         )
 
@@ -4100,6 +4101,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_payload_normalize_single_item_tail_classifiers(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_payload_normalize_intro_list_subsection_classifiers(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
