@@ -802,6 +802,12 @@ _STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS = (
     "replay_result_canonical_op_stage_is_serving_permit",
     "replay_result_canonical_op_stage_is_replacement_owner",
 )
+_APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS = (
+    "apply_outcome_consistency_is_serving_permit",
+    "apply_outcome_consistency_is_replacement_owner",
+    "apply_outcome_consistency_is_packet3_replacement",
+    "apply_outcome_carrier_authorizes_mutation",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3112,6 +3118,36 @@ def _refuse_structural_canonical_stage_permit_claims(
         if any(
             detail.get(key) is True
             for key in _STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_apply_outcome_consistency_owner_claims(
+    findings: object,
+    *,
+    message: str = "apply-outcome consistency is not a serving owner",
+) -> None:
+    """Fail loud if findings treat the consistency carrier as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _APPLY_OUTCOME_CONSISTENCY_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -6390,6 +6426,92 @@ def refuse_selected_family_structural_canonical_stages(
     _refuse_structural_canonical_stage_permit_claims(findings)
 
 
+def refuse_selected_family_apply_outcome_consistency_owner(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if apply-outcome consistency acts as a serving owner.
+
+    ``ReplayProducts.apply_outcome_consistency`` is landed-write
+    evidence. ``CONSISTENT`` is not a permit and the carrier is not a
+    Packet 3 replacement owner. The unpaid route keeps the carrier.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.finland.apply_replay_authorization import (
+            ApplyOutcomeConsistency,
+        )
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, or None"
+            )
+        if type(products) is not ReplayProducts:
+            raise TypeError("product.products must be ReplayProducts")
+        consistency = products.apply_outcome_consistency
+        if consistency is not None:
+            if type(consistency) is not ApplyOutcomeConsistency:
+                raise TypeError(
+                    "apply_outcome_consistency must be "
+                    "ApplyOutcomeConsistency or None"
+                )
+            if consistency.authorizes_mutation is not False:
+                raise ValueError(
+                    "apply-outcome consistency is not a serving owner"
+                )
+            for name in (
+                "releases_serving",
+                "effect_execution_authorization",
+                "replay_authorized",
+            ):
+                if (
+                    hasattr(consistency, name)
+                    and getattr(consistency, name) is True
+                ):
+                    raise ValueError(
+                        "apply-outcome consistency is not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="apply-outcome consistency is not a serving owner",
+    )
+    _refuse_apply_outcome_consistency_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9070,6 +9192,14 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "structural and canonical-op stages are not a serving permit"
             )
     for name in (
+        "apply_outcome_consistency_is_serving_permit",
+        "apply_outcome_consistency_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "apply-outcome consistency is not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10171,6 +10301,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_apply_outcome_consistency_owner(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -10526,6 +10662,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_structural_canonical_stages(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_apply_outcome_consistency_owner(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
