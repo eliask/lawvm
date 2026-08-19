@@ -1262,6 +1262,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     single_live_subsection_with_list_window_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    elaborate_payload_against_live_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    group_payload_normalization_result_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    prepare_payload_surface_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    payload_elaboration_projection_from_group_result_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2357,6 +2369,20 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "single_live_subsection_with_list_window_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "elaborate_payload_against_live_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "group_payload_normalization_result_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "prepare_payload_surface_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "payload_elaboration_projection_from_group_result_is_replacement_owner",
             False,
         )
 

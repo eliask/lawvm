@@ -668,6 +668,7 @@ def replay_xml(
             refuse_selected_family_payload_normalize_ordered_list_rewrites,
             refuse_selected_family_payload_normalize_named_row_repeals,
             refuse_selected_family_payload_normalize_ordered_list_keys,
+            refuse_selected_family_payload_normalize_live_elaboration,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1943,6 +1944,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_payload_normalize_ordered_list_keys(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_payload_normalize_live_elaboration(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
