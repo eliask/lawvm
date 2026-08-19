@@ -832,6 +832,12 @@ _REPLAY_STATE_IR_COMPONENT_OWNER_KEYS = (
     "run_component_account_is_serving_permit",
     "run_component_account_is_replacement_owner",
 )
+_RUN_SUBJECT_COVERAGE_OWNER_KEYS = (
+    "replay_run_subject_is_serving_permit",
+    "replay_run_subject_is_replacement_owner",
+    "component_coverage_certificate_is_serving_permit",
+    "component_coverage_certificate_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3293,6 +3299,37 @@ def _refuse_replay_state_ir_component_owner_claims(
         if any(
             detail.get(key) is True
             for key in _REPLAY_STATE_IR_COMPONENT_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_run_subject_coverage_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "run subject and component coverage are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat subject or coverage as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True for key in _RUN_SUBJECT_COVERAGE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -7050,6 +7087,117 @@ def refuse_selected_family_replay_state_ir_and_component_accounts(
     _refuse_replay_state_ir_component_owner_claims(findings)
 
 
+def refuse_selected_family_run_subject_and_component_coverage(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if run subject or component coverage acts as a serving owner.
+
+    ``FiReplayRunSubject`` is request-coordinate identity. ``run_id`` is
+    a content hash, not a grant. ``CoverageCertificate`` on a component
+    account is a finite partition. ``totality_claimed``,
+    ``is_partition``, and ``is_clean`` are not Packet 3 replacement
+    owners. The unpaid route keeps both surfaces.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.stage_result import CoverageCertificate
+        from lawvm.finland.statute import (
+            FiReplayRunAccount,
+            FiReplayRunSubject,
+            ReplayResult,
+        )
+
+        subject: object = None
+        coverages: tuple[object, ...] = ()
+        if type(product) is ReplayResult:
+            run_account = product.run_account
+            if type(run_account) is FiReplayRunAccount:
+                subject = run_account.subject
+                coverages = tuple(
+                    account.coverage
+                    for account in run_account.component_accounts
+                )
+        elif type(product) is FiReplayRunAccount:
+            subject = product.subject
+            coverages = tuple(
+                account.coverage for account in product.component_accounts
+            )
+        elif type(product) is FiReplayRunSubject:
+            subject = product
+        elif type(product) is CoverageCertificate:
+            coverages = (product,)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, FiReplayRunAccount, "
+                "FiReplayRunSubject, CoverageCertificate, or None"
+            )
+        if subject is not None:
+            if type(subject) is not FiReplayRunSubject:
+                raise TypeError("subject must be FiReplayRunSubject")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(subject, name) and getattr(subject, name) is True:
+                    raise ValueError(
+                        "run subject and component coverage "
+                        "are not a serving owner"
+                    )
+        for coverage in coverages:
+            if type(coverage) is not CoverageCertificate:
+                raise TypeError(
+                    "component coverage must be CoverageCertificate"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(coverage, name) and getattr(coverage, name) is True:
+                    raise ValueError(
+                        "run subject and component coverage "
+                        "are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "run subject and component coverage are not a serving owner"
+        ),
+    )
+    _refuse_run_subject_coverage_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9772,6 +9920,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "ReplayState.ir and run component accounts are not a serving owner"
             )
     for name in (
+        "replay_run_subject_is_serving_permit",
+        "replay_run_subject_is_replacement_owner",
+        "component_coverage_certificate_is_serving_permit",
+        "component_coverage_certificate_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "run subject and component coverage are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10903,6 +11061,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_run_subject_and_component_coverage(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -11289,6 +11453,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
     )
     refuse_selected_family_replay_state_ir_and_component_accounts(
         product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_run_subject_and_component_coverage(
+        product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),

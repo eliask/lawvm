@@ -684,6 +684,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     run_component_account_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    replay_run_subject_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    replay_run_subject_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    component_coverage_certificate_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    component_coverage_certificate_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1180,6 +1192,16 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "run_component_account_is_replacement_owner", False
+        )
+        object.__setattr__(self, "replay_run_subject_is_serving_permit", False)
+        object.__setattr__(
+            self, "replay_run_subject_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "component_coverage_certificate_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "component_coverage_certificate_is_replacement_owner", False
         )
 
     @property

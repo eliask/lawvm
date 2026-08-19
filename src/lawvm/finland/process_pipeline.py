@@ -3326,6 +3326,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_replay_result_findings,
             refuse_selected_family_lookup_caches_and_products,
             refuse_selected_family_replay_state_ir_and_component_accounts,
+            refuse_selected_family_run_subject_and_component_coverage,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3596,6 +3597,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_replay_state_ir_and_component_accounts(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_run_subject_and_component_coverage(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
