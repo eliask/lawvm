@@ -1076,6 +1076,7 @@ def _apply_ops_to_tree_typed(
                 member,
                 sinks=serving_sinks,
                 amendment_id=amendment_id,
+                affected_work_id=serving_scope.population.request.affected_work_id,
                 strict_profile=strict_profile,
                 migration_ledger=migration_ledger,
             )

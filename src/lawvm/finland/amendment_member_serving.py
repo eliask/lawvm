@@ -1,9 +1,11 @@
 """Serving write for admitted selected-family CanonicalIntent.Replace bodies.
 
-This is the opted-in 2026/87 -> 2023/127 source-order apply branch.  It
-consumes ``member.action`` after an ``ADMITTED`` row and writes through
-``tree_ops``.  It does not reconstruct the Replace from late-waist
-intent or amendment ``lo`` action/target/payload fields.
+Activation binds the live amendment/parent ids to the typed source-formula
+request route.  The write consumes ``member.action`` after an ``ADMITTED``
+row and writes through ``tree_ops``.  It does not reconstruct the Replace
+from late-waist intent or amendment ``lo`` action/target/payload fields.
+The 2026/87 -> 2023/127 request remains the current qualified witness, not
+a second serving-write dispatcher.
 """
 
 from __future__ import annotations
@@ -35,10 +37,6 @@ from lawvm.finland.amendment_member_prestate import (
 )
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.statute_id import engine_statute_id
-
-
-SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
-SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"
 
 
 class FinlandMemberServingDisposition(StrEnum):
@@ -116,13 +114,9 @@ def selected_family_serving_is_active(
 
     if population is None or admission is None:
         return False
-    if engine_statute_id(amendment_id) != SELECTED_FAMILY_AFFECTING_WORK_ID:
-        return False
-    if engine_statute_id(target_statute_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return False
-    if (
-        population.request.affecting_work_id != SELECTED_FAMILY_AFFECTING_WORK_ID
-        or population.request.affected_work_id != SELECTED_FAMILY_AFFECTED_WORK_ID
+    if not population.request.matches_route(
+        amendment_id=engine_statute_id(amendment_id),
+        parent_id=engine_statute_id(target_statute_id),
     ):
         return False
     if admission.population_root != population.population_root:
@@ -153,11 +147,9 @@ def _bind_selected_family_serving_scope(
     ):
         assert population is not None
         assert admission is not None
-        scope: _FinlandSelectedFamilyServingScope | None = (
-            _FinlandSelectedFamilyServingScope(
-                population=population,
-                admission=admission,
-            )
+        scope: _FinlandSelectedFamilyServingScope | None = _FinlandSelectedFamilyServingScope(
+            population=population,
+            admission=admission,
         )
     else:
         scope = None
@@ -209,6 +201,7 @@ def apply_selected_family_serving_replace(
     *,
     op_id: str,
     sequence: int,
+    affected_work_id: str,
 ) -> FinlandMemberServingWrite:
     """Write one admitted Replace onto the live tree from member action."""
 
@@ -237,7 +230,7 @@ def apply_selected_family_serving_replace(
             raise ValueError("serving Replace payload digest does not match correspondence")
     facts = build_finland_member_exact_prestate(
         member=member,
-        affected_work_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        affected_work_id=engine_statute_id(affected_work_id),
         affected_tree=state.ir,
     )
     if facts.disposition is not FinlandMemberPrestateDisposition.VERIFIED or facts.resolved_path is None:
@@ -251,9 +244,7 @@ def apply_selected_family_serving_replace(
         )
     landed_path = facts.resolved_path
     occupant = resolve(state.ir, landed_path)
-    if occupant is not None and structural_subtree_hash(occupant) == structural_subtree_hash(
-        payload
-    ):
+    if occupant is not None and structural_subtree_hash(occupant) == structural_subtree_hash(payload):
         return FinlandMemberServingWrite(
             label=member.label,
             disposition=FinlandMemberServingDisposition.IDEMPOTENT_NO_WRITE,

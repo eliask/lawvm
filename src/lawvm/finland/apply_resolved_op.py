@@ -1385,6 +1385,7 @@ def apply_selected_family_serving_member(
     *,
     sinks: ApplyResolvedOpSinks,
     amendment_id: str,
+    affected_work_id: str,
     strict_profile: Optional[StrictProfile],
     migration_ledger: Optional[MigrationLedger],
 ) -> ApplyResolvedOpResult:
@@ -1415,6 +1416,7 @@ def apply_selected_family_serving_member(
         member,
         op_id=f"fi.selected-family.replace.{member.label}",
         sequence=sequence,
+        affected_work_id=affected_work_id,
     )
     if write.disposition is FinlandMemberServingDisposition.FAILED_BEFORE_WRITE:
         return ApplyResolvedOpResult(
