@@ -820,6 +820,12 @@ _REPLAY_RESULT_FINDINGS_OWNER_KEYS = (
     "findings_ledger_is_serving_permit",
     "findings_ledger_is_replacement_owner",
 )
+_LOOKUP_CACHE_PRODUCTS_OWNER_KEYS = (
+    "replay_state_section_path_cache_is_serving_permit",
+    "replay_state_resolve_cache_is_serving_permit",
+    "replay_result_products_is_serving_permit",
+    "replay_result_products_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3217,6 +3223,38 @@ def _refuse_replay_result_findings_owner_claims(
         if any(
             detail.get(key) is True
             for key in _REPLAY_RESULT_FINDINGS_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_lookup_cache_products_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "lookup caches and ReplayResult.products are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat caches or the products bag as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _LOOKUP_CACHE_PRODUCTS_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -6747,6 +6785,116 @@ def refuse_selected_family_replay_result_findings(
     _refuse_replay_result_findings_owner_claims(findings)
 
 
+def refuse_selected_family_lookup_caches_and_products(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if lookup caches or products act as a serving owner.
+
+    ``ReplayState._section_path_cache`` and ``_resolve_cache`` are lazy
+    lookup caches. ``None`` is the unbuilt unpaid field. A populated
+    dict is not a grant. ``ReplayResult.products`` is the retained
+    unpaid product bag, not a Packet 3 replacement owner. Production
+    refuse inspects those surfaces without invoking ``find_section_path``
+    or ``resolve``.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        state: object = None
+        products: object = None
+        if type(product) is ReplayResult:
+            state = product.state
+            products = product.products
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                state = output
+        elif type(product) is ReplayState:
+            state = product
+        elif type(product) is ReplayProducts:
+            products = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, "
+                "ReplayProducts, or None"
+            )
+        if state is not None:
+            if type(state) is not ReplayState:
+                raise TypeError("lookup-cache owner must be ReplayState")
+            for name in ("_section_path_cache", "_resolve_cache"):
+                cache = getattr(state, name)
+                if cache is not None and type(cache) is not dict:
+                    raise TypeError(f"ReplayState.{name} must be dict or None")
+                for grant_name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                    "effect_execution_authorization",
+                ):
+                    if (
+                        hasattr(cache, grant_name)
+                        and getattr(cache, grant_name) is True
+                    ):
+                        raise ValueError(
+                            "lookup caches and ReplayResult.products "
+                            "are not a serving owner"
+                        )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError(
+                    "ReplayResult.products must be ReplayProducts"
+                )
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "lookup caches and ReplayResult.products "
+                        "are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "lookup caches and ReplayResult.products are not a serving owner"
+        ),
+    )
+    _refuse_lookup_cache_products_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9449,6 +9597,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("ReplayResult.findings is not a serving owner")
     for name in (
+        "replay_state_section_path_cache_is_serving_permit",
+        "replay_state_resolve_cache_is_serving_permit",
+        "replay_result_products_is_serving_permit",
+        "replay_result_products_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "lookup caches and ReplayResult.products are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10568,6 +10726,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_lookup_caches_and_products(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -10941,6 +11105,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_replay_result_findings(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_lookup_caches_and_products(
         product=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
