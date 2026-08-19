@@ -3356,6 +3356,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_committed_history_snapshot_recognizers,
             refuse_selected_family_expired_temporary_snapshot_merge,
             refuse_selected_family_merge_base_and_history,
+            refuse_selected_family_base_ir_history,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3806,6 +3807,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_merge_base_and_history(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_base_ir_history(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

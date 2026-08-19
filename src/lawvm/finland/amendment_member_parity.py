@@ -1044,6 +1044,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     section_node_from_base_ir_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    base_node_cache_for_replay_history_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    subsection_node_from_base_ir_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    prior_paragraph_labels_for_subsection_paths_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    add_prior_paragraph_label_events_to_index_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1894,6 +1906,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "section_node_from_base_ir_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "base_node_cache_for_replay_history_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "subsection_node_from_base_ir_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "prior_paragraph_labels_for_subsection_paths_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "add_prior_paragraph_label_events_to_index_is_replacement_owner",
+            False,
         )
 
     @property
