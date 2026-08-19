@@ -391,13 +391,12 @@ def _retarget_same_wave_shifted_subsection_repeals(
 
 
 def _require_selected_family_serving_completeness(resolved: list) -> None:
-    """Fail loud when serving is active but admission is not the two-member pair."""
+    """Fail loud when serving is active but admission does not cover the request."""
 
     from lawvm.finland.amendment_member_admission import (
         FinlandMemberAdmissionDisposition,
     )
     from lawvm.finland.amendment_member_effect import (
-        SEEDED_MEMBER_LABELS,
         FinlandAmendmentMemberDisposition,
     )
     from lawvm.finland.amendment_member_serving import (
@@ -407,6 +406,7 @@ def _require_selected_family_serving_completeness(resolved: list) -> None:
     scope = current_selected_family_serving_scope()
     if scope is None:
         return
+    expected = scope.population.request.source_expression_request.expected_labels
     admitted_labels = tuple(
         row.label
         for row in scope.admission.rows
@@ -418,13 +418,16 @@ def _require_selected_family_serving_completeness(resolved: list) -> None:
         if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
     )
     if (
-        admitted_labels != SEEDED_MEMBER_LABELS
-        or accepted_labels != SEEDED_MEMBER_LABELS
-        or scope.admission.coverage_admitted != 2
+        type(expected) is not tuple
+        or not expected
+        or admitted_labels != expected
+        or accepted_labels != expected
+        or scope.admission.coverage_admitted != len(expected)
+        or scope.admission.coverage_residual != 0
     ):
         raise ValueError(
             "selected-family serving replace is not uniquely complete "
-            "for both seeded labels"
+            "for the request labels"
         )
     from lawvm.finland.apply_resolved_op import (
         resolved_op_targets_selected_family_serving_section,

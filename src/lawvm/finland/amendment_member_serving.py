@@ -26,7 +26,6 @@ from lawvm.finland.amendment_member_admission import (
     FinlandMemberAdmissionDisposition,
 )
 from lawvm.finland.amendment_member_effect import (
-    SEEDED_MEMBER_LABELS,
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffect,
     FinlandAmendmentMemberEffectPopulation,
@@ -121,7 +120,15 @@ def selected_family_serving_is_active(
         return False
     if admission.population_root != population.population_root:
         return False
-    return admission.coverage_admitted == 2
+    expected = population.request.source_expression_request.expected_labels
+    if type(expected) is not tuple or not expected:
+        return False
+    if admission.coverage_admitted != len(expected) or admission.coverage_residual != 0:
+        return False
+    admitted_labels = tuple(
+        row.label for row in admission.rows if row.disposition is FinlandMemberAdmissionDisposition.ADMITTED
+    )
+    return admitted_labels == expected
 
 
 @contextmanager
@@ -175,7 +182,7 @@ def selected_family_serving_member(
 ) -> FinlandAmendmentMemberEffect | None:
     """Return the admitted member for one serving section replace, or None."""
 
-    if not is_section_replace or section_label not in SEEDED_MEMBER_LABELS:
+    if not is_section_replace or section_label not in population.request.source_expression_request.expected_labels:
         return None
     member = next(
         (item for item in population.members if item.label == section_label),

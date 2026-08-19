@@ -11713,7 +11713,11 @@ def refuse_selected_family_serving_release(
                         label = str(value)
             if label is None or label not in admitted_labels:
                 raise ValueError("serving receipt is not an admitted-target proof")
-        if admission.coverage_admitted == 2 and not process_path_has_serving_receipt(receipts):
+        if (
+            admission.coverage_residual == 0
+            and admission.coverage_admitted == admission.coverage_total
+            and not process_path_has_serving_receipt(receipts)
+        ):
             raise ValueError("selected-family serving writes must both land; a receipt is not a sequential permit")
         if strict_profile is not None:
             from collections.abc import Mapping
@@ -11750,7 +11754,11 @@ def refuse_selected_family_serving_release(
             FinlandMemberAdmissionAccount,
         )
 
-        if type(admission) is FinlandMemberAdmissionAccount and admission.coverage_admitted == 2:
+        if (
+            type(admission) is FinlandMemberAdmissionAccount
+            and admission.coverage_residual == 0
+            and admission.coverage_admitted == admission.coverage_total
+        ):
             terminals = selected_family_serving_apply_fold_terminals(observations)
             if set(terminals) != set(SELECTED_FAMILY_LABELS) or any(
                 terminal not in {"idempotent_no_write", "failed_before_write"} for terminal in terminals.values()
