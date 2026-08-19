@@ -826,6 +826,12 @@ _LOOKUP_CACHE_PRODUCTS_OWNER_KEYS = (
     "replay_result_products_is_serving_permit",
     "replay_result_products_is_replacement_owner",
 )
+_REPLAY_STATE_IR_COMPONENT_OWNER_KEYS = (
+    "replay_state_ir_is_serving_permit",
+    "replay_state_ir_is_replacement_owner",
+    "run_component_account_is_serving_permit",
+    "run_component_account_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3255,6 +3261,38 @@ def _refuse_lookup_cache_products_owner_claims(
         if any(
             detail.get(key) is True
             for key in _LOOKUP_CACHE_PRODUCTS_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_replay_state_ir_component_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "ReplayState.ir and run component accounts are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat fold IR or component accounts as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _REPLAY_STATE_IR_COMPONENT_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -6895,6 +6933,123 @@ def refuse_selected_family_lookup_caches_and_products(
     _refuse_lookup_cache_products_owner_claims(findings)
 
 
+def refuse_selected_family_replay_state_ir_and_component_accounts(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if fold IR or component accounts act as a serving owner.
+
+    ``ReplayState.ir`` is the retained fold tree. ``ReplayResult.ir``
+    already has its own PIT-accessor refuse. This leftover owns the
+    fold-IR bag and ``FiReplayRunComponentAccount`` rows. AVAILABLE
+    status and a partitioned coverage certificate are not Packet 3
+    replacement owners. Production refuse inspects those surfaces
+    without walking the IR tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.ir import IRNode
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import (
+            FiReplayRunAccount,
+            FiReplayRunComponentAccount,
+            ReplayResult,
+            ReplayState,
+        )
+
+        state: object = None
+        accounts: object = None
+        if type(product) is ReplayResult:
+            state = product.state
+            run_account = product.run_account
+            if type(run_account) is FiReplayRunAccount:
+                accounts = run_account.component_accounts
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                state = output
+        elif type(product) is ReplayState:
+            state = product
+        elif type(product) is FiReplayRunAccount:
+            accounts = product.component_accounts
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, "
+                "FiReplayRunAccount, or None"
+            )
+        if state is not None:
+            if type(state) is not ReplayState:
+                raise TypeError("fold-IR owner must be ReplayState")
+            ir = state.ir
+            if type(ir) is not IRNode:
+                raise TypeError("ReplayState.ir must be IRNode")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(ir, name) and getattr(ir, name) is True:
+                    raise ValueError(
+                        "ReplayState.ir and run component accounts "
+                        "are not a serving owner"
+                    )
+        if accounts is not None:
+            if type(accounts) is not tuple:
+                raise TypeError("component_accounts must be a tuple")
+            for account in accounts:
+                if type(account) is not FiReplayRunComponentAccount:
+                    raise TypeError(
+                        "component_accounts must contain "
+                        "FiReplayRunComponentAccount values"
+                    )
+                for name in (
+                    "authorizes_mutation",
+                    "replay_authorized",
+                    "releases_serving",
+                    "effect_execution_authorization",
+                ):
+                    if hasattr(account, name) and getattr(account, name) is True:
+                        raise ValueError(
+                            "ReplayState.ir and run component accounts "
+                            "are not a serving owner"
+                        )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "ReplayState.ir and run component accounts are not a serving owner"
+        ),
+    )
+    _refuse_replay_state_ir_component_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -9607,6 +9762,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "lookup caches and ReplayResult.products are not a serving owner"
             )
     for name in (
+        "replay_state_ir_is_serving_permit",
+        "replay_state_ir_is_replacement_owner",
+        "run_component_account_is_serving_permit",
+        "run_component_account_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "ReplayState.ir and run component accounts are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -10732,6 +10897,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_replay_state_ir_and_component_accounts(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -11111,6 +11282,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_lookup_caches_and_products(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_replay_state_ir_and_component_accounts(
         product=result,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,

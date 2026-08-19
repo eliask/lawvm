@@ -618,6 +618,7 @@ def replay_xml(
             refuse_selected_family_strict_assessment_owner,
             refuse_selected_family_replay_result_findings,
             refuse_selected_family_lookup_caches_and_products,
+            refuse_selected_family_replay_state_ir_and_component_accounts,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1593,6 +1594,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_lookup_caches_and_products(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_replay_state_ir_and_component_accounts(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
