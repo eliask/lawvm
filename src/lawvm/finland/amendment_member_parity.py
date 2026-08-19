@@ -1514,6 +1514,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     subsection_numbered_paragraph_labels_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    has_numbered_paragraph_sequence_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    content_only_non_item_subsection_text_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2937,6 +2943,14 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "subsection_numbered_paragraph_labels_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "has_numbered_paragraph_sequence_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "content_only_non_item_subsection_text_is_replacement_owner",
             False,
         )
 
