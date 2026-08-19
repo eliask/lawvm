@@ -1092,6 +1092,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     payload_has_heading_body_subsection_split_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    payload_contains_relative_target_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    resolved_destination_path_for_rop_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    rebased_sparse_subsection_surface_exact_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    emit_section_snapshot_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2004,6 +2016,20 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "payload_has_heading_body_subsection_split_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self, "payload_contains_relative_target_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "resolved_destination_path_for_rop_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "rebased_sparse_subsection_surface_exact_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "emit_section_snapshot_is_replacement_owner", False
         )
 
     @property
