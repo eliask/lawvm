@@ -1192,6 +1192,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     match_amendment_row_anchor_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    single_subsection_row_table_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    single_subsection_paragraph_row_list_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    strip_table_header_prefix_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    table_row_cell_texts_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2214,6 +2226,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "match_amendment_row_anchor_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "single_subsection_row_table_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "single_subsection_paragraph_row_list_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "strip_table_header_prefix_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "table_row_cell_texts_is_replacement_owner", False
         )
 
     @property

@@ -1088,6 +1088,12 @@ _PAYLOAD_NORMALIZE_ROW_ANCHOR_OWNER_KEYS = (
     "match_live_row_anchor_is_serving_permit",
     "match_amendment_row_anchor_is_replacement_owner",
 )
+_PAYLOAD_NORMALIZE_ROW_TABLE_OWNER_KEYS = (
+    "single_subsection_row_table_is_serving_permit",
+    "single_subsection_paragraph_row_list_is_replacement_owner",
+    "strip_table_header_prefix_is_serving_permit",
+    "table_row_cell_texts_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -4926,6 +4932,38 @@ def _refuse_payload_normalize_row_anchor_owner_claims(
         if any(
             detail.get(key) is True
             for key in _PAYLOAD_NORMALIZE_ROW_ANCHOR_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_payload_normalize_row_table_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "payload-normalize row-table helpers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _PAYLOAD_NORMALIZE_ROW_TABLE_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -13268,6 +13306,112 @@ def refuse_selected_family_payload_normalize_row_anchors(
     _refuse_payload_normalize_row_anchor_owner_claims(findings)
 
 
+def refuse_selected_family_payload_normalize_row_tables(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if payload-normalize row-table helpers act as an owner.
+
+    ``payload_normalize._single_subsection_row_table`` returns a
+    single-subsection table when every paragraph is an anchored row
+    or repeal placeholder. That subsection is not a grant.
+    ``_single_subsection_paragraph_row_list`` returns a paragraph
+    list when text can be row anchors. ``_strip_table_header_prefix``
+    strips a court-table header prefix. ``_table_row_cell_texts``
+    collects cell texts from one row. Those helpers are not a
+    Packet 3 replacement owner. The earlier row-anchor refuse stays
+    on its keys. Production refuse inspects the callables without
+    invoking them or walking IR.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import payload_normalize as payload_normalize_mod
+
+    row_table = payload_normalize_mod._single_subsection_row_table
+    paragraph_list = payload_normalize_mod._single_subsection_paragraph_row_list
+    strip_prefix = payload_normalize_mod._strip_table_header_prefix
+    cell_texts = payload_normalize_mod._table_row_cell_texts
+    if not callable(row_table):
+        raise TypeError(
+            "payload_normalize._single_subsection_row_table must be callable"
+        )
+    if not callable(paragraph_list):
+        raise TypeError(
+            "payload_normalize._single_subsection_paragraph_row_list "
+            "must be callable"
+        )
+    if not callable(strip_prefix):
+        raise TypeError(
+            "payload_normalize._strip_table_header_prefix must be callable"
+        )
+    if not callable(cell_texts):
+        raise TypeError(
+            "payload_normalize._table_row_cell_texts must be callable"
+        )
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "payload-normalize row-table helpers are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "payload-normalize row-table helpers are not a serving owner"
+        ),
+    )
+    _refuse_payload_normalize_row_table_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -16428,6 +16572,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "payload-normalize row-anchor helpers are not a serving owner"
             )
     for name in (
+        "single_subsection_row_table_is_serving_permit",
+        "single_subsection_paragraph_row_list_is_replacement_owner",
+        "strip_table_header_prefix_is_serving_permit",
+        "table_row_cell_texts_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "payload-normalize row-table helpers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -17817,6 +17971,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_payload_normalize_row_tables(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -18460,6 +18620,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_payload_normalize_row_anchors(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_payload_normalize_row_tables(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
