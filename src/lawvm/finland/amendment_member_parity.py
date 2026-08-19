@@ -1442,6 +1442,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     assign_renumber_destination_slot_ops_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    normalize_assigned_intro_subparagraphs_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    normalize_assigned_intro_subparagraphs_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    single_plain_insert_sparse_payload_is_self_contained_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    prepare_sparse_subsection_payload_ir_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2767,6 +2779,26 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "assign_renumber_destination_slot_ops_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "normalize_assigned_intro_subparagraphs_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "normalize_assigned_intro_subparagraphs_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "single_plain_insert_sparse_payload_is_self_contained_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "prepare_sparse_subsection_payload_ir_is_replacement_owner",
             False,
         )
 
