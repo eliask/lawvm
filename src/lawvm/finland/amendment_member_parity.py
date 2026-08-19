@@ -876,6 +876,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     apply_runtime_preserved_provision_index_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    same_norm_label_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    same_norm_label_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    valid_target_path_hint_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    parent_direct_child_path_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1550,6 +1562,14 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "apply_runtime_preserved_provision_index_is_replacement_owner",
             False,
+        )
+        object.__setattr__(self, "same_norm_label_is_serving_permit", False)
+        object.__setattr__(self, "same_norm_label_is_replacement_owner", False)
+        object.__setattr__(
+            self, "valid_target_path_hint_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "parent_direct_child_path_is_replacement_owner", False
         )
 
     @property
