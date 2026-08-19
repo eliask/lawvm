@@ -3407,6 +3407,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_payload_normalize_content_only_table_row_collectors,
             refuse_selected_family_payload_normalize_sparse_plain_shell_continuation_helpers,
             refuse_selected_family_payload_normalize_omission_node_helpers,
+            refuse_selected_family_payload_normalize_completeness_classification_helpers,
             refuse_selected_family_timeline_admission,
         )
 
@@ -4163,6 +4164,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_payload_normalize_omission_node_helpers(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_payload_normalize_completeness_classification_helpers(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

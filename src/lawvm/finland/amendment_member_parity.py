@@ -1562,6 +1562,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     normalize_exact_subsection_terminal_omission_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    classify_payload_completeness_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    classify_payload_completeness_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -3048,6 +3054,12 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "normalize_exact_subsection_terminal_omission_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self, "classify_payload_completeness_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "classify_payload_completeness_is_replacement_owner", False
         )
 
     @property
