@@ -996,6 +996,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     section_snapshot_identity_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    record_unresolved_snapshot_child_candidate_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    add_section_snapshots_to_index_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    prior_non_temporary_section_snapshot_payload_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    latest_section_snapshot_payload_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1782,6 +1794,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "section_snapshot_identity_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "record_unresolved_snapshot_child_candidate_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "add_section_snapshots_to_index_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "prior_non_temporary_section_snapshot_payload_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "latest_section_snapshot_payload_is_replacement_owner", False
         )
 
     @property

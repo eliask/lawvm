@@ -645,6 +645,7 @@ def replay_xml(
             refuse_selected_family_slot_identity_norm_and_child_snapshot_ids,
             refuse_selected_family_snapshot_ownership_classifiers,
             refuse_selected_family_snapshot_stamp_and_identity,
+            refuse_selected_family_snapshot_lookup_and_index,
             refuse_selected_family_section_expiry_override,
             refuse_selected_family_primary_timeline_ownership,
             refuse_selected_family_source_anchor,
@@ -1782,6 +1783,12 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_snapshot_stamp_and_identity(
+            product=result,
+            findings=result.findings,
+            parent_id=plan.parent_id,
+            amendment_ids=plan.amendment_ids,
+        )
+        refuse_selected_family_snapshot_lookup_and_index(
             product=result,
             findings=result.findings,
             parent_id=plan.parent_id,
