@@ -1006,6 +1006,12 @@ _EXPIRED_TEMPORARY_SNAPSHOT_MERGE_OWNER_KEYS = (
     "expired_temporary_subsection_slot_can_be_consumed_is_serving_permit",
     "append_snapshot_child_origin_unresolved_pathology_is_replacement_owner",
 )
+_MERGE_BASE_HISTORY_OWNER_KEYS = (
+    "op_source_for_merge_base_is_serving_permit",
+    "base_provision_index_for_replay_history_is_replacement_owner",
+    "base_target_exists_for_replay_history_is_serving_permit",
+    "section_node_from_base_ir_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -4396,6 +4402,38 @@ def _refuse_expired_temporary_snapshot_merge_owner_claims(
         if any(
             detail.get(key) is True
             for key in _EXPIRED_TEMPORARY_SNAPSHOT_MERGE_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_merge_base_and_history_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "merge-base and history helpers are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _MERGE_BASE_HISTORY_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -11318,6 +11356,109 @@ def refuse_selected_family_expired_temporary_snapshot_merge(
     _refuse_expired_temporary_snapshot_merge_owner_claims(findings)
 
 
+def refuse_selected_family_merge_base_and_history(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if merge-base or history helpers act as an owner.
+
+    ``_op_source_for_merge_base`` reads the typed source on an
+    AmendmentOp or ResolvedOp. That source record is not a grant.
+    ``_base_provision_index_for_replay_history`` caches a provision
+    label index over the base IR. An index is not a Packet 3
+    replacement owner. ``_base_target_exists_for_replay_history``
+    reports whether a target path exists on the base IR. A True/False
+    lookup is not a serving owner. ``_section_node_from_base_ir``
+    resolves a section node from the base IR. That node is not a
+    grant. The earlier snapshot source/identity, lookup/index, and
+    expired-temporary merge refuses stay on their keys. Production
+    refuse inspects the callables without invoking them or walking
+    the IR tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import apply_runtime_support as apply_runtime_mod
+
+    op_source = apply_runtime_mod._op_source_for_merge_base
+    provision_index = apply_runtime_mod._base_provision_index_for_replay_history
+    target_exists = apply_runtime_mod._base_target_exists_for_replay_history
+    section_node = apply_runtime_mod._section_node_from_base_ir
+    if not callable(op_source):
+        raise TypeError("_op_source_for_merge_base must be callable")
+    if not callable(provision_index):
+        raise TypeError(
+            "_base_provision_index_for_replay_history must be callable"
+        )
+    if not callable(target_exists):
+        raise TypeError(
+            "_base_target_exists_for_replay_history must be callable"
+        )
+    if not callable(section_node):
+        raise TypeError("_section_node_from_base_ir must be callable")
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "merge-base and history helpers are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "merge-base and history helpers are not a serving owner"
+        ),
+    )
+    _refuse_merge_base_and_history_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -14340,6 +14481,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "expired-temporary snapshot merge helpers are not a serving owner"
             )
     for name in (
+        "op_source_for_merge_base_is_serving_permit",
+        "base_provision_index_for_replay_history_is_replacement_owner",
+        "base_target_exists_for_replay_history_is_serving_permit",
+        "section_node_from_base_ir_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "merge-base and history helpers are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -15645,6 +15796,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_merge_base_and_history(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -16204,6 +16361,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_expired_temporary_snapshot_merge(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_merge_base_and_history(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
