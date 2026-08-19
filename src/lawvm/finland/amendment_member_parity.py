@@ -1430,6 +1430,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     assign_intro_slot_ops_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    assign_remaining_insert_slot_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    destination_subsection_label_for_renumber_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    renumber_consumes_source_payload_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_renumber_destination_slot_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2740,6 +2752,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "assign_intro_slot_ops_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "assign_remaining_insert_slot_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "destination_subsection_label_for_renumber_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "renumber_consumes_source_payload_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "assign_renumber_destination_slot_ops_is_replacement_owner",
+            False,
         )
 
     @property
