@@ -1550,6 +1550,12 @@ class FinlandSelectedFamilyCutoverAssessment:
     item_table_row_payload_subsection_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    merge_sparse_plain_subsection_shell_continuations_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    merge_sparse_plain_subsection_shell_continuations_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -3018,6 +3024,16 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "item_table_row_payload_subsection_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "merge_sparse_plain_subsection_shell_continuations_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self,
+            "merge_sparse_plain_subsection_shell_continuations_is_replacement_owner",
+            False,
         )
 
     @property
