@@ -1056,6 +1056,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     add_prior_paragraph_label_events_to_index_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    timeline_target_exists_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    timeline_exact_target_exists_in_history_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    latest_target_op_for_path_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    record_payload_descendant_paths_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1922,6 +1934,20 @@ class FinlandSelectedFamilyCutoverAssessment:
             self,
             "add_prior_paragraph_label_events_to_index_is_replacement_owner",
             False,
+        )
+        object.__setattr__(
+            self, "timeline_target_exists_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "timeline_exact_target_exists_in_history_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "latest_target_op_for_path_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "record_payload_descendant_paths_is_replacement_owner", False
         )
 
     @property
