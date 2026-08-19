@@ -3345,6 +3345,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_apply_runtime_label_and_path_helpers,
             refuse_selected_family_group_path_hint_and_identity_ledger,
             refuse_selected_family_placeholder_path_and_structural_aggregate,
+            refuse_selected_family_unique_section_path_and_canonical_aggregate,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3729,6 +3730,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_placeholder_path_and_structural_aggregate(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_unique_section_path_and_canonical_aggregate(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
