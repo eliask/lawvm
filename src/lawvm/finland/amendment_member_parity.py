@@ -1310,6 +1310,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     fold_split_omission_subsection_prefix_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    prune_carried_subsections_outside_single_target_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    fold_continuation_row_subsections_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    fold_text_table_row_subsections_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    is_text_table_row_subsection_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2458,6 +2470,20 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "fold_split_omission_subsection_prefix_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "prune_carried_subsections_outside_single_target_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "fold_continuation_row_subsections_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "fold_text_table_row_subsections_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "is_text_table_row_subsection_is_replacement_owner", False
         )
 
     @property
