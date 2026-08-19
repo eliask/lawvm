@@ -970,6 +970,12 @@ _SNAPSHOT_PATH_TUPLE_LABEL_NORM_OWNER_KEYS = (
     "fi_label_norm_is_serving_permit",
     "fi_label_norm_is_replacement_owner",
 )
+_SLOT_IDENTITY_NORM_CHILD_SNAPSHOT_OWNER_KEYS = (
+    "fi_slot_identity_norm_is_serving_permit",
+    "fi_slot_identity_norm_is_replacement_owner",
+    "container_child_snapshot_op_id_is_serving_permit",
+    "section_child_snapshot_op_id_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -4168,6 +4174,38 @@ def _refuse_snapshot_path_tuple_label_norm_owner_claims(
         if any(
             detail.get(key) is True
             for key in _SNAPSHOT_PATH_TUPLE_LABEL_NORM_OWNER_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_slot_identity_norm_child_snapshot_owner_claims(
+    findings: object,
+    *,
+    message: str = (
+        "slot identity norm and child snapshot ids are not a serving owner"
+    ),
+) -> None:
+    """Fail loud if findings treat those helpers as an owner."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _SLOT_IDENTITY_NORM_CHILD_SNAPSHOT_OWNER_KEYS
         ):
             raise ValueError(message)
 
@@ -10454,6 +10492,113 @@ def refuse_selected_family_snapshot_path_tuple_and_label_norm(
     _refuse_snapshot_path_tuple_label_norm_owner_claims(findings)
 
 
+def refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if slot identity norm or child snapshot ids act as an owner.
+
+    ``fi_slot_identity_norm`` normalizes Finnish labels for sibling
+    slot-collision diagnostics. A normalized token is not a grant.
+    ``_container_child_snapshot_op_id`` and
+    ``_section_child_snapshot_op_id`` mint evidence-only snapshot
+    identities. ``_container_child_snapshot_authority`` classifies an
+    already-typed omission shell. Those strings and authority records
+    are not Packet 3 replacement owners. The earlier snapshot
+    source/identity and path-tuple/label-norm refuses stay on their
+    keys. Production refuse inspects the callables without invoking
+    them or walking the IR tree.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    from lawvm.finland import apply_runtime_support as apply_runtime_mod
+    from lawvm.finland import replay_products as replay_products_mod
+
+    slot_norm = replay_products_mod.fi_slot_identity_norm
+    container_child_id = apply_runtime_mod._container_child_snapshot_op_id
+    section_child_id = apply_runtime_mod._section_child_snapshot_op_id
+    container_authority = apply_runtime_mod._container_child_snapshot_authority
+    collision_messages = replay_products_mod._fi_label_collision_invariant_messages
+    root_num_text = replay_products_mod._fi_root_num_text
+    if not callable(slot_norm):
+        raise TypeError("fi_slot_identity_norm must be callable")
+    if not callable(container_child_id):
+        raise TypeError("_container_child_snapshot_op_id must be callable")
+    if not callable(section_child_id):
+        raise TypeError("_section_child_snapshot_op_id must be callable")
+    if not callable(container_authority):
+        raise TypeError("_container_child_snapshot_authority must be callable")
+    if not callable(collision_messages):
+        raise TypeError(
+            "_fi_label_collision_invariant_messages must be callable"
+        )
+    if not callable(root_num_text):
+        raise TypeError("_fi_root_num_text must be callable")
+    if product is not None:
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        elif type(product) is ReplayState:
+            products = None
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, "
+                "ReplayState, or None"
+            )
+        if products is not None:
+            if type(products) is not ReplayProducts:
+                raise TypeError("products must be ReplayProducts")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+                "effect_execution_authorization",
+            ):
+                if hasattr(products, name) and getattr(products, name) is True:
+                    raise ValueError(
+                        "slot identity norm and child snapshot ids "
+                        "are not a serving owner"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message=(
+            "slot identity norm and child snapshot ids are not a serving owner"
+        ),
+    )
+    _refuse_slot_identity_norm_child_snapshot_owner_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -13416,6 +13561,16 @@ def _refuse_unproved_account_roots(account: object) -> None:
                 "snapshot path-tuple dedup and label norm are not a serving owner"
             )
     for name in (
+        "fi_slot_identity_norm_is_serving_permit",
+        "fi_slot_identity_norm_is_replacement_owner",
+        "container_child_snapshot_op_id_is_serving_permit",
+        "section_child_snapshot_op_id_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "slot identity norm and child snapshot ids are not a serving owner"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -14685,6 +14840,12 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -15208,6 +15369,12 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_snapshot_path_tuple_and_label_norm(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_slot_identity_norm_and_child_snapshot_ids(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
