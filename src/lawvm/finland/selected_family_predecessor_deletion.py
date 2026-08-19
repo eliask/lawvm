@@ -790,6 +790,18 @@ _MATERIALIZATION_STAGE_PERMIT_KEYS = (
     "materialization_stage_account_releases_serving",
     "replay_result_materialization_stage_authorizes_mutation",
 )
+_REPLAY_STATE_REVISION_PERMIT_KEYS = (
+    "replay_state_snapshot_rev_is_serving_permit",
+    "replay_state_revision_is_replacement_owner",
+    "snapshot_rev_releases_serving",
+    "replay_state_revision_authorizes_mutation",
+)
+_STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS = (
+    "replay_result_structural_stage_is_serving_permit",
+    "replay_result_structural_stage_is_replacement_owner",
+    "replay_result_canonical_op_stage_is_serving_permit",
+    "replay_result_canonical_op_stage_is_replacement_owner",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -3038,6 +3050,68 @@ def _refuse_materialization_stage_permit_claims(
         if any(
             detail.get(key) is True
             for key in _MATERIALIZATION_STAGE_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_replay_state_revision_permit_claims(
+    findings: object,
+    *,
+    message: str = "ReplayState revision is not a serving permit",
+) -> None:
+    """Fail loud if findings treat snapshot_rev/revision as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _REPLAY_STATE_REVISION_PERMIT_KEYS
+        ):
+            raise ValueError(message)
+
+
+def _refuse_structural_canonical_stage_permit_claims(
+    findings: object,
+    *,
+    message: str = (
+        "structural and canonical-op stages are not a serving permit"
+    ),
+) -> None:
+    """Fail loud if findings treat those StageResult fields as a permit."""
+
+    if findings is None:
+        return
+    if type(message) is not str or not message:
+        raise TypeError("message must be a nonempty str")
+    if type(findings) is not list and type(findings) is not tuple:
+        raise TypeError("findings must be a sequence")
+    from collections.abc import Mapping
+
+    from lawvm.core.phase_result import Finding
+
+    for finding in findings:
+        if type(finding) is not Finding:
+            raise TypeError("findings must contain Finding values")
+        detail = finding.detail
+        if not isinstance(detail, Mapping):
+            continue
+        if any(
+            detail.get(key) is True
+            for key in _STRUCTURAL_CANONICAL_STAGE_PERMIT_KEYS
         ):
             raise ValueError(message)
 
@@ -6143,6 +6217,179 @@ def refuse_selected_family_materialization_stage(
     _refuse_materialization_stage_permit_claims(findings)
 
 
+def refuse_selected_family_replay_state_revision(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if ReplayState revision acts as a serving permit.
+
+    ``ReplayState.revision`` is the fold-generation counter and
+    ``snapshot_rev`` is its elaboration-freshness alias. A larger
+    revision is not executable serving authority and does not replace
+    Packet 3 serving. Both fields must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.phase_result import PhaseResult
+        from lawvm.finland.statute import ReplayResult, ReplayState
+
+        states: list[object] = []
+        if type(product) is ReplayResult:
+            states.append(product.state)
+        elif type(product) is PhaseResult:
+            output = product.output
+            if type(output) is ReplayState:
+                states.append(output)
+        elif type(product) is ReplayState:
+            states.append(product)
+        else:
+            raise TypeError(
+                "product must be ReplayResult, PhaseResult, ReplayState, or None"
+            )
+        for state in states:
+            if type(state) is not ReplayState:
+                raise TypeError("revision owner must be ReplayState")
+            accessor = getattr(type(state), "snapshot_rev", None)
+            if type(accessor) is not property:
+                raise TypeError(
+                    "ReplayState.snapshot_rev must remain a property"
+                )
+            if type(state.revision) is not int:
+                raise TypeError("ReplayState.revision must be int")
+            if state.snapshot_rev != state.revision:
+                raise ValueError("ReplayState revision is not a serving permit")
+            for name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if hasattr(state, name) and getattr(state, name) is not False:
+                    raise ValueError(
+                        "ReplayState revision is not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="ReplayState revision is not a serving permit",
+    )
+    _refuse_replay_state_revision_permit_claims(findings)
+
+
+def refuse_selected_family_structural_canonical_stages(
+    *,
+    product: object,
+    findings: object,
+    parent_id: object,
+    amendment_ids: object,
+) -> None:
+    """Fail loud if structural/canonical-op stages act as a serving permit.
+
+    ``ReplayProducts.structural_stage`` and ``canonical_op_stage`` are
+    retained StageResult accounts. ``None`` is the unpaid reduced-product
+    field. They are not executable serving authority and do not replace
+    Packet 3 serving. Both fields must remain.
+    """
+
+    if type(parent_id) is not str:
+        raise TypeError("parent_id must be str")
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
+        return
+    if amendment_ids is None:
+        return
+    if type(amendment_ids) is str or type(amendment_ids) is bytes:
+        raise TypeError("amendment_ids must be a sequence")
+    from collections.abc import Iterable
+
+    if not isinstance(amendment_ids, Iterable):
+        raise TypeError("amendment_ids must be a sequence")
+    ids = tuple(amendment_ids)
+    if not any(
+        type(mid) is str
+        and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID
+        for mid in ids
+    ):
+        return
+    census = selected_family_predecessor_deletion()
+    if not census.replay_xml_retained:
+        raise ValueError("generic serving surfaces must remain")
+    if product is not None:
+        from lawvm.core.stage_result import StageResult
+        from lawvm.finland.replay_products import ReplayProducts
+        from lawvm.finland.statute import ReplayResult
+
+        products: object = None
+        if type(product) is ReplayResult:
+            products = product.products
+        elif type(product) is ReplayProducts:
+            products = product
+        else:
+            raise TypeError(
+                "product must be ReplayResult, ReplayProducts, or None"
+            )
+        for name in ("structural_stage", "canonical_op_stage"):
+            stage = getattr(products, name)
+            if stage is None:
+                continue
+            if type(stage) is not StageResult:
+                raise TypeError(f"{name} must be StageResult or None")
+            authorization = getattr(stage, "authority", None)
+            if (
+                authorization is not None
+                and getattr(
+                    authorization, "effect_execution_authorization", False
+                )
+                is True
+            ):
+                raise ValueError(
+                    "structural and canonical-op stages are not a serving permit"
+                )
+            for grant_name in (
+                "authorizes_mutation",
+                "replay_authorized",
+                "releases_serving",
+            ):
+                if (
+                    hasattr(stage, grant_name)
+                    and getattr(stage, grant_name) is not False
+                ):
+                    raise ValueError(
+                        "structural and canonical-op stages are not a serving permit"
+                    )
+    _refuse_grant_shaped_findings(
+        findings,
+        message="structural and canonical-op stages are not a serving permit",
+    )
+    _refuse_structural_canonical_stage_permit_claims(findings)
+
+
 def refuse_selected_family_retained_route(
     *,
     findings: object,
@@ -8806,6 +9053,23 @@ def _refuse_unproved_account_roots(account: object) -> None:
         if hasattr(account, name) and getattr(account, name) is not False:
             raise ValueError("materialization stage is not a serving permit")
     for name in (
+        "replay_state_snapshot_rev_is_serving_permit",
+        "replay_state_revision_is_replacement_owner",
+        "snapshot_rev_releases_serving",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError("ReplayState revision is not a serving permit")
+    for name in (
+        "replay_result_structural_stage_is_serving_permit",
+        "replay_result_structural_stage_is_replacement_owner",
+        "replay_result_canonical_op_stage_is_serving_permit",
+        "replay_result_canonical_op_stage_is_replacement_owner",
+    ):
+        if hasattr(account, name) and getattr(account, name) is not False:
+            raise ValueError(
+                "structural and canonical-op stages are not a serving permit"
+            )
+    for name in (
         "certificate_clean_claim_releases_serving",
         "clean_claim_releases_serving",
     ):
@@ -9895,6 +10159,18 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
+    refuse_selected_family_replay_state_revision(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_structural_canonical_stages(
+        product=None,
+        findings=findings,
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -10238,6 +10514,18 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
     refuse_selected_family_materialization_stage(
+        product=None,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_replay_state_revision(
+        product=result,
+        findings=result.findings(),
+        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
+        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
+    )
+    refuse_selected_family_structural_canonical_stages(
         product=None,
         findings=result.findings(),
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
