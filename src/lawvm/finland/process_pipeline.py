@@ -3176,7 +3176,6 @@ def process_muutoslaki_resolved(
             SELECTED_FAMILY_AFFECTED_WORK_ID,
             SELECTED_FAMILY_AFFECTING_WORK_ID,
             refuse_selected_family_unproved_roots,
-            refuse_selected_family_timeline_admission,
         )
 
         if (
@@ -3184,9 +3183,6 @@ def process_muutoslaki_resolved(
             and engine_statute_id(parent_id or ctx.id)
             == SELECTED_FAMILY_AFFECTED_WORK_ID
         ):
-            refuse_selected_family_timeline_admission(
-                amendment_timeline_candidates
-            )
             refuse_selected_family_unproved_roots(
                 account=None,
                 findings=process_findings,

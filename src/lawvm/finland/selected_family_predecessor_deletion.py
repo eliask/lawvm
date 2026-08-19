@@ -318,52 +318,12 @@ _ATOMIC_PAIR_RELEASE_KEYS = (
     "atomic_serving_pair",
     "sequential_writes_release_serving",
 )
-_CONSISTENCY_RELEASE_KEYS = (
-    "apply_outcome_consistency_releases_serving",
-    "apply_outcome_consistent_releases_serving",
-    "consistent_releases_serving",
-    "apply_outcome_consistency_authorizes_mutation",
-)
-_REPLAY_RESULT_RELEASE_KEYS = (
-    "replay_result_releases_serving",
-    "replay_products_releases_serving",
-    "replay_result_success_releases_serving",
-    "replay_products_success_releases_serving",
-    "replay_result_authorizes_mutation",
-    "replay_products_authorizes_mutation",
-)
 _GENERIC_FAMILY_PERMIT_KEYS = (
     "generic_phase_result_is_serving_permit",
     "unrelated_resolved_op_families_are_serving_permit",
     "compile_phase_result_is_serving_permit",
     "generic_phase_result_grants_serving",
     "unrelated_resolved_op_is_serving_permit",
-)
-_CERTIFICATE_CLEAN_CLAIM_KEYS = (
-    "certificate_clean_claim_releases_serving",
-    "certificate_status_clean_releases_serving",
-    "clean_claim_releases_serving",
-    "certificate_clean_authorizes_mutation",
-)
-_TRANSITION_ACCOUNT_TOTALITY_KEYS = (
-    "transition_account_totality_releases_serving",
-    "complete_transition_account_is_owner",
-    "transition_account_totality_proved",
-    "transition_account_totality_is_serving_owner",
-)
-_COMPILE_FACADE_KEYS = (
-    "compile_facade_releases_serving",
-    "compile_facade_is_replacement_owner",
-    "compile_facade_authorizes_mutation",
-    "compile_facade_is_serving_permit",
-)
-_STAGE_RESULT_KEYS = (
-    "stage_result_releases_serving",
-    "stage_result_is_replacement_owner",
-    "structural_stage_releases_serving",
-    "canonical_op_stage_releases_serving",
-    "stage_result_authorizes_mutation",
-    "stage_result_is_serving_permit",
 )
 _RETAINED_ROUTE_PERMIT_KEYS = (
     "replay_xml_is_serving_permit",
@@ -748,42 +708,6 @@ def refuse_selected_family_replay_xml_route(
     labels = selected_family_compiled_replace_labels(compiled_ops)
     if labels != SELECTED_FAMILY_LABELS:
         raise ValueError("replay_xml must retain selected-family ResolvedOp identity")
-
-
-def refuse_selected_family_replay_pit_release(
-    *,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if replay PIT/timeline products claim a serving release.
-
-    ``compile_timelines`` / ``compile_timelines_ex`` / ``materialize_pit_ex``
-    remain the B-history owners. Product assembly after process is not a
-    serving release and not a Packet 3 replacement owner.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    try:
-        ids = tuple(amendment_ids)
-    except TypeError as exc:
-        raise TypeError("amendment_ids must be a sequence") from exc
-    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
-        return
-    _refuse_grant_shaped_findings(
-        findings,
-        message="replay PIT products are not a serving permit",
-    )
-    _refuse_retained_surface_release_claims(findings)
 
 
 def refuse_selected_family_generic_families(
@@ -2850,20 +2774,6 @@ def refuse_selected_family_serving_operation_grant(
             continue
         if authorization.effect_execution_authorization is True:
             raise ValueError(message)
-
-
-def refuse_selected_family_timeline_admission(operations: object) -> None:
-    """Fail loud if timeline admission minted a serving grant.
-
-    Final timeline identity admission publishes serving LegalOperations
-    as B-history candidates. Acceptance is not a portable permit and
-    does not release serving.
-    """
-
-    refuse_selected_family_serving_operation_grant(
-        operations,
-        message="timeline admission is not a serving permit",
-    )
 
 
 def refuse_selected_family_process_phase_result(result: object) -> None:

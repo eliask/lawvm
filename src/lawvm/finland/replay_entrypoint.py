@@ -548,19 +548,12 @@ def replay_xml(
         )
         from lawvm.finland.selected_family_predecessor_deletion import (
             refuse_selected_family_compile_timelines_permit,
-            refuse_selected_family_replay_pit_release,
             refuse_selected_family_materialize_pit_permit,
             refuse_selected_family_serving_write_withheld,
             refuse_selected_family_cutover_completeness,
             refuse_selected_family_unproved_roots,
             refuse_selected_family_compile_phase_result,
             refuse_selected_family_retained_route,
-        )
-
-        refuse_selected_family_replay_pit_release(
-            findings=findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
         )
 
         # StageResult endgame WAIST #7: assess the per-replay apply-outcome
