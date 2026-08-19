@@ -3338,6 +3338,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_admission_detail_and_stage_evidence,
             refuse_selected_family_stage_findings_coverage_and_value,
             refuse_selected_family_blocking_residual_and_replay_state,
+            refuse_selected_family_chapter_part_and_materialized_state,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3680,6 +3681,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_blocking_residual_and_replay_state(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_chapter_part_and_materialized_state(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
