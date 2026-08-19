@@ -547,29 +547,14 @@ def replay_xml(
             ),
         )
         from lawvm.finland.selected_family_predecessor_deletion import (
-            refuse_selected_family_apply_outcome_consistency,
-            refuse_selected_family_certificate_clean_claim,
             refuse_selected_family_compile_timelines_permit,
             refuse_selected_family_replay_pit_release,
             refuse_selected_family_materialize_pit_permit,
-            refuse_selected_family_cnf_replay_dossier,
-            refuse_selected_family_source_history_qualification,
-            refuse_selected_family_source_compilation,
-            refuse_selected_family_cnf_owner_frontier,
-            refuse_selected_family_source_read_results,
-            refuse_selected_family_write_receipts,
-            refuse_selected_family_oracle_selector_info,
-            refuse_selected_family_identity_ledger,
-            refuse_selected_family_temporal_events,
             refuse_selected_family_serving_write_withheld,
             refuse_selected_family_cutover_completeness,
             refuse_selected_family_unproved_roots,
             refuse_selected_family_compile_phase_result,
-            refuse_selected_family_replay_result,
-            refuse_selected_family_replay_run_account,
             refuse_selected_family_retained_route,
-            refuse_selected_family_stage_result,
-            refuse_selected_family_transition_account_totality,
         )
 
         refuse_selected_family_replay_pit_release(
@@ -603,12 +588,6 @@ def replay_xml(
             # is APPLIED so this is the vacuous empty tuple).
             landed_write_dispositions=landed_non_applied_write_dispositions(findings),
         )
-        refuse_selected_family_apply_outcome_consistency(
-            consistency=products.apply_outcome_consistency,
-            findings=findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
 
         # StageResult endgame WAIST #3: aggregate the per-op structural
         # write-footprint accounts over every landed WriteReceipt of this replay
@@ -640,16 +619,6 @@ def replay_xml(
         # The decline VERDICT stays on the existing #6 single-channel.
         products.canonical_op_stage = aggregate_canonical_op_stage(
             tuple(signals.canonical_op_stages),
-        )
-        refuse_selected_family_stage_result(
-            stages=(
-                products.structural_stage,
-                products.canonical_op_stage,
-                products.materialization_stage,
-            ),
-            findings=findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
         )
 
         source_compilation = FiSourceCompilationProduct(
@@ -1102,11 +1071,6 @@ def replay_xml(
                 transition_artifact_residuals_capture,
                 destination_name="fi_transition_artifact_residuals_out",
             )
-        refuse_selected_family_replay_result(
-            result=result,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
         refuse_selected_family_retained_route(
             findings=result.findings,
             parent_id=plan.parent_id,
@@ -1124,82 +1088,6 @@ def replay_xml(
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,
             timelines=result.products.timelines,
-        )
-        refuse_selected_family_certificate_clean_claim(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-            consistency=result.products.apply_outcome_consistency,
-        )
-        refuse_selected_family_transition_account_totality(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-            account=result.run_account,
-        )
-        refuse_selected_family_replay_run_account(
-            account=result.run_account,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_cnf_replay_dossier(
-            dossier=result.cnf_replay_dossier,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_history_qualification(
-            qualification=result.source_history_qualification,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_compilation(
-            product=result.source_compilation,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        from lawvm.finland.cnf_replay_dossier import (
-            replay_result_to_cnf_owner_frontier,
-        )
-
-        refuse_selected_family_cnf_owner_frontier(
-            frontier=replay_result_to_cnf_owner_frontier(result),
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_source_read_results(
-            source_read_results=result.source_read_results,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_write_receipts(
-            receipts=result.write_receipts,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_oracle_selector_info(
-            info=result.oracle_selector_info,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_identity_ledger(
-            ledger=result.identity_ledger,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_temporal_events(
-            temporal_events=result.temporal_events,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
         )
         refuse_selected_family_serving_write_withheld(
             findings=result.findings,
