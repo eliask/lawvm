@@ -1252,6 +1252,16 @@ class FinlandSelectedFamilyCutoverAssessment:
     internal_ordered_list_member_op_id_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    ordered_list_key_is_serving_permit: bool = field(init=False, default=False)
+    ordered_list_key_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    single_live_subsection_with_list_window_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    single_live_subsection_with_list_window_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2336,6 +2346,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "internal_ordered_list_member_op_id_is_replacement_owner", False
+        )
+        object.__setattr__(self, "ordered_list_key_is_serving_permit", False)
+        object.__setattr__(
+            self, "ordered_list_key_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "single_live_subsection_with_list_window_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "single_live_subsection_with_list_window_is_replacement_owner",
+            False,
         )
 
     @property
