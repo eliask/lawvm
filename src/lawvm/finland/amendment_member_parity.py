@@ -1370,6 +1370,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     drop_redundant_item_ops_claimed_by_sparse_slot_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    assign_duplicate_target_slot_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_insert_before_moved_same_target_slot_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    assign_multi_paragraph_item_slot_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    assign_same_target_item_slot_bundles_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2605,6 +2617,22 @@ class FinlandSelectedFamilyCutoverAssessment:
         object.__setattr__(
             self,
             "drop_redundant_item_ops_claimed_by_sparse_slot_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "assign_duplicate_target_slot_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "assign_insert_before_moved_same_target_slot_ops_is_replacement_owner",
+            False,
+        )
+        object.__setattr__(
+            self, "assign_multi_paragraph_item_slot_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self,
+            "assign_same_target_item_slot_bundles_is_replacement_owner",
             False,
         )
 
