@@ -3347,6 +3347,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_placeholder_path_and_structural_aggregate,
             refuse_selected_family_unique_section_path_and_canonical_aggregate,
             refuse_selected_family_snapshot_source_and_identity,
+            refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3743,6 +3744,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_snapshot_source_and_identity(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_live_fold_snapshot_and_timeline_safe_ops(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,

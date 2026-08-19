@@ -936,6 +936,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     snapshot_child_evidence_hash_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    prefer_live_fold_section_snapshot_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    prefer_live_fold_section_snapshot_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    finland_timeline_safe_ops_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    finland_timeline_safe_ops_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1666,6 +1678,18 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "snapshot_child_evidence_hash_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "prefer_live_fold_section_snapshot_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "prefer_live_fold_section_snapshot_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "finland_timeline_safe_ops_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "finland_timeline_safe_ops_is_replacement_owner", False
         )
 
     @property
