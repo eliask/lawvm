@@ -3331,6 +3331,7 @@ def process_muutoslaki_resolved(
             refuse_selected_family_run_component_and_authority_surface,
             refuse_selected_family_execution_authorization_and_neutral,
             refuse_selected_family_authorization_status_and_source_admission,
+            refuse_selected_family_authorization_rule_and_admission_status,
             refuse_selected_family_timeline_admission,
         )
 
@@ -3631,6 +3632,12 @@ def process_muutoslaki_resolved(
                 amendment_ids=(amendment_id,),
             )
             refuse_selected_family_authorization_status_and_source_admission(
+                product=None,
+                findings=process_findings,
+                parent_id=parent_id or ctx.id,
+                amendment_ids=(amendment_id,),
+            )
+            refuse_selected_family_authorization_rule_and_admission_status(
                 product=None,
                 findings=process_findings,
                 parent_id=parent_id or ctx.id,
