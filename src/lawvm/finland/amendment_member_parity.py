@@ -924,6 +924,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     aggregate_canonical_op_stage_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    snapshot_op_source_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    snapshot_op_id_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    snapshot_section_los_for_identity_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    snapshot_child_evidence_hash_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -1646,6 +1658,14 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "aggregate_canonical_op_stage_is_replacement_owner", False
+        )
+        object.__setattr__(self, "snapshot_op_source_is_serving_permit", False)
+        object.__setattr__(self, "snapshot_op_id_is_replacement_owner", False)
+        object.__setattr__(
+            self, "snapshot_section_los_for_identity_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "snapshot_child_evidence_hash_is_replacement_owner", False
         )
 
     @property
