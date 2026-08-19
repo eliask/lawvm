@@ -1298,6 +1298,18 @@ class FinlandSelectedFamilyCutoverAssessment:
     fold_single_insert_subsection_list_tail_is_replacement_owner: bool = field(
         init=False, default=False
     )
+    fold_split_target_subsection_intro_list_tail_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    fold_multi_target_subsection_list_wrapups_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
+    split_final_list_item_trailing_subsection_is_serving_permit: bool = field(
+        init=False, default=False
+    )
+    fold_split_omission_subsection_prefix_is_replacement_owner: bool = field(
+        init=False, default=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
@@ -2432,6 +2444,20 @@ class FinlandSelectedFamilyCutoverAssessment:
         )
         object.__setattr__(
             self, "fold_single_insert_subsection_list_tail_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self,
+            "fold_split_target_subsection_intro_list_tail_is_serving_permit",
+            False,
+        )
+        object.__setattr__(
+            self, "fold_multi_target_subsection_list_wrapups_is_replacement_owner", False
+        )
+        object.__setattr__(
+            self, "split_final_list_item_trailing_subsection_is_serving_permit", False
+        )
+        object.__setattr__(
+            self, "fold_split_omission_subsection_prefix_is_replacement_owner", False
         )
 
     @property
