@@ -128,13 +128,12 @@ from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import LegalOperation
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.ir import LegalAddress
 
 # Record-shape generic for the shared same-moment grouping algorithm. The op
 # path binds ``R = LegalOperation``; UK binds ``R = UKEffectRecord`` (effect
@@ -256,7 +255,7 @@ class DetectedSameMomentConflict:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_op_ids: tuple[str, ...]
-    op_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    op_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=FrozenDict)
     # Exact phase-local carriers participating in the conflict.  Runtime object
     # identity is used only while composing the ordering partition; it is never
     # serialized or treated as legal identity.  Keeping the carriers here avoids
@@ -334,7 +333,10 @@ class SameMomentPrecedenceClaimValidation:
     validated: bool
     rule_id: str
     reason: str
-    detail: dict[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,7 +367,7 @@ class DetectedSameMomentConflictRecord:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_record_ids: tuple[str, ...]
-    record_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    record_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "record_ids_by_act", freeze_mapping(self.record_ids_by_act))
@@ -381,7 +383,10 @@ class SameMomentPrecedenceClaimValidationRecord:
     validated: bool
     rule_id: str
     reason: str
-    detail: dict[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
 #─ Internal target key─────────────────────────────────────────────────────

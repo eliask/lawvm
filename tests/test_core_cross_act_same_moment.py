@@ -644,7 +644,7 @@ def test_validate_same_moment_precedence_claim_rejects_unknown_act() -> None:
     )
     assert validation.detail == {
         "winner_affecting_act_id": "ee/act-c/2025",
-        "conflicting_affecting_acts": list(conflict.conflicting_affecting_acts),
+        "conflicting_affecting_acts": tuple(conflict.conflicting_affecting_acts),
     }
 
 
@@ -755,6 +755,12 @@ def test_neutral_precedence_claim_validator_preserves_record_id_field() -> None:
 
 
 def test_same_moment_conflict_evidence_maps_are_frozen() -> None:
+    from lawvm.core.cross_act_same_moment import (
+        SameMomentPrecedenceClaimValidation,
+        SameMomentPrecedenceClaimValidationRecord,
+    )
+    from lawvm.core.frozen_values import FrozenDict
+
     op_ids_by_act: dict[str, tuple[str, ...]] = {"act-a": ("op-a",)}
     conflict = DetectedSameMomentConflict(
         effective_date="2026-01-01",
@@ -766,10 +772,20 @@ def test_same_moment_conflict_evidence_maps_are_frozen() -> None:
 
     op_ids_by_act["post_construction"] = ("op-b",)
     assert dict(conflict.op_ids_by_act) == {"act-a": ("op-a",)}
+    assert type(conflict.op_ids_by_act) is FrozenDict
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(MutableMapping[str, tuple[str, ...]], conflict.op_ids_by_act)[
             "direct_mutation"
         ] = ("op-c",)
+
+    empty_conflict = DetectedSameMomentConflict(
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        conflicting_affecting_acts=(),
+        conflicting_op_ids=(),
+    )
+    assert type(empty_conflict.op_ids_by_act) is FrozenDict
+    assert empty_conflict.op_ids_by_act == FrozenDict()
 
     record_ids_by_act: dict[str, tuple[str, ...]] = {"act-a": ("record-a",)}
     record = DetectedSameMomentConflictRecord(
@@ -781,10 +797,89 @@ def test_same_moment_conflict_evidence_maps_are_frozen() -> None:
     )
     record_ids_by_act["post_construction"] = ("record-b",)
     assert dict(record.record_ids_by_act) == {"act-a": ("record-a",)}
+    assert type(record.record_ids_by_act) is FrozenDict
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(MutableMapping[str, tuple[str, ...]], record.record_ids_by_act)[
             "direct_mutation"
         ] = ("record-c",)
+
+    empty_record = DetectedSameMomentConflictRecord(
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        conflicting_affecting_acts=(),
+        conflicting_record_ids=(),
+    )
+    assert type(empty_record.record_ids_by_act) is FrozenDict
+    assert empty_record.record_ids_by_act == FrozenDict()
+
+    caller_detail: dict[str, object] = {
+        "acts": ["act-a", "act-b"],
+        "reason": "schema",
+    }
+    validation = SameMomentPrecedenceClaimValidation(
+        claim_id="claim-1",
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        validated=False,
+        rule_id="ee_same_moment_precedence_claim_rejected_schema",
+        reason="missing claim_id",
+        detail=cast(MutableMapping[str, object], caller_detail),
+    )
+    expected_detail = dict(validation.detail)
+    caller_detail["reason"] = "mutated"
+    caller_detail["acts"] = ["mutated"]
+    caller_detail["injected"] = True
+    assert dict(validation.detail) == expected_detail
+    assert validation.detail["acts"] == ("act-a", "act-b")
+    assert type(validation.detail) is FrozenDict
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], validation.detail)["reason"] = "tampered"
+
+    default_validation = SameMomentPrecedenceClaimValidation(
+        claim_id="claim-2",
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        validated=True,
+        rule_id="ee_same_moment_precedence_claim_validated",
+        reason="ok",
+    )
+    assert type(default_validation.detail) is FrozenDict
+    assert default_validation.detail == FrozenDict()
+
+    caller_record_detail: dict[str, object] = {
+        "claimed_acts": ["act-a"],
+        "detected_conflict_count": 0,
+    }
+    validation_record = SameMomentPrecedenceClaimValidationRecord(
+        claim_id="claim-3",
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        validated=False,
+        rule_id="ee_same_moment_precedence_claim_rejected_conflict_binding",
+        reason="no match",
+        detail=cast(MutableMapping[str, object], caller_record_detail),
+    )
+    expected_record_detail = dict(validation_record.detail)
+    caller_record_detail["claimed_acts"] = ["mutated"]
+    caller_record_detail["injected"] = True
+    assert dict(validation_record.detail) == expected_record_detail
+    assert validation_record.detail["claimed_acts"] == ("act-a",)
+    assert type(validation_record.detail) is FrozenDict
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], validation_record.detail)[
+            "detected_conflict_count"
+        ] = 99
+
+    default_validation_record = SameMomentPrecedenceClaimValidationRecord(
+        claim_id="claim-4",
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        validated=True,
+        rule_id="ee_same_moment_precedence_claim_validated",
+        reason="ok",
+    )
+    assert type(default_validation_record.detail) is FrozenDict
+    assert default_validation_record.detail == FrozenDict()
 
 
 #─ POSITIVE: default-overridable incompatible_payload_predicate
