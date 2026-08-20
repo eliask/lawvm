@@ -28,7 +28,7 @@ import ast
 import re
 import time
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, cache
 from pathlib import Path
 
 import pytest
@@ -53,7 +53,7 @@ class RegexPatternScan:
     total_patterns: int
 
 
-@lru_cache(maxsize=None)
+@cache
 def _scan_patterns(src_root: Path) -> RegexPatternScan:
     """AST-scan all _*_RE / _*_PATTERN module-scope constants.
 

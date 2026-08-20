@@ -36,7 +36,7 @@ _LAW_XML = """<?xml version="1.0" encoding="UTF-8"?>
     <UnknownThing>保存すべき未知要素</UnknownThing>
   </LawBody>
 </Law>
-""".encode("utf-8")
+""".encode()
 
 
 def test_japanese_xml_preserves_structure_text_and_unknowns() -> None:
@@ -107,7 +107,7 @@ def test_observed_schema_roles_cover_table_and_old_style_structures() -> None:
       <List><ListSentence>列挙</ListSentence></List>
       <Table><TableStructTitle>表</TableStructTitle><TableRow><Column>値</Column></TableRow></Table>
       <AppdxStyle><AppdxStyleTitle>様式</AppdxStyleTitle><StyleStruct><Style>書式</Style></StyleStruct></AppdxStyle>
-      </Article></MainProvision></LawBody></Law>""".encode("utf-8")
+      </Article></MainProvision></LawBody></Law>""".encode()
     revision = JPRevisionId.parse("401AC0000000001_20240101_000000000000000")
     document = parse_japanese_law_xml(
         raw,
@@ -149,7 +149,7 @@ def test_xml_amendment_containers_are_typed_observations_not_replay_authority() 
         <AmendProvisionSentence>第五条を改める。</AmendProvisionSentence>
       </AmendProvision>
       <NewProvision><Article Num='9'><Sentence>新設</Sentence></Article></NewProvision>
-    </MainProvision></LawBody></Law>""".encode("utf-8")
+    </MainProvision></LawBody></Law>""".encode()
     document = parse_japanese_law_xml(
         raw,
         law_id="401AC0000000001",

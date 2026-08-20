@@ -34,7 +34,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>{_SNIPPET}</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _tape() -> TokenTape:
     return build_token_tape("u#body", _SNIPPET)

@@ -41,7 +41,7 @@ _AKN = 'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
 def _statute(body_inner: str) -> bytes:
     return (
         f"<akomaNtoso {_AKN}><act><body>{body_inner}</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _section(num: str, p_inner: str) -> str:

@@ -59,7 +59,7 @@ def _akn_body(p_text: str) -> bytes:
         f'<akomaNtoso xmlns="{_AKN}"><act><body><section><num>1 §</num>'
         f"<paragraph><content><p>{p_text}</p></content></paragraph>"
         "</section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # A 1993 statute citing the Nature Conservation Act given in 1923, written with a

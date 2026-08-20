@@ -323,7 +323,7 @@ def test_se_pdf_bytes_to_text_uses_pdftotext_subprocess(monkeypatch) -> None:
         calls.append(cmd)
         assert capture_output is True
         assert timeout == 30
-        return subprocess.CompletedProcess(cmd, 0, stdout="PDF text".encode("utf-8"), stderr=b"")
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"PDF text", stderr=b"")
 
     monkeypatch.setattr("lawvm.sweden.grafter.subprocess.run", fake_run)
     text = se_pdf_bytes_to_text(b"%PDF-1.7 fake bytes")

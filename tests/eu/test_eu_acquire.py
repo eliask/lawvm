@@ -72,7 +72,7 @@ NOTICE_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </MANIFESTATION_HAS_ITEM>
   </MANIFESTATION>
 </NOTICE>
-""".encode("utf-8")
+""".encode()
 
 # A synthetic Formex consolidated act (root CONS.ACT, mirrors real fmx4).
 FORMEX_XML = b"""<?xml version="1.0" encoding="UTF-8"?>

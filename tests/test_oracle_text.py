@@ -578,7 +578,7 @@ _TEMPORAL_SECTION_XML = (
         <content><p>PLAIN-MOM3</p></content>
       </subsection>
     </section>'''
-).encode("utf-8")
+).encode()
 
 
 def _temporal_section():
@@ -644,7 +644,7 @@ _ADDED_MOMENTTI_XML = (
         <content><p>ADDED-MOM2</p></content>
       </subsection>
     </section>'''
-).encode("utf-8")
+).encode()
 
 
 def test_temporal_spans_added_versioned_momentti_gated_by_preceding_note() -> None:
@@ -672,7 +672,7 @@ def test_temporal_spans_past_tense_tuli_voimaan_parsed() -> None:
           </hcontainer>
           <subsection><content><p>OLD</p></content></subsection>
         </section>'''
-    ).encode("utf-8")
+    ).encode()
     sec = etree.fromstring(xml)
     # today AFTER 2017-01-01 → IN_FORCE
     spans = build_temporal_spans(sec, today=datetime.date(2020, 1, 1))
@@ -698,7 +698,7 @@ def test_repeal_marker_subsection_is_note_not_current() -> None:
           <subsection><content><p>4 momentti on kumottu L:lla 22.5.2026/380, joka tulee voimaan 1.9.2026.</p></content></subsection>
           <subsection><content><p>MOM5 STABLE</p></content></subsection>
         </section>'''
-    ).encode("utf-8")
+    ).encode()
     sec = etree.fromstring(xml)
     spans = build_temporal_spans(sec, today=datetime.date(2026, 6, 1))
     marker = [s for s in spans if "on kumottu" in s["text"]]
@@ -723,7 +723,7 @@ def test_section_level_repeal_overlay_in_bare_content_is_note() -> None:
           <content><p>11 § on kumottu L:lla 5.12.2025/1159, joka tulee voimaan 1.5.2026. Aiempi sanamuoto kuuluu:</p></content>
           <subsection><content><p>VANHA PYKALA TEKSTI</p></content></subsection>
         </section>'''
-    ).encode("utf-8")
+    ).encode()
     sec = etree.fromstring(xml)
     # BEFORE the 1.5.2026 repeal commences: marker NOTE, prior wording IN_FORCE.
     before = build_temporal_spans(sec, today=datetime.date(2026, 4, 1))

@@ -257,17 +257,17 @@ def test_amendatory_ledger_firings_count_every_compound_operation() -> None:
     from lawvm.us_federal.amendatory import lower_plaw_amendatory
 
     uslm = (
-        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
-        "<meta><congress>116</congress><docNumber>900</docNumber>"
-        "<approvedDate>2020-01-01</approvedDate></meta><main>"
-        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
-        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
-        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
-        'subsections (i) through (k) as subsections (j) through (l), respectively.'
-        '</content></section>'
-        "</main></lawDoc>"
-    ).encode()
+        b'<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        b"<meta><congress>116</congress><docNumber>900</docNumber>"
+        b"<approvedDate>2020-01-01</approvedDate></meta><main>"
+        b'<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        b'<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        b'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        b' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        b'subsections (i) through (k) as subsections (j) through (l), respectively.'
+        b'</content></section>'
+        b"</main></lawDoc>"
+    )
     report = lower_plaw_amendatory(uslm)
 
     firings = _amendatory_report_witness_firings(report)

@@ -1021,7 +1021,7 @@ def test_new_format_omnibus_does_not_route_payload_cross_reference_to_target() -
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 
@@ -1264,7 +1264,7 @@ def test_parse_ee_amendment_ops_recovers_old_format_regulation_section_items() -
 
 
 def test_parse_ee_amendment_ops_decodes_escaped_old_format_target_header() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="tyviseadus_1_10.02.2010">
       <sisu>
         <sisuTekst><HTMLKonteiner><![CDATA[
@@ -1274,7 +1274,7 @@ def test_parse_ee_amendment_ops_decodes_escaped_old_format_target_header() -> No
         ]]></HTMLKonteiner></sisuTekst>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -1314,7 +1314,7 @@ def test_parse_ee_amendment_ops_excludes_later_scoped_old_text_from_global_lexic
 
 
 def test_parse_ee_amendment_ops_preserves_quoted_legal_title_during_source_local_composition() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="tyviseadus_1_10.02.2010">
       <sisu>
         <sisuTekst><HTMLKonteiner><![CDATA[
@@ -1325,7 +1325,7 @@ def test_parse_ee_amendment_ops_preserves_quoted_legal_title_during_source_local
         ]]></HTMLKonteiner></sisuTekst>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -1409,10 +1409,10 @@ def test_parse_ee_chapter_payload_splits_repeated_heading_body_section() -> None
 
 def test_parse_ee_section_blocks_marks_repeated_heading_body_recovery() -> None:
     sections = _parse_section_blocks(
-        (
+        
             "§ 15 2 . Ühe vähipüügivahendiga harrastuspüügiõiguse tasu "
             "Ühe vähipüügivahendiga harrastuspüügiõiguse tasu üheks ööpäevaks on 3 eurot."
-        )
+        
     )
     section = sections[0]
 
@@ -1451,12 +1451,12 @@ def test_parse_ee_amendment_ops_splits_plaintext_maarust_item_after_text_replace
 
 def test_parse_section_payload_accepts_subsection_marker_without_space() -> None:
     parsed = _parse_section_payload(
-        (
+        
             "(1)Vesikonna maaparandushoiu kokkuvõttes antakse ülevaade: "
             "1) riigieesvoolude prioriteetidest; "
             "2) riigieesvoolude hoiutööde mahtudest. "
             "Vesikonna maaparandushoiu kokkuvõttes analüüsitakse muutusi."
-        )
+        
     )
 
     assert parsed.text == ""
@@ -1904,7 +1904,7 @@ def test_parse_ee_statute_strips_inline_rt_editorial_parenthetical() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -1941,7 +1941,7 @@ def test_parse_ee_statute_normalizes_space_before_closing_parenthesis() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -1975,7 +1975,7 @@ def test_parse_ee_statute_keeps_non_item_reavahetus_continuation_text() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -1984,7 +1984,7 @@ def test_parse_ee_statute_keeps_non_item_reavahetus_continuation_text() -> None:
 
 
 def test_parse_ee_statute_keeps_reavahetus_numbered_items_structural() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="http://www.riigiteataja.ee/ns/akt/1.0">
       <aktinimi>
         <nimi>
@@ -2008,7 +2008,7 @@ def test_parse_ee_statute_keeps_reavahetus_numbered_items_structural() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -2038,7 +2038,7 @@ def test_parse_ee_statute_keeps_section_level_reavahetus_items_structural() -> N
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0]
@@ -2076,7 +2076,7 @@ def test_parse_ee_statute_merges_section_level_reavahetus_items_before_unlabeled
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0]
@@ -2190,7 +2190,7 @@ def test_parse_ee_statute_drops_item_repealed_range_residue_with_marker() -> Non
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -2201,7 +2201,7 @@ def test_parse_ee_statute_drops_item_repealed_range_residue_with_marker() -> Non
 
 
 def test_parse_ee_statute_preserves_residue_like_item_without_repeal_marker() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="http://www.riigiteataja.ee/ns/akt/1.0">
       <aktinimi>
         <nimi>
@@ -2228,7 +2228,7 @@ def test_parse_ee_statute_preserves_residue_like_item_without_repeal_marker() ->
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -2279,7 +2279,7 @@ def test_parse_ee_statute_drops_subsection_repealed_range_residue_with_marker() 
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0].children[0]
@@ -2430,14 +2430,14 @@ def test_text_merge_signature_prefers_typed_text_patch() -> None:
 
 
 def test_generic_text_replace_emitters_populate_typed_text_patch() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="http://www.riigiteataja.ee/ns/akt/1.0">
       <aktipealkiri>ministrite ametinimetuste asendamine</aktipealkiri>
       <sisu>
         <tavatekst>valdkonna eest vastutav minister</tavatekst>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     minister_ops = _parse_generic_minister_rename_ops(
         xml,
@@ -2456,7 +2456,7 @@ def test_generic_text_replace_emitters_populate_typed_text_patch() -> None:
         <tavatekst>Keskkonnaministeerium asendatakse Kliimaministeeriumiga.</tavatekst>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
     reorg_ops = _parse_generic_ministry_reorganization_ops(
         reorg_xml,
         source_id="ee/test",
@@ -2510,7 +2510,7 @@ def test_extract_ee_ops_strips_terminal_quote_residue_from_marker_fallback_paylo
 
 def test_parse_target_prefers_insert_form_section_ref_over_quoted_body_cross_reference() -> None:
     target = parse_target(
-        (
+        
             "Pärimisseadust täiendatakse §-ga 165 1 järgmises sõnastuses: "
             "„§ 165 1 . Euroopa Parlamendi ja nõukogu määruse (EL) 2020/1783 rakendamine\x01 "
             "(1) Eesti notar loetakse Euroopa Parlamendi ja nõukogu määruse (EL) 2020/1783, "
@@ -2520,7 +2520,7 @@ def test_parse_target_prefers_insert_form_section_ref_over_quoted_body_cross_ref
             "abi osutamisele tema menetluses olevas pärimisasjas kohaldatakse käesolevas seaduses "
             "sätestatut niivõrd, kuivõrd Euroopa Parlamendi ja nõukogu määruses (EL) 2020/1783 "
             "sätestatust ei tulene teisiti.”."
-        )
+        
     )
 
     assert target is not None
@@ -3253,7 +3253,7 @@ def test_parse_ee_amendment_ops_skips_foreign_untitled_omnibus_intro_with_rt_par
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Jälitustegevuse seadus")
 
@@ -3674,7 +3674,7 @@ def test_parse_ee_amendment_ops_strictly_filters_similar_statute_titles_in_omnib
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Kohtutäituri seadus")
 
@@ -3717,7 +3717,7 @@ def test_parse_ee_amendment_ops_does_not_match_prefix_title_as_application_law()
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -3754,7 +3754,7 @@ def test_parse_ee_amendment_ops_strict_title_match_accepts_compound_genitive_tit
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -3789,7 +3789,7 @@ def test_parse_ee_amendment_ops_extracts_embedded_intro_target_section_from_html
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Riigilõivuseadus")
 
@@ -3823,7 +3823,7 @@ def test_parse_ee_amendment_ops_materializes_generic_justice_ministry_reorg() ->
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Kohtutäituri seadus")
 
@@ -3919,7 +3919,7 @@ def test_parse_ee_amendment_ops_recurses_into_nested_muutmispunkt_wrapper() -> N
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Kohtutäituri seadus")
 
@@ -3972,7 +3972,7 @@ def test_parse_ee_statute_skips_blank_alampunkt_editorial_placeholder() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     subsection = statute.body.children[0].children[0].children[0]
@@ -4026,7 +4026,7 @@ def test_parse_ee_statute_nests_jaotis_sections_under_subdivision() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     division = statute.body.children[0].children[0]
@@ -4083,7 +4083,7 @@ def test_parse_ee_statute_nests_alljaotis_sections_under_subdivision() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     division = statute.body.children[0].children[0]
@@ -4158,7 +4158,7 @@ def test_parse_ee_statute_splits_embedded_appendix_block_into_following_subsecti
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0].children[0]
@@ -4213,7 +4213,7 @@ def test_parse_ee_statute_preserves_appendix_table_html_text() -> None:
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0].children[0]
@@ -4259,7 +4259,7 @@ def test_parse_ee_statute_drops_orphan_appendix_marker_html_from_subsection_text
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0].children[0]
@@ -4305,7 +4305,7 @@ def test_parse_ee_statute_preserves_table_html_in_existing_appendix_subsection()
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0].children[0]
@@ -4343,7 +4343,7 @@ def test_parse_ee_statute_preserves_section_level_html_table_text() -> None:
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     section = statute.body.children[0]
@@ -4355,7 +4355,7 @@ def test_parse_ee_statute_preserves_section_level_html_table_text() -> None:
 
 
 def test_parse_ee_statute_keeps_chapter_title_with_inline_bold_and_reavahetus() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="http://www.riigiteataja.ee/ns/akt/1.0">
       <aktinimi>
         <nimi>
@@ -4377,7 +4377,7 @@ def test_parse_ee_statute_keeps_chapter_title_with_inline_bold_and_reavahetus() 
         </peatykk>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     statute = parse_ee_statute(xml, "ee/test")
     chapter = statute.body.children[0]
@@ -4387,13 +4387,13 @@ def test_parse_ee_statute_keeps_chapter_title_with_inline_bold_and_reavahetus() 
 
 def test_parse_html_op_items_strips_spacing_inside_parentheses() -> None:
     items = parse_html_op_items(
-        (
+        
             "<p><b>1)</b> paragrahvi 12<sup>6</sup> lõike 1 punkt 4 muudetakse ja "
             "sõnastatakse järgmiselt:</p>"
             "<p>„tema õppekava on liigitatud õppekavarühma rahvusvahelise ühtse "
             "hariduse liigituse ISCED ( International Standard Classification of "
             "Education ) alusel.”</p>"
-        )
+        
     )
 
     assert items == [
@@ -4405,10 +4405,10 @@ def test_parse_html_op_items_strips_spacing_inside_parentheses() -> None:
 
 def test_parse_html_op_items_splits_parenthesized_old_format_markers() -> None:
     items = parse_html_op_items(
-        (
+        
             "<p><b>(8)</b> Paragrahv 73 tunnistatakse kehtetuks.</p>"
             "<p><b>(9)</b> Paragrahv 74<sup>39</sup> tunnistatakse kehtetuks.</p>"
-        )
+        
     )
 
     assert items == [
@@ -4419,11 +4419,11 @@ def test_parse_html_op_items_splits_parenthesized_old_format_markers() -> None:
 
 def test_parse_html_op_items_splits_uppercase_old_format_markers() -> None:
     items = parse_html_op_items(
-        (
+        
             "<P><b> 1) </b> paragrahvi 2 lõikes 1 asendatakse sõna „a” sõnaga „b”;</P>"
             "<P><strong> 2) </strong> paragrahvi 3 lõige 1 sõnastatakse järgmiselt:</P>"
             "<P>„(1) Uus tekst.”;</P>"
-        )
+        
     )
 
     assert items == [
@@ -4697,7 +4697,7 @@ def test_parse_ee_amendment_ops_keeps_title_and_text_clause_as_global_text_repla
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Testmäärus")
 
@@ -4725,7 +4725,7 @@ def test_parse_ee_amendment_ops_keeps_repeated_statute_title_and_text_clause_glo
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Testmäärus")
 
@@ -4783,7 +4783,7 @@ def test_extract_ee_ops_emits_global_text_replace_with_heading_exclusion() -> No
 
 
 def test_parse_ee_amendment_ops_does_not_promote_heading_exclusion_to_body_path_exclusions() -> None:
-    xml = """
+    xml = b"""
     <tyviseadus xmlns="tyviseadus_1_10.02.2010">
       <sisu>
         <sisuTekst><HTMLKonteiner><![CDATA[
@@ -4793,7 +4793,7 @@ def test_parse_ee_amendment_ops_does_not_promote_heading_exclusion_to_body_path_
         ]]></HTMLKonteiner></sisuTekst>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Testmäärus")
 
@@ -4992,7 +4992,7 @@ def test_extract_ee_ops_keeps_appendix_addition_out_of_body_replay() -> None:
 
 def test_parse_section_payload_strips_bare_leading_section_number() -> None:
     node = _parse_section_payload(
-        ("28 1 . Mootorsõidukijuhi ja juhtimisõiguse taotleja tervisekontroll (1) Esimene lõige.")
+        "28 1 . Mootorsõidukijuhi ja juhtimisõiguse taotleja tervisekontroll (1) Esimene lõige."
     )
 
     assert node.text == "Mootorsõidukijuhi ja juhtimisõiguse taotleja tervisekontroll"
@@ -5891,13 +5891,13 @@ def test_extract_ee_ops_keeps_singular_trailing_old_format_subsection_repeal_nar
 
 def test_parse_html_op_items_preserves_section_boundary_for_entity_encoded_sect_marker() -> None:
     items = parse_html_op_items(
-        (
+        
             "<p><b>3)</b> seaduse 8. peatüki 7. jagu täiendatakse 8. jaotisega "
             "järgmises sõnastuses:</p>"
             '<p align="center">&rdquo;<b>8. jaotis<br/>Meediateenuste seaduse alusel tehtavad toimingud</b></p>'
             "<p><b>&sect; 202<sup>1</sup>. Televisiooni- ja raadioteenuse osutamise tegevusloa taotluse läbivaatamine</b></p>"
             "<p>Televisiooni- või raadioteenuse osutamise tegevusloa taotluse läbivaatamise eest tasutakse riigilõivu 255,64 eurot.&rdquo;.</p>"
-        )
+        
     )
 
     assert len(items) == 1
@@ -5959,7 +5959,7 @@ def test_parse_ee_amendment_ops_materializes_generic_minister_rename_as_global_t
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/129062014109", target_title="Kindlustustegevuse seadus")
 
@@ -5996,7 +5996,7 @@ def test_parse_ee_amendment_ops_materializes_generic_ministry_reorganization_as_
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/130062023001", target_title="Taimekaitseseadus")
 
@@ -6035,7 +6035,7 @@ def test_parse_ee_amendment_ops_materializes_generic_ministry_reorganization_exc
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/130062023001", target_title="Kalapüügiseadus")
     maaelu_ops = [
@@ -6072,7 +6072,7 @@ def test_parse_ee_amendment_ops_ignores_other_statute_generic_ministry_exception
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/130062023001", target_title="Taimekaitseseadus")
     maaelu_ops = [
@@ -6101,7 +6101,7 @@ def test_parse_ee_amendment_ops_materializes_pollumajandusministeerium_name_subs
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/130062015004", target_title="Rahuaja riigikaitse seadus")
 
@@ -6128,7 +6128,7 @@ def test_parse_ee_amendment_ops_materializes_old_format_direct_title_case_inflec
         ]]></HTMLKonteiner>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -6198,7 +6198,7 @@ def test_parse_ee_amendment_ops_keeps_dedicated_target_ops_alongside_generic_reo
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -6280,7 +6280,7 @@ def test_parse_ee_amendment_ops_extracts_compound_statute_title_text_replace() -
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -6391,7 +6391,7 @@ def test_parse_ee_amendment_ops_keeps_superscript_jagu_insert_as_division_target
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -6434,7 +6434,7 @@ def test_parse_ee_statute_preserves_superscript_division_labels() -> None:
         </peatykk>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     statute = parse_ee_statute(xml, "ee/test")
     chapter = statute.body.children[0]
@@ -6517,7 +6517,7 @@ def test_parse_ee_amendment_ops_does_not_leak_kohtute_into_kohtutaituri_target()
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7178,7 +7178,7 @@ def test_parse_ee_amendment_ops_admits_section_scoped_target_paragraph_title() -
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7211,7 +7211,7 @@ def test_parse_ee_amendment_ops_handles_preambul_single_target_insert() -> None:
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7233,7 +7233,7 @@ def test_parse_ee_amendment_ops_records_preambul_single_target_title_mismatch() 
         </preambul>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_ee_amendment_ops(
@@ -7278,7 +7278,7 @@ def test_parse_ee_amendment_ops_does_not_duplicate_direct_body_intro_payload() -
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7324,7 +7324,7 @@ def test_parse_ee_amendment_ops_keeps_html_direct_body_intro_as_payload_carrier(
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7367,7 +7367,7 @@ def test_parse_ee_amendment_ops_accepts_bare_sonastatakse_html_instruction() -> 
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7405,7 +7405,7 @@ def test_parse_ee_amendment_ops_recovers_direct_html_plural_subsection_insert() 
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7450,7 +7450,7 @@ def test_parse_ee_amendment_ops_carries_tavatekst_section_context_to_html_items(
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/129072013004", target_title=target_title)
 
@@ -7480,7 +7480,7 @@ def test_parse_ee_amendment_ops_strips_html_amendment_section_heading_before_dir
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7524,7 +7524,7 @@ def test_parse_ee_amendment_ops_keeps_target_header_single_sentence_delete() -> 
         </osa>
       </sisu>
     </akt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7595,7 +7595,7 @@ def test_parse_ee_amendment_ops_single_target_preambul_preserves_sections_5_to_1
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7633,7 +7633,7 @@ def test_parse_ee_amendment_ops_handles_preambul_only_single_target_replace() ->
         </preambul>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7711,7 +7711,7 @@ def test_parse_ee_amendment_ops_handles_constitutional_review_repeal() -> None:
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7741,7 +7741,7 @@ def test_parse_ee_amendment_ops_handles_constitutional_review_repeal_in_genitive
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7771,7 +7771,7 @@ def test_parse_ee_amendment_ops_records_constitutional_review_title_mismatch() -
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_ee_amendment_ops(
@@ -7810,7 +7810,7 @@ def test_parse_ee_amendment_ops_keeps_direct_target_clause_inside_other_act_para
         </paragrahv>
       </sisu>
     </akt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7841,7 +7841,7 @@ def test_parse_ee_amendment_ops_records_new_format_op_text_target_mismatch() -> 
         </paragrahv>
       </sisu>
     </akt>
-    """.encode("utf-8")
+    """.encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_ee_amendment_ops(
@@ -7882,7 +7882,7 @@ def test_parse_ee_amendment_ops_ignores_direct_target_title_quote_for_text_repla
         </paragrahv>
       </sisu>
     </akt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7918,7 +7918,7 @@ def test_parse_ee_amendment_ops_keeps_direct_target_clause_inside_other_act_wrap
         </paragrahv>
       </sisu>
     </akt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -7951,7 +7951,7 @@ def test_parse_ee_amendment_ops_accepts_adjectival_target_header_match() -> None
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Korruptsioonivastane seadus")
 
@@ -7999,7 +7999,7 @@ def test_target_embedded_whole_act_repeal_section_does_not_fall_back_to_foreign_
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Jälitustegevuse seadus")
 
@@ -8065,7 +8065,7 @@ def test_new_format_dedicated_html_wrapper_section_seeds_item_context() -> None:
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -8152,7 +8152,7 @@ def test_parse_ee_amendment_ops_handles_real_staged_repeal_from_kofs_act() -> No
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Valla- ja linnaeelarve seadus")
     targets = [(op.action, op.target.path) for op in ops]
@@ -8223,7 +8223,7 @@ def test_parse_ee_amendment_ops_assigns_old_format_commencement_dates_to_named_i
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
     effective_by_target = {
@@ -8302,7 +8302,7 @@ def test_parse_ee_amendment_ops_assigns_old_format_commencement_dates_when_sente
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8351,7 +8351,7 @@ def test_parse_ee_amendment_ops_assigns_old_format_commencement_after_item_claus
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8404,7 +8404,7 @@ def test_parse_ee_amendment_ops_routes_old_format_general_order_to_whole_act_def
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     later_ops = parse_ee_amendment_ops(
         xml,
@@ -8462,7 +8462,7 @@ def test_parse_ee_amendment_ops_stamps_old_format_whole_act_default_with_same_se
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8589,7 +8589,7 @@ def test_parse_ee_amendment_ops_ignores_quoted_old_format_commencement_payloads(
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
     effective_by_target = {
@@ -8633,7 +8633,7 @@ def test_parse_ee_amendment_ops_reads_old_format_target_from_tavatekst_intro_wit
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
     targets = [(op.action, op.target.path) for op in ops]
@@ -8680,7 +8680,7 @@ def test_parse_ee_amendment_ops_skips_old_format_later_slice_when_target_section
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     earlier_ops = parse_ee_amendment_ops(
         xml,
@@ -8752,7 +8752,7 @@ def test_parse_ee_amendment_ops_extracts_quote_prime_payload_without_wrappers() 
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Riigipiiri seadus")
     payload_texts = [op.payload.text for op in ops if op.payload is not None and op.payload.text]
@@ -8792,7 +8792,7 @@ def test_parse_ee_amendment_ops_assigns_new_format_html_commencement_dates_to_na
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
     effective_by_target = {
@@ -8835,7 +8835,7 @@ def test_parse_ee_amendment_ops_assigns_later_same_act_slice_from_whole_act_defa
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8880,7 +8880,7 @@ def test_parse_ee_amendment_ops_assigns_whole_act_default_without_general_order_
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8924,7 +8924,7 @@ def test_parse_ee_amendment_ops_routes_earlier_same_act_slice_ops_to_later_whole
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8968,7 +8968,7 @@ def test_parse_ee_amendment_ops_does_not_default_later_same_act_slice_without_wh
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -8999,7 +8999,7 @@ def test_parse_ee_amendment_ops_collects_plain_direct_target_clause_without_html
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Erakonnaseadus")
 
@@ -9028,7 +9028,7 @@ def test_parse_ee_amendment_ops_carries_section_context_from_new_format_s_inflec
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -9059,7 +9059,7 @@ def test_parse_ee_amendment_ops_keeps_delete_and_replace_segments_distinct() -> 
         </paragrahv>
       </sisu>
     </muutmisseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Käibemaksuseadus")
     target_ops = [op for op in ops if str(op.target) == "section:27/subsection:1"]
@@ -9115,7 +9115,7 @@ def test_old_format_embedded_specific_regulation_header_routes_target_section() 
         ]]></HTMLKonteiner>
       </sisuTekst>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 
@@ -9240,7 +9240,7 @@ def test_old_format_html_commencement_assigns_embedded_section_item_dates() -> N
         ]]></HTMLKonteiner>
       </sisuTekst>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
     effective_by_item = {
@@ -9336,7 +9336,7 @@ def test_muutmisseadus_untitled_omnibus_paragraph_keeps_matching_tavatekst_targe
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Avaliku teenistuse seadus")
 
@@ -9369,7 +9369,7 @@ def test_is_omnibus_amendment_detects_untitled_tavatekst_target_sections() -> No
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     root = ET.fromstring(xml)
 
@@ -9483,7 +9483,7 @@ def test_parse_ee_amendment_ops_admits_html_only_year_prefixed_target_with_gener
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -9578,7 +9578,7 @@ def test_old_format_wrapper_context_survives_until_later_top_level_parenthesized
         <p><b>(8)</b> Paragrahv 73 tunnistatakse kehtetuks.</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -9601,7 +9601,7 @@ def test_old_format_wrapper_clause_with_structural_dash_section_insert_prefers_p
         <p>”.</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Erakooliseadus")
 
@@ -9634,7 +9634,7 @@ def test_old_format_plain_wrapper_clause_preserves_header_context_for_whole_bloc
         <p>« 1 Euroopa Parlamendi ja nõukogu direktiiv. »</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -9712,7 +9712,7 @@ def test_parse_ee_amendment_ops_decodes_old_format_numeric_quote_entities_in_wra
         <p><b>§ 2. Advokatuuriseaduse muutmine</b> Advokatuuriseaduse § 45 lõikes 4<sup>1</sup> ja § 46 lõikes 3 asendatakse sõna &#750;Justiitsministeerium&#750; sõnadega &#750;maksejõuetuse teenistus&#750; vastavas käändes.</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Advokatuuriseadus")
 
@@ -9741,7 +9741,7 @@ def test_old_format_payload_cross_reference_does_not_override_wrapper_section_co
         <p>(3<sup>2</sup>) Teine uus lõige. »</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -9766,7 +9766,7 @@ def test_old_format_payload_verb_does_not_displace_wrapper_instruction() -> None
         <p>«(5) Trammi juhtimise õigus võetakse ära, tunnistatakse kehtetuks ja taastatakse seadusega sätestatu kohaselt.»</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -9787,7 +9787,7 @@ def test_old_format_split_wrapper_header_recombines_following_quoted_payload() -
         <p>« (4) Andmeid edastada on lubatud. »</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Liiklusseadus")
 
@@ -9919,7 +9919,7 @@ def test_parse_ee_amendment_ops_does_not_truncate_target_block_after_first_quote
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Testseadus")
 
@@ -10053,7 +10053,7 @@ def test_old_format_wrapper_split_keeps_quoted_embedded_section_payload_together
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Kaubamärgimäärus")
 
@@ -10461,7 +10461,7 @@ def test_parse_ee_statute_html_table_rows_do_not_split_citation_parentheses_as_i
 
 def test_parse_ee_statute_materializes_section_level_html_paragraph_items() -> None:
     statute = parse_ee_statute(
-        """
+        b"""
         <akt xmlns="tyviseadus_1_10.02.2010">
           <aktinimi><nimi><pealkiri>Test</pealkiri></nimi></aktinimi>
           <sisu>
@@ -10478,7 +10478,7 @@ def test_parse_ee_statute_materializes_section_level_html_paragraph_items() -> N
             </paragrahv>
           </sisu>
         </akt>
-        """.encode(),
+        """,
         "ee/test",
     )
 
@@ -10563,7 +10563,7 @@ def test_parse_ee_amendment_ops_uses_direct_old_format_header_target_subsection(
         <p><b>§ 3.</b> Keskkonnaministri 21. aprilli 2004. a määruse nr 22 „Asbesti sisaldavate jäätmete käitlusnõuded“ § 1 lõikes 2 asendatakse sõnad „Vabariigi Valitsuse 6. aprilli 2004. a määruses nr 102 „Jäätmete, sealhulgas ohtlike jäätmete nimistu““ järgmiste sõnadega: „jäätmeseaduse § 2 lõike 5 alusel kehtestatud määruses“.</p>
       ]]></HTMLKonteiner>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -11527,7 +11527,7 @@ def test_parse_ee_amendment_ops_does_not_infer_selector_exclusion_without_old_te
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_ee_amendment_ops(
@@ -11665,7 +11665,7 @@ def test_parse_ee_amendment_ops_prefers_old_format_numbered_items_over_preambul_
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 
@@ -11700,7 +11700,7 @@ def test_parse_ee_amendment_ops_keeps_out_of_body_appendix_clause_from_inherited
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 
@@ -11976,7 +11976,7 @@ def test_parse_ee_amendment_ops_strips_old_format_direct_target_prefix_before_ca
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 
@@ -12010,7 +12010,7 @@ def test_parse_ee_amendment_ops_does_not_carry_section_scope_into_chapter_headin
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(xml, "ee/test", target_title="Sihtmäärus")
 

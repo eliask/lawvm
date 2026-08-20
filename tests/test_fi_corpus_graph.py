@@ -36,7 +36,7 @@ def _statute_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
         f'<p>Noudatetaan, mitä <ref href="{ref_href}">{surface}</ref> '
         "säädetään.</p>"
         "</content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # A cites B §5, C cites B §5 (the SHARED target), D cites B at act level.

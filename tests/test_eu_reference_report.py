@@ -42,7 +42,7 @@ class _FakeStore:
 def test_general_eu_citation_counted() -> None:
     # A bare CELEX + an (EU) N:o form in the body.
     store = _FakeStore(
-        {"2020/1": "viittaa asetukseen (EU) N:o 1257/2012 ja CELEX 32016R0679.".encode()}
+        {"2020/1": b"viittaa asetukseen (EU) N:o 1257/2012 ja CELEX 32016R0679."}
     )
     report = er.build_eu_reference_report(store, ["2020/1"])
     assert report.eu_citation_acts == 1
@@ -56,8 +56,8 @@ def test_embedded_repeal_span_kept_distinct() -> None:
     store = _FakeStore(
         {
             "2020/2": (
-                "asetuksen (EY) N:o 1774/2002 kumoamisesta annetussa "
-                "asetuksessa (EY) N:o 1069/2009".encode()
+                b"asetuksen (EY) N:o 1774/2002 kumoamisesta annetussa "
+                b"asetuksessa (EY) N:o 1069/2009"
             )
         }
     )
@@ -91,7 +91,7 @@ def test_empty_body_contributes_nothing() -> None:
 
 
 def test_serialization_round_trip_keys() -> None:
-    store = _FakeStore({"2020/4": "CELEX 32008L0052.".encode()})
+    store = _FakeStore({"2020/4": b"CELEX 32008L0052."})
     report = er.build_eu_reference_report(store, ["2020/4"])
     d = report.to_canonical_dict()
     assert d["schema"] == "lawvm.eu_reference_report.v1"

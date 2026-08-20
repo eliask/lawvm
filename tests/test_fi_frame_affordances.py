@@ -40,7 +40,7 @@ _XML_ACTOR_NEAR_DATE = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Valtioneuvosto voi antaa tarkempia saannoksia asetuksella. Tama laki tulee voimaan 1.1.2027.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 # ── (a) colocation candidate edge ────────────────────────────────────────────
 

@@ -73,7 +73,7 @@ def _doc(*sections: str) -> bytes:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<akomaNtoso xmlns="{_AKN}"><act><body>\n{body}\n</body></act></akomaNtoso>\n'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _enclosing_edges(graph):

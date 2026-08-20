@@ -81,7 +81,7 @@ def _he_doc(
         + (
             f'<TLCOrganization eId="{ministry_id}" showAs="{ministry_show_as}" '
             f'href="/ontology/organization/fi/{ministry_id}"/>'
-        ).encode("utf-8")
+        ).encode()
         + extra_refs_block
         + b"</references>"
     )
@@ -91,22 +91,22 @@ def _he_doc(
         + (
             b"<identification source='#lawvm-test'>"
             b"<FRBRWork>"
-            + f"<FRBRuri value='{frbr_uri}'/>".encode("utf-8")
+            + f"<FRBRuri value='{frbr_uri}'/>".encode()
             + b"<FRBRsubtype value='government-proposal'/>"
-            + f"<FRBRdate name='dateIssued' date='{date_issued}'/>".encode("utf-8")
+            + f"<FRBRdate name='dateIssued' date='{date_issued}'/>".encode()
             + b"<FRBRauthor href='#government'/>"
             + b"</FRBRWork>"
             + b"<FRBRExpression>"
-            + f"<FRBRuri value='{frbr_expr_uri}'/>".encode("utf-8")
-            + f"<FRBRlanguage language='{lang}'/>".encode("utf-8")
+            + f"<FRBRuri value='{frbr_expr_uri}'/>".encode()
+            + f"<FRBRlanguage language='{lang}'/>".encode()
             + b"</FRBRExpression>"
             + b"</identification>"
         )
         + (
             f"<finlex:administrativeBranch refersTo='{ministry_ref}' "
-            f"source='#lawvm-test'/>".encode("utf-8")
+            f"source='#lawvm-test'/>".encode()
         )
-        + f"<finlex:state value='{finlex_state}' source='#lawvm-test'/>".encode("utf-8")
+        + f"<finlex:state value='{finlex_state}' source='#lawvm-test'/>".encode()
         + refs_block
         + meta_extra
         + b"</meta>"
@@ -192,8 +192,8 @@ FULL_AKN_HE = HEProjectionFixture(
         lang="fin",
         ministry_id="fi.ministry-of-justice",
         ministry_show_as="Oikeusministeri\xf6",
-        title="Hallituksen esitys Eduskunnalle rikoslain muuttamisesta".encode("utf-8"),
-        he_num_text="HE 98/1996 vp".encode("utf-8"),
+        title=b"Hallituksen esitys Eduskunnalle rikoslain muuttamisesta",
+        he_num_text=b"HE 98/1996 vp",
         date_issued="1996-05-24",
         finlex_state="closed",
         body_xml=_FULL_AKN_BODY,
@@ -252,8 +252,8 @@ PDF_WRAPPER_HE = HEProjectionFixture(
         lang="fin",
         ministry_id="fi.ministry-of-finance",
         ministry_show_as="Valtiovarainministeri\xf6",
-        title="Hallituksen esitys talousarviolaiksi".encode("utf-8"),
-        he_num_text="HE 103/1996 vp".encode("utf-8"),
+        title=b"Hallituksen esitys talousarviolaiksi",
+        he_num_text=b"HE 103/1996 vp",
         date_issued="1996-06-07",
         finlex_state="closed",
         body_xml=_PDF_WRAPPER_BODY,
@@ -306,8 +306,8 @@ MULTI_ORG_HE = HEProjectionFixture(
         lang="fin",
         ministry_id="fi.ministry-of-social-affairs-and-health",
         ministry_show_as="Sosiaali- ja terveysministeri\xf6",
-        title="Hallituksen esitys Kela-lain muuttamisesta".encode("utf-8"),
-        he_num_text="HE 55/2001 vp".encode("utf-8"),
+        title=b"Hallituksen esitys Kela-lain muuttamisesta",
+        he_num_text=b"HE 55/2001 vp",
         date_issued="2001-04-13",
         finlex_state="closed",
         body_xml=_MULTI_ORG_BODY,
@@ -362,8 +362,8 @@ REF_CROSSLINKS_HE = HEProjectionFixture(
         lang="fin",
         ministry_id="fi.ministry-of-the-environment",
         ministry_show_as="Ymp\xe4rist\xf6ministeri\xf6",
-        title="Hallituksen esitys ymp\xc3\xa4rist\xc3\xb6nsuojelulain muuttamisesta".encode("utf-8"),
-        he_num_text="HE 227/2004 vp".encode("utf-8"),
+        title="Hallituksen esitys ymp\xc3\xa4rist\xc3\xb6nsuojelulain muuttamisesta".encode(),
+        he_num_text=b"HE 227/2004 vp",
         date_issued="2004-10-22",
         finlex_state="closed",
         body_xml=_REF_CROSSLINKS_BODY,
@@ -414,8 +414,8 @@ BILINGUAL_HE_FIN = HEProjectionFixture(
         lang="fin",
         ministry_id="fi.ministry-of-justice",
         ministry_show_as="Oikeusministeri\xf6",
-        title="Hallituksen esitys laiksi oikeudenkäymiskaaren muuttamisesta".encode("utf-8"),
-        he_num_text="HE 14/1999 vp".encode("utf-8"),
+        title="Hallituksen esitys laiksi oikeudenkäymiskaaren muuttamisesta".encode(),
+        he_num_text=b"HE 14/1999 vp",
         date_issued="1999-02-05",
         finlex_state="closed",
         body_xml=(

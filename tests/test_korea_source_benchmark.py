@@ -31,7 +31,7 @@ def test_source_bench_preserves_missing_invalid_and_parser_residual_counts() -> 
     archive = FakeSourceArchive(
         {
             "kr://detail/a.xml": CORPUS_WITNESS_XML,
-            "kr://detail/b.xml": "<법령>".encode("utf-8"),
+            "kr://detail/b.xml": "<법령>".encode(),
             "kr://detail/missing.xml": None,
         }
     )
@@ -98,12 +98,12 @@ def test_source_bench_manifest_is_compact_aggregate_json() -> None:
 
 def test_receipt_bench_streams_valid_and_malformed_jsonl() -> None:
     receipt = (
-        '{"run_id":"run-1","unit":"proxy_search","locator":"kr://search/1",'
-        '"status":"rate_limited","bytes":12,"blocking":false,"status_code":429}\n'
-        '{"run_id":"run-1","unit":"proxy_detail","locator":"kr://detail/1",'
-        '"status":"stored","bytes":20,"blocking":false}\n'
-        "not-json\n"
-    ).encode("utf-8")
+        b'{"run_id":"run-1","unit":"proxy_search","locator":"kr://search/1",'
+        b'"status":"rate_limited","bytes":12,"blocking":false,"status_code":429}\n'
+        b'{"run_id":"run-1","unit":"proxy_detail","locator":"kr://detail/1",'
+        b'"status":"stored","bytes":20,"blocking":false}\n'
+        b"not-json\n"
+    )
     archive = FakeSourceArchive({"kr://runs/run-1/receipts/000.jsonl": receipt})
 
     metrics = build_korean_receipt_bench(cast(KoreanReceiptBenchArchive, archive))

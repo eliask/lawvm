@@ -954,24 +954,24 @@ def test_undesignated_paragraph_scope_patches_paragraph_not_global_match() -> No
     # an nth global text occurrence would put headings in the wrong paragraph
     # once earlier sibling edits mutate the same repeated phrase.
     before_htm = (
-        '<html xmlns="http://www.w3.org/1999/xhtml"><body><div>'
-        "<!-- expcite:TITLE 35-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 112 -->"
-        "<!-- field-start:head -->"
-        '<h3 class="section-head">&sect;112. Specification</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">The specification shall contain a written '
-        "description of the invention.</p>"
-        '<p class="statutory-body">The specification shall conclude with one '
-        "or more claims.</p>"
-        '<p class="statutory-body">A claim may be written in independent form.</p>'
-        '<p class="statutory-body">Subject matter may be claimed.</p>'
-        '<p class="statutory-body">A claim in dependent form shall contain a '
-        "reference.</p>"
-        '<p class="statutory-body">An element in a claim may be expressed as a '
-        "means.</p>"
-        "<!-- field-end:statute -->"
-        "</div></body></html>"
-    ).encode("utf-8")
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><body><div>'
+        b"<!-- expcite:TITLE 35-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 112 -->"
+        b"<!-- field-start:head -->"
+        b'<h3 class="section-head">&sect;112. Specification</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">The specification shall contain a written '
+        b"description of the invention.</p>"
+        b'<p class="statutory-body">The specification shall conclude with one '
+        b"or more claims.</p>"
+        b'<p class="statutory-body">A claim may be written in independent form.</p>'
+        b'<p class="statutory-body">Subject matter may be claimed.</p>'
+        b'<p class="statutory-body">A claim in dependent form shall contain a '
+        b"reference.</p>"
+        b'<p class="statutory-body">An element in a claim may be expressed as a '
+        b"means.</p>"
+        b"<!-- field-end:statute -->"
+        b"</div></body></html>"
+    )
     section = (
         parse_usc_title_document(before_htm, title=35, year="2010")
         .section_by_number("112")
@@ -1121,7 +1121,7 @@ def test_s0_length_ratio_invariant_defends_against_silent_state_corruption() -> 
             '<p class="source-credit">(Pub. L. 99&ndash;1, Jan. 1, 2020, 100 Stat. 1.)</p>\n'
             "<!-- field-end:sourcecredit -->\n"
             "  </div>\n </body>\n</html>\n"
-        ).encode("utf-8")
+        ).encode()
 
     plaw = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -1242,7 +1242,7 @@ def test_following_sections_fanout_replays_each_enumerated_section_in_agreement(
         '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses. '
         '(2) Section 16302(d), relating to loans.'
         "</content></section></main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
     report = build_us_dry_run(
         before_htm=_htm("(a) (1) old.", "(d) old."),
@@ -1428,7 +1428,7 @@ def _plaw_bytes_with_target_and_strike(title: int, section: str, struck: str) ->
         f"“<quotedText>{struck}</quotedText>” and "
         '<amendingAction type="insert">inserting</amendingAction> '
         "“<quotedText>X</quotedText>”.</content></section></main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _plaw_bytes_insert_after_already_present() -> bytes:
@@ -1443,7 +1443,7 @@ def _plaw_bytes_insert_after_already_present() -> bytes:
         ' by <amendingAction type="insert">inserting</amendingAction> '
         '“<quotedText>of this title</quotedText>” after '
         '“<quotedText>For purposes</quotedText>”.</content></section></main></uslm>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _usc_html_for_idempotent_insert() -> bytes:
@@ -1460,7 +1460,7 @@ def _usc_html_for_idempotent_insert() -> bytes:
         "<!-- field-end:statute --><!-- field-start:sourcecredit -->"
         '<p class="source-credit">(Pub. L. 112–29, Sept. 16, 2011.)</p>'
         "<!-- field-end:sourcecredit --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_idempotent_insert_is_visible_on_the_full_dry_run_path() -> None:
@@ -6148,7 +6148,7 @@ def test_relative_sibling_title_scope_replays_only_the_named_subparagraph() -> N
         '<amendingAction type="insert">inserting</amendingAction> '
         '“<quotedText>19</quotedText>”.</content></paragraph>'
         '</subsection></section></main></lawDoc>'
-    ).encode("utf-8")
+    ).encode()
     lowered = lower_plaw_amendatory(
         pl, statute_id="PL 116-283", enacted="2021-01-01", proof_title="10"
     )
@@ -10190,31 +10190,31 @@ def test_committed_synthetic_fixtures_round_trip_through_source_tree() -> None:
 
 def _title11_before_with_section_10() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T11 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Base body.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T11 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Base body.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title11_after_with_new_section_12() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Base body.</p>'
-        '<!-- field-end:statute -->'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) New body.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Base body.</p>'
+        b'<!-- field-end:statute -->'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) New body.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title11_plaw_insert_section_12() -> bytes:
@@ -10231,7 +10231,7 @@ def _title11_plaw_insert_section_12() -> bytes:
         '“§ 12. </num><heading>New section</heading><content>“ (a) New body.</content>'
         '</section></quotedContent>.</content></section>'
         '</main></uslm>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _title11_plaw_insert_section_12_flattened_catchline() -> bytes:
@@ -10250,60 +10250,60 @@ def _title11_plaw_insert_section_12_flattened_catchline() -> bytes:
 
 def _title10_before_with_section_4501() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) (1) Existing.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) (1) Existing.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_after_with_section_4502() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) (1) Existing.</p>'
-        '<!-- field-end:statute -->'
-        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4502 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;4502. New matter</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Text.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) (1) Existing.</p>'
+        b'<!-- field-end:statute -->'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4502 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;4502. New matter</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Text.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_before_with_section_2350m() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Existing body.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Existing body.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_after_with_section_2350n() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Existing body.</p>'
-        '<!-- field-end:statute -->'
-        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350n -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;2350n. New command</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) Authorization.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Existing body.</p>'
+        b'<!-- field-end:statute -->'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350n -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;2350n. New command</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) Authorization.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_plaw_structured_section_2350n_without_period() -> bytes:
@@ -10322,60 +10322,60 @@ def _title10_plaw_structured_section_2350n_without_period() -> bytes:
         '<subsection><num value="a">“(a) </num><content>Authorization.</content>'
         '</subsection></section></quotedContent>.</content></section>'
         '</main></lawDoc>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _title10_before_with_section_1110() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Anthrax vaccine procedures</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(b) Existing b. (c) Existing c.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;1110. Anthrax vaccine procedures</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(b) Existing b. (c) Existing c.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_after_with_section_1110() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Vaccine information and anthrax procedures</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) New vaccine system. (b) Existing b. (c) Existing c.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;1110. Vaccine information and anthrax procedures</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) New vaccine system. (b) Existing b. (c) Existing c.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_plaw_insert_after_section_heading() -> bytes:
     return (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
-        '<congress>117</congress><docNumber>81</docNumber>'
-        '<approvedDate>2021-12-27</approvedDate></meta><main>'
-        '<section identifier="/us/pl/117/81/dA/tVII/stB/s716/a/2">'
-        '<num value="2">(2)</num><content>'
-        '<ref href="/us/usc/t10/s1110">Section 1110 of title 10, United States Code</ref>, '
-        '<amendingAction type="amend">is amended</amendingAction> by '
-        '<amendingAction type="insert">inserting</amendingAction> after the heading '
-        'the following new subsection:<quotedContent><subsection>'
-        '<num value="a">(a) </num><content>New vaccine system.</content>'
-        '</subsection></quotedContent>.</content></section></main></lawDoc>'
-    ).encode("utf-8")
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        b'<congress>117</congress><docNumber>81</docNumber>'
+        b'<approvedDate>2021-12-27</approvedDate></meta><main>'
+        b'<section identifier="/us/pl/117/81/dA/tVII/stB/s716/a/2">'
+        b'<num value="2">(2)</num><content>'
+        b'<ref href="/us/usc/t10/s1110">Section 1110 of title 10, United States Code</ref>, '
+        b'<amendingAction type="amend">is amended</amendingAction> by '
+        b'<amendingAction type="insert">inserting</amendingAction> after the heading '
+        b'the following new subsection:<quotedContent><subsection>'
+        b'<num value="a">(a) </num><content>New vaccine system.</content>'
+        b'</subsection></quotedContent>.</content></section></main></lawDoc>'
+    )
 
 
 def _title10_after_with_section_4121() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
-        '<!-- expcite:TITLE 10!@!CHAPTER 303!@!Sec. 4121 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;4121. Science and technology laboratories</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) The Secretary may designate a laboratory.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        b'<!-- expcite:TITLE 10!@!CHAPTER 303!@!Sec. 4121 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;4121. Science and technology laboratories</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) The Secretary may designate a laboratory.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title10_plaw_insert_after_container_heading() -> bytes:
@@ -10393,42 +10393,42 @@ def _title10_plaw_insert_after_container_heading() -> bytes:
         '<num value="4121">§ 4121. Science and technology laboratories</num>'
         '<content>(a) The Secretary may designate a laboratory.</content>'
         '</section></quotedContent>.</content></section></main></lawDoc>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _title11_after_with_new_section_12_and_title_strike() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Base body.</p>'
-        '<!-- field-end:statute -->'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) Same effect as section 252 for reissued patents.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Base body.</p>'
+        b'<!-- field-end:statute -->'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) Same effect as section 252 for reissued patents.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def _title11_after_with_new_section_12_retaining_title_phrase() -> bytes:
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        '<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">Base body.</p>'
-        '<!-- field-end:statute -->'
-        '<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
-        '<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
-        '<!-- field-end:head --><!-- field-start:statute -->'
-        '<p class="statutory-body">(a) Same effect as section 252 of this title '
-        'for reissued patents.</p>'
-        '<!-- field-end:statute --></div></body></html>'
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b'<title>T11 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:11 --></head><body><div>'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 10 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;10. Existing</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">Base body.</p>'
+        b'<!-- field-end:statute -->'
+        b'<!-- expcite:TITLE 11!@!CHAPTER 1!@!Sec. 12 -->'
+        b'<!-- field-start:head --><h3 class="section-head">&sect;12. New section</h3>'
+        b'<!-- field-end:head --><!-- field-start:statute -->'
+        b'<p class="statutory-body">(a) Same effect as section 252 of this title '
+        b'for reissued patents.</p>'
+        b'<!-- field-end:statute --></div></body></html>'
+    )
 
 
 def test_new_section_insert_after_section_materializes_in_agreement() -> None:
@@ -10593,7 +10593,7 @@ def test_heading_of_part_editorial_insert_stays_typed_residual() -> None:
         '<amendingAction type="insert">inserting</amendingAction> after the heading of '
         'part IV the following: <quotedContent>Chapter 1—General Provisions</quotedContent>.'
         '</content></section></main></lawDoc>'
-    ).encode("utf-8")
+    ).encode()
     lowered = lower_plaw_amendatory(
         xml, statute_id="PL 117-81", enacted="2021-12-27", proof_title="10"
     )
@@ -11014,7 +11014,7 @@ def _plaw_bytes_with_effective_prefix(
         f"“<quotedText>{struck}</quotedText>” and "
         '<amendingAction type="insert">inserting</amendingAction> '
         f"“<quotedText>{inserted}</quotedText>”.</content></section></main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_effective_date_is_parsed_from_ancestor_chapeau() -> None:
@@ -11107,37 +11107,37 @@ def _nonpositive_title15_before() -> bytes:
     # A tiny non-positive Title 15 edition: §77e (a codified act-section landing)
     # and §636 (the holdout-target section, must NOT be claimed/changed).
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T15 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:15 --></head><body><div>"
-        "<!-- expcite:TITLE 15!@!CHAPTER 2A!@!Sec. 77e -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;77e. Securities registration</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">The registration window under this section is the 15-day period.</p>'
-        "<!-- field-end:statute -->"
-        "<!-- expcite:TITLE 15!@!CHAPTER 14B!@!Sec. 636 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;636. Small business loans</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">This uncodified-note target section is not amended in the window.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T15 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:15 --></head><body><div>"
+        b"<!-- expcite:TITLE 15!@!CHAPTER 2A!@!Sec. 77e -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;77e. Securities registration</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">The registration window under this section is the 15-day period.</p>'
+        b"<!-- field-end:statute -->"
+        b"<!-- expcite:TITLE 15!@!CHAPTER 14B!@!Sec. 636 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;636. Small business loans</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">This uncodified-note target section is not amended in the window.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
 
 
 def _nonpositive_title15_after() -> bytes:
     # The oracle after edition: §77e's window is now "19-day"; §636 unchanged.
     return (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T15 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:15 --></head><body><div>"
-        "<!-- expcite:TITLE 15!@!CHAPTER 2A!@!Sec. 77e -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;77e. Securities registration</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">The registration window under this section is the 19-day period.</p>'
-        "<!-- field-end:statute -->"
-        "<!-- expcite:TITLE 15!@!CHAPTER 14B!@!Sec. 636 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;636. Small business loans</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">This uncodified-note target section is not amended in the window.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T15 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:15 --></head><body><div>"
+        b"<!-- expcite:TITLE 15!@!CHAPTER 2A!@!Sec. 77e -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;77e. Securities registration</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">The registration window under this section is the 19-day period.</p>'
+        b"<!-- field-end:statute -->"
+        b"<!-- expcite:TITLE 15!@!CHAPTER 14B!@!Sec. 636 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;636. Small business loans</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">This uncodified-note target section is not amended in the window.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
 
 
 def _nonpositive_title15_plaw() -> bytes:
@@ -11164,7 +11164,7 @@ def _nonpositive_title15_plaw() -> bytes:
         '<amendingAction type="delete">striking</amendingAction> '
         "“<quotedText>old</quotedText>”.</content></section>"
         "</main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _nonpositive_title15_flattened_named_act_plaw() -> bytes:
@@ -11181,7 +11181,7 @@ def _nonpositive_title15_flattened_named_act_plaw() -> bytes:
         '<amendingAction type="insert">inserting</amendingAction> '
         "“<quotedText>19-day</quotedText>”.</content></section>"
         "</main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _classification_title15_bare_section_plaw() -> bytes:
@@ -11198,7 +11198,7 @@ def _classification_title15_bare_section_plaw() -> bytes:
         '<amendingAction type="insert">inserting</amendingAction> '
         "“<quotedText>19-day</quotedText>”.</content></section>"
         "</main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -> None:
@@ -11371,7 +11371,7 @@ def _plaw_bytes_strike_insert(
         f"“<quotedText>{struck}</quotedText>” and "
         '<amendingAction type="insert">inserting</amendingAction> '
         f"“<quotedText>{inserted}</quotedText>”.</content></section></main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_multiple_ops_on_one_section_compose_before_a_single_comparison() -> None:
@@ -11480,7 +11480,7 @@ def _synthetic_subsection_section_htm() -> bytes:
         '<p class="statutory-body-1em">(1) the first paragraph mentions a 15-year window;</p>'
         '<p class="statutory-body-1em">(2) the second paragraph stands alone.</p>'
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _section77_before() -> UscSection:
@@ -11531,17 +11531,17 @@ def test_subsection_text_patch_preserves_typed_children_through_cross_references
     path and asserts the source-owned child index remains intact.
     """
     before_htm = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
-        "<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 320 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;320</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(e) A service under subsection (b)(2) and '
-        'subsection (d)(6) shall.</p>'
-        '<p class="statutory-body-1em">(1) first activity;</p>'
-        '<p class="statutory-body-1em">(2) identify job training and placement.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
+        b"<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 320 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;320</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(e) A service under subsection (b)(2) and '
+        b'subsection (d)(6) shall.</p>'
+        b'<p class="statutory-body-1em">(1) first activity;</p>'
+        b'<p class="statutory-body-1em">(2) identify job training and placement.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     section = parse_usc_title_document(before_htm, title=38, year="2022").sections[0]
     nodes, _findings = split_statutory_subsections(section)
     node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
@@ -11610,19 +11610,19 @@ def test_subsection_text_patch_preserves_typed_children_through_cross_references
 def test_sentence_parent_anchor_tracks_original_occurrence_after_sibling_patch() -> None:
     """A typed sentence-parent patch follows its before-edition anchor."""
     before_htm = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
-        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(b) Board review.</p>'
-        '<p class="statutory-body-1em">(3) Such board shall review the record '
-        "of the officer, the complete administrative file, and every statement "
-        "submitted during the proceeding, together with any supplemental material "
-        "identified by the Secretary before the selection board that considered "
-        "the officer.</p>"
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        b"<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(b) Board review.</p>'
+        b'<p class="statutory-body-1em">(3) Such board shall review the record '
+        b"of the officer, the complete administrative file, and every statement "
+        b"submitted during the proceeding, together with any supplemental material "
+        b"identified by the Secretary before the selection board that considered "
+        b"the officer.</p>"
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     section = parse_usc_title_document(before_htm, title=10, year="2014").sections[0]
     target = LegalAddress(
         path=(
@@ -11693,15 +11693,15 @@ def test_sentence_parent_anchor_tracks_original_occurrence_after_sibling_patch()
 def test_sentence_parent_anchor_refuses_unmappable_duplicate() -> None:
     """An unmappable duplicate stays a typed refusal, never first-occurrence fallback."""
     before_htm = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
-        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(b) Board review.</p>'
-        '<p class="statutory-body-1em">(3) Such board selection board.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        b"<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(b) Board review.</p>'
+        b'<p class="statutory-body-1em">(3) Such board selection board.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     section = parse_usc_title_document(before_htm, title=10, year="2014").sections[0]
     target = LegalAddress(
         path=(
@@ -11765,17 +11765,17 @@ def test_add_at_end_stays_before_sibling_inserted_after_same_subsection() -> Non
     place ``(3)`` before the inserted ``(b)`` sibling.
     """
     before_htm = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
-        "<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 5702 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;5702</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(a) Parent body.</p>'
-        '<p class="statutory-body-1em">(1) First paragraph;</p>'
-        '<p class="statutory-body-1em">(2) Second paragraph.</p>'
-        '<p class="statutory-body">(b) Native sibling.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
+        b"<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 5702 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;5702</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(a) Parent body.</p>'
+        b'<p class="statutory-body-1em">(1) First paragraph;</p>'
+        b'<p class="statutory-body-1em">(2) Second paragraph.</p>'
+        b'<p class="statutory-body">(b) Native sibling.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     section = parse_usc_title_document(before_htm, title=38, year="2022").sections[0]
     nodes, _findings = split_statutory_subsections(section)
     overrides = {_subsection_segments(node.address): node.text for node in nodes}
@@ -12276,7 +12276,7 @@ def _section78_repeated_anchor_htm() -> bytes:
         '<p class="statutory-body">(b) The board provides—</p>'
         '<p class="statutory-body-1em">(1) the number of members shall not exceed the number set by rule;</p>'
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_node_scoped_single_occurrence_patch_edits_only_inside_the_target_node() -> None:
@@ -12314,15 +12314,15 @@ def test_node_scoped_single_occurrence_patch_edits_only_inside_the_target_node()
 
 def test_heading_body_duplicate_anchor_patch_edits_body_occurrence_only() -> None:
     before = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T23</title><!-- AUTHORITIES-USC-TITLE-ENUM:23 --></head><body><div>"
-        "<!-- expcite:TITLE 23!@!CHAPTER 1!@!Sec. 109 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;109. Standards</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(o) Compliance With State Laws for Non-NHS '
-        "Projects.&mdash;Projects shall be designed under State standards.</p>"
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T23</title><!-- AUTHORITIES-USC-TITLE-ENUM:23 --></head><body><div>"
+        b"<!-- expcite:TITLE 23!@!CHAPTER 1!@!Sec. 109 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;109. Standards</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(o) Compliance With State Laws for Non-NHS '
+        b"Projects.&mdash;Projects shall be designed under State standards.</p>"
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     doc = parse_usc_title_document(before, title=23, year="2020")
     section = doc.section_by_number("109")
     assert section is not None
@@ -12452,7 +12452,7 @@ def test_article_variant_text_anchor_recovery_edits_unique_located_node_anchor()
         "the State under section 133(h) for a fiscal year may only come from "
         "eligible funds.</p>"
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
     doc = parse_usc_title_document(before, title=23, year="2020")
     section = doc.section_by_number("126")
     assert section is not None
@@ -12519,7 +12519,7 @@ def test_article_variant_text_anchor_recovery_refuses_ambiguous_variant() -> Non
         "section 133(h) for a fiscal year may apply; second reserved for the "
         "State under section 133(h) for a fiscal year may apply.</p>"
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
     doc = parse_usc_title_document(before, title=23, year="2020")
     section = doc.section_by_number("126")
     assert section is not None
@@ -12563,15 +12563,15 @@ def test_apostrophe_variant_text_anchor_recovery_edits_unique_target_node() -> N
     # ``officer's``.  Only the already-resolved subsection is eligible for this
     # representation recovery, and the observation remains typed.
     before = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
-        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(b) In this section, the officer\'s term is fixed.</p>'
-        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        b"<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(b) In this section, the officer\'s term is fixed.</p>'
+        b'<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     doc = parse_usc_title_document(before, title=10, year="2020")
     section = doc.section_by_number("7448")
     assert section is not None
@@ -12610,15 +12610,15 @@ def test_apostrophe_variant_text_anchor_recovery_edits_unique_target_node() -> N
 
 def test_apostrophe_variant_text_anchor_recovery_refuses_ambiguous_variant() -> None:
     before = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
-        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">(b) The officer\'s term and officer\'s rank are fixed.</p>'
-        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        b"<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">(b) The officer\'s term and officer\'s rank are fixed.</p>'
+        b'<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     doc = parse_usc_title_document(before, title=10, year="2020")
     section = doc.section_by_number("7448")
     assert section is not None
@@ -13110,7 +13110,7 @@ def test_build_reports_insert_after_tail_observation_on_synthetic_window() -> No
         '(2) the following new paragraph:<quotedContent><paragraph><num value="3">'
         '“(3) </num><content>Inserted item.</content></paragraph></quotedContent>.'
         '</content></section></main></lawDoc>'
-    ).encode("utf-8")
+    ).encode()
     before = _htm(include_insert=False)
     after = _htm(include_insert=True)
     report = build_us_dry_run(
@@ -13166,18 +13166,18 @@ def test_build_lowers_adding_after_subsection_as_source_ordered_insert() -> None
         ).encode("utf-8")
 
     plaw = (
-        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
-        '<congress>117</congress><docNumber>901</docNumber>'
-        '<approvedDate>2021-01-01</approvedDate></meta><main>'
-        '<section identifier="/us/pl/117/901/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t18/s2243">Section 2243 of title 18, United '
-        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
-        'by <amendingAction type="add">adding</amendingAction> after subsection (b) '
-        'the following new subsection:<quotedContent><subsection><num value="c">'
-        '(c) </num><content>Added subsection.</content></subsection>'
-        '</quotedContent>.</content>'
-        '</section></main></lawDoc>'
-    ).encode("utf-8")
+        b'<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        b'<congress>117</congress><docNumber>901</docNumber>'
+        b'<approvedDate>2021-01-01</approvedDate></meta><main>'
+        b'<section identifier="/us/pl/117/901/s1"><num value="1">SEC. 1. </num>'
+        b'<content><ref href="/us/usc/t18/s2243">Section 2243 of title 18, United '
+        b'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        b'by <amendingAction type="add">adding</amendingAction> after subsection (b) '
+        b'the following new subsection:<quotedContent><subsection><num value="c">'
+        b'(c) </num><content>Added subsection.</content></subsection>'
+        b'</quotedContent>.</content>'
+        b'</section></main></lawDoc>'
+    )
     report = build_us_dry_run(
         before_htm=_htm(include_insert=False),
         after_htm=_htm(include_insert=True),
@@ -13475,28 +13475,28 @@ def test_same_wave_paragraph_renumber_insert_replace_preserves_section_siblings(
         paragraphs=paragraphs,
     )
     plaw = (
-        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta><congress>117</congress>'
-        '<docNumber>902</docNumber><approvedDate>2021-11-15</approvedDate></meta><main>'
-        '<section identifier="/us/pl/117/902/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
-        'States Code</ref>, <amendingAction type="redesignate">redesignating</amendingAction> '
-        'paragraphs (4) and (5) as paragraphs (5) and (6), respectively;</content></section>'
-        '<section identifier="/us/pl/117/902/s2"><num value="2">SEC. 2. </num>'
-        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
-        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
-        'by <amendingAction type="insert">inserting</amendingAction> after paragraph (3) '
-        'the following:<quotedContent><paragraph><num value="4">(4) </num>'
-        '<content>Limitation for certain projects.</content></paragraph></quotedContent>;</content>'
-        '</section>'
-        '<section identifier="/us/pl/117/902/s3"><num value="3">SEC. 3. </num>'
-        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
-        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
-        'by <amendingAction type="delete">striking</amendingAction> paragraph (6) '
-        '(as so redesignated) and <amendingAction type="insert">inserting</amendingAction> '
-        'the following:<quotedContent><paragraph><num value="6">(6) </num>'
-        '<content>New administrative costs.</content></paragraph></quotedContent>.</content>'
-        '</section></main></lawDoc>'
-    ).encode("utf-8")
+        b'<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta><congress>117</congress>'
+        b'<docNumber>902</docNumber><approvedDate>2021-11-15</approvedDate></meta><main>'
+        b'<section identifier="/us/pl/117/902/s1"><num value="1">SEC. 1. </num>'
+        b'<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        b'States Code</ref>, <amendingAction type="redesignate">redesignating</amendingAction> '
+        b'paragraphs (4) and (5) as paragraphs (5) and (6), respectively;</content></section>'
+        b'<section identifier="/us/pl/117/902/s2"><num value="2">SEC. 2. </num>'
+        b'<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        b'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        b'by <amendingAction type="insert">inserting</amendingAction> after paragraph (3) '
+        b'the following:<quotedContent><paragraph><num value="4">(4) </num>'
+        b'<content>Limitation for certain projects.</content></paragraph></quotedContent>;</content>'
+        b'</section>'
+        b'<section identifier="/us/pl/117/902/s3"><num value="3">SEC. 3. </num>'
+        b'<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        b'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        b'by <amendingAction type="delete">striking</amendingAction> paragraph (6) '
+        b'(as so redesignated) and <amendingAction type="insert">inserting</amendingAction> '
+        b'the following:<quotedContent><paragraph><num value="6">(6) </num>'
+        b'<content>New administrative costs.</content></paragraph></quotedContent>.</content>'
+        b'</section></main></lawDoc>'
+    )
     lowered = lower_plaw_amendatory(plaw, statute_id="PL 117-902", proof_title="23")
     operations = lowered.operations()
     assert [operation.action for operation in operations] == [
@@ -14875,7 +14875,7 @@ def test_quoted_block_insert_residual_is_typed_oracle_suspect_not_lawvm_wrong(
         "<!-- field-end:head --><!-- field-start:statute -->"
         '<p class="statutory-body">Base body of section 40 follows—</p>'
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
     after = (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
         "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
@@ -14884,7 +14884,7 @@ def test_quoted_block_insert_residual_is_typed_oracle_suspect_not_lawvm_wrong(
         "<!-- field-end:head --><!-- field-start:statute -->"
         '<p class="statutory-body">Base body of section 40 follows— (1) first; (2) second</p>'
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
     op = LegalOperation(
         op_id="/us/pl/99/9/s1",
         sequence=1,
@@ -14960,7 +14960,7 @@ def test_olrc_grammar_cleanup_after_clause_deletion_is_oracle_suspect(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{text}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     op = LegalOperation(
         op_id="PL 99-256#delete-clause",
@@ -15034,7 +15034,7 @@ def test_source_witnessed_prose_usc_citation_suffix_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-403#citation",
@@ -15129,7 +15129,7 @@ def test_source_witnessed_subsection_heading_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     class _Report:
         enacted = "2024-01-01"
@@ -15268,7 +15268,7 @@ def test_source_witnessed_compound_subsection_catchlines_are_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     class _Report:
         enacted = "2024-01-01"
@@ -15328,7 +15328,7 @@ def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-405#act-reference",
@@ -15407,7 +15407,7 @@ def test_source_witnessed_act_section_reference_typo_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-407#act-reference-typo",
@@ -15483,7 +15483,7 @@ def test_source_witnessed_typed_insert_usc_reference_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     paragraph = (
         "(4) to preserve samples from critical minerals (as defined in section "
@@ -15562,7 +15562,7 @@ def test_explicit_act_mapping_enters_codification_account_without_replay_authori
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></div></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation_id = "PL 99-406#act-reference"
     operation = LegalOperation(
@@ -16013,7 +16013,7 @@ def test_source_witnessed_retained_text_patch_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     source = OperationSource(statute_id="PL 99-402", enacted="2023-01-01")
     operation = LegalOperation(
@@ -16102,7 +16102,7 @@ def test_source_witnessed_boundary_comma_cleanup_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-403#punctuation",
@@ -16168,7 +16168,7 @@ def test_source_witnessed_oracle_terminal_period_is_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-404#punctuation",
@@ -16238,7 +16238,7 @@ def test_source_witnessed_boundary_space_cleanup_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     operation = LegalOperation(
         op_id="PL 99-405#boundary-space",
@@ -16311,7 +16311,7 @@ def test_source_witnessed_enacted_date_expansion_is_oracle_projection(
             "<!-- field-end:head --><!-- field-start:statute -->"
             f'<p class="statutory-body">{body}</p>'
             "<!-- field-end:statute --></body></html>"
-        ).encode("utf-8")
+        ).encode()
 
     replacement = (
         "until the date of the enactment of the "
@@ -17031,14 +17031,14 @@ def _insert_catchline_mismatch_style_op_goes_through_full_dry_run(
 
     op = _insert_catchline_mismatch_op()
     before = (
-        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-        "<title>T7</title><!-- AUTHORITIES-USC-TITLE-ENUM:7 --></head><body><div>"
-        "<!-- expcite:TITLE 7!@!CHAPTER 64!@!Sec. 228d -->"
-        '<!-- field-start:head --><h3 class="section-head">&sect;228d. Existing body</h3>'
-        "<!-- field-end:head --><!-- field-start:statute -->"
-        '<p class="statutory-body">This is the existing body of section 228d.</p>'
-        "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+        b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        b"<title>T7</title><!-- AUTHORITIES-USC-TITLE-ENUM:7 --></head><body><div>"
+        b"<!-- expcite:TITLE 7!@!CHAPTER 64!@!Sec. 228d -->"
+        b'<!-- field-start:head --><h3 class="section-head">&sect;228d. Existing body</h3>'
+        b"<!-- field-end:head --><!-- field-start:statute -->"
+        b'<p class="statutory-body">This is the existing body of section 228d.</p>'
+        b"<!-- field-end:statute --></div></body></html>"
+    )
     after = before  # oracle unchanged (the mis-routed insert never touched this section)
 
     class _OneOpReport:
@@ -17121,7 +17121,7 @@ def _section79_dual_anchor_htm() -> bytes:
         '<p class="statutory-body-1em">(1) a base (as defined in sections 4173(i) of '
         "this title) and another base (as defined in sections 4173(i) of this title).</p>"
         "<!-- field-end:statute --></div></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _DUAL_ANCHOR_SEGMENTS = (("subsection", "a"), ("paragraph", "1"))

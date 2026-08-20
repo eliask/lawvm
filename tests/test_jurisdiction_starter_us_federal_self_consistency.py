@@ -56,7 +56,7 @@ def _synthetic_plaw(section_body: str) -> bytes:
         "<meta><congress>116</congress><docNumber>900</docNumber>"
         "<approvedDate>2020-01-01</approvedDate></meta>"
         f"<main>{section_body}</main></lawDoc>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class _OracleForbiddenStore:

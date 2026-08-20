@@ -47,7 +47,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Edella 1 momentissa tarkoitettuun toimintaan sovelletaan myos 5 §:n saannoksia.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 class _DictStore:
     def __init__(self, mapping: Dict[str, bytes]) -> None:

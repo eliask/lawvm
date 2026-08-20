@@ -74,7 +74,7 @@ def _notice_with_item(item_url: str) -> bytes:
     </MANIFESTATION_HAS_ITEM>
   </MANIFESTATION>
 </NOTICE>
-""".encode("utf-8")
+""".encode()
 
 
 # A notice whose fmx4 manifestation lists the ENVELOPE item first (DOC_1) — the
@@ -223,7 +223,7 @@ _BASE_NOTICE_WITH_CORRIG = f"""<?xml version="1.0" encoding="UTF-8"?>
     </RESOURCE_LEGAL_CORRECTED_BY_RESOURCE_LEGAL>
   </WORK>
 </NOTICE>
-""".encode("utf-8")
+""".encode()
 
 
 def test_extract_corrigendum_resources_pairs_celex_and_uuid() -> None:

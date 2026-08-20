@@ -215,7 +215,7 @@ def test_oracle_empty_on_non_citation() -> None:
 
 def _akn(*paragraphs: str) -> bytes:
     body = "".join(f"<p>{p}</p>" for p in paragraphs)
-    return f"<akomaNtoso><body>{body}</body></akomaNtoso>".encode("utf-8")
+    return f"<akomaNtoso><body>{body}</body></akomaNtoso>".encode()
 
 
 def test_full_oracle_buckets_mention_into_its_own_segment() -> None:

@@ -71,7 +71,7 @@ def test_manual_base_source_patch_1986_762_corrects_two_ocr_typos() -> None:
         '<akomaNtoso><act><body><section eId="sec_1"><content><p>'
         f"{wrong}"
         "</p></content></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     patched, applied = table.patch_source_body_xml(xml, "1986/762")
 
@@ -310,13 +310,13 @@ def test_manual_amendment_source_patch_2007_491_fills_missing_fee_rows() -> None
         "<tr><td><p>1) aikuinen hirvi</p></td><td><p>120 euroa</p></td></tr>"
         f"{wrong_row}"
         "</table></content></paragraph></subsection></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     patched, applied = table.patch_source_body_xml(xml, "2007/491")
 
     assert applied == ["body_patch/2007/491/0"]
-    assert "3) aikuinen kuusipeura".encode("utf-8") in patched
-    assert "4) kuusipeuran, saksanhirven".encode("utf-8") in patched
+    assert b"3) aikuinen kuusipeura" in patched
+    assert b"4) kuusipeuran, saksanhirven" in patched
 
 
 def test_replay_xml_2001_823_applies_owned_2007_491_fee_row_source_defect() -> None:
@@ -349,15 +349,15 @@ def test_manual_base_source_patch_1991_1161_fills_empty_section_9_shell() -> Non
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         f"<akomaNtoso><act><body>{wrong}</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     patched, applied = table.patch_source_body_xml(xml, "1991/1161")
 
     assert applied == ["body_patch/1991/1161/0"]
     assert wrong.encode("utf-8") not in patched
     assert b'eId="sec_9__heading">Voimaantulo' in patched
-    assert "Tämä asetus tulee voimaan 1 päivänä lokakuuta 1991.".encode("utf-8") in patched
-    assert "täytäntöönpanon edellyttämiin toimenpiteisiin.".encode("utf-8") in patched
+    assert "Tämä asetus tulee voimaan 1 päivänä lokakuuta 1991.".encode() in patched
+    assert "täytäntöönpanon edellyttämiin toimenpiteisiin.".encode() in patched
 
 
 def test_replay_xml_1991_1161_applies_owned_section_9_source_defect() -> None:
@@ -446,11 +446,11 @@ def test_manual_source_patches_1992_1578_correct_base_and_amendment_typos() -> N
     amendment_wrong = "ei saada sen vakuutema olevasta pantista"
 
     base_patched, base_applied = table.patch_source_body_xml(
-        f"<body><p>{base_wrong}</p></body>".encode("utf-8"),
+        f"<body><p>{base_wrong}</p></body>".encode(),
         "1992/1578",
     )
     amendment_patched, amendment_applied = table.patch_source_body_xml(
-        f"<body><p>{amendment_wrong}</p></body>".encode("utf-8"),
+        f"<body><p>{amendment_wrong}</p></body>".encode(),
         "1995/1776",
     )
 
@@ -458,8 +458,8 @@ def test_manual_source_patches_1992_1578_correct_base_and_amendment_typos() -> N
     assert amendment_applied == ["body_patch/1995/1776/0"]
     assert base_wrong.encode("utf-8") not in base_patched
     assert amendment_wrong.encode("utf-8") not in amendment_patched
-    assert "konkurssissa varojen tilittämiseen".encode("utf-8") in base_patched
-    assert "ei saada sen vakuutena olevasta pantista".encode("utf-8") in amendment_patched
+    assert "konkurssissa varojen tilittämiseen".encode() in base_patched
+    assert b"ei saada sen vakuutena olevasta pantista" in amendment_patched
 
 
 def test_replay_xml_1992_1578_applies_owned_source_typos() -> None:
@@ -643,7 +643,7 @@ def test_patch_source_body_xml_uses_sibling_sequence_for_ambiguous_section_num()
     <section eId="chp_9__sec_9"><num>9 §</num><heading>Alle 12-vuotiaan ottolapsen kansalaisuusilmoitus</heading></section>
     <section eId="chp_9__sec_60"><num>60 §</num><heading>Määräaika</heading></section>
   </chapter>
-</body></act></akomaNtoso>""".encode("utf-8")
+</body></act></akomaNtoso>""".encode()
     table = corr.CorrigendumPatchTable()
     table._body_patches["2003/359"] = [
         ("9§", "59 §", "Sivulla 1792, pykälän numero")
@@ -653,8 +653,8 @@ def test_patch_source_body_xml_uses_sibling_sequence_for_ambiguous_section_num()
     patched, applied = table.patch_source_body_xml(xml, "2003/359")
 
     assert applied == ["body_patch/2003/359/0"]
-    assert '<section eId="chp_2__sec_9"><num>9 §</num>'.encode("utf-8") in patched
-    assert '<section eId="chp_9__sec_9"><num>59 §</num>'.encode("utf-8") in patched
+    assert '<section eId="chp_2__sec_9"><num>9 §</num>'.encode() in patched
+    assert '<section eId="chp_9__sec_9"><num>59 §</num>'.encode() in patched
     assert corr.get_misapplied_records() == []
 
 
@@ -670,7 +670,7 @@ def test_patch_source_body_xml_rejects_ambiguous_section_num_without_sequence_wi
     <section><num>9 §</num></section>
     <section><num>61 §</num></section>
   </chapter>
-</body></act></akomaNtoso>""".encode("utf-8")
+</body></act></akomaNtoso>""".encode()
     table = corr.CorrigendumPatchTable()
     table._body_patches["2003/359"] = [
         ("9§", "59 §", "Sivulla 1792, pykälän numero")
@@ -889,7 +889,7 @@ def test_extract_inline_corrections_strips_only_corrigendum_authorial_notes() ->
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
     ops, cleaned = corr.extract_inline_corrections(xml, "2000/1")
 
@@ -922,7 +922,7 @@ def test_extract_inline_corrections_owns_nested_inline_text_before_stripping() -
         "Ekvivalenttiannoksella tarkoitetaan säteilystä"
     )
     assert b"authorialNote" not in cleaned
-    assert "Ekvivalenttiannoksella".encode() in cleaned
+    assert b"Ekvivalenttiannoksella" in cleaned
 
 
 def test_extract_inline_corrections_records_missing_authorial_note() -> None:
@@ -1003,7 +1003,7 @@ def test_apply_text_replace_fuzzy_uses_later_anchor_when_first_token_absent() ->
     )
 
     assert mode == "fuzzy_window"
-    assert "uuden tarkistetun vaatimuksen".encode("utf-8") in patched
+    assert b"uuden tarkistetun vaatimuksen" in patched
 
 
 def test_apply_text_replace_fuzzy_large_no_anchor_skips_sequence_matcher(monkeypatch) -> None:
@@ -1516,7 +1516,7 @@ def test_patch_source_xml_strips_paired_context_ellipsis_witness() -> None:
         '<blockContainer><block name="substitutions">'
         "muutetaan lain 6 luvun otsikko, 1 § sekä 1 §:n otsikko ja 2 § seuraavasti:"
         "</block></blockContainer></formula></preamble><body/></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     patched, applied = table.patch_source_xml(xml, "2017/821")
 

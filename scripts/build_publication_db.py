@@ -1108,10 +1108,10 @@ def _oracle_bool_flag(oracle_bytes: bytes | None, flag_name: str) -> bool | None
     """Read a Finlex boolean metadata flag from oracle XML with a fast byte check."""
     if not oracle_bytes:
         return None
-    true_token = f'{flag_name} value="true"'.encode("utf-8")
+    true_token = f'{flag_name} value="true"'.encode()
     if true_token in oracle_bytes:
         return True
-    false_token = f'{flag_name} value="false"'.encode("utf-8")
+    false_token = f'{flag_name} value="false"'.encode()
     if false_token in oracle_bytes:
         return False
     return None

@@ -251,7 +251,7 @@ def test_forest_deontic_core_seed_projection_matches_independent_scan() -> None:
             f'  <section eId="sec_1"><num>1 §</num><content>\n{body}\n'
             f"  </content></section>\n"
             f"</body></act></akomaNtoso>\n"
-        ).encode("utf-8")
+        ).encode()
 
     from lawvm.finland.legal_surface.bundle import build_surface_bundle
     from lawvm.finland.legal_surface.lenses.deontic_core import (

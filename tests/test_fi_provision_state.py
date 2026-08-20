@@ -477,7 +477,7 @@ def test_operation_source_locator_rejects_duplicate_multiblock_sequence_containe
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
           <act><preamble>{formula}{formula}</preamble></act>
         </akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
 
     payload = build_provision_state_response(
         timelines=_timeline_with_content(_section("A provision duty."), raw_text=raw_text),
@@ -509,7 +509,7 @@ def test_operation_source_locator_rejects_duplicate_raw_quote_xml_span() -> None
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
           <act><body><section><p>{quote}</p><p>{quote}</p></section></body></act>
         </akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
 
     payload = build_provision_state_response(
         timelines=_timeline(),

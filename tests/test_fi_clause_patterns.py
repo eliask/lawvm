@@ -7,11 +7,11 @@ from lawvm.finland.johtolause.clause_patterns import (
 
 def test_parse_named_table_row_mixed_clauses_parses_basic_kohdat_family() -> None:
     got = parse_named_table_row_mixed_clauses(
-        (
+        
             "kumotaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun "
             "päätöksen 1 §:n Iitin ja Juvan käräjäoikeuksia koskevat kohdat sekä muutetaan "
             "Kouvolan ja Mikkelin käräjäoikeuksia koskevat kohdat seuraavasti:"
-        )
+        
     )
 
     assert len(got) == 1
@@ -26,12 +26,12 @@ def test_parse_named_table_row_mixed_clauses_parses_basic_kohdat_family() -> Non
 
 def test_parse_named_table_row_mixed_clauses_preserves_modifier_segments() -> None:
     got = parse_named_table_row_mixed_clauses(
-        (
+        
             "kumotaan päätöksen 1 §:n Iitin, sellaisina kuin ne ovat 1 päivänä tammikuuta 2000 "
             "annetulla päätöksellä, ja Juvan käräjäoikeuksia koskevat kohdat sekä muutetaan "
             "Kouvolan, mainitulla päätöksellä muutetun, ja Mikkelin käräjäoikeuksia koskevat "
             "kohdat seuraavasti:"
-        )
+        
     )
 
     assert len(got) == 1
@@ -44,11 +44,11 @@ def test_parse_named_table_row_mixed_clauses_preserves_modifier_segments() -> No
 
 def test_parse_named_table_row_mixed_clauses_parses_osalta_family() -> None:
     got = parse_named_table_row_mixed_clauses(
-        (
+        
             "kumota käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun päätöksen "
             "1 §:n Pirkanmaan käräjäoikeuden osalta ja muuttaa 1 §:n Tampereen käräjäoikeuden "
             "osalta seuraavasti:"
-        )
+        
     )
 
     assert len(got) == 1
@@ -62,10 +62,10 @@ def test_parse_named_table_row_mixed_clauses_parses_osalta_family() -> None:
 
 def test_parse_named_table_row_mixed_clauses_parses_singular_kohta_family() -> None:
     got = parse_named_table_row_mixed_clauses(
-        (
+        
             "kumotaan päätöksen 1 §:n Haapajärven käräjäoikeutta koskeva kohta sekä muutetaan "
             "Ylivieskan käräjäoikeutta kohta seuraavasti:"
-        )
+        
     )
 
     assert len(got) == 1
@@ -91,12 +91,12 @@ def test_parse_named_table_row_single_clauses_parses_single_replace_clause() -> 
 
 def test_parse_named_table_row_single_clauses_parses_coordinated_rows_with_version_qualifier() -> None:
     got = parse_named_table_row_single_clauses(
-        (
+        
             "muutetaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista "
             "annetun päätöksen (821/1993) 1 §:n Kauhavan käräjäoikeutta koskeva kohta "
             "sellaisena kuin se on asetuksessa 558/2003 sekä Oulun käräjäoikeutta "
             "koskeva kohta seuraavasti:"
-        )
+        
     )
 
     assert len(got) == 1
@@ -108,11 +108,11 @@ def test_parse_named_table_row_single_clauses_parses_coordinated_rows_with_versi
 
 def test_parse_named_table_row_single_clauses_skips_mixed_clauses() -> None:
     got = parse_named_table_row_single_clauses(
-        (
+        
             "kumotaan päätöksen 1 §:n Alavuden ja Lapuan käräjäoikeuksia koskevat kohdat "
             "sekä muutetaan Kauhavan, Seinäjoen ja Äänekosken käräjäoikeuksia koskevat "
             "kohdat seuraavasti:"
-        )
+        
     )
 
     assert got == []

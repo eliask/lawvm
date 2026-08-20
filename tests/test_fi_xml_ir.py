@@ -2409,7 +2409,7 @@ def test_production_ingest_witnesses_drops_labels_and_repairs() -> None:
         "<subsection><content>Orpo momentti.</content></subsection>"
         "</body>"
         "</act>"
-    ).encode("utf-8")
+    ).encode()
 
     ctx = StatuteContext.from_xml(xml)
     observations = ctx.ingest_metadata["xml_ingest_observations"]
@@ -2452,7 +2452,7 @@ def test_production_ingest_types_nonempty_unknown_child_as_content() -> None:
         "<body><section><num>1 §</num>"
         "<mysteryTag>Operative fallback text.</mysteryTag>"
         "</section></body></act>"
-    ).encode("utf-8")
+    ).encode()
 
     ctx = StatuteContext.from_xml(xml)
     assert "Operative fallback text." in irnode_to_text(ctx.base_ir)
@@ -2515,7 +2515,7 @@ def test_production_ingest_clean_statute_has_empty_metadata() -> None:
         "</section>"
         "</body>"
         "</act>"
-    ).encode("utf-8")
+    ).encode()
 
     ctx = StatuteContext.from_xml(xml)
     assert dict(ctx.ingest_metadata) == {}

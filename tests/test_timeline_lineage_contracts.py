@@ -1,5 +1,6 @@
 from typing import Any, cast
 
+import dataclasses
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -10,6 +11,7 @@ from lawvm.core.timeline_lineage import (
     MaterializationLineageBridgeClassification,
     PrefixMigrationEventSignature,
     ScopeMigrationClassification,
+    TimelineSplitBucket,
     current_address_from_migration_events,
     current_address_with_prefix_migrations_from_event_signatures,
     current_address_with_prefix_migrations_from_events,
@@ -30,6 +32,41 @@ def _migration_event() -> MigrationEvent:
         to_address=_address("2"),
         effective="2024-01-01",
     )
+
+
+def _version(*, effective: str = "2000-01-01", enacted: str = "2000-01-01") -> ProvisionVersion:
+    return ProvisionVersion(
+        effective=effective,
+        enacted=enacted,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="one"),
+    )
+
+
+def test_timeline_split_bucket_survives_caller_list_mutation_after_construct() -> None:
+    caller_owned = [_version(effective="2000-01-01")]
+    bucket = TimelineSplitBucket(
+        address=_address("1"),
+        versions=caller_owned,  # ty: ignore[invalid-argument-type]
+        force_native=False,
+    )
+    expected = bucket.versions
+    caller_owned.append(_version(effective="2001-01-01"))
+    assert bucket.versions == expected
+    assert len(bucket.versions) == 1
+
+
+def test_timeline_split_bucket_versions_is_immutable_tuple() -> None:
+    bucket = TimelineSplitBucket(
+        address=_address("1"),
+        versions=(_version(),),
+        force_native=False,
+    )
+    assert isinstance(bucket.versions, tuple)
+    assert not isinstance(bucket.versions, list)
+    with pytest.raises(AttributeError):
+        bucket.versions.append(_version())  # type: ignore[attr-defined]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        bucket.versions = ()  # ty: ignore[invalid-assignment]
 
 
 def test_lineage_segment_accepts_typed_addresses_and_event() -> None:

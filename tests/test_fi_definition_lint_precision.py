@@ -32,7 +32,7 @@ def _xml(*paragraphs: str) -> bytes:
     body = "".join(f"<p>{p}</p>" for p in paragraphs)
     return (
         f'<akomaNtoso xmlns="{_NS}"><act><body>{body}</body></act></akomaNtoso>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _ubd(graph) -> list:

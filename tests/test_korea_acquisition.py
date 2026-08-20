@@ -462,10 +462,10 @@ def test_data_go_provider_error_envelope_is_blocking_even_with_http_200() -> Non
             return KoreanHttpResponse(
                 200,
                 (
-                    "<OpenAPI_ServiceResponse><cmmMsgHeader>"
-                    "<returnReasonCode>30</returnReasonCode>"
-                    "</cmmMsgHeader></OpenAPI_ServiceResponse>"
-                ).encode(),
+                    b"<OpenAPI_ServiceResponse><cmmMsgHeader>"
+                    b"<returnReasonCode>30</returnReasonCode>"
+                    b"</cmmMsgHeader></OpenAPI_ServiceResponse>"
+                ),
                 {"Content-Type": "application/xml"},
                 "application/xml",
             )
@@ -499,11 +499,11 @@ def test_law_center_provider_error_envelope_is_blocking_even_with_http_200() -> 
             return KoreanHttpResponse(
                 200,
                 (
-                    "<OpenAPI_ServiceResponse><cmmMsgHeader>"
-                    "<returnReasonCode>30</returnReasonCode>"
-                    "<returnAuthMsg>INVALID OC</returnAuthMsg>"
-                    "</cmmMsgHeader></OpenAPI_ServiceResponse>"
-                ).encode(),
+                    b"<OpenAPI_ServiceResponse><cmmMsgHeader>"
+                    b"<returnReasonCode>30</returnReasonCode>"
+                    b"<returnAuthMsg>INVALID OC</returnAuthMsg>"
+                    b"</cmmMsgHeader></OpenAPI_ServiceResponse>"
+                ),
                 {"Content-Type": "application/xml"},
                 "application/xml",
             )
@@ -1051,9 +1051,9 @@ def test_reference_extraction_preserves_provider_identity_and_html_detail_links(
     assert "MST=261457" in refs[0].detail_url
 
     html = (
-        "<!doctype html><html><body><a href='/DRF/lawService.do?MST=261457&type=HTML'>"
-        "detail</a></body></html>"
-    ).encode()
+        b"<!doctype html><html><body><a href='/DRF/lawService.do?MST=261457&type=HTML'>"
+        b"detail</a></body></html>"
+    )
     html_refs = _extract_references(
         html,
         content_type="text/html",
@@ -1103,10 +1103,10 @@ def test_reference_extraction_preserves_provider_identity_and_html_detail_links(
     assert "target=lsJoHstInf" in article_json_refs[0].detail_url
 
     elis_html = (
-        "<html><body><a href='javascript:void(0)' "
-        "onclick=\"fnSrchDtls('11410102202059','038'); return false;\">"
-        "local law</a></body></html>"
-    ).encode()
+        b"<html><body><a href='javascript:void(0)' "
+        b"onclick=\"fnSrchDtls('11410102202059','038'); return false;\">"
+        b"local law</a></body></html>"
+    )
     elis_refs = _extract_references(
         elis_html,
         content_type="text/html",

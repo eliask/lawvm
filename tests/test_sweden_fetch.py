@@ -7186,7 +7186,7 @@ def test_fetch_official_updates_existing_bundle_manifest() -> None:
 def test_fetch_official_falls_back_to_rk_issue_date_guess(monkeypatch) -> None:
     archive = _FakeArchive(
         fetched={
-            se_rk_current_url("2025:399"): '<span class="bold">Utfärdad:</span> 2025-05-22'.encode("utf-8"),
+            se_rk_current_url("2025:399"): '<span class="bold">Utfärdad:</span> 2025-05-22'.encode(),
             "https://svenskforfattningssamling.se/sites/default/files/sfs/2025-05/SFS2025-399.pdf": b"%PDF-1.7",
         },
     )

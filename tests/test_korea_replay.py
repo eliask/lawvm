@@ -118,7 +118,7 @@ def _xml(
   </조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _multi_article_xml(*, article_texts: tuple[str, ...], amendment_text: str, date: str) -> bytes:
@@ -137,7 +137,7 @@ def _multi_article_xml(*, article_texts: tuple[str, ...], amendment_text: str, d
   <조문>{articles}</조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _flat_article_xml(*, article_text: str, amendment_text: str, date: str) -> bytes:
@@ -153,7 +153,7 @@ def _flat_article_xml(*, article_text: str, amendment_text: str, date: str) -> b
     <조문내용>{article_text}</조문내용></조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _article_items_xml(
@@ -183,7 +183,7 @@ def _article_items_xml(
   </조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _structured_article_xml(
@@ -209,7 +209,7 @@ def _structured_article_xml(
     <조문내용>{article_text}</조문내용>{paragraph_xml}</조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _renumber_article_xml(
@@ -234,7 +234,7 @@ def _renumber_article_xml(
     <조문내용>제28조(시험)</조문내용>{paragraph_xml}</조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _structured_scoped_xml(
@@ -264,7 +264,7 @@ def _structured_scoped_xml(
   </조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def _mixed_target_group_xml(
@@ -293,7 +293,7 @@ def _mixed_target_group_xml(
   </조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
 </법령>
-'''.encode("utf-8")
+'''.encode()
 
 
 def test_grouped_quoted_replacement_parser_is_typed_and_complete() -> None:
@@ -3128,8 +3128,8 @@ def test_single_scoped_repeal_is_typed_and_removes_only_the_named_child() -> Non
     )
     post_raw = _xml(item_text=REPLAY_OLD_ITEM, amendment_text=amendment, date="20190201")
     post_raw = post_raw.replace(
-        "<호><호번호>2.</호번호><호내용>두 번째 항목</호내용></호>".encode("utf-8"),
-        "<호><호번호>2.</호번호><호내용>2. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode("utf-8"),
+        "<호><호번호>2.</호번호><호내용>두 번째 항목</호내용></호>".encode(),
+        "<호><호번호>2.</호번호><호내용>2. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode(),
     )
     post = parse_korean_law_xml(
         post_raw,
@@ -3172,11 +3172,11 @@ def test_coordinated_scoped_repeal_is_typed_and_removes_each_named_child() -> No
     )
     post_raw = _xml(item_text=REPLAY_OLD_ITEM, amendment_text=amendment, date="20190201")
     post_raw = post_raw.replace(
-        "<호><호번호>2.</호번호><호내용>두 번째 항목</호내용></호>".encode("utf-8"),
-        "<호><호번호>2.</호번호><호내용>2. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode("utf-8"),
+        "<호><호번호>2.</호번호><호내용>두 번째 항목</호내용></호>".encode(),
+        "<호><호번호>2.</호번호><호내용>2. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode(),
     ).replace(
-        f"<호><호번호>3.</호번호><호내용>{REPLAY_OLD_ITEM}</호내용></호>".encode("utf-8"),
-        "<호><호번호>3.</호번호><호내용>3. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode("utf-8"),
+        f"<호><호번호>3.</호번호><호내용>{REPLAY_OLD_ITEM}</호내용></호>".encode(),
+        "<호><호번호>3.</호번호><호내용>3. 삭제 &lt;2019.2.1&gt;</호내용></호>".encode(),
     )
     post = parse_korean_law_xml(
         post_raw,
@@ -3361,7 +3361,7 @@ def test_grouped_scoped_replacement_is_typed_and_replays_each_named_child() -> N
     <항><항번호>②</항번호><항내용>{second}</항내용></항>
   </조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml("20190101", "옛 첫째 문단이다.", "옛 둘째 문단이다.", ""),
@@ -3416,7 +3416,7 @@ def test_scoped_replacement_range_is_typed_and_replays_each_child() -> None:
     <조문내용>제14조(시험)</조문내용>{paragraphs}
   </조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml(
@@ -3839,7 +3839,7 @@ def test_scoped_insertion_with_missing_pre_parent_is_accounted_not_raised() -> N
     <제개정구분>일부개정</제개정구분></기본정보>
   <조문>{article}</조문>
   <개정문><개정문내용>{amendment}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml("20000101", include_article=False),
@@ -3949,7 +3949,7 @@ def test_scoped_insertion_group_is_typed_and_replays_each_new_child() -> None:
     <항><항번호>①</항번호><항내용>다음 각 호의 어느 하나에 해당한다.</항내용>{children}</항>
   </조문단위></조문>
   <개정문><개정문내용>{amendment}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml("20190101", include_new=False),
@@ -4059,7 +4059,7 @@ def test_structured_scoped_insertion_with_numeric_items_is_typed_and_replays() -
   <조문><조문단위 조문키="0014001"><조문번호>14</조문번호>
     <조문내용>제14조(시험)</조문내용>{paragraphs}</조문단위></조문>
   <개정문><개정문내용>{amendment_text}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml("20190101", include_new=False, amendment_text=""),
@@ -4135,7 +4135,7 @@ def test_scoped_insertion_range_is_typed_and_replays_each_new_child() -> None:
   <조문><조문단위 조문키="0014001"><조문번호>14</조문번호>
     <조문내용>제14조(시험)</조문내용>{children}</조문단위></조문>
   <개정문><개정문내용>{amendment}</개정문내용></개정문>
-</법령>'''.encode("utf-8")
+</법령>'''.encode()
 
     pre = parse_korean_law_xml(
         source_xml("20190101", include_new=False),

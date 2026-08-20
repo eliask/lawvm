@@ -50,7 +50,7 @@ def _xml(clause: str = _CLAUSE) -> bytes:
         f"<block name=\"substitutions\">{clause}</block>"
         "</blockContainer></formula></preamble></act>"
         "<docTitle>3 ja 4 §</docTitle></root>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _witness(raw: bytes, statute_id: str = _STATUTE_ID) -> SourceWitnessRecord:
@@ -189,11 +189,11 @@ def test_utf8_and_crlf_coordinates_are_reversible() -> None:
 
 def test_acquisition_withholds_ambiguous_structural_selection() -> None:
     raw = (
-        "<root><act><preamble><formula name=\"enactingClause\"><blockContainer>"
-        "<block name=\"substitutions\">one</block>"
-        "<block name=\"substitutions\">two</block>"
-        "</blockContainer></formula></preamble></act></root>"
-    ).encode()
+        b"<root><act><preamble><formula name=\"enactingClause\"><blockContainer>"
+        b"<block name=\"substitutions\">one</block>"
+        b"<block name=\"substitutions\">two</block>"
+        b"</blockContainer></formula></preamble></act></root>"
+    )
     selection = get_johtolause_source_selection_from_tree(parse_corpus_xml(raw))
 
     assert selection.selection_status is FinlandOperativeClauseSelectionStatus.WITHHELD
@@ -202,11 +202,11 @@ def test_acquisition_withholds_ambiguous_structural_selection() -> None:
 
 def test_acquisition_counts_all_operative_block_families() -> None:
     raw = (
-        "<root><act><preamble><formula name=\"enactingClause\"><blockContainer>"
-        "<block name=\"substitutions\">one</block>"
-        "<block name=\"repeals\">two</block>"
-        "</blockContainer></formula></preamble></act></root>"
-    ).encode()
+        b"<root><act><preamble><formula name=\"enactingClause\"><blockContainer>"
+        b"<block name=\"substitutions\">one</block>"
+        b"<block name=\"repeals\">two</block>"
+        b"</blockContainer></formula></preamble></act></root>"
+    )
     selection = get_johtolause_source_selection_from_tree(parse_corpus_xml(raw))
 
     assert selection.selection_status is FinlandOperativeClauseSelectionStatus.WITHHELD

@@ -90,7 +90,7 @@ def test_registry_evidence_wins_for_single_target_preambul_when_title_heuristic_
         </sisuTekst>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -206,7 +206,7 @@ def test_registry_evidence_wins_for_old_format_section_header_when_heuristics_fa
         ]]></HTMLKonteiner>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = grafter._parse_old_format_amendment_ops(
         ET.fromstring(xml),
@@ -444,7 +444,7 @@ def test_nested_direct_target_law_clause_replays_owned_sentence_replace() -> Non
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -498,7 +498,7 @@ def test_nested_direct_target_law_clause_carries_header_only_within_inserted_wra
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = parse_ee_amendment_ops(
         xml,
@@ -677,7 +677,7 @@ def test_registry_evidence_wins_for_constitutional_review_when_title_heuristic_f
         <p>Tunnistada Ehitusseaduse § 5 lõige 2 põhiseadusega vastuolus olevaks ja kehtetuks.</p>
       </body>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = grafter._parse_constitutional_review_ops(
         xml,
@@ -756,7 +756,7 @@ def test_registry_evidence_wins_for_old_format_clause_filter_when_heuristics_fai
         ]]></HTMLKonteiner>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     ops = grafter._parse_old_format_amendment_ops(
         ET.fromstring(xml),

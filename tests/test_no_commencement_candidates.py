@@ -74,9 +74,9 @@ def test_no_commencement_candidates_prefers_exact_source_id_with_commencement_ma
         FakeArtifact(
             logical_id="no/lovtid/2025-06-25-99",
             payload=(
-                '<html><dd class="title">Lov om ikraftsetting av arkivlova</dd>'
-                "<body>Denne lova trer i kraft straks. Det gjeld lov 2025-06-20-96.</body></html>"
-            ).encode(),
+                b'<html><dd class="title">Lov om ikraftsetting av arkivlova</dd>'
+                b"<body>Denne lova trer i kraft straks. Det gjeld lov 2025-06-20-96.</body></html>"
+            ),
             source_name="norway.farchive",
             member_name="no://lovtid/2025-06-25-99/amendment.xml",
         ),
@@ -134,18 +134,18 @@ def test_no_commencement_candidates_skips_earlier_sources(monkeypatch, tmp_path)
         FakeArtifact(
             logical_id="no/lovtid/2025-04-20-10",
             payload=(
-                '<html><dd class="title">Eldre lov</dd>'
-                "<body>Denne loven trer i kraft. 2025-04-25-12.</body></html>"
-            ).encode(),
+                b'<html><dd class="title">Eldre lov</dd>'
+                b"<body>Denne loven trer i kraft. 2025-04-25-12.</body></html>"
+            ),
             source_name="norway.farchive",
             member_name="no://lovtid/2025-04-20-10/amendment.xml",
         ),
         FakeArtifact(
             logical_id="no/lovtid/2025-04-26-13",
             payload=(
-                '<html><dd class="title">Nyere lov</dd>'
-                "<body>Denne loven trer i kraft. 2025-04-25-12.</body></html>"
-            ).encode(),
+                b'<html><dd class="title">Nyere lov</dd>'
+                b"<body>Denne loven trer i kraft. 2025-04-25-12.</body></html>"
+            ),
             source_name="norway.farchive",
             member_name="no://lovtid/2025-04-26-13/amendment.xml",
         ),
@@ -188,9 +188,9 @@ def test_no_commencement_candidates_direct_only_filters_indirect_base_overlap(mo
         FakeArtifact(
             logical_id="no/lovtid/2025-06-25-99",
             payload=(
-                '<html><dd class="title">Lov om noe annet</dd>'
-                "<body>Denne lova trer i kraft straks. Endrer lov/2024-12-13-77.</body></html>"
-            ).encode(),
+                b'<html><dd class="title">Lov om noe annet</dd>'
+                b"<body>Denne lova trer i kraft straks. Endrer lov/2024-12-13-77.</body></html>"
+            ),
             source_name="norway.farchive",
             member_name="no://lovtid/2025-06-25-99/amendment.xml",
         )

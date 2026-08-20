@@ -41,7 +41,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _build():
     return build_legal_surface_graph(_XML, "123/2020", surface_time="2026-01-01")

@@ -93,7 +93,7 @@ def _consolidated_xml(pit_version: str) -> bytes:
     <body><section eId="sec_1"><num>1</num></section></body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _statute_xml() -> bytes:

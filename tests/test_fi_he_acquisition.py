@@ -109,7 +109,7 @@ def _make_he_xml(
       {body_xml}
     </mainBody>
   </doc>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
 
 def _make_pdf_wrapper_xml(
@@ -150,7 +150,7 @@ def _make_pdf_wrapper_xml(
       <componentRef showAs="main.pdf" src="main.pdf"/>
     </mainBody>
   </doc>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
 
 def _make_zip_with_entries(entries: dict[str, bytes]) -> bytes:

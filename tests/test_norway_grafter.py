@@ -110,7 +110,7 @@ _STATUTE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 _AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -131,7 +131,7 @@ _AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def test_lovdata_filename_to_id_skips_nynorsk_and_normalizes_number() -> None:
@@ -206,7 +206,7 @@ def test_parse_no_statute_normalizes_letter_item_labels_with_trailing_paren() ->
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -237,7 +237,7 @@ def test_parse_no_statute_assigns_unique_labels_to_unlabeled_bullet_items() -> N
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -277,7 +277,7 @@ def test_parse_no_statute_preserves_nested_list_article_item_text() -> None:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -303,7 +303,7 @@ def test_parse_no_statute_reads_numbered_legal_p_as_subsections() -> None:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -340,7 +340,7 @@ def test_parse_no_statute_merges_unlabeled_punktum_continuation_into_prior_itemi
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -375,7 +375,7 @@ def test_parse_no_statute_merges_leddfortsettelse_into_prior_numbered_subsection
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -409,7 +409,7 @@ def test_parse_no_statute_keeps_internal_leddfortsettelse_as_sentence_child() ->
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -454,7 +454,7 @@ def test_parse_no_statute_keeps_nested_item_prefix_out_of_parent_item_text() -> 
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -483,7 +483,7 @@ def test_parse_no_statute_dedupes_mixed_explicit_and_implicit_subsection_labels(
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -503,7 +503,7 @@ def test_iter_no_document_change_ops_infers_subsection_target_from_lead_when_att
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = iter_no_document_change_ops(amendment_xml, "no/lovtid/2025-06-20-109")
 
@@ -535,7 +535,7 @@ def test_parse_no_amendment_ops_unstructured_supports_new_section_insert() -> No
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2018-12-20-109")
 
@@ -566,7 +566,7 @@ def test_parse_no_amendment_ops_unstructured_whole_section_replace_without_futur
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2015-06-19-65")
 
@@ -592,7 +592,7 @@ def test_parse_no_amendment_ops_unstructured_whole_section_replace_with_inline_p
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2015-06-19-65")
 
@@ -619,7 +619,7 @@ def test_parse_no_amendment_ops_unstructured_new_section_insert_without_future_a
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2015-06-19-65")
 
@@ -642,7 +642,7 @@ def test_parse_no_amendment_ops_unstructured_unparseable_lead_still_drops() -> N
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_no_amendment_ops(
@@ -676,7 +676,7 @@ def test_parse_no_amendment_ops_unstructured_supports_item_target_lead() -> None
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2023-06-16-52")
 
@@ -712,7 +712,7 @@ def test_parse_no_amendment_ops_unstructured_supports_global_text_replace_clause
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2022-06-10-39")
 
@@ -762,7 +762,7 @@ def test_parse_no_amendment_ops_unstructured_flattens_nested_legal_article_child
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2016-05-27-14")
 
@@ -796,7 +796,7 @@ def test_parse_no_amendment_ops_unstructured_supports_heading_repeal_range_and_r
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2016-05-27-14")
 
@@ -830,7 +830,7 @@ def test_iter_no_document_change_ops_unstructured_records_renumber_arity_mismatc
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = dict(
@@ -955,7 +955,7 @@ def test_parse_no_amendment_ops_unstructured_supports_embedded_multi_act_lead() 
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = iter_no_document_change_ops(amendment_xml, "no/lovtid/2015-06-19-65")
 
@@ -1029,7 +1029,7 @@ def test_iter_no_document_change_ops_unstructured_supports_chapter_scoped_new_se
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2005-06-17-58"))
 
@@ -1063,7 +1063,7 @@ def test_iter_no_document_change_ops_unstructured_lov_preamble_plus_section_lowe
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2002-06-28-48"))
 
@@ -1094,7 +1094,7 @@ def test_iter_no_document_change_ops_unstructured_chapter_scoped_nynorsk_preambl
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2005-06-17-58"))
 
@@ -1123,7 +1123,7 @@ def test_iter_no_document_change_ops_unstructured_chapter_scoped_lead_without_ba
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -1165,7 +1165,7 @@ def test_iter_no_document_change_ops_unstructured_supports_section_scoped_base_l
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2020-12-21-167"))
 
@@ -1203,7 +1203,7 @@ def test_iter_no_document_change_ops_unstructured_supports_named_law_section_int
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2016-12-16-102"))
 
@@ -1236,7 +1236,7 @@ def test_iter_no_document_change_ops_unstructured_supports_direct_section_lead_w
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(amendment_xml, "no/lovtid/2021-06-11-87"))
 
@@ -1259,7 +1259,7 @@ def test_parse_no_amendment_ops_unstructured_supports_plural_section_repeal() ->
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2012-05-25-29")
 
@@ -1288,7 +1288,7 @@ def test_parse_no_statute_recurses_part_chapter_section_structure() -> None:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     statute = parse_no_statute(xml, "no/lov/2025-01-01-1")
 
@@ -1334,7 +1334,7 @@ def test_parse_no_amendment_ops_supports_future_legal_article_payloads() -> None
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-03-03-7")
 
@@ -1367,7 +1367,7 @@ def test_parse_no_amendment_ops_indexes_nested_item_payload_for_structured_targe
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-06-25-66")
 
@@ -1394,7 +1394,7 @@ def test_parse_no_amendment_ops_parses_section_heading_only_replace_without_drop
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-12-20-92")
 
@@ -1421,7 +1421,7 @@ def test_iter_no_document_change_ops_finds_nested_change_blocks() -> None:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = iter_no_document_change_ops(xml, "no/lovtid/2025-03-03-7")
 
@@ -1475,7 +1475,7 @@ def test_parse_and_apply_no_heading_groups_regroups_section_ranges_under_subchap
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     groups = parse_no_heading_groups(amendment_xml, "no/lov/2024-01-12-1")
     assert [(group.start_label, group.end_label, group.title) for group in groups] == [
@@ -1516,7 +1516,7 @@ def test_parse_no_amendment_ops_splits_multi_target_legalp_block_into_subsection
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-06-20-91")
 
@@ -1539,7 +1539,7 @@ def test_parse_no_amendment_ops_splits_single_legalp_multi_sentence_payload_acro
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-12-22-123")
 
@@ -1569,7 +1569,7 @@ def test_parse_no_amendment_ops_splits_single_legalp_sentence_payload_without_le
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-12-22-123")
 
@@ -1599,7 +1599,7 @@ def test_parse_no_amendment_ops_inferrs_sentence_targets_from_structured_subsect
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-06-21-46")
 
@@ -1648,7 +1648,7 @@ def test_parse_no_amendment_ops_recovers_malformed_cross_act_target_from_lead_te
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-06-20-91")
 
@@ -1686,7 +1686,7 @@ def test_parse_no_amendment_ops_falls_back_to_unstructured_future_section_blocks
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2012-05-25-29")
 
@@ -1721,7 +1721,7 @@ def test_parse_no_amendment_ops_falls_back_to_unstructured_subsection_and_repeal
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2012-05-25-29")
 
@@ -1749,7 +1749,7 @@ def test_parse_no_amendment_ops_falls_back_to_unstructured_sentence_target_block
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2021-06-18-129")
 
@@ -1793,7 +1793,7 @@ def test_iter_no_document_change_ops_compiles_move_part_to_renumber_ops() -> Non
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-06-20-90")
 
@@ -1817,7 +1817,7 @@ def test_parse_no_amendment_ops_treats_embedded_semicolon_pairs_in_add_new_part_
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-12-20-92")
 
@@ -1847,7 +1847,7 @@ def test_parse_no_amendment_ops_splits_lead_in_tail_across_sentence_targets() ->
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-12-22-123")
 
@@ -1877,7 +1877,7 @@ def test_parse_no_amendment_ops_splits_lead_in_tail_with_jf_abbreviation() -> No
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2025-12-22-123")
 
@@ -1907,7 +1907,7 @@ def test_parse_no_amendment_ops_structured_prefers_sentence_targets_over_subsect
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     adjudications: list[CompileAdjudication] = []
 
@@ -1962,7 +1962,7 @@ def test_iter_no_document_change_ops_skips_structured_cross_base_target_without_
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     adjudications: list[CompileAdjudication] = []
 
@@ -1995,7 +1995,7 @@ def test_parse_no_amendment_ops_forwards_structured_cross_base_skip_adjudication
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-06-21-46", adjudications_out=adjudications)
@@ -2017,7 +2017,7 @@ def test_iter_no_document_change_ops_records_unresolved_structured_target_skip()
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -2055,7 +2055,7 @@ def test_iter_no_document_change_ops_records_cross_base_structured_renumber_skip
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -2094,7 +2094,7 @@ def test_iter_no_document_change_ops_records_unresolved_structured_renumber_skip
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -2132,7 +2132,7 @@ def test_iter_no_document_change_ops_records_malformed_structured_renumber_token
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -2176,7 +2176,7 @@ def test_iter_no_document_change_ops_keeps_valid_structured_renumber_when_malfor
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = dict(
@@ -2209,7 +2209,7 @@ def test_iter_no_document_change_ops_records_missing_structured_base() -> None:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(
@@ -2245,7 +2245,7 @@ def test_parse_no_amendment_ops_forwards_missing_structured_base_adjudication() 
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     ops = parse_no_amendment_ops(
@@ -2279,7 +2279,7 @@ def test_parse_no_amendment_ops_unstructured_supports_mixed_existing_and_new_sub
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     grouped = dict(iter_no_document_change_ops(xml, "no/lovtid/2020-12-18-159"))
     ops = grouped["no/lov/2019-06-21-70"]
@@ -2306,7 +2306,7 @@ def test_parse_no_amendment_ops_unstructured_marks_new_subsection_as_insert() ->
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2020-12-18-159")
 
@@ -2327,7 +2327,7 @@ def test_iter_no_document_change_ops_unstructured_records_base_unresolved_lead()
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(xml, "no/lovtid/2020-12-18-159", adjudications_out=adjudications)
@@ -2357,7 +2357,7 @@ def test_iter_no_document_change_ops_unstructured_records_payload_unresolved() -
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(xml, "no/lovtid/2020-12-18-159", adjudications_out=adjudications)
@@ -2384,7 +2384,7 @@ def test_iter_no_document_change_ops_unstructured_records_unmatched_operative_le
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     adjudications: list[CompileAdjudication] = []
 
     grouped = iter_no_document_change_ops(xml, "no/lovtid/2020-12-18-159", adjudications_out=adjudications)
@@ -2410,7 +2410,7 @@ def test_parse_no_amendment_ops_promotes_replace_plus_same_target_renumber_to_in
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     ops = parse_no_amendment_ops(xml, "no/lovtid/2024-06-21-51")
 

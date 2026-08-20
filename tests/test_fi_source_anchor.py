@@ -109,7 +109,7 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
         for index, token in enumerate(evidence.parser_tokens[start:], start)
         if token.text == "momentti"
     ) + 1
-    raw = f"<muutos>{clause}</muutos>".encode("utf-8")
+    raw = f"<muutos>{clause}</muutos>".encode()
 
     anchor = _source_anchor_from_parse_witness(
         source_artifact_id="2020/1",
@@ -124,7 +124,7 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
     assert anchor is not None
     assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
         "18 §:n 1 momentti"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_parse_witness_anchor_cache_reuses_typed_projection(
@@ -142,7 +142,7 @@ def test_parse_witness_anchor_cache_reuses_typed_projection(
         for index, token in enumerate(evidence.parser_tokens[start:], start)
         if token.text == "momentti"
     ) + 1
-    raw = f"<muutos>{clause}</muutos>".encode("utf-8")
+    raw = f"<muutos>{clause}</muutos>".encode()
     witness = ParseWitness(rule_id="fi.section_ref", source_span=(start, end))
     source_digest = hashlib.sha256(raw).hexdigest()
     parser_digest = hashlib.sha256(evidence.parser_text.encode("utf-8")).hexdigest()
@@ -213,10 +213,10 @@ def test_parse_witness_repeated_clause_uses_preceding_citation_context() -> None
     )
 
     assert anchor is not None
-    assert anchor.byte_offset == raw.rfind("3 ja 4 §".encode("utf-8"))
+    assert anchor.byte_offset == raw.rfind("3 ja 4 §".encode())
     assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
         "3 ja 4 §"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_parse_witness_repeated_clause_rejects_duplicate_citation_context() -> None:
@@ -598,7 +598,7 @@ def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> Non
     quoted = amendment_xml[
         anchors[0].byte_offset : anchors[0].byte_offset + anchors[0].byte_len
     ]
-    assert quoted == "3 ja 4 §".encode("utf-8")
+    assert quoted == "3 ja 4 §".encode()
     assert anchors[0].quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
 
     source_receipts = tuple(

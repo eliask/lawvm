@@ -69,7 +69,7 @@ def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
         '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>{wrapper}'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _BODY5 = "Viidennen pykalan uusi teksti riittavan pitkana vertailua varten."

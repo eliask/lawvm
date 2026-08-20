@@ -52,7 +52,7 @@ def _amendment_xml(*, paragrahv: bool = False, sisu_tekst: bool = True,
         "<aktinimi><nimi><pealkiri>Test amendment</pealkiri></nimi></aktinimi>"
         f"{sisu}"
         "</oigusakt>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_parse_ee_amendment_ops_zero_ops_with_sisu_emits_unrecognized_shape_receipt() -> None:
@@ -112,11 +112,11 @@ def test_parse_ee_amendment_ops_empty_sisu_does_not_emit_receipt() -> None:
     Builds an `<sisu></sisu>` wrapper around optional empty children.
     """
     xml = (
-        '<oigusakt xmlns="muutmismaarus_1_10.02.2010">'
-        "<metaandmed><globaalID>EE_TEST_EMPTY</globaalID></metaandmed>"
-        "<aktinimi><nimi><pealkiri>Empty</pealkiri></nimi></aktinimi>"
-        "<sisu></sisu></oigusakt>"
-    ).encode("utf-8")
+        b'<oigusakt xmlns="muutmismaarus_1_10.02.2010">'
+        b"<metaandmed><globaalID>EE_TEST_EMPTY</globaalID></metaandmed>"
+        b"<aktinimi><nimi><pealkiri>Empty</pealkiri></nimi></aktinimi>"
+        b"<sisu></sisu></oigusakt>"
+    )
     adj: list[CompileAdjudication] = []
     parse_ee_amendment_ops(xml, source_id="ee/test-empty", adjudications_out=adj)
     matches = [a for a in adj if a.kind == _RULE_ID]

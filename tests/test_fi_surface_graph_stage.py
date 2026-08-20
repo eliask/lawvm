@@ -58,7 +58,7 @@ _CLEAN_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 _CLEAN_ID = "200/2025"
 

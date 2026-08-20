@@ -840,7 +840,7 @@ class TestSourceSpanProvenance:
         sliced = xml[
             m.source_span.byte_offset : m.source_span.byte_offset + m.source_span.byte_len
         ]
-        assert sliced == "elintarvikelain (297/2021)".encode("utf-8")
+        assert sliced == b"elintarvikelain (297/2021)"
 
     def test_eu_lane_mention_carries_byte_span(self) -> None:
         """An EU citation mention carries a non-None byte span > 0 that slices
@@ -1978,7 +1978,7 @@ class TestTwoDigitYearAndSectionlessCites:
     def test_paatos_anchor_two_digit_year(self) -> None:
         """'p\xc3\xa4\xc3\xa4t\xc3\xb6ksess\xc3\xa4 (233/89)' — the decision anchor + two-digit year."""
         xml = self._body(
-            "annetussa päätöksessä (233/89) 3 § tarkoitettu.".encode("utf-8")
+            "annetussa päätöksessä (233/89) 3 § tarkoitettu.".encode()
         )
         result = extract_plain_text_statute_mentions(xml, "1991/122")
         ids = _target_statute_ids(
@@ -1989,7 +1989,7 @@ class TestTwoDigitYearAndSectionlessCites:
     def test_four_digit_year_unchanged(self) -> None:
         """A four-digit year still parses exactly as before (no regression)."""
         xml = self._body(
-            "ympäristönsuojelulain (527/2014) 5 § nojalla.".encode("utf-8")
+            "ympäristönsuojelulain (527/2014) 5 § nojalla.".encode()
         )
         result = extract_plain_text_statute_mentions(xml, "2003/314")
         ids = _target_statute_ids(

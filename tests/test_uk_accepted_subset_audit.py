@@ -35,13 +35,13 @@ _ROOTED_PATH = (("lawvm_root", "body"), *_PATH)
 
 def _account():
     body = (
-        '<feed xmlns="http://www.w3.org/2005/Atom" '
-        'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
-        'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
-        "<leg:totalPages>1</leg:totalPages>"
-        '<entry><ukm:Effect EffectId="effect-1" Type="inserted" Applied="true"/>'
-        "</entry></feed>"
-    ).encode()
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b"<leg:totalPages>1</leg:totalPages>"
+        b'<entry><ukm:Effect EffectId="effect-1" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
     return build_effect_feed_account(_SID, ((_PAGE, body),))
 
 

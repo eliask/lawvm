@@ -34,7 +34,7 @@ def _statute_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
         f'<p>Noudatetaan, mitä <ref href="{ref_href}">{surface}</ref> '
         "säädetään.</p>"
         "</content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _XML = {
@@ -216,7 +216,7 @@ def _section_xml(sections: str) -> bytes:
         f'<akomaNtoso xmlns="{_AKN}" '
         'xmlns:finlex="http://data.finlex.fi/schema/finlex"><act><body>'
         f"{sections}</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # B with an explicit eId so the dangling oracle can resolve sec_5 (PRESENT) and

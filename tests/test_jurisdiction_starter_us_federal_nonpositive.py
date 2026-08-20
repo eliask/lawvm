@@ -230,7 +230,7 @@ def _plaw(meta_num: str, sections: str) -> bytes:
         f"<docNumber>{meta_num}</docNumber>"
         "<approvedDate>2021-01-01</approvedDate></meta>"
         f"<main>{sections}</main></lawDoc>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # One law with a resolvable title-15 target (paren + structural href agree) and

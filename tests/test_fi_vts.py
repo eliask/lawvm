@@ -486,7 +486,7 @@ def test_extract_voimaantulo_repeals_skips_fragment_extraction_without_repeal_tr
         f'    </section>'
         f'  </body>'
         f'</act>'
-    ).encode("utf-8")
+    ).encode()
 
     ops = extract_voimaantulo_repeals(xml, "1979/925", source_diagnostics_out=diagnostics)
 

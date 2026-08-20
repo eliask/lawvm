@@ -233,7 +233,7 @@ def test_fetch_latest_consolidated_prefers_latest_date_over_highest_version(monk
         lang_version: str = "fin@",
     ) -> bytes | None:
         seen["lang_version"] = lang_version
-        return f"<xml version={lang_version!r}/>".encode("utf-8")
+        return f"<xml version={lang_version!r}/>".encode()
 
     monkeypatch.setattr(finlex_api, "_http_get", fake_http_get)
     monkeypatch.setattr(finlex_api, "fetch_statute_xml", fake_fetch_statute_xml)
@@ -277,7 +277,7 @@ def test_sync_latest_pits_fetches_all_versions_and_skips_cached(monkeypatch):
     <body/>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
     monkeypatch.setattr(finlex_api, "fetch_statute_xml", fake_fetch_statute_xml)
 

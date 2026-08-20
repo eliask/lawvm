@@ -397,7 +397,7 @@ def test_hash_prefix_and_ensure_ascii(synthetic_pack: Path) -> None:
     for jsonl in synthetic_pack.rglob("*.jsonl"):
         raw = jsonl.read_bytes()
         # ensure_ascii: the non-ASCII ä must be unicode-escaped, never raw UTF-8.
-        assert "ä".encode("utf-8") not in raw, f"raw non-ASCII bytes in {jsonl}"
+        assert "ä".encode() not in raw, f"raw non-ASCII bytes in {jsonl}"
         for row in _read_layer(jsonl):
             oh = row["object_hash"]
             assert oh.startswith("sha256:"), oh

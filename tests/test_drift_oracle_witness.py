@@ -16,7 +16,7 @@ def _xml(text: str) -> bytes:
         f'<akomaNtoso xmlns="{_AKN_NS}"><body>'
         f"<section><num>1 §</num><content><p>{text}</p></content></section>"
         "</body></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class _MemoryStore(CorpusStore):

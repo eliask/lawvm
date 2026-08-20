@@ -42,7 +42,7 @@ _WITNESS_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _mention_keyset(mentions) -> set[tuple]:
     """A comparable identity per mention (lane-agnostic, order-agnostic)."""

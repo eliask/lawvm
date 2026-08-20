@@ -39,7 +39,7 @@ _AKN = 'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
 def _statute(body_inner: str) -> bytes:
     return (
         f"<akomaNtoso {_AKN}><act><body>{body_inner}</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _section(num: str, p_inner: str) -> str:
@@ -166,11 +166,11 @@ def test_witness_lens_reads_typed_source_bytes_not_metadata() -> None:
     )
 
     xml = (
-        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        "<act><body><section><content><p>"
-        '<ref href="/akn/fi/act/2019/9">9/2019</ref>'
-        "</p></content></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<act><body><section><content><p>"
+        b'<ref href="/akn/fi/act/2019/9">9/2019</ref>'
+        b"</p></content></section></body></act></akomaNtoso>"
+    )
     sref = SourceSpanRef(
         source_unit_id="u#body",
         source_hash="h",

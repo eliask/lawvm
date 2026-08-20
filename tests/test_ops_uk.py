@@ -6,7 +6,7 @@ import io
 import json
 import sys
 from argparse import Namespace
-from functools import lru_cache
+from functools import lru_cache, cache
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ pytestmark = [
 ]
 
 
-@lru_cache(maxsize=None)
+@cache
 def _uk_replay_json(statute_id: str) -> dict:
     """Run the actual uk-replay pipeline and return the JSON payload."""
     from lawvm.tools.uk_replay import main as uk_replay_main

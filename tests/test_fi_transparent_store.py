@@ -54,7 +54,7 @@ def _make_xml(sid: str, pit: str = "", date_consolidated: str = "2024-01-01") ->
         f'<content><p>Content for {sid}</p></content></section></body>\n'
         f'  </act>\n'
         f'</akomaNtoso>\n'
-    ).encode("utf-8")
+    ).encode()
 
 
 @pytest.fixture()

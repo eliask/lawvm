@@ -81,7 +81,7 @@ def _context(payload_label: str, *, payload_tag: str = "P1") -> UKAffectingSourc
         </P1para></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     return _build_affecting_source_context(
         xml_bytes=xml,
         locator="memory://uk-block-amendment",
@@ -108,7 +108,7 @@ def _suffix_context(*, ambiguous: bool = False) -> UKAffectingSourceContext:
         </P1para></P1>
       </ScheduleBody></Schedule></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     return _build_affecting_source_context(
         xml_bytes=xml,
         locator="memory://uk-parenthesized-suffix",
@@ -134,7 +134,7 @@ def _suffix_operational_sibling_tie_context() -> UKAffectingSourceContext:
         </P1para></P1>
       </ScheduleBody></Schedule></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     return _build_affecting_source_context(
         xml_bytes=xml,
         locator="memory://uk-operational-sibling-tie",
@@ -170,7 +170,7 @@ def _duplicate_label_sibling_context(*, ambiguous: bool = False) -> UKAffectingS
         </P1para></P1>
       </ScheduleBody></Schedule></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     return _build_affecting_source_context(
         xml_bytes=xml,
         locator="memory://uk-duplicate-label-sibling",
@@ -207,7 +207,7 @@ def _shared_block_placement_context(*, ambiguous: bool = False) -> UKAffectingSo
         </P1para></P1>
       </ScheduleBody></Schedule></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     return _build_affecting_source_context(
         xml_bytes=xml,
         locator="memory://uk-shared-block-placement",
@@ -607,7 +607,7 @@ def test_numeric_current_shell_selects_enacted_instruction_source() -> None:
         <P1 id="section-181"><Pnumber>181</Pnumber><P1para><Text /></P1para></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -616,7 +616,7 @@ def test_numeric_current_shell_selects_enacted_instruction_source() -> None:
         </P1para></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     current_context, current_error = _build_affecting_source_context(
         xml_bytes=current_xml,
         locator="memory://current-shell",
@@ -675,7 +675,7 @@ def test_current_following_table_sibling_gap_selects_enacted_payload_lane() -> N
         </BlockAmendment>
       </P1para></P1></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body><P1 id="section-181"><Pnumber>181</Pnumber><P1para>
@@ -686,7 +686,7 @@ def test_current_following_table_sibling_gap_selects_enacted_payload_lane() -> N
         </P2para></P2></BlockAmendment>
       </P1para></P1></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     diagnostics: list[dict[str, object]] = []
     selection = select_source_for_effect(
         effect=effect,
@@ -737,7 +737,7 @@ def test_current_following_table_owned_payload_stays_on_current_lane() -> None:
         </P2para></P2></BlockAmendment>
       </P1para></P1></Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     diagnostics: list[dict[str, object]] = []
     selection = select_source_for_effect(
         effect=effect,

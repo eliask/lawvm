@@ -21,7 +21,7 @@ def _consolidated_xml(pit_version: str, *, lang: str = "fin") -> bytes:
     <body><section eId="sec_1"><num>1</num></section></body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 class _FakeArchive:

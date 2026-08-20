@@ -25,7 +25,7 @@ def _statute(*provisions: str) -> bytes:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>'
         f'<akomaNtoso xmlns="{_AKN}"><act><body>{body}</body></act></akomaNtoso>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _subsec(sec_eid: str, num: str, ss_eid: str, text: str) -> str:

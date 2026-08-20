@@ -365,7 +365,7 @@ _NO_FIRE_DRILL_BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 _NO_FIRE_DRILL_AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -379,7 +379,7 @@ _NO_FIRE_DRILL_AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _no_fire_drill_write_archive(archive_path, members) -> None:

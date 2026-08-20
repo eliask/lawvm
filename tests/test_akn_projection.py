@@ -360,7 +360,7 @@ def _synthetic_source_reader() -> SourceDocumentReader:
         '<body><section eId="sec_1"><num>1 §</num><heading>Soveltamisala</heading>'
         '<subsection eId="sec_1__subsec_1"><num>1</num><content><p>Source text</p></content>'
         "</subsection></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     def read(locator: str) -> bytes | None:
         return xml if locator.endswith("/fin/main.xml") else None

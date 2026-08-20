@@ -192,7 +192,7 @@ def test_fi_sv_pair_accounts_for_explicit_other_language_section_scope() -> None
       ändras 12 § 2 mom. I sin finska språkdräkt
     </p></formula><body>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
 
     pair = lane.source_pair_from_bytes(
         "1974/911",
@@ -213,7 +213,7 @@ def test_fi_sv_pair_keeps_unqualified_missing_section_as_source_residual() -> No
     sv = """
     <akomaNtoso><act><formula name="enactingClause"><p>ändras 12 §</p></formula>
       <body></body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
 
     pair = lane.source_pair_from_bytes(
         "1974/911",
@@ -239,7 +239,7 @@ def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_
             <content><p>finsk operation prose must not cross the seam</p></content>
           </section>
         </chapter></part></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     sv = lane.normalized_payload_tree(
         """
@@ -247,7 +247,7 @@ def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_
           <section><num>159 §</num><content><p>svensk 159</p></content></section>
           <section><num>161 §</num><content><p>svensk 161</p></content></section>
         </chapter></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -285,7 +285,7 @@ def test_operation_structure_projection_preserves_existing_payload_part_wrapper(
             <content><p>finsk operation prose must not cross the seam</p></content>
           </section>
         </chapter></part></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = lane.normalized_payload_tree(
         """
@@ -294,7 +294,7 @@ def test_operation_structure_projection_preserves_existing_payload_part_wrapper(
             <content><p>svensk body</p></content>
           </section>
         </chapter></part></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -337,7 +337,7 @@ def test_operation_structure_projection_preserves_compact_swedish_part_wrapper()
             <content><p>finsk operation prose must not cross the seam</p></content>
           </section>
         </chapter></part></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = lane.normalized_payload_tree(
         """
@@ -346,7 +346,7 @@ def test_operation_structure_projection_preserves_compact_swedish_part_wrapper()
             <content><p>svensk body</p></content>
           </section>
         </chapter></part></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -384,7 +384,7 @@ def test_operation_structure_projection_reparents_direct_section_run_into_chapte
           </chapter>
           <chapter eId="chp_8"><num>8 luku</num></chapter>
         </hcontainer></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = lane.normalized_payload_tree(
         """
@@ -398,7 +398,7 @@ def test_operation_structure_projection_reparents_direct_section_run_into_chapte
           <section eId="chp_7__sec_35"><num>35 §</num><content><p>35</p></content></section>
           <chapter eId="chp_8"><num>8 kap.</num></chapter>
         </hcontainer></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -451,7 +451,7 @@ def test_operation_structure_projection_rejects_unbound_flattened_heading() -> N
           <crossHeading eId="chp_7__crossHeading"/>
           <section><num>2 §</num></section>
         </chapter></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = lane.normalized_payload_tree(
         """
@@ -460,7 +460,7 @@ def test_operation_structure_projection_rejects_unbound_flattened_heading() -> N
           <crossHeading/>
           <section><num>2 §</num><content><p>svensk text</p></content></section>
         </body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -481,19 +481,19 @@ def test_operation_structure_projection_rejects_unbound_flattened_heading() -> N
 def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
     """The SV body owns base IR without manufacturing a hybrid source XML."""
 
-    fi = """
+    fi = b"""
     <akomaNtoso><act><meta>
       <identification><FRBRname value="FI metadata"/>
         <FRBRdate name="dateIssued" date="2015-02-03"/>
       </identification>
       <docNumber>359/2015</docNumber><docTitle>FI title</docTitle>
     </meta><body><section><num>1</num><content><p>finsk text</p></content></section></body></act></akomaNtoso>
-    """.encode("utf-8")
-    sv = """
+    """
+    sv = b"""
     <akomaNtoso><act><body>
       <section><num>1</num><content><p>svensk text</p></content></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """
 
     ctx = StatuteContext.from_xml_with_body_source(
         metadata_xml_bytes=fi,
@@ -520,20 +520,20 @@ def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
     explicit item coordinate used by FI operations.
     """
 
-    fi = """
+    fi = b"""
     <akomaNtoso><act><meta><docNumber>359/2015</docNumber>
       <docTitle>FI title</docTitle></meta><body>
       <section><num>1</num></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
-    sv = """
+    """
+    sv = b"""
     <akomaNtoso><act><body><section><num>1</num><subsection><num>1</num>
       <paragraph><content><p>source peer one</p></content></paragraph>
       <paragraph><content><p>source peer two</p></content></paragraph>
       <paragraph><num>1.</num><content><p>explicit item.</p></content></paragraph>
       <paragraph><content><p>source tail peer</p></content></paragraph>
     </subsection></section></body></act></akomaNtoso>
-    """.encode("utf-8")
+    """
 
     ctx = StatuteContext.from_xml_with_body_source(
         metadata_xml_bytes=fi,
@@ -969,7 +969,7 @@ def test_expression_payload_projects_numeric_item_split_witness() -> None:
         <paragraph><num>5)</num><content><p>FI five.</p></content></paragraph>
       </subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><p>17 § ändras som följer:</p></formula></preamble><body>
       <section><num>17 §</num><subsection><intro><p>SV intro</p></intro>
@@ -978,7 +978,7 @@ def test_expression_payload_projects_numeric_item_split_witness() -> None:
         <paragraph><num>5)</num><content><p>sv five.</p></content></paragraph>
       </subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2011/266",
@@ -1031,7 +1031,7 @@ def test_expression_payload_numeric_item_split_requires_typed_fi_witness() -> No
         <paragraph><num>6)</num><content><p>FI six.</p></content></paragraph>
       </subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><p>17 § ändras som följer:</p></formula></preamble><body>
       <section><num>17 §</num><subsection><intro><p>SV intro</p></intro>
@@ -1040,7 +1040,7 @@ def test_expression_payload_numeric_item_split_requires_typed_fi_witness() -> No
         <paragraph><num>6)</num><content><p>sv six.</p></content></paragraph>
       </subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2011/266",
@@ -1080,7 +1080,7 @@ def test_expression_payload_projects_exact_fi_structure_with_nested_subparagraph
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>101 § ändras som följer:</p></formula></preamble>
@@ -1094,7 +1094,7 @@ def test_expression_payload_projects_exact_fi_structure_with_nested_subparagraph
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/439",
@@ -1150,7 +1150,7 @@ def test_expression_payload_projects_whole_section_positional_fi_structure() -> 
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>101 § ändras som följer:</p></formula></preamble>
@@ -1164,7 +1164,7 @@ def test_expression_payload_projects_whole_section_positional_fi_structure() -> 
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/441",
@@ -1210,7 +1210,7 @@ def test_expression_payload_bridges_swedish_wrap_up_onto_fi_subparagraph() -> No
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>185 § ändras som följer:</p></formula></preamble>
@@ -1222,7 +1222,7 @@ def test_expression_payload_bridges_swedish_wrap_up_onto_fi_subparagraph() -> No
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/440",
@@ -1413,7 +1413,7 @@ def test_expression_payload_projects_one_positional_subsection_onto_fi_target() 
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
@@ -1426,7 +1426,7 @@ def test_expression_payload_projects_one_positional_subsection_onto_fi_target() 
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/437",
@@ -1479,7 +1479,7 @@ def test_expression_payload_preserves_typed_swedish_lettered_parent_intro() -> N
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>12 § ändras som följer:</p></formula></preamble>
@@ -1497,7 +1497,7 @@ def test_expression_payload_preserves_typed_swedish_lettered_parent_intro() -> N
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/446",
@@ -1631,7 +1631,7 @@ def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> N
         <hcontainer name="omission"/>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
@@ -1643,7 +1643,7 @@ def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> N
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/442",
@@ -1743,7 +1743,7 @@ def test_expression_payload_projects_sv_content_onto_fi_positional_intro() -> No
         <subsection><intro><p>FI body.</p></intro></subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
@@ -1752,7 +1752,7 @@ def test_expression_payload_projects_sv_content_onto_fi_positional_intro() -> No
         <hcontainer name="omission"/>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/443",
@@ -1799,7 +1799,7 @@ def test_expression_payload_projects_sv_numbered_paragraph_onto_fi_content_slot(
         <hcontainer name="omission"/>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act>
       <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
@@ -1809,7 +1809,7 @@ def test_expression_payload_projects_sv_numbered_paragraph_onto_fi_content_slot(
         </subsection>
       </section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/444",
@@ -2685,12 +2685,12 @@ def test_payload_binding_uses_open_payload_language_for_exact_inventory_identity
     <akomaNtoso><act><preamble><p>muutetaan 1 § seuraavasti:</p></preamble>
       <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     payload = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><p>amend section 1 as follows:</p></formula></preamble><body>
       <section><num>1 §</num><content><p>payload</p></content></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2099/1",
@@ -2757,12 +2757,12 @@ def test_paired_source_payload_timeline_proof_requires_exact_bound_payload() -> 
     <akomaNtoso><act><preamble><p>muutetaan 1 § seuraavasti:</p></preamble>
       <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><p>1 § ändras enligt följande:</p></preamble>
       <body><section><num>1 §</num><content><p>svenskt payload</p></content></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     lane = FinlandExpressionLane.fi_johtolause_payload_body(
         payload_language=FinlandExpressionLanguage.SV,
     )
@@ -2850,12 +2850,12 @@ def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> No
     <akomaNtoso><act><preamble><formula><p>muutetaan 3 §:n 8 kohta näin kuuluvaksi:</p></formula></preamble>
       <body><section><num>8 §</num><subsection><paragraph><num>8)</num><content><p>finsk</p></content></paragraph></subsection></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><blockContainer><p>ändras 8 § 8 punkten lagen (360/68) som följer:</p></blockContainer></formula></preamble>
       <body><section><num>8 §</num><subsection><paragraph><num>8)</num><content><p>svensk payload</p></content></paragraph></subsection></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="1971/525",
@@ -2891,14 +2891,14 @@ def test_payload_lookup_revalidates_binding_unit_and_digest_before_consumption()
     <akomaNtoso><act><preamble><formula><p>muutetaan 3 § näin:</p></formula></preamble>
       <body><section><num>3 §</num><content><p>finsk</p></content></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><p>
       ändras 8 § lagen (360/68) som följer:
     </p></formula></preamble><body>
       <section><num>8 §</num><content><p>svensk payload</p></content></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="1971/525",
@@ -3006,7 +3006,7 @@ def test_fi_supplement_target_evidence_binds_mixed_sv_payload_targets() -> None:
       <section><num>19 §</num><subsection><num>3 mom.</num>
         <content><p>finsk nitton</p></content></subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula name="enactingClause"><p>
       ändras 15, 16 och 19 §§ som följer:
@@ -3016,7 +3016,7 @@ def test_fi_supplement_target_evidence_binds_mixed_sv_payload_targets() -> None:
       <section><num>19 §</num><subsection><num>3 mom.</num>
         <content><p>svensk nitton</p></content></subsection></section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="1980/375",
@@ -3625,7 +3625,7 @@ def test_production_acquisition_emits_payload_binding_observation() -> None:
       <body><section><num>8 §</num><subsection><paragraph><num>8)</num>
         <content><p>finsk</p></content></paragraph></subsection></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><meta><FRBRname value="Swedish"/></meta>
       <preamble><formula name="enactingClause"><blockContainer>
@@ -3634,7 +3634,7 @@ def test_production_acquisition_emits_payload_binding_observation() -> None:
       <body><section><num>8 §</num><subsection><paragraph><num>8)</num>
         <content><p>svensk payload</p></content></paragraph></subsection></section></body>
     </act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     pair = lane.source_pair_from_bytes(
         "1971/525",
         operation_bytes=fi,
@@ -3796,14 +3796,14 @@ def test_operation_structure_projection_restores_fi_subsection_run_from_sv_sente
           <subsection eId="sec_7__subsec_1"><content><p>FI first.</p></content></subsection>
           <subsection eId="sec_7__subsec_2"><content><p>FI second.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = etree.fromstring(
         """
         <akomaNtoso><act><body><section><num>7 §</num>
           <subsection><content><p>Första svenska meningen. Andra svenska meningen.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -3850,14 +3850,14 @@ def test_operation_structure_projection_keeps_finlex_abbreviation_inside_sentenc
           <subsection eId="sec_7__subsec_1"><content><p>FI first.</p></content></subsection>
           <subsection eId="sec_7__subsec_2"><content><p>FI second.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = etree.fromstring(
         """
         <akomaNtoso><act><body><section><num>7 §</num>
           <subsection><content><p>Första svenska meningen. Vad i 4 § 3 mom. är stadgat.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -3899,7 +3899,7 @@ def test_operation_structure_projection_realigns_witnessed_sv_merged_subsections
           <subsection eId="sec_21__subsec_3"><content><p>FI three. FI four.</p></content></subsection>
           <subsection eId="sec_21__subsec_4"><content><p>FI five.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = etree.fromstring(
         """
@@ -3908,7 +3908,7 @@ def test_operation_structure_projection_realigns_witnessed_sv_merged_subsections
           <subsection eId="sec_21__subsec_2"><content><p>Svenska tre. Svenska fyra.</p></content></subsection>
           <subsection eId="sec_21__subsec_3"><content><p>Svenska fem.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -3958,7 +3958,7 @@ def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -
           <subsection eId="sec_1__subsec_2"><content><p>FI two.</p></content></subsection>
           <subsection eId="sec_1__subsec_3"><content><p>FI three.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
     payload = etree.fromstring(
         """
@@ -3966,7 +3966,7 @@ def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -
           <subsection eId="sec_1__subsec_1"><content><p>Ett.</p></content></subsection>
           <subsection eId="sec_1__subsec_2"><content><p>Två.</p></content></subsection>
         </section></body></act></akomaNtoso>
-        """.encode("utf-8")
+        """.encode()
     )
 
     projected, witness = lane.project_operation_structure_onto_payload(
@@ -4223,7 +4223,7 @@ def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:
         </section>
       </chapter>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
 
     pair = lane.source_pair_from_bytes(
         "359/2015", operation_bytes=fi, payload_bytes=sv
@@ -4301,7 +4301,7 @@ def _subsection_boundary_projection_model(*, include_payload_continuation: bool)
         <subsection><content><p>FI final.</p></content></subsection>
       </section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     continuation = (
         "<paragraph><content><p>ska dömas till böter.</p></content></paragraph>"
         if include_payload_continuation
@@ -4321,7 +4321,7 @@ def _subsection_boundary_projection_model(*, include_payload_continuation: bool)
         <subsection><content><p>SV final.</p></content></subsection>
       </section>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     return AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2023/216",
@@ -5043,7 +5043,7 @@ def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:
         <section><num>31 §</num><content><p>finsk body</p></content></section>
       </chapter>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><preamble><formula><p>
       ändras rubriken för 5 kap. och 5 kap. 31 § som följer:
@@ -5052,7 +5052,7 @@ def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:
         <section><num>31 §</num><content><p>svensk body</p></content></section>
       </chapter>
     </body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="1992/163",
@@ -5149,13 +5149,13 @@ def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> Non
       <tr><td>Käräjäoikeus</td><td>Kanslia</td><td>Istunnot</td></tr>
       <tr><td>Oulu</td><td>Oulu</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
     </table></content></subsection></section></body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     sv = """
     <akomaNtoso><act><body><section><num>1</num><subsection><content><table>
       <tr><td>Tingsrätt</td><td>Kansli</td><td>Sammanträde</td></tr>
       <tr><td>Uleåborg</td><td>Uleåborg</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
     </table></content></subsection></section></body></act></akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(fi),
         source_ref="2004/1133",

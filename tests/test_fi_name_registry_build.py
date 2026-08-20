@@ -31,7 +31,7 @@ def _akn_xml(title: str, *, date: str | None) -> bytes:
         "</FRBRWork></identification></meta>"
         f"<preface><longTitle><docTitle>{title}</docTitle></longTitle></preface>"
         "</act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
@@ -65,7 +65,7 @@ def _oracle_xml(
         '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
         f' xmlns:finlex="{_FINLEX_NS}">'
         f"<act><meta>{block}</meta></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_extract_repeal_date_reads_finlex_repealed_by() -> None:
@@ -130,9 +130,9 @@ def test_extract_title_no_date_leaves_window_open() -> None:
 
 def test_extract_no_doctitle_returns_none() -> None:
     xb = (
-        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        "<act><meta/></act></akomaNtoso>"
-    ).encode("utf-8")
+        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<act><meta/></act></akomaNtoso>"
+    )
     assert _extract_title_and_date(xb) is None
 
 

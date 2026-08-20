@@ -133,7 +133,7 @@ def test_extract_asetus_authority_single_nojalla_basis_typed_act() -> None:
     xml = _preamble_xml(
         "Maa- ja metsätalousministeriön päätöksen mukaisesti säädetään Euroopan "
         "unionin yhteisen kalastuspolitiikan kansallisesta täytäntöönpanosta "
-        "annetun lain (1048/2016) 37 §:n nojalla:".encode("utf-8")
+        "annetun lain (1048/2016) 37 §:n nojalla:".encode()
     )
 
     edges = extract_asetus_authority(xml, "2018/1158").accepted_items
@@ -152,7 +152,7 @@ def test_extract_asetus_authority_distributes_over_coordinated_conjuncts() -> No
         "Opetus- ja kulttuuriministeriön päätöksen mukaisesti säädetään "
         "lukiolain (629/1998) 36 §:n 1 momentin ja valtion maksuperustelain "
         "(150/1992) 8 §:n nojalla, sellaisena kuin niistä jälkimmäinen on "
-        "laissa 348/1994:".encode("utf-8")
+        "laissa 348/1994:".encode()
     )
 
     edges = extract_asetus_authority(xml, "2010/908").accepted_items
@@ -172,7 +172,7 @@ def test_extract_asetus_authority_preserves_section_letter_suffix() -> None:
     # dropping it collapses "60 a §" and "60 §" onto the same provision.
     xml = _preamble_xml(
         "Maa- ja metsätalousministeriön päätöksen mukaisesti säädetään "
-        "eräiden lain (1301/2014) 60 a §:n nojalla:".encode("utf-8")
+        "eräiden lain (1301/2014) 60 a §:n nojalla:".encode()
     )
 
     edges = extract_asetus_authority(xml, "2024/348").accepted_items
@@ -186,7 +186,7 @@ def test_extract_asetus_authority_decree_basis_kind_not_act() -> None:
     # A genuine decree authority basis ("…asetuksen (…) … nojalla") must NOT be
     # classified as an act, so the lift keeps it a non-statutory instrument.
     xml = _preamble_xml(
-        "Säädetään esimerkkiasetuksen (1248/2005) 3 §:n nojalla:".encode("utf-8")
+        "Säädetään esimerkkiasetuksen (1248/2005) 3 §:n nojalla:".encode()
     )
 
     edges = extract_asetus_authority(xml, "2099/1").accepted_items
@@ -215,7 +215,7 @@ def test_extract_asetus_authority_two_digit_year_bounded_to_citing_decree() -> N
     # The cited law cannot post-date the citing decree, so ``(82/16)`` cited by a
     # 1952 decree is 1916, not 2016.
     xml = _preamble_xml(
-        "Säädetään maanmittauslain (82/16) 3 §:n nojalla:".encode("utf-8")
+        "Säädetään maanmittauslain (82/16) 3 §:n nojalla:".encode()
     )
 
     edges = extract_asetus_authority(xml, "1952/407").accepted_items

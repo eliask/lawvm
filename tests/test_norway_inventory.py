@@ -20,7 +20,7 @@ _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def test_open_no_archive_defaults_readonly_without_creating_missing_archive(tmp_path) -> None:
@@ -54,7 +54,7 @@ def _amendment_xml(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _write_archive(archive_path, members: list[tuple[str, bytes]]) -> None:

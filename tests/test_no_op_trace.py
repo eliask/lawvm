@@ -34,7 +34,7 @@ _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 _AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
@@ -50,7 +50,7 @@ _AMENDMENT_XML = """<?xml version="1.0" encoding="utf-8"?>
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def test_no_op_trace_json_filters_sources_and_ops(tmp_path, capsys) -> None:

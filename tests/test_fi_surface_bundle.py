@@ -34,7 +34,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def test_decode_body_text_joins_paragraphs() -> None:
     text = decode_body_text(_XML)

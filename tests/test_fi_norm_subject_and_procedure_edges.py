@@ -44,7 +44,7 @@ def _xml(*paragraphs: str) -> bytes:
         f'  <section eId="sec_1"><num>1 §</num><content>\n{body}\n'
         f"  </content></section>\n"
         f"</body></act></akomaNtoso>\n"
-    ).encode("utf-8")
+    ).encode()
 
 
 # A body exercising the shapes:

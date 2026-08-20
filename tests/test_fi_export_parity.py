@@ -161,7 +161,7 @@ _XML_PLAIN_AND_INTERNAL = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Edella 1 momentissa tarkoitettuun toimintaan sovelletaan myos 5 §:n saannoksia.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 # AKN <ref> element cites (carry surface_text) + an internal § ref.
 _XML_REF_ELEMENTS = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -172,7 +172,7 @@ _XML_REF_ELEMENTS = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Edella 1 momentissa tarkoitetaan 2 §:ssa saadettya.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 # A vague (OPEN, targetless) catch-all + a cross-statute by-name-ish cite.
 _XML_VAGUE = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -182,7 +182,7 @@ _XML_VAGUE = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Sovelletaan myos tieliikennelain (729/2018) 12 §:aa.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 _XML_RADIATION_SUCCESSOR = f"""<?xml version="1.0" encoding="UTF-8"?>
 <akomaNtoso xmlns="{_AKN}">
@@ -190,7 +190,7 @@ _XML_RADIATION_SUCCESSOR = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>Tätä lakia ei sovelleta säteilylaissa (592/1991) tarkoitettuun toimintaan.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _witnessed_reference_substitution_edge() -> StatuteSuccessorEdge:
@@ -224,7 +224,7 @@ _XML_REPEALED_BY_CANDIDATE = f"""<?xml version="1.0" encoding="UTF-8"?>
     </finlex:statuteReference></finlex:repealedBy>
   </meta></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 _SYNTHETIC_CASES = [
     ("123/2020", _XML_PLAIN_AND_INTERNAL),

@@ -587,7 +587,7 @@ def test_build_no_commencement_phrase_report_groups_by_normalized_phrase(tmp_pat
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     with tarfile.open(tmp_path / "gjeldende-lover.tar.bz2", "w:bz2") as tf:
         for member_name, payload in (
             ("nl/nl-20250101-001.xml", current_payload),
@@ -656,7 +656,7 @@ def test_build_no_commencement_phrase_report_can_filter_by_phrase(tmp_path) -> N
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     with tarfile.open(tmp_path / "gjeldende-lover.tar.bz2", "w:bz2") as tf:
         info = tarfile.TarInfo("nl/nl-20250101-001.xml")
         info.size = len(payload)
@@ -722,7 +722,7 @@ def test_build_no_commencement_phrase_report_can_filter_by_override_state(tmp_pa
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     with tarfile.open(tmp_path / "gjeldende-lover.tar.bz2", "w:bz2") as tf:
         info = tarfile.TarInfo("nl/nl-20250101-001.xml")
         info.size = len(payload)
@@ -809,7 +809,7 @@ def test_load_no_current_law_ids_reads_current_archive(tmp_path) -> None:
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     with tarfile.open(archive_path, "w:bz2") as tf:
         info = tarfile.TarInfo("nl/nl-20250101-001.xml")
         info.size = len(payload)
@@ -838,7 +838,7 @@ def test_load_no_current_law_ids_filters_empty_current_shells(tmp_path) -> None:
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     with tarfile.open(archive_path, "w:bz2") as tf:
         for name, payload in [
             ("nl/nl-20250101-001.xml", empty_shell),

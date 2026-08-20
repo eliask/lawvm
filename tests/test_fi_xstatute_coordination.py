@@ -20,7 +20,7 @@ def _xml_with_ref(href: str, surface: str) -> bytes:
         "<act><body><section><num>3 §</num><paragraph><content>"
         f'<p>... annetun lain <ref href="{href}">{surface}</ref> säädetään.</p>'
         "</content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _cites_targets(edges) -> set[str]:

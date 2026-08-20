@@ -35,7 +35,7 @@ _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _amendment_xml(date_in_force: str | None) -> bytes:
@@ -61,7 +61,7 @@ def _amendment_xml(date_in_force: str | None) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _occupied_insert_amendment_xml(date_in_force: str) -> bytes:
@@ -77,7 +77,7 @@ def _occupied_insert_amendment_xml(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _replace_renumber_amendment_xml(date_in_force: str) -> bytes:
@@ -96,7 +96,7 @@ def _replace_renumber_amendment_xml(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _other_base_amendment_xml(date_in_force: str) -> bytes:
@@ -112,7 +112,7 @@ def _other_base_amendment_xml(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _write_archive(

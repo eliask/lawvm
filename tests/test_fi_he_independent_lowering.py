@@ -52,7 +52,7 @@ def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
         '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>{wrapper}'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _modern_xml_with_raw_wrapper(clause: str, wrapper_xml: str) -> bytes:
@@ -63,7 +63,7 @@ def _modern_xml_with_raw_wrapper(clause: str, wrapper_xml: str) -> bytes:
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
         f'<hcontainer name="statuteProvisionsWrapper">{wrapper_xml}</hcontainer>'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _modern_chaptered_xml(
@@ -89,7 +89,7 @@ def _modern_chaptered_xml(
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
         f'<hcontainer name="statuteProvisionsWrapper">{chapter_xml}</hcontainer>'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _REPLACE_CLAUSE = f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"
@@ -159,7 +159,7 @@ class TestLowering:
             '<act><mainBody><hcontainer name="enactment-text">'
             "<section><p>Ehdotetaan, että testilain (123/2020) 5 § muutetaan.</p></section>"
             "</hcontainer></mainBody></act></akomaNtoso>"
-        ).encode("utf-8")
+        ).encode()
         lr = lower_xml_reference_independently(legacy)
         assert lr.ops == ()
         assert any(r.code == "no_modern_enacting_clause" for r in lr.residuals)

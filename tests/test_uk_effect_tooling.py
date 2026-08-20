@@ -4952,7 +4952,7 @@ def test_uk_manual_compile_evidence_jsonl_rows_are_source_witnessed(tmp_path) ->
     ]
     assert payload["source"]["extracted"] is True
     assert payload["source"]["text_preview_sha256"] == hashlib.sha256(
-        'In the title, for "old" substitute "new".'.encode("utf-8")
+        b'In the title, for "old" substitute "new".'
     ).hexdigest()
     assert payload["source_witness"]["archive_path"] == "/tmp/uk.farchive"
     assert payload["source_witness"]["enacted_source_status"] == "available"

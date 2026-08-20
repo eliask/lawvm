@@ -262,7 +262,7 @@ def _run_uk_replay_json(
 
 def _read_ids_from_file(path: str) -> list[str]:
     ids: list[str] = []
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, encoding="utf-8") as handle:
         for line in handle:
             token = line.strip()
             if token and not token.startswith("#"):

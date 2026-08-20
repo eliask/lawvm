@@ -125,8 +125,8 @@ def test_index_manifest_is_compact_json_dossier() -> None:
 def test_selection_keeps_archive_and_source_date_axes_distinct() -> None:
     older = CORPUS_WITNESS_XML
     newer = CORPUS_WITNESS_XML.replace(
-        "<공포일자>19980219</공포일자>".encode("utf-8"),
-        "<공포일자>19980220</공포일자>".encode("utf-8"),
+        "<공포일자>19980219</공포일자>".encode(),
+        "<공포일자>19980220</공포일자>".encode(),
         1,
     )
     archive = FakeHistoricalArchive(

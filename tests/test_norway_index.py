@@ -28,7 +28,7 @@ def _amendment_xml(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _non_operational_amendment_xml() -> bytes:
@@ -54,7 +54,7 @@ def _unresolved_base_amendment_xml() -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _unresolved_structured_target_amendment_xml() -> bytes:
@@ -69,7 +69,7 @@ def _unresolved_structured_target_amendment_xml() -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _write_archive(archive_path, members: list[tuple[str, bytes]]) -> None:

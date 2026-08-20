@@ -42,7 +42,7 @@ def _xml(body_text: str) -> bytes:
         "<act><body><section><num>1 §</num><paragraph><content><p>"
         f"{body_text}"
         "</p></content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # ---------------------------------------------------------------------------

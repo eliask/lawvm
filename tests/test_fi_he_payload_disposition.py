@@ -279,7 +279,7 @@ def _modern_he_xml(clause: str, bodies: dict[str, str]) -> bytes:
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
         f'<hcontainer name="statuteProvisionsWrapper">{sections}</hcontainer>'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _pdf_page(clause: str, body5: str) -> str:

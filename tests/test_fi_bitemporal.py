@@ -691,7 +691,7 @@ _BODY_WITH_SELF_REF = (
     '<body><section eId="sec_1"><num>1 §</num>'
     "<p>Mitä 9 §:ssä säädetään, sovelletaan tässä.</p>"
     "</section></body></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 
 def test_self_reference_is_excluded_not_checked() -> None:

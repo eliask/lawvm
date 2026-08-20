@@ -38,7 +38,7 @@ _XML = (
     " säädetään.</p>"
     "<p>Lisäksi 5 §:ssä säädetään poikkeuksesta.</p>"
     "</content></paragraph></section></body></act></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 _STATUTE_ID = "2003/314"
 
@@ -48,7 +48,7 @@ _RADIATION_XML = (
     "Tätä lakia ei sovelleta säteilylaissa (592/1991) tarkoitettuun toimintaan."
     "</p></content></paragraph></section>"
     "</body></act></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 def _reference_edge() -> StatuteSuccessorEdge:
     return StatuteSuccessorEdge(

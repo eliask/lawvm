@@ -16,7 +16,7 @@ def _xml(*paragraphs: str) -> bytes:
     {body}
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 # A concrete by-name antecedent (ympäristönsuojelulakia) followed by an anaphor

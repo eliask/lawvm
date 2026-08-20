@@ -64,12 +64,12 @@ def test_short_section_ref_anchors_at_its_own_occurrence_not_inside_longer() -> 
     xb = _XML.encode("utf-8")
 
     # The single true "Edellä 56 §:ssä" occurrence in the bytes.
-    true_56 = xb.find("Edellä 56 §:ssä".encode("utf-8"))
+    true_56 = xb.find("Edellä 56 §:ssä".encode())
     assert true_56 >= 0
-    true_56_surface = xb.find("56 §:ssä".encode("utf-8"), true_56)
+    true_56_surface = xb.find("56 §:ssä".encode(), true_56)
 
     # The spurious embedded occurrence inside "156 §:ssä" (earlier in the doc).
-    embedded_56 = xb.find("56 §:ssä".encode("utf-8"))
+    embedded_56 = xb.find("56 §:ssä".encode())
     assert 0 <= embedded_56 < true_56_surface
     # Sanity: the embedded one really is preceded by a digit (the "1" of 156).
     assert chr(xb[embedded_56 - 1]).isdigit()
@@ -121,7 +121,7 @@ def _coord_section_mentions(xml_bytes: bytes):
 
 def test_coordinated_members_share_one_occurrence_span() -> None:
     xb = _COORD_XML.encode("utf-8")
-    needle = "47 ja 49 §:ssä".encode("utf-8")
+    needle = "47 ja 49 §:ssä".encode()
     occ1 = xb.find(needle)
     occ2 = xb.find(needle, occ1 + 1)
     assert 0 <= occ1 < occ2
@@ -149,7 +149,7 @@ def test_spaced_letter_suffix_section_detected_and_anchored() -> None:
         '<body><section eId="sec_1"><content>'
         "<p>Tämän lain 115 a §:ssä tarkoitettu toimenpide.</p>"
         "</content></section></body></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     res = extract_surface_grammar_mentions(xb, "TEST/SUFFIX")
     suffix = [
         m
@@ -161,7 +161,7 @@ def test_spaced_letter_suffix_section_detected_and_anchored() -> None:
     assert suffix, "spaced letter-suffix '115 a §' not detected/resolved to 115a"
     spans = [m.source_span for m in suffix if m.source_span is not None]
     assert spans, "spaced letter-suffix mention has no anchored span"
-    surface_off = xb.find("115 a §".encode("utf-8"))
+    surface_off = xb.find("115 a §".encode())
     assert surface_off >= 0
     assert any(sp.byte_offset == surface_off for sp in spans)
 
@@ -175,7 +175,7 @@ def test_coordinated_reference_not_double_emitted() -> None:
         "<body><section eId=\"s\"><content>"
         "<p>Sovelletaan 47 ja 49 §:ssä säädettyä.</p>"
         "</content></section></body></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     res = extract_surface_grammar_mentions(xb, "TEST/COORD2")
     labels = sorted(
         m.target_provision_ref.section_label
@@ -225,7 +225,7 @@ def _coord_by_name_mentions(xml_bytes: bytes):
 
 def test_coordinated_by_name_members_share_one_occurrence_span() -> None:
     xb = _COORD_BY_NAME_XML.encode("utf-8")
-    needle = "työsopimuslain 5 ja 7 §:ssä".encode("utf-8")
+    needle = "työsopimuslain 5 ja 7 §:ssä".encode()
     occ1 = xb.find(needle)
     occ2 = xb.find(needle, occ1 + 1)
     assert 0 <= occ1 < occ2
@@ -292,7 +292,7 @@ def test_bare_momentti_outside_section_stays_open() -> None:
         '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
         "<body><p>Edellä 1 momentissa tarkoitettua sovelletaan.</p>"
         "</body></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     res = extract_surface_grammar_mentions(xb, "TEST/BAREMOM2")
     bare = [
         m

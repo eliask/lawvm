@@ -251,7 +251,7 @@ def _synthetic_plaw_with_title(title_text: str, section_body: str) -> bytes:
         "<approvedDate>2020-01-01</approvedDate>"
         f"<dc:title>{title_text}</dc:title></meta>"
         f"<main>{section_body}</main></lawDoc>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _synthetic_plaw(section_body: str) -> bytes:
@@ -261,7 +261,7 @@ def _synthetic_plaw(section_body: str) -> bytes:
         "<meta><congress>116</congress><docNumber>900</docNumber>"
         "<approvedDate>2020-01-01</approvedDate></meta>"
         f"<main>{section_body}</main></lawDoc>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _technical_override_section(*, second_label: str = "2") -> str:
@@ -361,7 +361,7 @@ def test_amendatory_xml_boundary_does_not_expand_entities_into_statute_identity(
         f'<lawDoc xmlns="{_USLM_NS}">'
         "<meta><congress>&leaked;</congress><docNumber>900</docNumber>"
         "<approvedDate>2020-01-01</approvedDate></meta><main /></lawDoc>"
-    ).encode("utf-8")
+    ).encode()
 
     report = lower_plaw_amendatory(data)
 
@@ -374,7 +374,7 @@ def test_amendatory_xml_boundary_does_not_expand_entities_into_statute_identity(
 def test_amendatory_xml_boundary_preserves_fail_loud_parse_errors():
     """Malformed Public Law XML remains a typed parse failure at the boundary."""
     with pytest.raises(ET.ParseError):
-        lower_plaw_amendatory(f'<lawDoc xmlns="{_USLM_NS}">'.encode("utf-8"))
+        lower_plaw_amendatory(f'<lawDoc xmlns="{_USLM_NS}">'.encode())
 
 
 def test_itertext_cache_is_flag_sensitive_and_compile_scoped() -> None:

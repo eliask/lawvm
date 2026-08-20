@@ -13,7 +13,7 @@ def test_amendment_census_accounts_for_parsed_and_residual_units() -> None:
         <span>zmienia się według przyszłego komunikatu.</span>
       </div>
     </body></html>
-    """.encode("utf-8")
+    """.encode()
     observations, residuals = census_poland_amendment_html(
         html,
         publication_id="DU/2025/1",
@@ -30,7 +30,7 @@ def test_amendment_census_decodes_utf8_before_html_text_extraction() -> None:
     <html><body>
       <div class='unit unit_arti' id='arti_1'>Sposób nieobjęty parserem.</div>
     </body></html>
-    """.encode("utf-8")
+    """.encode()
     observations, residuals = census_poland_amendment_html(
         html,
         publication_id="DU/2025/2",
@@ -43,13 +43,13 @@ def test_amendment_census_decodes_utf8_before_html_text_extraction() -> None:
 
 
 def test_amendment_census_records_advanced_temporal_shape_separately() -> None:
-    html = """
+    html = b"""
     <html><body>
       <div class='unit unit_arti' id='arti_1'>
         Art. 5 otrzymuje brzmienie: Art. 5. Przepis traci moc z dniem 2026-03-01.
       </div>
     </body></html>
-    """.encode("utf-8")
+    """
     observations, residuals = census_poland_amendment_html(
         html,
         publication_id="DU/2025/3",

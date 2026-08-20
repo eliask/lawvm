@@ -40,7 +40,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </content></section>
   </body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 # Bare process/sanction nouns are demoted to ``*_cue`` kinds; they anchor the
 # same span a ``*_frame`` does, so the colocation passes attach edges to them too.

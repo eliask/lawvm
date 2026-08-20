@@ -33,7 +33,7 @@ def _si_xml(*, cif_dates: tuple[str, ...] = (), made_dates: tuple[str, ...] = ()
         f'<Legislation xmlns:ukm="{_UKM}">'
         f"<ukm:Metadata>{made}{cif}</ukm:Metadata>"
         f"</Legislation>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # ── State taxonomy on synthetic metadata carriers ────────────────────────────

@@ -1419,10 +1419,10 @@ def test_multiple_direct_acts_or_bodies_are_not_first_wins() -> None:
 
 def test_attachment_metadata_does_not_gain_act_temporal_authority() -> None:
     source_bytes = (
-        "<akomaNtoso><act><body/><attachments><attachment><meta>"
-        '<dateEntryIntoForce date="2099-01-01"/>'
-        "</meta></attachment></attachments></act></akomaNtoso>"
-    ).encode()
+        b"<akomaNtoso><act><body/><attachments><attachment><meta>"
+        b'<dateEntryIntoForce date="2099-01-01"/>'
+        b"</meta></attachment></attachments></act></akomaNtoso>"
+    )
     qualification = _qualify(source_bytes)
     assert qualification.qualification_status is FixedEntryIntoForceQualificationStatus.UNRESOLVED
     assert qualification.reason_code == "fi_entry_into_force_explicit_metadata_outside_act_meta"
@@ -1799,10 +1799,10 @@ def test_cross_act_projection_rejects_nonfinite_action_form() -> None:
     )
     change["operative_clause_text"] = mutated_clause
     change["operative_verb_text"] = "muuttanut"
-    change["operative_anchor_byte_len"] = len("muuttanut".encode())
+    change["operative_anchor_byte_len"] = len(b"muuttanut")
     change["operative_anchor_quote_hash"] = (
         "sha256:"
-        + hashlib.sha256("muuttanut".encode()).hexdigest()
+        + hashlib.sha256(b"muuttanut").hexdigest()
     )
 
     with pytest.raises(
@@ -3890,12 +3890,12 @@ def test_seed_source_issue_title_and_date_are_reverified() -> None:
 
 def test_metadata_deferred_seed_cannot_forge_effective_date() -> None:
     source_bytes = (
-        "<akomaNtoso><act><meta><identification><FRBRWork>"
-        '<FRBRdate name="dateIssued" date="2000-11-30"/>'
-        "</FRBRWork></identification><proprietary>"
-        '<dateEntryIntoForce date="2000-12-08"/>'
-        "</proprietary></meta><body/></act></akomaNtoso>"
-    ).encode()
+        b"<akomaNtoso><act><meta><identification><FRBRWork>"
+        b'<FRBRdate name="dateIssued" date="2000-11-30"/>'
+        b"</FRBRWork></identification><proprietary>"
+        b'<dateEntryIntoForce date="2000-12-08"/>'
+        b"</proprietary></meta><body/></act></akomaNtoso>"
+    )
     qualification = _qualify(source_bytes)
     assert qualification.qualification_status is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA
     model = AmendmentSourceModel.from_tree(
@@ -3916,12 +3916,12 @@ def test_metadata_deferred_seed_cannot_forge_effective_date() -> None:
 
 def test_metadata_date_conflicting_with_typed_clause_blocks_temporal_authority() -> None:
     source_bytes = (
-        "<akomaNtoso><act><meta><identification><FRBRWork>"
-        '<FRBRdate name="dateIssued" date="2000-11-30"/>'
-        "</FRBRWork></identification><lifecycle>"
-        '<dateEntryIntoForce date="2000-12-08"/>'
-        "</lifecycle></meta><body/></act></akomaNtoso>"
-    ).encode()
+        b"<akomaNtoso><act><meta><identification><FRBRWork>"
+        b'<FRBRdate name="dateIssued" date="2000-11-30"/>'
+        b"</FRBRWork></identification><lifecycle>"
+        b'<dateEntryIntoForce date="2000-12-08"/>'
+        b"</lifecycle></meta><body/></act></akomaNtoso>"
+    )
     model = AmendmentSourceModel.from_tree(
         etree.fromstring(source_bytes),
         source_ref="2000/1021",

@@ -15,7 +15,7 @@ def _sec1_fallback_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _sec1_keeper_repeal_xml() -> bytes:
@@ -34,7 +34,7 @@ def _sec1_keeper_repeal_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _sec1_multi_parent_repeal_xml() -> bytes:
@@ -54,7 +54,7 @@ def _sec1_multi_parent_repeal_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _sec1_numbered_multi_statute_repeal_xml() -> bytes:
@@ -90,7 +90,7 @@ def _sec1_numbered_multi_statute_repeal_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _body_lead_fallback_xml() -> bytes:
@@ -112,7 +112,7 @@ def _body_lead_fallback_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _operative_preamble_wins_xml() -> bytes:
@@ -131,7 +131,7 @@ def _operative_preamble_wins_xml() -> bytes:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _split_preamble_body_lead_xml() -> bytes:
@@ -158,7 +158,7 @@ def _split_preamble_body_lead_xml() -> bytes:
         </hcontainer>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _corrupt_citation_rewrite_xml() -> bytes:
@@ -171,7 +171,7 @@ def _corrupt_citation_rewrite_xml() -> bytes:
         </formula>
       </preamble>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _nojalla_authority_xml() -> bytes:
@@ -184,7 +184,7 @@ def _nojalla_authority_xml() -> bytes:
         </formula>
       </preamble>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def test_build_amendment_acquisition_result_uses_sec1_pre_routing_fallback() -> None:
@@ -293,7 +293,7 @@ def test_build_amendment_acquisition_result_keeps_short_operative_preamble() -> 
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
     result = build_amendment_acquisition_result(
         xml_bytes=xml,
@@ -535,7 +535,7 @@ def test_build_amendment_acquisition_result_extracts_pending_amendment_target_id
         </formula>
       </preamble>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
     result = build_amendment_acquisition_result(
         xml_bytes=xml,

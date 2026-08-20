@@ -18,7 +18,7 @@ from lawvm.substrate.hashes import (
 )
 
 def test_raw_witness_hash_is_bare_byte_digest() -> None:
-    data = "ä§".encode("utf-8")
+    data = "ä§".encode()
     assert raw_witness_hash(data) == "sha256:" + hashlib.sha256(data).hexdigest()
 
 

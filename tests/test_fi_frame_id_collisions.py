@@ -61,7 +61,7 @@ _MINIMAL_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     <p>hakemus hakemus</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _colocated_span() -> SourceSpan:
     """A single fixed span shared by two synthetic co-located observations."""

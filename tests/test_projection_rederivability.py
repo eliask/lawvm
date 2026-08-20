@@ -68,7 +68,7 @@ def _akn(statute_id: str, *paragraphs: str) -> bytes:
         f"{body}\n"
         f"  </content></section></body></act>\n"
         f"</akomaNtoso>\n"
-    ).encode("utf-8")
+    ).encode()
 
 
 # A SMALL, memory-bounded sample of COMMITTED dossier matter. Each entry is the

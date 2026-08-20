@@ -252,7 +252,7 @@ class TestRunner:
 
         def fake_render_images(item, cfg, cache, page_h, pdf_bytes, scale):
             # Encode item identity + scale so scale-varied witnesses get distinct PNGs.
-            return [f"{item.text}|s={scale:.1f}".encode("utf-8")], None
+            return [f"{item.text}|s={scale:.1f}".encode()], None
 
         monkeypatch.setattr(mod, "_render_item_images", fake_render_images)
 

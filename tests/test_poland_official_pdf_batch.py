@@ -47,7 +47,7 @@ def test_selection_is_bounded_and_requires_exact_missing_official_pdf(monkeypatc
     archive = _Archive(
         {
             base: _metadata(source),
-            landing: f'<a href="{pdf}">publication</a>'.encode("utf-8"),
+            landing: f'<a href="{pdf}">publication</a>'.encode(),
         }
     )
     monkeypatch.setattr(

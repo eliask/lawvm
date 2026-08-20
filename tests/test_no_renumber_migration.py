@@ -65,7 +65,7 @@ _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _unstructured_single_renumber_xml() -> bytes:
@@ -84,7 +84,7 @@ def _unstructured_single_renumber_xml() -> bytes:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _unstructured_plural_renumber_xml() -> bytes:
@@ -103,7 +103,7 @@ def _unstructured_plural_renumber_xml() -> bytes:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _unstructured_repeal_renumber_xml() -> bytes:
@@ -122,7 +122,7 @@ def _unstructured_repeal_renumber_xml() -> bytes:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _structured_renumber_xml() -> bytes:
@@ -138,7 +138,7 @@ def _structured_renumber_xml() -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _renumber_amendment_xml_for_replay(date_in_force: str) -> bytes:
@@ -155,7 +155,7 @@ def _renumber_amendment_xml_for_replay(date_in_force: str) -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _write_archive(archive_path, members: list[tuple[str, bytes]]) -> None:
@@ -512,7 +512,7 @@ def test_no_emit_one_op_receipt_unit_no_migration_rule_id_on_replace() -> None:
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     ops = parse_no_amendment_ops(replace_xml, "no/lovtid/2025-02-02-5")
     replace_ops = [op for op in ops if op.action is StructuralAction.REPLACE]
     assert len(replace_ops) == 1, [

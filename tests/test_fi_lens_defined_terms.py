@@ -33,7 +33,7 @@ _XML = (
     "<p>Tämän lain nojalla sivutuoteasetuksen 3 artiklassa tarkoitettua "
     "toimintaa valvotaan.</p>"
     "</content></paragraph></section></body></act></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 _STATUTE_ID = "2099/1"
 
@@ -136,7 +136,7 @@ def test_use_before_binding_does_not_resolve_locally() -> None:
         "(EY) N:o 1069/2009, jäljempänä sivutuoteasetus, säädetään.</p>"
         "</content></paragraph></section>"
         "</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     bundle = build_surface_bundle(xml, "2099/2", surface_time="2020-06-01")
     lens = ReferenceLens()
     ctx = SurfaceAnalysisContext(

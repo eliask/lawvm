@@ -158,9 +158,7 @@ class _AddressVisitor(ast.NodeVisitor):
         occurrence = self._signature_occurrences.get(key, 0)
         self._signature_occurrences[key] = occurrence + 1
         return hashlib.sha256(
-            f"{self.relative}:{site_kind}:{function}:{signature}:{occurrence}".encode(
-                "utf-8"
-            )
+            f"{self.relative}:{site_kind}:{function}:{signature}:{occurrence}".encode()
         ).hexdigest()[:20]
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:

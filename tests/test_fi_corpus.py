@@ -131,7 +131,7 @@ def _consolidated_xml(*, version: str, date_consolidated: str) -> bytes:
       </meta>
       <body><section><num>1 §</num><p>{version}</p></section></body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _source_xml(*, effective_date: str) -> bytes:
@@ -146,7 +146,7 @@ def _source_xml(*, effective_date: str) -> bytes:
       </meta>
       <dateEntryIntoForce date="{effective_date}"/>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def test_cache_only_suspect_flags_base_oracle_with_pre_cutoff_amendment(monkeypatch) -> None:
@@ -271,7 +271,7 @@ def test_cache_only_suspect_flags_expired_temporary_version_mid(monkeypatch) -> 
         <p>Tämä laki tulee voimaan 1 päivänä tammikuuta 2016 ja se on voimassa 31 päivään toukokuuta 2019.</p>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus(
         {sid: oracle_path},
         {
@@ -427,7 +427,7 @@ def test_oracle_reflected_source_vts_children_detects_explicit_late_ref(monkeypa
         </block>
       </preface>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
     monkeypatch.setattr(
         corpus,
@@ -448,7 +448,7 @@ def test_oracle_reflected_source_vts_children_detects_explicit_late_ref(monkeypa
 def test_oracle_reflected_source_vts_children_ignores_unindexed_or_non_vts_refs(monkeypatch) -> None:
     sid = "1986/506"
     oracle_path = "akn/fi/act/statute-consolidated/1986/506/fin@19941264/main.xml"
-    oracle_xml = """
+    oracle_xml = b"""
     <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
       <meta>
         <identification source="">
@@ -466,7 +466,7 @@ def test_oracle_reflected_source_vts_children_ignores_unindexed_or_non_vts_refs(
         </block>
       </preface>
     </akn>
-    """.encode("utf-8")
+    """
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
     monkeypatch.setattr(
         corpus,
@@ -500,7 +500,7 @@ def test_oracle_reflected_section_original_versions_excludes_future_repeal_overl
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_original_versions(sid, cast(Any, fake))
@@ -524,7 +524,7 @@ def test_single_future_repeal_overlay_versions_count_sections_not_evidence_chann
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_single_future_repeal_overlay_versions(sid, cast(Any, fake))
@@ -548,7 +548,7 @@ def test_single_future_repeal_overlay_versions_excludes_broad_overlay_families()
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_single_future_repeal_overlay_versions(sid, cast(Any, fake))
@@ -572,7 +572,7 @@ def test_oracle_absent_repeal_target_versions_records_missing_chapter_target() -
         </chapter>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
     operations = (
         LegalOperation(
@@ -606,7 +606,7 @@ def test_oracle_absent_repeal_target_versions_records_section_repeal_shell() -> 
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
     operations = (
         LegalOperation(
@@ -649,7 +649,7 @@ def test_oracle_reflected_section_original_versions_excludes_shadow_when_current
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_original_versions(sid, cast(Any, fake))
@@ -674,7 +674,7 @@ def test_oracle_reflected_section_original_versions_reads_versioned_subsections(
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_original_versions(sid, cast(Any, fake))
@@ -705,7 +705,7 @@ def test_oracle_reflected_section_versions_maps_live_reflection_per_section() ->
         </chapter>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_versions(sid, cast(Any, fake))
@@ -737,7 +737,7 @@ def test_oracle_reflected_section_versions_excludes_historical_validity_notice()
         </chapter>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_versions(sid, cast(Any, fake))
@@ -761,7 +761,7 @@ def test_oracle_reflected_section_original_versions_reads_child_repeal_notice() 
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     got = corpus.get_consolidated_oracle_reflected_section_original_versions(sid, cast(Any, fake))
@@ -797,7 +797,7 @@ def test_get_ground_truth_preserves_distinct_same_slot_versioned_subsections() -
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
     fake = _FakeCorpus({sid: oracle_path}, {oracle_path: oracle_xml})
 
     text = corpus.get_ground_truth(sid, cast(Any, fake))
@@ -826,7 +826,7 @@ _PENDING_ORACLE_XML = f"""
     </finlex:amendedBy>
   </meta>
 </akn>
-""".encode("utf-8")
+""".encode()
 
 _WITHIN_CUTOFF_ORACLE_XML = f"""
 <akn xmlns="{_AKN_NS}" xmlns:finlex="{_FINLEX_NS}">
@@ -841,7 +841,7 @@ _WITHIN_CUTOFF_ORACLE_XML = f"""
     </finlex:amendedBy>
   </meta>
 </akn>
-""".encode("utf-8")
+""".encode()
 
 
 def test_oracle_pending_amendment_suspect_detects_future_entry_in_force() -> None:
@@ -872,7 +872,7 @@ def test_oracle_pending_amendment_suspect_returns_none_for_oracle_with_no_amende
     """Oracle with no amendedBy block → returns None."""
     oracle_xml = f"""
     <akn xmlns="{_AKN_NS}"><meta></meta></akn>
-    """.encode("utf-8")
+    """.encode()
     oracle_tree = etree.fromstring(oracle_xml)
     cutoff = dt.date(2024, 12, 19)
 

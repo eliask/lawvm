@@ -36,7 +36,7 @@ _SYNTHETIC_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _tally(xml_bytes: bytes, sid: str) -> dict[str, int]:
@@ -207,7 +207,7 @@ _RECALL_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _recall_anchor_scan(xml_bytes: bytes, sid: str):

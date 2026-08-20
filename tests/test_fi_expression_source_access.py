@@ -50,7 +50,7 @@ def _make_source_xml(sid: str, lang: str, body_marker: str) -> bytes:
         f'<content><p>{body_marker}</p></content></section></body>\n'
         f'  </act>\n'
         '</akomaNtoso>\n'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _make_oracle_xml(sid: str, lang: str, version: str, body_marker: str) -> bytes:
@@ -72,7 +72,7 @@ def _make_oracle_xml(sid: str, lang: str, version: str, body_marker: str) -> byt
         f'<content><p>{body_marker}</p></content></section></body>\n'
         f'  </act>\n'
         '</akomaNtoso>\n'
-    ).encode("utf-8")
+    ).encode()
 
 
 @pytest.fixture()

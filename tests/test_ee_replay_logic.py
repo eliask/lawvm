@@ -138,7 +138,7 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_repealed_befor
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
     repealer_xml = """
     <oigusakt xmlns="akt_1_10.06.2010">
       <aktinimi><nimi><pealkiri>Ettevõtlustulu lihtsustatud maksustamise seaduse ja tulumaksuseaduse muutmise ning julgeolekumaksu seaduse kehtetuks tunnistamise seaduse muutmine</pealkiri></nimi></aktinimi>
@@ -150,7 +150,7 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_repealed_befor
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     xml_by_id = {
         "108072025001": source_xml,
@@ -203,7 +203,7 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_rewritten_befo
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
     rewriter_xml = """
     <oigusakt xmlns="akt_1_10.06.2010">
       <aktinimi><nimi><pealkiri>Alusharidusseaduse ning Eesti Vabariigi haridusseaduse muutmise ja sellega seonduvalt teiste seaduste muutmise seaduse muutmise seadus</pealkiri></nimi></aktinimi>
@@ -220,7 +220,7 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_rewritten_befo
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     xml_by_id = {
         "109012025001": source_xml,
@@ -267,7 +267,7 @@ def test_filter_cancelled_pending_refs_records_source_fetch_failure_and_retains_
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     def fake_fetch_rt_xml(akt_viide: str, archive) -> bytes:
         if akt_viide == "108072025001":
@@ -328,7 +328,7 @@ def test_filter_cancelled_pending_refs_records_metadata_parse_failure_and_retain
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """.encode()
 
     def fake_fetch_rt_xml(akt_viide: str, archive) -> bytes:
         if akt_viide == "108072025001":
@@ -524,7 +524,7 @@ def test_parse_old_format_ref_slice_drop_uses_ref_slice_filtered_adjudication() 
         </paragrahv>
       </sisu>
     </tyviseadus>
-    """.encode("utf-8")
+    """.encode()
     adjudications = []
 
     ops = parse_ee_amendment_ops(
@@ -3519,7 +3519,7 @@ def test_precompose_pending_amendment_text_patch_requires_exact_old_format_item(
 def test_precompose_pending_amendment_prefilter_skips_unrelated_later_source(
     monkeypatch,
 ) -> None:
-    earlier_xml = """
+    earlier_xml = b"""
     <oigusakt xmlns="akt_1_10.06.2010">
       <aktinimi><nimi><pealkiri>Esimese seaduse muutmise seadus</pealkiri></nimi></aktinimi>
       <sisu>
@@ -3529,8 +3529,8 @@ def test_precompose_pending_amendment_prefilter_skips_unrelated_later_source(
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
-    unrelated_later_xml = """
+    """
+    unrelated_later_xml = b"""
     <oigusakt xmlns="akt_1_10.06.2010">
       <aktinimi><nimi><pealkiri>Teise seaduse muutmise seadus</pealkiri></nimi></aktinimi>
       <sisu>
@@ -3540,7 +3540,7 @@ def test_precompose_pending_amendment_prefilter_skips_unrelated_later_source(
         </paragrahv>
       </sisu>
     </oigusakt>
-    """.encode("utf-8")
+    """
 
     def fail_parse(*_args: object, **_kwargs: object) -> list[LegalOperation]:
         raise AssertionError("unrelated later source should not be reparsed")
@@ -4414,7 +4414,7 @@ def test_ee_precompose_pending_amendment_text_patches_propagates_act_title_parse
         "<aktinimi><nimi><pealkiri>Varasema seaduse muutmine</pealkiri></nimi></aktinimi>"
         "<sisu><sisuTekst><tavatekst>Varasema seaduse muutmise määrus muudetakse järgmiselt.</tavatekst></sisuTekst></sisu>"
         "</oigusakt>"
-    ).encode("utf-8")
+    ).encode()
     refs = (_ref("109012025001", "2025-06-18", "2025-09-01"),)
     monkeypatch.setattr(ee_replay_module.ET, "fromstring", lambda data: (_ for _ in ()).throw(_et.ParseError("simulated malformed xml")))
     _, adjudications = _ee_precompose_pending_amendment_text_patches(

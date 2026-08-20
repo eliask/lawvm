@@ -1510,10 +1510,10 @@ def test_cross_act_override_stays_unresolved_without_candidate_population_proof(
         "/akn/fi/act/statute/2018/414"
     )
     assert candidate.change.operative_source_anchor.byte_len == len(
-        "muutetaan".encode()
+        b"muutetaan"
     )
     assert candidate.change.affected_document_source_anchor.byte_len == len(
-        "/akn/fi/act/statute/2018/414".encode()
+        b"/akn/fi/act/statute/2018/414"
     )
     assert relation.source_provision.path == (
         candidate.change.source_locator,

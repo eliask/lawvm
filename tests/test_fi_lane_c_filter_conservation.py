@@ -208,7 +208,7 @@ def test_select_applicable_surfaces_out_of_scope(monkeypatch) -> None:
             "</lifecycle></meta>"
             "<preface><docTitle>Laki</docTitle></preface>"
             "<body><section><num>1 §</num></section></body></act></akomaNtoso>"
-        ).encode("utf-8")
+        ).encode()
 
     class _C:
         def read_source(self, amendment_id: str) -> bytes | None:

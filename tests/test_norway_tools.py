@@ -181,7 +181,7 @@ def test_load_no_current_law_ids_records_parse_skip_and_marker_fallback(monkeypa
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     artifacts = [
         NOLocatedArtifact(
             locator="no://lov/2025-01-01-1/current.xml",
@@ -1054,7 +1054,7 @@ def test_no_source_tool_emits_json(tmp_path, capsys) -> None:
           </article>
         </main>
       </body>
-    </html>""".encode("utf-8")
+    </html>""".encode()
     _write_archive(
         tmp_path / "gjeldende-lover.tar.bz2",
         [("nl/nl-20250101-001.xml", current_payload)],
@@ -2662,13 +2662,13 @@ def test_no_verify_tool_emits_json(tmp_path, capsys) -> None:
             ("lti/2025/nl-20250101-001.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><main class="documentBody"><section class="section" data-name="kap1">
 <article class="legalArticle" data-name="§1"><article class="legalP">grunntekst</article></article>
-</section></main></body></html>""".encode("utf-8")),
+</section></main></body></html>""".encode()),
             ("lti/2025/nl-20250202-005.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><dd class="dateInForce">2025-02-10</dd>
 <article class="document-change" data-document="lov/2025-01-01-1">
 <article class="change" data-change-part="lov/2025-01-01-1/§1">
 <article class="legalArticle" data-name="§1"><article class="legalP">endret tekst</article></article>
-</article></article></body></html>""".encode("utf-8")),
+</article></article></body></html>""".encode()),
         ],
     )
     _write_archive(
@@ -2676,7 +2676,7 @@ def test_no_verify_tool_emits_json(tmp_path, capsys) -> None:
         [("nl/nl-20250101-001.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><main class="documentBody"><section class="section" data-name="kap1">
 <article class="legalArticle" data-name="§1"><article class="legalP">endret tekst</article></article>
-</section></main></body></html>""".encode("utf-8"))],
+</section></main></body></html>""".encode())],
     )
     args = Namespace(
         base_id="no/lov/2025-01-01-1",
@@ -2884,13 +2884,13 @@ def test_no_verify_scan_tool_emits_json(tmp_path, capsys) -> None:
             ("lti/2025/nl-20250101-001.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><main class="documentBody"><section class="section" data-name="kap1">
 <article class="legalArticle" data-name="§1"><article class="legalP">grunntekst</article></article>
-</section></main></body></html>""".encode("utf-8")),
+</section></main></body></html>""".encode()),
             ("lti/2025/nl-20250202-005.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><dd class="dateInForce">2025-02-10</dd>
 <article class="document-change" data-document="lov/2025-01-01-1">
 <article class="change" data-change-part="lov/2025-01-01-1/§1">
 <article class="legalArticle" data-name="§1"><article class="legalP">endret tekst</article></article>
-</article></article></body></html>""".encode("utf-8")),
+</article></article></body></html>""".encode()),
         ],
     )
     _write_archive(
@@ -2898,7 +2898,7 @@ def test_no_verify_scan_tool_emits_json(tmp_path, capsys) -> None:
         [("nl/nl-20250101-001.xml", """<?xml version="1.0" encoding="utf-8"?>
 <html><body><main class="documentBody"><section class="section" data-name="kap1">
 <article class="legalArticle" data-name="§1"><article class="legalP">endret tekst</article></article>
-</section></main></body></html>""".encode("utf-8"))],
+</section></main></body></html>""".encode())],
     )
     args = Namespace(
         as_of="2025-02-15",

@@ -115,7 +115,7 @@ def test_resolve_dossier_guid_scrapes_download_links(monkeypatch):
         # duplicate to prove de-dup
         f'<a href="/FI/Proposal/DownloadProposalAttachment?proposalId={guid}&amp;attachmentId=16477">dup</a>'
         "</body></html>"
-    ).encode("utf-8")
+    ).encode()
 
     captured: list[str] = []
 

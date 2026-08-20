@@ -35,7 +35,7 @@ def _xml(*, frbrthis_version: str, frbrversion_number: str, date_consolidated: s
     </meta>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _xml_lang(
@@ -64,7 +64,7 @@ def _xml_lang(
     </meta>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def _source_xml(*, effective_date: str, issued_date: str | None = None) -> bytes:
@@ -85,7 +85,7 @@ def _source_xml(*, effective_date: str, issued_date: str | None = None) -> bytes
     <dateEntryIntoForce date="{effective_date}"/>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 def test_strip_editorial_notes_removes_prior_wording_sibling() -> None:

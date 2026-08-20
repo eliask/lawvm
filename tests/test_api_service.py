@@ -520,7 +520,7 @@ def _synthetic_akn(lang: str, chapter_num: str) -> bytes:
         "</FRBRWork></identification></meta>"
         f"<body>{body}</body>"
         "</act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _bilingual_service(tmp_path: Path) -> LocalService:

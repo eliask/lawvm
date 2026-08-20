@@ -47,7 +47,7 @@ _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 _CURRENT_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -65,7 +65,7 @@ _CURRENT_XML = """<?xml version="1.0" encoding="utf-8"?>
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 _CURRENT_DIVERGENT_XML = _CURRENT_XML.replace(
@@ -90,7 +90,7 @@ def _amendment_xml() -> bytes:
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _large_divergent_current_xml(section_count: int = 60) -> bytes:
@@ -1609,7 +1609,7 @@ def test_verify_no_against_current_ignores_section_heading_only_drift(tmp_path) 
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     amendment_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
   <body>
@@ -1628,7 +1628,7 @@ def test_verify_no_against_current_ignores_section_heading_only_drift(tmp_path) 
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     current_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
   <head><title>Heading drift test</title></head>
@@ -1640,7 +1640,7 @@ def test_verify_no_against_current_ignores_section_heading_only_drift(tmp_path) 
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     _write_archive(
         tmp_path / "lovtidend-avd1-2001-2025.tar.bz2",
@@ -1677,7 +1677,7 @@ def test_verify_no_against_current_ignores_sentence_only_segmentation_drift(tmp_
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     amendment_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
   <body>
@@ -1692,7 +1692,7 @@ def test_verify_no_against_current_ignores_sentence_only_segmentation_drift(tmp_
     </article>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
     current_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
   <head><title>Sentence drift test</title></head>
@@ -1704,7 +1704,7 @@ def test_verify_no_against_current_ignores_sentence_only_segmentation_drift(tmp_
     </main>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
     _write_archive(
         tmp_path / "lovtidend-avd1-2001-2025.tar.bz2",

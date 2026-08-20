@@ -146,7 +146,7 @@ def _make_statute_xml(
     """Build minimal AKN XML with the given <section> snippets."""
     meta = _META_SNIPPET.format(date=date)
     body = "<body>" + "".join(sections) + "</body>"
-    return (f'<act xmlns="{AKN_NS}">{meta}{body}</act>').encode("utf-8")
+    return (f'<act xmlns="{AKN_NS}">{meta}{body}</act>').encode()
 
 
 def _section(num: str, subsections: List[str], eid: Optional[str] = None) -> str:
@@ -742,7 +742,7 @@ class TestPostProcessTree:
 # ---------------------------------------------------------------------------
 
 _EMPTY_META = _META_SNIPPET.format(date="2000-01-01")
-_EMPTY_MASTER_XML = (f'<act xmlns="{AKN_NS}">{_EMPTY_META}<body></body></act>').encode("utf-8")
+_EMPTY_MASTER_XML = (f'<act xmlns="{AKN_NS}">{_EMPTY_META}<body></body></act>').encode()
 
 
 def _make_master(sections: Iterable[str] = (), date: str = "2000-01-01") -> ReplayState:
@@ -1842,7 +1842,7 @@ class TestNormalizeAndCompileOps:
                 "<content><p>Tämä laki tulee voimaan 1 päivänä tammikuuta 1983.</p></content>"
                 "</hcontainer>"
                 "</act>"
-            ).encode("utf-8")
+            ).encode()
         )
 
         phase = normalize_and_compile_ops(

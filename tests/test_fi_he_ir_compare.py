@@ -77,7 +77,7 @@ def _he_xml(
         return (
             '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
             f"<act><mainBody>{inner}</mainBody>{comp}</act></akomaNtoso>"
-        ).encode("utf-8")
+        ).encode()
     clause = (
         f'<hcontainer name="enactingClause"><p>{enacting_clause}</p></hcontainer>'
         if enacting_clause
@@ -92,7 +92,7 @@ def _he_xml(
         "</hcontainer></hcontainer>"
         "</mainBody>"
         f"{comp}</act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # A single-bill amendment clause: replace 5 §, insert new 7 §.

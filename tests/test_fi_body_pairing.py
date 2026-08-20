@@ -1190,7 +1190,7 @@ class TestAnalyzeAmendmentPairing:
 {body_content}
     </body>
   </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
     def _call_analyze(
         self,
@@ -1254,7 +1254,7 @@ class TestAnalyzeAmendmentPairing:
     </preamble>
     <body/>
   </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
         result = self._call_analyze(xml)
         assert result is None
 
@@ -1267,7 +1267,7 @@ class TestAnalyzeAmendmentPairing:
       <section><num>5 §</num><content><p>text</p></content></section>
     </body>
   </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
         result = self._call_analyze(xml)
         assert result is None
 

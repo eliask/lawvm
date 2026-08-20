@@ -427,7 +427,7 @@ def test_uslm_split_deeper_nesting_through_clause() -> None:
     </section>
   </title></main>
 </uscDoc>
-""".encode("utf-8")
+""".encode()
     doc = parse_uslm_title_document(uslm, title=99, year="2014")
     assert len(doc.sections) == 1
     s = doc.sections[0]
@@ -491,7 +491,7 @@ def test_uslm_split_node_without_num_emits_finding() -> None:
     </section>
   </title></main>
 </uscDoc>
-""".encode("utf-8")
+""".encode()
     doc = parse_uslm_title_document(uslm, title=99, year="2014")
     assert len(doc.sections) == 1
     s = doc.sections[0]

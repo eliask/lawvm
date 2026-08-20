@@ -42,7 +42,7 @@ def _oracle_xml(inner: str) -> bytes:
         f'<Legislation xmlns="{_NS}">\n'
         f"  <Body>\n{inner}\n  </Body>\n"
         f"</Legislation>\n"
-    ).encode("utf-8")
+    ).encode()
 
 
 # --- the elision helper -----------------------------------------------------

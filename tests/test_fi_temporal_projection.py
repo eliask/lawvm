@@ -216,7 +216,7 @@ def _xml(*paras: str) -> bytes:
         f'  <section eId="sec_1"><num>1 §</num><content>\n{body}\n'
         f"  </content></section>\n"
         f"</body></act></akomaNtoso>\n"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _seed_fp(seed) -> tuple:

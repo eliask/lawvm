@@ -17,7 +17,7 @@ from lawvm.tools import fi_statute_historical_acquire as acq
 _JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01" + b"\x00" * 64
 _ALTO = b'<?xml version="1.0"?><alto xmlns="x"><Layout/></alto>'
 _METS = b'<?xml version="1.0"?><mets xmlns="x"/>'
-_TXT = "Asetus N:o 1.\nAnnettu Helsingissa.".encode("utf-8")
+_TXT = b"Asetus N:o 1.\nAnnettu Helsingissa."
 
 _HOST = "https://digi.example.test"
 _BID = "999"

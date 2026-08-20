@@ -75704,7 +75704,7 @@ def test_pipeline_compile_ops_reuses_parsed_affecting_act_xml_per_act(monkeypatc
         <P1 id="section-2"><Pnumber>2</Pnumber><Text>Two</Text></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
 
     parse_calls = {"count": 0}
 
@@ -75779,7 +75779,7 @@ def test_pipeline_compile_ops_selects_enacted_source_when_current_source_is_shel
         <P1 id="section-1"><Pnumber>1</Pnumber><Text>1 . . . . . .</Text></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -75789,7 +75789,7 @@ def test_pipeline_compile_ops_selects_enacted_source_when_current_source_is_shel
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -75888,7 +75888,7 @@ def test_pipeline_compile_ops_selects_enacted_source_for_specified_provisions_ed
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -75905,7 +75905,7 @@ def test_pipeline_compile_ops_selects_enacted_source_for_specified_provisions_ed
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -76010,7 +76010,7 @@ def test_pipeline_compile_ops_selects_enacted_source_when_current_extract_missin
         </Schedule>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -76025,7 +76025,7 @@ def test_pipeline_compile_ops_selects_enacted_source_when_current_extract_missin
         </Schedule>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -76144,7 +76144,7 @@ def test_pipeline_compile_ops_extracts_implicit_first_subparagraph_source_contex
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -76274,7 +76274,7 @@ def test_pipeline_compile_ops_selects_same_level_parenthetical_source_component(
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(_effect, extracted_el, sequence=0, **kwargs):
@@ -76394,7 +76394,7 @@ def test_pipeline_compile_ops_rejects_anonymous_block_amendment_payload_descenda
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[str] = []
 
     def fake_compile(_effect, extracted_el, sequence=0, **_kwargs):
@@ -76519,7 +76519,7 @@ def test_pipeline_compile_ops_selects_outdented_source_child_before_payload_desc
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(_effect, extracted_el, sequence=0, **_kwargs):
@@ -76630,7 +76630,7 @@ def test_enacted_source_fallback_rejects_anonymous_block_amendment_payload_desce
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
 
     selected_context, selected_el, observations = uk_replay_mod._select_enacted_source_for_current_shell(
         effect=effect,
@@ -76692,7 +76692,7 @@ def test_pipeline_compile_ops_keeps_direct_anonymous_source_child_outside_block_
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(_effect, extracted_el, sequence=0, **_kwargs):
@@ -76777,7 +76777,7 @@ def test_pipeline_compile_ops_extracts_enacted_schedule_table_row_when_current_m
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -76881,7 +76881,7 @@ def test_compile_enacted_schedule_table_row_refines_target_to_source_part() -> N
           <Pnumber>32B</Pnumber>
           <Text>NHS Health Scotland</Text>
         </P1>
-        """.encode("utf-8")
+        """.encode()
     )
     lowering: list[dict[str, Any]] = []
 
@@ -76985,7 +76985,7 @@ def test_pipeline_compile_ops_does_not_extract_ambiguous_enacted_schedule_table_
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[str] = []
 
     def fake_compile(_effect_arg, extracted_el, sequence=0, **_kwargs):
@@ -77067,7 +77067,7 @@ def test_pipeline_compile_ops_records_nonaddressable_schedule_part_context(
         </Schedule>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -77188,7 +77188,7 @@ def test_pipeline_compile_ops_prefers_payload_half_of_compound_source_ref(
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -77295,7 +77295,7 @@ def test_schedule_part_source_ref_does_not_split_to_standalone_main_part() -> No
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     calls: list[str] = []
 
     def fake_extractor(_xml_bytes, provision_ref, **_kwargs):
@@ -77406,7 +77406,7 @@ def test_same_schedule_compound_paragraph_source_ref_selects_operating_component
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     calls: list[str] = []
 
     def fake_extractor(_xml_bytes, provision_ref, **kwargs):
@@ -77507,7 +77507,7 @@ def test_regulation_schedule_compound_source_ref_selects_schedule_child_instruct
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     context, parse_error = uk_replay_mod._build_affecting_source_context(
         xml_bytes=xml_bytes,
         locator="https://www.legislation.gov.uk/uksi/1997/1682/data.xml",
@@ -77576,7 +77576,7 @@ def test_single_unnumbered_schedule_source_ref_uses_source_paragraph_context() -
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     context, parse_error = uk_replay_mod._build_affecting_source_context(
         xml_bytes=xml_bytes,
         locator="https://www.legislation.gov.uk/ssi/2006/536/data.xml",
@@ -77678,7 +77678,7 @@ def test_single_unnumbered_schedule_source_ref_does_not_rebind_schedule_two() ->
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     context, parse_error = uk_replay_mod._build_affecting_source_context(
         xml_bytes=xml_bytes,
         locator="memory://unsafe-single-schedule",
@@ -77752,7 +77752,7 @@ def test_compound_source_ref_prefers_concrete_table_omission_over_repeal_part() 
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     context, parse_error = uk_replay_mod._build_affecting_source_context(
         xml_bytes=xml_bytes,
         locator="https://www.legislation.gov.uk/ukpga/2003/1/data.xml",
@@ -77817,7 +77817,7 @@ def test_compact_same_kind_article_source_ref_expands_second_ref() -> None:
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     context, parse_error = uk_replay_mod._build_affecting_source_context(
         xml_bytes=xml_bytes,
         locator="memory://compact-same-kind-article",
@@ -77896,7 +77896,7 @@ def test_pipeline_compile_ops_extracts_compound_payload_range_source_ref(
         </Schedule>
       </Schedules>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -78003,7 +78003,7 @@ def test_pipeline_compile_ops_uses_enacted_source_for_compound_shell_range(
             </Schedule>
           </Schedules>
         </Legislation>
-        """.encode("utf-8")
+        """.encode()
 
     current_xml = source_xml((". . . . . .", ". . . . . .", ". . . . . ."))
     enacted_xml = source_xml(
@@ -78128,7 +78128,7 @@ def test_pipeline_compile_ops_extracts_article_schedule_payload_source(
         </Schedules>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -78218,7 +78218,7 @@ def test_pipeline_compile_ops_selects_single_amendment_child_from_enacted_shell_
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -78253,7 +78253,7 @@ def test_pipeline_compile_ops_selects_single_amendment_child_from_enacted_shell_
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
 
     monkeypatch.setattr(
         uk_replay_mod,
@@ -78676,7 +78676,7 @@ def test_pipeline_compile_ops_does_not_select_ambiguous_amendment_child_from_she
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
@@ -78701,7 +78701,7 @@ def test_pipeline_compile_ops_does_not_select_ambiguous_amendment_child_from_she
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -78803,7 +78803,7 @@ def test_pipeline_compile_ops_extracts_parenthesized_source_range(
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):
@@ -78901,7 +78901,7 @@ def test_pipeline_compile_ops_does_not_extract_incomplete_parenthesized_source_r
         </P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[str] = []
 
     def fake_compile(_effect_arg, extracted_el, sequence=0, **_kwargs):
@@ -78978,7 +78978,7 @@ def test_pipeline_compile_ops_blocks_schedule_part_context_when_ancestor_differs
         </Schedule>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[str] = []
 
     def fake_compile(_effect_arg, extracted_el, sequence=0, **_kwargs):
@@ -79040,14 +79040,14 @@ def test_pipeline_compile_ops_keeps_current_shell_when_enacted_same_ref_missing(
         <P1 id="section-1"><Pnumber>1</Pnumber><Text>1 . . . . . .</Text></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     enacted_xml = f"""
     <Legislation xmlns="{_LEG_NS}">
       <Body>
         <P1 id="section-2"><Pnumber>2</Pnumber><Text>Substantive but wrong provision.</Text></P1>
       </Body>
     </Legislation>
-    """.encode("utf-8")
+    """.encode()
     compile_calls: list[dict[str, str]] = []
 
     def fake_compile(effect_arg, extracted_el, sequence=0, **kwargs):

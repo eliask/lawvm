@@ -53,7 +53,7 @@ _CLEAN_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 # A body carrying a SILENT-UNOWNED span: an ``HE`` (hallituksen esitys) reference in
 # plain prose — a cheap legal signal NO body-text construction recognizer owns. This
@@ -71,7 +71,7 @@ _SILENT_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 _CLEAN_ID = "123/2020"
 _SILENT_ID = "999/2099"

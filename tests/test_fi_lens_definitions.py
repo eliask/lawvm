@@ -49,7 +49,7 @@ def _xml(*paragraphs: str) -> bytes:
     return (
         '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
         f"<body>{body}</body></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _run_pipeline(

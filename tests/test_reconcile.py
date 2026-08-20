@@ -32,7 +32,7 @@ _SECTION_XML = (
         <content><p>ADDED MOM2 IN FORCE</p></content>
       </subsection>
     </section>'''
-).encode("utf-8")
+).encode()
 
 def _patch_oracle(monkeypatch, section_xml: bytes = _SECTION_XML, **meta: Any) -> None:
     el = etree.fromstring(section_xml)
@@ -145,7 +145,7 @@ class TestReconcileClassification:
               <num>1 §</num>
               <subsection><content><p>STABLE CURRENT TEXT</p></content></subsection>
             </section>'''
-        ).encode("utf-8")
+        ).encode()
         _patch_oracle(monkeypatch, section_xml=plain_xml)
         self._patch_replay(monkeypatch, rendered="COMPLETELY DIFFERENT TEXT")
         r = rec.reconcile_provision(

@@ -1252,7 +1252,7 @@ def _base_process_muutoslaki_xml() -> bytes:
         <body />
       </act>
     </akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _sec1_fallback_process_muutoslaki_xml() -> bytes:
@@ -1273,7 +1273,7 @@ def _sec1_fallback_process_muutoslaki_xml() -> bytes:
         </body>
       </act>
     </akomaNtoso>
-    """.encode("utf-8")
+    """.encode()
 
 
 def _vts_skipped_process_muutoslaki_xml() -> bytes:
@@ -1287,7 +1287,7 @@ def _vts_skipped_process_muutoslaki_xml() -> bytes:
       <dateEntryIntoForce date="2026-01-01" />
       <formula name="enactingClause">Eduskunnan päätöksen mukaisesti säädetään:</formula>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
 
 def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None:
@@ -1330,7 +1330,7 @@ def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None
                     '<akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
                     '<formula name="enactingClause">Muutetaan 1 §.</formula>'
                     "</akn>"
-                ).encode("utf-8")
+                ).encode()
             }
         ),
         mutation_events_out=mutation_events,
@@ -11719,7 +11719,7 @@ def test_pre_scan_repeal_targets_uses_shared_sec1_acquisition_lane() -> None:
         </section>
       </body>
     </akn>
-    """.encode("utf-8")
+    """.encode()
 
     per_amendment = _pre_scan_repeal_targets(
         PreScanRepealTargetsRequest(
@@ -14967,7 +14967,7 @@ def test_pre_scan_repeal_targets_skips_future_effective_repeals_past_cutoff() ->
                 Talla lailla kumotaan sahkon ja eraiden polttoaineiden valmisteverosta annetun lain (1260/1996) 4 a §.
               </formula>
             </akn>
-            """.encode("utf-8"),
+            """.encode(),
         }
     )
 
@@ -15018,7 +15018,7 @@ def test_pre_scan_repeal_targets_accepts_parent_title_for_vts_scan(monkeypatch) 
                 Talla lailla muutetaan sahkon valmisteverosta annetun lain (1260/1996) 4 a §.
               </formula>
             </akn>
-            """.encode("utf-8"),
+            """.encode(),
         }
     )
 
@@ -15081,7 +15081,7 @@ def test_pre_scan_repeal_targets_preserves_vts_skipped_targets(monkeypatch) -> N
                 Talla lailla muutetaan sahkon valmisteverosta annetun lain (1260/1996) 4 a §.
               </formula>
             </akn>
-            """.encode("utf-8"),
+            """.encode(),
         }
     )
     skipped: list[VtsSkippedTarget] = []
@@ -15164,12 +15164,12 @@ def test_pre_scan_repeal_targets_records_vts_extraction_exception(monkeypatch) -
             muutoslait=["2025/1352"],
             corpus_store=_corpus_store(
                 {
-                    "2025/1352": """
+                    "2025/1352": b"""
                     <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
                       <dateEntryIntoForce date="2025-01-01" />
                       <formula name="enactingClause">Talla lailla muutetaan lakia.</formula>
                     </akn>
-                    """.encode("utf-8"),
+                    """,
                 }
             ),
             parent_id="1996/1260",

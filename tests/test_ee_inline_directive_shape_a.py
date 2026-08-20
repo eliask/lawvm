@@ -34,7 +34,7 @@ def _inline_directive_xml(*, target_title: str = "Test Target Määrus") -> byte
         "</tavatekst></sisuTekst>"
         "</sisu>"
         "</oigusakt>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_inline_directive_punkt_supplement_lowers_insert_op() -> None:
@@ -86,11 +86,11 @@ def test_inline_directive_handler_not_fires_for_empty_sisu() -> None:
     the inline-directive handler — the old-format options should
     continue to handle or reject it without interference."""
     xml = (
-        '<oigusakt xmlns="muutmismaarus_1_10.02.2010">'
-        "<metaandmed><globaalID>EMPTY</globaalID></metaandmed>"
-        "<aktinimi><nimi><pealkiri>Empty</pealkiri></nimi></aktinimi>"
-        "<sisu></sisu></oigusakt>"
-    ).encode("utf-8")
+        b'<oigusakt xmlns="muutmismaarus_1_10.02.2010">'
+        b"<metaandmed><globaalID>EMPTY</globaalID></metaandmed>"
+        b"<aktinimi><nimi><pealkiri>Empty</pealkiri></nimi></aktinimi>"
+        b"<sisu></sisu></oigusakt>"
+    )
     adj: list[CompileAdjudication] = []
     ops = parse_ee_amendment_ops(
         xml,

@@ -89,7 +89,7 @@ def _formula_xml(clause: str = _FORMULA_CLAUSE) -> bytes:
         f"<block name=\"substitutions\">{clause}</block>"
         "</blockContainer></formula></preamble></act>"
         "<docTitle>3 ja 4 §</docTitle></root>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _formula_witness(

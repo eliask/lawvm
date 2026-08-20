@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, cache
 import json
 import pytest
 import warnings
@@ -112,7 +112,7 @@ class RealCorpusEvidenceFixture:
 EvidenceReplayMode = Literal["official_consolidation", "legal_pit"]
 
 
-@lru_cache(maxsize=None)
+@cache
 def _real_corpus_evidence(statute_id: str) -> RealCorpusEvidenceFixture:
     master = pinned_replay(statute_id, mode="legal_pit", quiet=True)
     replay_sections = extract_ir_sections(master.materialized_state.ir)
@@ -124,7 +124,7 @@ def _real_corpus_evidence(statute_id: str) -> RealCorpusEvidenceFixture:
     )
 
 
-@lru_cache(maxsize=None)
+@cache
 def _real_corpus_section_bisect_rows(
     statute_id: str,
     mode: EvidenceReplayMode,

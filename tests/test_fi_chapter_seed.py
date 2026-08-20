@@ -81,7 +81,7 @@ def _chapter_xml(label: str, section_label: str) -> bytes:
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 
 # ---------------------------------------------------------------------------

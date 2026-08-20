@@ -76,7 +76,7 @@ def _plaw_strike(title: int, section: str, struck: str) -> bytes:
         f"“<quotedText>{struck}</quotedText>” and "
         '<amendingAction type="insert">inserting</amendingAction> '
         "“<quotedText>X</quotedText>”.</content></section></main></uslm>"
-    ).encode("utf-8")
+    ).encode()
 
 
 # ---------------------------------------------------------------------------

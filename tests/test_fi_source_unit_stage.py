@@ -36,7 +36,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 _STATUTE_ID = "123/2020"
 

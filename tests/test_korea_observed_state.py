@@ -47,7 +47,7 @@ CORPUS_WITNESS_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <개정문><개정문내용>개정문 witness</개정문내용></개정문>
   <제개정이유><제개정이유내용>개정이유 witness</제개정이유내용></제개정이유>
 </법령>
-""".encode("utf-8")
+""".encode()
 
 
 def test_corpus_witness_builds_observed_tree_without_replay_authority() -> None:
@@ -215,7 +215,7 @@ def test_unlabeled_paragraph_wrapper_preserves_article_context_for_items() -> No
 
 
 def test_invalid_xml_carries_offending_snippet() -> None:
-    state = parse_korean_law_xml("<법령><기본정보>".encode("utf-8"), source_locator="kr://fixture/bad.xml")
+    state = parse_korean_law_xml("<법령><기본정보>".encode(), source_locator="kr://fixture/bad.xml")
 
     assert state.identity is None
     assert state.blocking

@@ -865,7 +865,7 @@ def test_parse_definition_item_preserves_post_ordered_list_tail() -> None:
 
 
 def test_parse_uk_statute_ir_bytes_preserves_schedule_unordered_list_entries() -> None:
-    xml = """<?xml version="1.0" encoding="UTF-8"?>
+    xml = b"""<?xml version="1.0" encoding="UTF-8"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
              xmlns:dc="http://purl.org/dc/elements/1.1/">
   <Metadata>
@@ -887,7 +887,7 @@ def test_parse_uk_statute_ir_bytes_preserves_schedule_unordered_list_entries() -
     </Schedule>
   </Schedules>
 </Legislation>
-""".encode()
+"""
 
     ir = parse_uk_statute_ir_bytes(
         xml,
@@ -1067,7 +1067,7 @@ def test_slugify_strips_apostrophes_for_crossheading_matching() -> None:
 
 
 def test_parse_uk_statute_ir_bytes_preserves_schedule_p_text_entries() -> None:
-    xml = """<?xml version="1.0" encoding="UTF-8"?>
+    xml = b"""<?xml version="1.0" encoding="UTF-8"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
              xmlns:dc="http://purl.org/dc/elements/1.1/">
   <Metadata>
@@ -1085,7 +1085,7 @@ def test_parse_uk_statute_ir_bytes_preserves_schedule_p_text_entries() -> None:
     </Schedule>
   </Schedules>
 </Legislation>
-""".encode()
+"""
 
     ir = parse_uk_statute_ir_bytes(
         xml,

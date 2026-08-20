@@ -297,7 +297,7 @@ def test_xml_body_to_ir_absorbs_orphaned_subsections_into_preceding_section() ->
     sibling elements at the container level.  xml_body_to_ir must absorb them.
     """
     tree = etree.fromstring(
-        """
+        b"""
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
           <docNumber>1124/2015</docNumber>
           <docTitle>Test statute</docTitle>
@@ -321,7 +321,7 @@ def test_xml_body_to_ir_absorbs_orphaned_subsections_into_preceding_section() ->
             </hcontainer>
           </body>
         </akomaNtoso>
-        """.encode()
+        """
     )
     statute = xml_body_to_ir(tree)
 

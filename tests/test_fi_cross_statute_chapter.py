@@ -85,7 +85,7 @@ def test_plain_text_chapter_qualified_mention_path() -> None:
         "<paragraph><content><p>poliisilain (872/2011) 9 luvun 9 b §:n nojalla "
         "käynnistetyn yhteistyön johdosta</p></content></paragraph>"
         "</section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     res = extract_plain_text_statute_mentions(xml, "999/2020")
     paths = {
         m.target_provision_ref.provision_path
@@ -101,7 +101,7 @@ def test_plain_text_chapter_only_is_statute_only() -> None:
         "<paragraph><content><p>noudatetaan elintarvikelain (297/2021) 5 luvussa "
         "tarkoitettua menettelyä</p></content></paragraph>"
         "</section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     res = extract_plain_text_statute_mentions(xml, "999/2020")
     chapter_only = [
         m

@@ -42,7 +42,7 @@ def _citer_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
         f'<p>Noudatetaan, mitä <ref href="{ref_href}">{surface}</ref> '
         "säädetään.</p>"
         "</content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _href(provision: str) -> str:
@@ -63,7 +63,7 @@ _B_XML = (
     "<paragraph><content><p>Flat-section content, ei momentteja.</p></content></paragraph>"
     "</section>"
     "</body></act></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 
 class _StubCandidate:

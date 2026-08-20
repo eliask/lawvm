@@ -17,7 +17,7 @@ def _sample_bytes() -> bytes:
     # Realistic JSONL-ish payload with high redundancy (compresses well) + a
     # non-ASCII escape so we exercise raw UTF-8 byte handling.
     return (b'{"object_hash":"sha256:deadbeef","object":{"schema":"x","t":"a"}}\n' * 500) + (
-        '{"t":"ä§"}\n'.encode("utf-8")
+        '{"t":"ä§"}\n'.encode()
     )
 
 

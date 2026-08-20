@@ -81,7 +81,7 @@ def test_parse_finlex_page_meta_extracts_title_and_status() -> None:
         '<h2 lang="fi" class="styles_description__0Zy03 highlightable styles_h2__rq8uY">'
         'Laki eräiden lisärangaistusten poistamisesta'
         '</h2><span class="styles_inForce__qBsQ9">Ajantasainen</span></div>'
-    ).encode("utf-8")
+    ).encode()
     title, status = _parse_finlex_page_meta(html)
     assert title == "Laki eräiden lisärangaistusten poistamisesta"
     assert status == "Ajantasainen"
@@ -769,7 +769,7 @@ def _akn_oracle(body_inner: str) -> bytes:
         f'<akomaNtoso xmlns="{_AKN}">'
         f"<act><body>{body_inner}</body></act>"
         f"</akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class TestIsAmendmentOnlyInstrument:

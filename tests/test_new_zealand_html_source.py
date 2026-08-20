@@ -81,7 +81,7 @@ _ACT_XML = """\
     </schedule>
   </schedule.group>
 </act>
-""".encode("utf-8")
+""".encode()
 
 
 _ACT_HTML = """\
@@ -150,7 +150,7 @@ _ACT_HTML = """\
     </div>
   </body>
 </html>
-""".encode("utf-8")
+""".encode()
 
 
 def _normative_shape(document: NZSourceDocument) -> list[tuple[str, tuple[str, ...], str, str, str, str]]:

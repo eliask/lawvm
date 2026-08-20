@@ -56,7 +56,7 @@ _REF_LINT_KINDS = frozenset(
 def _mk(body: str) -> bytes:
     return (
         f'<akomaNtoso xmlns="{_AKN}"><act><body>{body}</body></act></akomaNtoso>'
-    ).encode("utf-8")
+    ).encode()
 
 
 def _assert_firewall(lints) -> None:

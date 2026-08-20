@@ -58,7 +58,7 @@ def _xml(body_paragraphs: str) -> bytes:
         "<section><num>5 §</num><paragraph><content>"
         f"{body_paragraphs}"
         "</content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _forest_keys_for(xml_bytes: bytes, statute_id: str) -> set[str]:

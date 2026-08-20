@@ -6,12 +6,16 @@ any one stored surface drives the matching sweep RED. ``attrs.source_rule_id`` i
 the one sanctioned home for a synthesized rule id and stays green.
 """
 
+import dataclasses
+
 import pytest
 
 from lawvm.core.branch_authority import BranchGraphEdge
 from lawvm.core.branch_projection import BranchImpactRow
 from lawvm.core.identity_intrinsic_audit import (
+    IdentityAuditReport,
     IdentityLeakError,
+    IdentityLeakFinding,
     sweep_positional_id_leaks,
     sweep_synthetic_label_leaks,
 )
@@ -105,6 +109,59 @@ def _clean_dossier() -> dict[str, object]:
         "edges": [_clean_edge()],
         "projection_rows": [_clean_projection_row()],
     }
+
+
+def _sample_finding() -> IdentityLeakFinding:
+    return IdentityLeakFinding(
+        finding_kind="APPLY.POSITIONAL_ID_LEAK",
+        vocab="expr_counter",
+        location="dossier.section.label",
+        value="expr#42",
+    )
+
+
+# ── LP-1 deep ownership: IdentityAuditReport findings ───────────────────────────
+
+
+def test_identity_audit_report_findings_is_exact_tuple_at_runtime() -> None:
+    finding = _sample_finding()
+    report = IdentityAuditReport(findings=[finding])  # ty: ignore[invalid-argument-type]
+    assert type(report.findings) is tuple
+    assert report.findings == (finding,)
+    assert report.findings[0] is finding
+
+
+def test_identity_audit_report_does_not_alias_caller_list() -> None:
+    caller_owned: list[IdentityLeakFinding] = [_sample_finding()]
+    report = IdentityAuditReport(findings=caller_owned)  # ty: ignore[invalid-argument-type]
+    assert report.findings is not caller_owned
+
+
+def test_identity_audit_report_survives_caller_list_mutation_after_construct() -> None:
+    caller_owned = [_sample_finding()]
+    report = IdentityAuditReport(findings=caller_owned)  # ty: ignore[invalid-argument-type]
+    expected = report.findings
+    caller_owned.append(
+        IdentityLeakFinding(
+            finding_kind="APPLY.SYNTHETIC_LABEL_LEAK",
+            vocab="synthetic_test_marker",
+            location="dossier.statute_id",
+            value="__test__/9999/synthetic",
+        )
+    )
+    assert report.findings == expected
+    assert len(report.findings) == 1
+
+
+def test_identity_audit_report_nested_findings_tuple_mutation_is_blocked() -> None:
+    report = IdentityAuditReport(findings=(_sample_finding(),))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        report.findings = ()  # ty: ignore[invalid-assignment]
+
+
+def test_identity_audit_report_rejects_non_finding_items() -> None:
+    with pytest.raises(TypeError, match="IdentityAuditReport.findings"):
+        IdentityAuditReport(findings=("not-a-finding",))  # ty: ignore[invalid-argument-type]
 
 
 # ── (a) clean tree passes both sweeps ───────────────────────────────────────────

@@ -55,7 +55,7 @@ _STATUTE_XML = f"""<akomaNtoso xmlns="{_AKN}">
 </section>
 </body>
 </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
 def _mention_at(
     *,
@@ -174,7 +174,7 @@ def test_bare_kohta_with_two_kohta_carrying_moments_is_ambiguous() -> None:
     <paragraph eId="sec_9__subsec_2__para_1"><num>1)</num>
       <content><p>Edella 1 kohdassa tarkoitettu.</p></content></paragraph>
   </subsection>
-</section></body></act></akomaNtoso>""".encode("utf-8")
+</section></body></act></akomaNtoso>""".encode()
     structures = build_section_structures(xml)
     m = _mention_at(
         subsection_num=None, item_label="1", enclosing_section="9", surface="1 kohdassa"
@@ -265,7 +265,7 @@ _NO_EID_STATUTE_XML = f"""<akomaNtoso xmlns="{_AKN}">
 </section>
 </body>
 </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
 
 def test_no_eid_section_resolves_via_num_ancestry() -> None:

@@ -33,7 +33,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _build_graph():
     bundle = build_surface_bundle(_XML, "999/2026", surface_time="2026-01-01")

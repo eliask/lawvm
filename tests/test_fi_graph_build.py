@@ -25,7 +25,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </body>
   </act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def test_build_graph_has_nodes_from_each_lens() -> None:
     graph = build_legal_surface_graph(_XML, "123/2020", surface_time="2026-01-01")
@@ -74,7 +74,7 @@ def test_lint_surface_graph_runs_and_is_surface_only() -> None:
     <p>Sovelletaan yleisia saannoksia.</p>
   </content></section></body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
     graph = build_legal_surface_graph(xml, "123/2020")
     report = lint_surface_graph(graph)
     # The report is well-formed and every lint is a surface fact, never a legal

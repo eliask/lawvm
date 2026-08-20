@@ -35,7 +35,7 @@ def _assert_section_expiry_override(
 
 
 def _tree(text: str) -> etree._Element:
-    return etree.fromstring(f"<doc>{text}</doc>".encode("utf-8"))
+    return etree.fromstring(f"<doc>{text}</doc>".encode())
 
 
 def test_normalize_fi_parse_text_em_dash_and_spaces() -> None:
@@ -463,7 +463,7 @@ def test_amendment_effective_date_prefers_entry_into_force_container_over_body_r
             </hcontainer>
           </body>
         </act>
-        """.encode("utf-8")
+        """.encode()
     )
 
     effective, step = _amendment_effective_date_with_step(tree)

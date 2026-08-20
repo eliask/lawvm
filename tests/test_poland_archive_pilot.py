@@ -115,7 +115,7 @@ def _archive(*, with_pdf: bool = True, related: bool = True) -> _Archive:
         target_base: _metadata(target),
         target_base + "/struct": _structure(amendment=False),
         target_base + "/text.html": target_html,
-        source_landing: f"<a href='{source_official_pdf}'>official</a>".encode("utf-8"),
+        source_landing: f"<a href='{source_official_pdf}'>official</a>".encode(),
         source_official_pdf: b"%PDF-1.7 source",
     }
     if with_pdf:
@@ -178,7 +178,7 @@ def _position_part_archive() -> _Archive:
     ).encode("utf-8")
     target_html = (
         "<div id='para_1'>§ 1.</div><div id='pass_13'>13. old</div>"
-    ).encode("utf-8")
+    ).encode()
     source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
     official_pdf = f"{source_landing}/D2013590076001.pdf"
     payloads = {
@@ -190,7 +190,7 @@ def _position_part_archive() -> _Archive:
         target_base + "/struct": target_structure,
         target_base + "/text.html": target_html,
         target_base + "/text.pdf": b"%PDF-1.7 position-target",
-        source_landing: f"<a href='{official_pdf}'>official</a>".encode("utf-8"),
+        source_landing: f"<a href='{official_pdf}'>official</a>".encode(),
         official_pdf: b"%PDF-1.7 position-source",
     }
     return _Archive(payloads)
@@ -227,7 +227,7 @@ def _compound_target_archive() -> _Archive:
         "2. W art. 3 instrumencie drugim (Dz. U. z 2019 r. Nr 2, poz. 2) "
         "uchyla się wyrazy „old”."
         "</div></div>"
-    ).encode("utf-8")
+    ).encode()
     source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
     official_pdf = f"{source_landing}/D2020010000001.pdf"
     payloads = {
@@ -248,7 +248,7 @@ def _compound_target_archive() -> _Archive:
         second_base: _metadata(second_target, title="Instrument drugi"),
         second_base + "/struct": _structure(amendment=False),
         second_base + "/text.html": b"<div id='arti_3'>Art. 3. Existing.</div>",
-        source_landing: f"<a href='{official_pdf}'>official</a>".encode("utf-8"),
+        source_landing: f"<a href='{official_pdf}'>official</a>".encode(),
         official_pdf: b"%PDF-1.7 compound-source",
     }
     return _Archive(payloads)
@@ -342,7 +342,7 @@ def test_paragraph_heading_is_propagated_to_nested_leaf_units() -> None:
         "<div id='arti_1'><div id='para_3'><div id='pint_1'>"
         "w art. 42 dodaje się ust. 3 w brzmieniu: „ 3. Nowa treść. ”"
         "</div></div></div>"
-    ).encode("utf-8")
+    ).encode()
     document = parse_poland_structure_bytes(
         structure,
         publication_id="DU/1966/151",
@@ -458,7 +458,7 @@ def test_archive_pilot_selects_unique_api_match_among_auxiliary_official_pdfs() 
     archive.payloads[source_landing] = (
         f"<a href='{source_landing}/D2011117067601.pdf'>body</a>"
         f"<a href='{auxiliary_pdf}'>cover</a>"
-    ).encode("utf-8")
+    ).encode()
     archive.payloads[auxiliary_pdf] = b"%PDF-1.7 auxiliary-cover"
 
     report = compile_poland_archive_pilot(
@@ -580,7 +580,7 @@ def test_extraction_preserves_ambiguous_context_scope_and_visits_children() -> N
         "<div id='arti_1-pint_1'>"
         "1) w art. 5 wyrazy „stare” zastępuje się wyrazami „nowe”."
         "</div></div></div>"
-    ).encode("utf-8")
+    ).encode()
     from lawvm.poland.structural_source import parse_poland_structure_bytes
 
     document = parse_poland_structure_bytes(

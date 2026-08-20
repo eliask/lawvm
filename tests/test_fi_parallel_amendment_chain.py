@@ -43,12 +43,12 @@ def _amender(sections: list[str], lang: str = "fin") -> bytes:
 
 def _non_amender() -> bytes:
     return (
-        "<akomaNtoso><act><meta><identification><FRBRwork>"
-        '<docTitle>Esimerkkilaki</docTitle>'
-        "</FRBRwork></identification></meta><body>"
-        "<chapter><num>1</num><section><num>1</num><p>x</p></section></chapter>"
-        "</body></act></akomaNtoso>"
-    ).encode()
+        b"<akomaNtoso><act><meta><identification><FRBRwork>"
+        b'<docTitle>Esimerkkilaki</docTitle>'
+        b"</FRBRwork></identification></meta><body>"
+        b"<chapter><num>1</num><section><num>1</num><p>x</p></section></chapter>"
+        b"</body></act></akomaNtoso>"
+    )
 
 
 def _chain_archive() -> _FakeArchive:

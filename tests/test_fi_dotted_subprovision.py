@@ -127,14 +127,14 @@ def test_malformed_dotted_coordinate_stays_typed_residual_without_crashing() -> 
 
 def test_flat_dotted_payload_lookup_admits_only_requested_sv_descendants() -> None:
     operation_tree = etree.fromstring(
-        """
+        b"""
         <akomaNtoso><body>
           <hcontainer name="statuteTextWrapper"><content>
             <p><b>4. Finskt stycke</b></p>
             <p>4.1. Operation text</p>
           </content></hcontainer>
         </body></akomaNtoso>
-        """.encode()
+        """
     )
     payload_tree = etree.fromstring(
         """

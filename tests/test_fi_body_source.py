@@ -22,7 +22,7 @@ def _content_absent_oracle() -> bytes:
         "<preface><p><docTitle>Stub</docTitle></p></preface>"
         '<body><hcontainer name="contentAbsent"/></body>'
         "</act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _real_body(marker: str) -> bytes:
@@ -30,7 +30,7 @@ def _real_body(marker: str) -> bytes:
         f'<akomaNtoso xmlns="{_AKN}"><act><body>'
         f"<section><num>1 §</num><p>{marker}</p></section>"
         "</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class _FakeStore:
@@ -89,7 +89,7 @@ def test_is_content_absent_body_componentref_pdf_stub() -> None:
         f'<akomaNtoso xmlns="{_AKN}"><act><body>'
         '<componentRef src="x.pdf"/>'
         "</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     assert is_content_absent_body(pdf_stub) is True
 
 

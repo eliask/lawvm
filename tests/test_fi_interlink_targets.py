@@ -28,7 +28,7 @@ class _Corpus:
       </chapter>
     </body>
   </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>""".encode()
 
     def read_source(self, _statute_id: str) -> bytes | None:
         return None
@@ -77,12 +77,12 @@ def test_fi_interlink_target_row_has_urls_and_oracle_preview() -> None:
 class _TitleOnlyCorpus:
     def read_oracle(self, statute_id: str) -> bytes | None:
         assert statute_id == "2023/9"
-        return """<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        return b"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
   <act>
     <preface><docTitle>Luonnonsuojelulaki</docTitle></preface>
     <body/>
   </act>
-</akomaNtoso>""".encode("utf-8")
+</akomaNtoso>"""
 
     def read_source(self, _statute_id: str) -> bytes | None:
         return None

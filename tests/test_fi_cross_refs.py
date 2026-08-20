@@ -18,7 +18,7 @@ _AMENDING_PREAMBLE = (
     "</blockContainer></formula></preamble>"
     "<body><section><num>3 §</num><paragraph><content><p>Uusi teksti.</p>"
     "</content></paragraph></section></body></act></akomaNtoso>"
-).encode("utf-8")
+).encode()
 
 
 def test_extract_affected_document_refs_emits_amends_edge() -> None:
@@ -61,7 +61,7 @@ def test_extract_affected_document_refs_dedups_repeated_target() -> None:
         '<affectedDocument href="/akn/fi/act/statute/2012/916">916/2012</affectedDocument>'
         " 1 luvun 3 §,</block></blockContainer>"
         "</formula></preamble><body/></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
     edges = extract_affected_document_refs(xml, "2023/371")
     assert len(edges) == 1
     assert edges[0].target_statute_id == "2012/916"
@@ -70,13 +70,13 @@ def test_extract_affected_document_refs_dedups_repeated_target() -> None:
 
 def test_extract_affected_document_refs_skips_self_reference() -> None:
     xml = (
-        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        "<act><preamble>"
-        '<formula name="enactingClause"><blockContainer>'
-        '<block name="substitutions"><i>muutetaan</i> ('
-        '<affectedDocument href="/akn/fi/act/statute/2000/1">1/2000</affectedDocument>'
-        ")</block></blockContainer></formula></preamble><body/></act></akomaNtoso>"
-    ).encode("utf-8")
+        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<act><preamble>"
+        b'<formula name="enactingClause"><blockContainer>'
+        b'<block name="substitutions"><i>muutetaan</i> ('
+        b'<affectedDocument href="/akn/fi/act/statute/2000/1">1/2000</affectedDocument>'
+        b")</block></blockContainer></formula></preamble><body/></act></akomaNtoso>"
+    )
     diagnostics: list[CrossRefDiagnostic] = []
     edges = extract_affected_document_refs(xml, "2000/1", diagnostics_out=diagnostics)
     assert edges == []
@@ -167,7 +167,7 @@ def test_inline_ref_byte_span_is_inner_phrase_only() -> None:
         "<act><body><section><num>5 §</num><paragraph><content><p>"
         'Katso <ref href="/akn/fi/act/statute/2001/2#sec_9">toinen laki</ref> tarkemmin.'
         "</p></content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     edges = extract_cross_refs(xml, "2000/1")
     cites = [e for e in edges if e.edge_type == "CITES"]
@@ -199,7 +199,7 @@ def _issued_under_doc(preamble_text: str) -> bytes:
         "</finlex:issuedUnderActs></meta>"
         f"<preamble><p>{preamble_text}</p></preamble>"
         "<body><section><num>1 §</num></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_extract_cross_refs_merges_nojalla_section_and_act_kind() -> None:
@@ -227,7 +227,7 @@ def test_extract_cross_refs_nojalla_decree_basis_stays_untyped() -> None:
         "</finlex:issuedUnderActs></meta>"
         "<preamble><p>Säädetään esimerkkiasetuksen (1248/2005) 3 §:n nojalla:</p></preamble>"
         "<body><section><num>1 §</num></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     issued = [e for e in extract_cross_refs(xml, "2099/1") if e.edge_type == "ISSUED_UNDER"]
 
@@ -311,7 +311,7 @@ def test_inline_ref_byte_span_ignores_metadata_duplicate_href() -> None:
         "<paragraph><content><p>"
         'Katso <ref href="/akn/fi/act/statute/2001/2#sec_9">toinen laki</ref> tarkemmin.'
         "</p></content></paragraph></section></body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
     edges = extract_cross_refs(xml, "2000/1")
     cites = [e for e in edges if e.edge_type == "CITES"]

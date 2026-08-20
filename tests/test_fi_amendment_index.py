@@ -89,7 +89,7 @@ def test_build_amendment_index_supplements_explicit_cross_statute_vts_edges() ->
         </hcontainer>
       </body>
     </act>
-    """.encode("utf-8")
+    """.encode()
     corpus = _FakeCorpus(
         oracle_map={"1986/506": oracle_xml},
         source_map={"2024/1049": source_xml},
@@ -131,7 +131,7 @@ def test_build_amendment_index_supplements_dated_title_cross_statute_vts_edges()
         </hcontainer>
       </body>
     </act>
-    """.encode("utf-8")
+    """.encode()
     corpus = _FakeCorpus(
         oracle_map={"1901/15-001": oracle_xml},
         source_map={"1987/411": source_xml},
@@ -158,7 +158,7 @@ def test_build_amendment_index_ignores_bare_citation_without_vts_effect() -> Non
         </section>
       </body>
     </act>
-    """.encode("utf-8")
+    """.encode()
     corpus = _FakeCorpus(oracle_map={}, source_map={"2024/1049": source_xml})
 
     edges = build_amendment_index(cs=corpus)
@@ -173,7 +173,7 @@ def _amendedby_oracle(amend_id: str) -> bytes:
         "<meta><references>"
         f'<amendedBy><ref href="/akn/fi/act/statute/{year}/{num}"/></amendedBy>'
         "</references></meta></act>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _enacting_clause_oracle(clause_text: str) -> bytes:
@@ -184,7 +184,7 @@ def _enacting_clause_oracle(clause_text: str) -> bytes:
         f"{clause_text}"
         "</p></formula>"
         "</preface></act>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_oracle_edge_dropped_when_johtolause_cites_other_statute() -> None:
@@ -333,7 +333,7 @@ def test_extract_explicit_cross_statute_vts_parents_records_clause_text_on_vts_e
         "<content><p>Tämä laki kumotaan asetus (506/1986).</p></content>"
         "</hcontainer>"
         "</body></act>"
-    ).encode("utf-8")
+    ).encode()
 
     class _ProbeVtsFailure(RuntimeError):
         pass
@@ -398,7 +398,7 @@ def test_extract_explicit_cross_statute_vts_parents_clause_text_truncates_long_s
         f"<content><p>Tämä laki kumotaan asetus (506/1986). {long_filler}</p></content>"
         "</hcontainer>"
         "</body></act>"
-    ).encode("utf-8")
+    ).encode()
 
     class _ProbeVtsFailure(RuntimeError):
         pass

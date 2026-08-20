@@ -118,7 +118,7 @@ _MISMATCH_VOLUME = (
     "<congress>110</congress><publicPrivate>public</publicPrivate>"
     "</meta></pLaw>"
     "</publicLaws></main></statutesAtLarge>"
-).encode("utf-8")
+).encode()
 
 
 def test_citation_overrides_defective_congress_meta(tmp_path: Path) -> None:

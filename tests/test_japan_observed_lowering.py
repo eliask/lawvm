@@ -36,7 +36,7 @@ _XML = """<?xml version="1.0" encoding="UTF-8"?>
     <SupplProvision><SupplProvisionLabel>附則</SupplProvisionLabel></SupplProvision>
   </LawBody>
 </Law>
-""".encode("utf-8")
+""".encode()
 
 
 def _document():
@@ -178,7 +178,7 @@ def test_observed_lowering_covers_old_style_table_and_supplement_fixtures() -> N
           </SupplProvisionAppdxTable>
         </SupplProvision>
       </LawBody>
-    </Law>""".encode("utf-8")
+    </Law>""".encode()
     document = parse_japanese_law_xml(
         raw,
         law_id="360AC0000000001",

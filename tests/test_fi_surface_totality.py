@@ -263,7 +263,7 @@ def _corpus_sample(limit: int) -> list[str]:
         head = sid.split("/", 1)[0]
         return int(head) if head.isdigit() else 0
 
-    modern = sorted((s for s in sids if _year(s) >= 2010))
+    modern = sorted(s for s in sids if _year(s) >= 2010)
     return modern[-limit:]
 
 

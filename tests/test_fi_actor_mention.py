@@ -1079,7 +1079,7 @@ class TestActorRegistryUnicodeNormalization:
             "</p></content></paragraph>"
             "</section>"
             "</body></act></akomaNtoso>"
-        ).encode("utf-8")
+        ).encode()
         result = extract_actor_mentions(xml_unicode, "2010/400")
         registry_mentions = [
             m for m in result.mentions
@@ -1104,7 +1104,7 @@ class TestActorRegistryUnicodeNormalization:
             "</p></content></paragraph>"
             "</section>"
             "</body></act></akomaNtoso>"
-        ).encode("utf-8")
+        ).encode()
         result = extract_actor_mentions(xml_unicode, "2018/859")
         stuk_mentions = [
             m for m in result.mentions

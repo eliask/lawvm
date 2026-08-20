@@ -887,7 +887,7 @@ def test_exact_quote_lowering_and_core_receipt() -> None:
     raw = (
         "<html><body><p>（試験法（明治三十八年法律第五十二号）の一部改正）</p>"
         "<p>第五条第五号中「旧文言」を「新文言」に改める。</p></body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/house.html", artifact_id="test-amender"
     )
@@ -900,7 +900,7 @@ def test_exact_quote_lowering_and_core_receipt() -> None:
         manifestation.decoded_text.index("第五条") + len("第五条"),
     )
     assert byte_span is not None
-    assert "第五条".encode("utf-8") in raw[byte_span[0] : byte_span[1]]
+    assert "第五条".encode() in raw[byte_span[0] : byte_span[1]]
     parsed = parse_exact_quote_replacements(manifestation)
     clause = parsed.value.clauses[0]
     assert clause.target_path[0].label == "5"
@@ -1003,7 +1003,7 @@ def test_house_byte_map_skips_control_blocks_and_expands_entities() -> None:
         "<html><head><title>hidden</title><script>第五条</script></head>"
         "<body><!-- ignored > 第五条 --><p>第五条第五号中「旧&amp;文言」を「新文言」に改める。</p>"
         "</body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/entities.html", artifact_id="entities"
     )
@@ -1018,7 +1018,7 @@ def test_house_byte_map_skips_control_blocks_and_expands_entities() -> None:
     start = manifestation.decoded_text.index("旧&文言")
     span = manifestation.byte_span(start, start + len("旧&文言"))
     assert span is not None
-    assert "旧&amp;文言".encode("utf-8") in raw[span[0] : span[1]]
+    assert "旧&amp;文言".encode() in raw[span[0] : span[1]]
     clause = parse_exact_quote_replacements(manifestation).value.clauses[0]
     resolution = resolve_japanese_quote_target(
         _synthetic_statute("旧&文言を含む文。"), clause
@@ -1043,7 +1043,7 @@ def test_house_span_ledger_is_contiguous_and_accounts_ignored_source() -> None:
         "<html><head><script>hidden</script></head>"
         "<body><!-- marker --><p>第五条第五号中「旧&amp;文言」を「新文言」に改める。</p>"
         "</body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/span-ledger.html", artifact_id="span-ledger"
     )
@@ -1071,7 +1071,7 @@ def test_house_span_ledger_is_contiguous_and_accounts_ignored_source() -> None:
 
 def test_house_byte_map_failure_remains_a_blocking_typed_residual() -> None:
     manifestation = parse_house_manifestation(
-        b"<html><body><p>" + "第五条".encode("utf-8") + b"\xff</p></body></html>",
+        b"<html><body><p>" + "第五条".encode() + b"\xff</p></body></html>",
         locator="jp://test/invalid-encoding.html",
         artifact_id="invalid-encoding",
     )
@@ -1191,7 +1191,7 @@ def test_target_work_cross_artifact_binding_is_explicit_and_blocking() -> None:
 def test_duplicate_quote_occurrence_is_blocking() -> None:
     raw = (
         "<html><body><p>第五条第五号中「旧文言」を「新文言」に改める。</p></body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/house.html", artifact_id="duplicate"
     )
@@ -1206,7 +1206,7 @@ def test_parenthetical_ruby_surface_is_typed_and_lowered_to_xml_surface() -> Non
     raw = (
         "<html><body><p>第五条第五号中「按(あん)分する」を"
         "「按分する」に改める。</p></body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/ruby-surface.html", artifact_id="ruby-surface"
     )
@@ -1242,7 +1242,7 @@ def test_parenthetical_ruby_surface_does_not_strip_non_kana_parentheticals() -> 
     raw = (
         "<html><body><p>第五条第五号中「規則(注記)文」を"
         "「新文」に改める。</p></body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/non-ruby-parentheses.html", artifact_id="non-ruby"
     )
@@ -1422,7 +1422,7 @@ def test_canonical_amendment_parser_types_structural_families() -> None:
         "<p>第七条　置換本文。</p>"
         "<p>第八条を第九条とする。</p>"
         "</body></html>"
-    ).encode("utf-8")
+    ).encode()
     manifestation = parse_house_manifestation(
         raw, locator="jp://test/structural.html", artifact_id="structural"
     )

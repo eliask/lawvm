@@ -28,17 +28,20 @@ Adding NEW entries to ``_BLOCKED_MIGRATION`` is allowed only with a
 consumer-site witness (file:line) in the justification text, so every
 allowlisted deferral is bounded by an audit task — not forgetfulness.
 
-Widening the curtain to all of ``src/lawvm/**/*.py`` is a follow-up task:
-the codebase has many legacy ``@dataclass(frozen=True)`` (no ``slots=True``)
-and plain ``@dataclass`` carriers; collecting them in one sweep requires
-coordinated per-file cleanup that exceeds this task's strict scope.
+The curtain is also widened to all of ``src/lawvm/core`` (including
+``promotion_chain_carriers``): every ``@dataclass`` there must be
+``frozen=True`` and ``slots=True`` unless allowlisted or recorded in the
+monotone debt baseline
+(``tests/data/core_dataclass_frozen_slots_debt_baseline.json``).
 """
 
 import ast
 import dataclasses
+import json
 import pathlib
 import re
-from typing import NamedTuple, Optional, override
+import sys
+from typing import NamedTuple, Optional, TypedDict, override
 
 import pytest
 
@@ -72,6 +75,23 @@ def test_repo_uses_stdlib_override_on_the_python314_floor() -> None:
     assert offenders == []
 
 
+def scan_future_annotations_imports(
+    text: str, *, rel_path: str = "<synthetic>"
+) -> list[tuple[str, int]]:
+    """Return ``(rel_path, lineno)`` for PEP 563 ``future annotations`` imports."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:  # pragma: no cover - defensive
+        return []
+    hits: list[tuple[str, int]] = []
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.module != "__future__":
+            continue
+        if any(alias.name == "annotations" for alias in node.names):
+            hits.append((rel_path, node.lineno))
+    return hits
+
+
 def test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor() -> None:
     """Tracked Python uses PEP 649 deferred annotations, not PEP 563 stringification."""
 
@@ -81,14 +101,30 @@ def test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor() ->
         rel = path.relative_to(_REPO_ROOT)
         if any(part in skip_roots or part.startswith(".") for part in rel.parts):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in tree.body:
-            if not isinstance(node, ast.ImportFrom) or node.module != "__future__":
-                continue
-            if any(alias.name == "annotations" for alias in node.names):
-                offenders.append(str(rel))
+        hits = scan_future_annotations_imports(
+            path.read_text(encoding="utf-8"), rel_path=str(rel)
+        )
+        offenders.extend(path for path, _lineno in hits)
 
     assert offenders == []
+
+
+class TestFutureAnnotationsGuardLiveness:
+    def test_future_annotations_import_is_flagged(self) -> None:
+        text = "from __future__ import annotations\n\nx = 1\n"
+        assert scan_future_annotations_imports(text) == [("<synthetic>", 1)]
+
+    def test_future_annotations_with_other_future_imports_is_flagged(self) -> None:
+        text = "from __future__ import annotations, print_function\n"
+        assert scan_future_annotations_imports(text) == [("<synthetic>", 1)]
+
+    def test_plain_import_is_clean(self) -> None:
+        text = "from typing import override\n\nx = 1\n"
+        assert scan_future_annotations_imports(text) == []
+
+    def test_runtime_annotations_string_in_docstring_is_clean(self) -> None:
+        text = '"""Uses annotations as a word, not PEP 563."""\n\nx = 1\n'
+        assert scan_future_annotations_imports(text) == []
 
 
 def test_stdlib_override_marks_the_runtime_contract() -> None:
@@ -168,11 +204,88 @@ _BLOCKED_MIGRATION: dict[str, str] = {
 
 
 _GENUINELY_MUTABLE: dict[str, str] = {
-    # Empty as of this task — every in-scope §1.9 carrier is a legal-state
-    # or evidence-plane carrier that should be immutable at the phase
-    # boundary. Accumulator sinks / mutable per-call contexts go here when
-    # the curtain is widened to other files.
+    # --- core widen: mutable runtime-state by design (accumulators / caches) ---
+    "lawvm.core.cross_jurisdiction_parity:_ProfileLiterals": (
+        "AST harvest accumulator; fields assigned during ApplyProfile scan "
+        "(src/lawvm/core/cross_jurisdiction_parity.py:287)."
+    ),
+    "lawvm.core.evidence_kernel:_EvalContext": (
+        "Per-evaluation context with in-place set mutation "
+        "(src/lawvm/core/evidence_kernel.py:271)."
+    ),
+    "lawvm.core.graph:BuildMeta": (
+        "CorpusGraph build metadata filled incrementally during graph assembly "
+        "(src/lawvm/core/graph.py:96)."
+    ),
+    "lawvm.core.graph:StatuteGraph": (
+        "Mutable graph view container with list/dict fields populated during build "
+        "(src/lawvm/core/graph.py:106)."
+    ),
+    "lawvm.core.graph:CorpusGraph": (
+        "Mutable corpus graph builder with dict/list fields "
+        "(src/lawvm/core/graph.py:129)."
+    ),
+    "lawvm.core.ir_helpers:_StructuralHashScope": (
+        "Replay-local LRU hash cache; entries mutated in-place "
+        "(src/lawvm/core/ir_helpers.py:105)."
+    ),
+    "lawvm.core.operation_calculus:_CanonicalNodeBytesCache": (
+        "Bounded identity cache; _remember mutates entries in-place "
+        "(src/lawvm/core/operation_calculus.py:93)."
+    ),
+    "lawvm.core.operation_calculus:StateHeadMemo": (
+        "Bounded state-head memo; _node_cache cleared/mutated per replay step "
+        "(src/lawvm/core/operation_calculus.py:232)."
+    ),
+    "lawvm.core.phase_result:PhaseBuilder": (
+        "Explicit mutable stage-local builder frozen into PhaseResult "
+        "(src/lawvm/core/phase_result.py:649)."
+    ),
+    "lawvm.core.pipeline_capture:AmendmentCapture": (
+        "Pipeline capture accumulator; fields assigned in-place during capture "
+        "(scripts/capture_gold.py:78)."
+    ),
+    "lawvm.core.promotion_chain_carriers.state_snapshot:_CaptureBudget": (
+        "Traversal budget counters incremented during IR snapshot capture "
+        "(src/lawvm/core/promotion_chain_carriers/state_snapshot.py:66)."
+    ),
+    "lawvm.core.regex_safety:RegexPrefilterStats": (
+        "Module-level prefilter telemetry counters mutated via += "
+        "(src/lawvm/core/regex_safety.py:803)."
+    ),
+    "lawvm.core.stage_artifact_store:_MutableStageRuntimeTotals": (
+        "Stage runtime totals accumulator mutated on every cache hit/miss "
+        "(src/lawvm/core/stage_artifact_store.py:997)."
+    ),
+    "lawvm.core.state_head:StateHeadCache": (
+        "Two-entry identity cache; _entries appended/truncated in-place "
+        "(src/lawvm/core/state_head.py:41)."
+    ),
+    "lawvm.core.text_instruction_scope:_JsonTraversalBudget": (
+        "JSON traversal budget decremented and seen-container set mutated "
+        "(src/lawvm/core/text_instruction_scope.py:464)."
+    ),
 }
+
+_CORE_SCAN_ROOT = "src/lawvm/core"
+_CORE_DEBT_BASELINE_PATH = "tests/data/core_dataclass_frozen_slots_debt_baseline.json"
+
+
+class CoreDataclassRecord(NamedTuple):
+    """One @dataclass decoration under ``src/lawvm/core``."""
+
+    key: str  # dotted.module:ClassName
+    file: str
+    line: int
+    frozen: bool
+    slots: bool
+    kw_only: bool
+
+
+class CoreDebtEntry(TypedDict):
+    file: str
+    line: int
+    violations: list[str]
 
 
 # --- AST scan helpers -------------------------------------------------------
@@ -210,10 +323,10 @@ def _is_true_value(value: Optional[ast.expr]) -> bool:
     return False
 
 
-def _extract_dataclass_decoration(
+def _extract_dataclass_flags(
     cls_node: ast.ClassDef,
-) -> Optional[tuple[bool, bool]]:
-    """Return ``(frozen, slots)`` for the first ``@dataclass`` on cls, or None."""
+) -> Optional[tuple[bool, bool, bool]]:
+    """Return ``(frozen, slots, kw_only)`` for the first ``@dataclass``, or None."""
     for dec in cls_node.decorator_list:
         if not _is_dataclass_decorator(dec):
             continue
@@ -221,8 +334,105 @@ def _extract_dataclass_decoration(
         return (
             _is_true_value(kwargs.get("frozen")),
             _is_true_value(kwargs.get("slots")),
+            _is_true_value(kwargs.get("kw_only")),
         )
     return None
+
+
+def _extract_dataclass_decoration(
+    cls_node: ast.ClassDef,
+) -> Optional[tuple[bool, bool]]:
+    """Return ``(frozen, slots)`` for the first ``@dataclass`` on cls, or None."""
+    flags = _extract_dataclass_flags(cls_node)
+    if flags is None:
+        return None
+    frozen, slots, _kw_only = flags
+    return frozen, slots
+
+
+def _module_name_from_path(path: pathlib.Path, *, repo_root: pathlib.Path) -> str:
+    rel = path.relative_to(repo_root / "src")
+    return ".".join(rel.with_suffix("").parts)
+
+
+def scan_core_dataclass_records(repo_root: pathlib.Path) -> list[CoreDataclassRecord]:
+    """Return every ``@dataclass`` class under ``src/lawvm/core``."""
+    records: list[CoreDataclassRecord] = []
+    core_root = repo_root / _CORE_SCAN_ROOT
+    for path in sorted(core_root.rglob("*.py")):
+        rel = str(path.relative_to(repo_root))
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except SyntaxError:  # pragma: no cover - defensive
+            continue
+        mod = _module_name_from_path(path, repo_root=repo_root)
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for dec in node.decorator_list:
+                if not _is_dataclass_decorator(dec):
+                    continue
+                flags = _extract_dataclass_flags(node)
+                if flags is None:
+                    continue
+                frozen, slots, kw_only = flags
+                records.append(
+                    CoreDataclassRecord(
+                        key=f"{mod}:{node.name}",
+                        file=rel,
+                        line=node.lineno,
+                        frozen=frozen,
+                        slots=slots,
+                        kw_only=kw_only,
+                    )
+                )
+                break
+    return records
+
+
+def compute_core_frozen_slots_debt(
+    records: list[CoreDataclassRecord],
+) -> dict[str, CoreDebtEntry]:
+    """Debt entries: non-compliant classes not in the allowlists."""
+    debt: dict[str, CoreDebtEntry] = {}
+    for rec in records:
+        if rec.key in _BLOCKED_MIGRATION or rec.key in _GENUINELY_MUTABLE:
+            continue
+        if rec.frozen and rec.slots:
+            continue
+        violations: list[str] = []
+        if not rec.frozen:
+            violations.append("missing_frozen")
+        if not rec.slots:
+            violations.append("missing_slots")
+        debt[rec.key] = {
+            "file": rec.file,
+            "line": rec.line,
+            "violations": violations,
+        }
+    return debt
+
+
+def _core_debt_totals(debt: dict[str, CoreDebtEntry]) -> dict[str, int]:
+    return {
+        "debt_classes": len(debt),
+        "missing_frozen": sum(
+            1 for entry in debt.values() if "missing_frozen" in entry["violations"]
+        ),
+        "missing_slots": sum(
+            1 for entry in debt.values() if "missing_slots" in entry["violations"]
+        ),
+    }
+
+
+def _load_core_debt_baseline() -> dict[str, object]:
+    path = _REPO_ROOT / _CORE_DEBT_BASELINE_PATH
+    assert path.exists(), (
+        f"Missing core frozen/slots debt baseline at {path}. Generate with "
+        "`uv run python tests/test_frozen_slots_discipline.py "
+        "--update-core-baseline`."
+    )
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _read_carrier_decoration(carrier: Carrier) -> tuple[bool, bool]:
@@ -285,6 +495,17 @@ def test_in_scope_carriers_are_frozen_and_slot() -> None:
 _WITNESS_PATTERN = re.compile(r"\b\S+\.py:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*")
 
 
+def test_genuinely_mutable_allowlist_names_witness_sites() -> None:
+    """Each ``_GENUINELY_MUTABLE`` entry must name at least one
+    ``<path>:<line>`` witness site."""
+    for key, justification in _GENUINELY_MUTABLE.items():
+        assert _WITNESS_PATTERN.search(justification), (
+            f"_GENUINELY_MUTABLE entry {key!r} must name at least one "
+            f"'<path>:<line>' witness site in its justification "
+            f"(got: {justification!r})."
+        )
+
+
 def test_blocked_migration_allowlist_names_consumer_sites() -> None:
     """Each ``_BLOCKED_MIGRATION`` entry must name at least one
     ``<path>:<line>`` consumer site, so removing the entry is bounded by
@@ -303,6 +524,87 @@ def test_blocked_migration_allowlist_names_consumer_sites() -> None:
             f"_BLOCKED_MIGRATION entry {key!r} does not match any "
             "in-scope carrier — delete this stale entry."
         )
+
+
+# --- Core-wide frozen/slots curtain (monotone debt baseline) ---------------
+
+
+class TestCoreDataclassFrozenSlotsCurtain:
+    def test_no_new_core_frozen_slots_debt(self) -> None:
+        baseline = _load_core_debt_baseline()
+        allowed_raw = baseline["debt_by_class"]
+        assert isinstance(allowed_raw, dict)
+        allowed = {str(k): v for k, v in allowed_raw.items()}
+        current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+        new_keys = sorted(set(current) - set(allowed))
+        if new_keys:
+            lines = [
+                f"  {key}: {current[key]['file']}:{current[key]['line']} "
+                f"{current[key]['violations']}"
+                for key in new_keys
+            ]
+            pytest.fail(
+                "\n[CORE FROZEN/SLOTS] NEW non-compliant @dataclass(es) in "
+                f"src/lawvm/core ({len(new_keys)}):\n"
+                + "\n".join(lines)
+                + "\n\nFix: add frozen=True, slots=True, allowlist in "
+                "_GENUINELY_MUTABLE/_BLOCKED_MIGRATION (with witness), or "
+                "consciously bump the baseline via --update-core-baseline."
+            )
+
+    def test_core_debt_ratchet_only_tightens(self) -> None:
+        baseline = _load_core_debt_baseline()
+        allowed_raw = baseline["debt_by_class"]
+        assert isinstance(allowed_raw, dict)
+        allowed = {str(k): v for k, v in allowed_raw.items()}
+        current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+        removed = sorted(set(allowed) - set(current))
+        if removed:
+            lines = [f"  {key} (was in baseline)" for key in removed]
+            pytest.fail(
+                "\n[CORE FROZEN/SLOTS] Debt DROPPED — lower the baseline:\n"
+                + "\n".join(lines)
+                + "\n\n  uv run python tests/test_frozen_slots_discipline.py "
+                "--update-core-baseline"
+            )
+
+    def test_core_debt_totals_consistent(self) -> None:
+        baseline = _load_core_debt_baseline()
+        allowed_raw = baseline["debt_by_class"]
+        assert isinstance(allowed_raw, dict)
+        totals_raw = baseline["totals"]
+        assert isinstance(totals_raw, dict)
+        expected = _core_debt_totals(
+            {str(k): v for k, v in allowed_raw.items()}  # type: ignore[arg-type]
+        )
+        for key, value in expected.items():
+            assert totals_raw.get(key) == value, (
+                f"baseline totals[{key!r}]={totals_raw.get(key)!r} != "
+                f"computed {value} from debt_by_class"
+            )
+
+
+def _update_core_debt_baseline() -> None:
+    debt = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+    payload = {
+        "_doc": (
+            "Monotone declining baseline for @dataclass frozen/slots debt in "
+            "src/lawvm/core. Classes must be frozen=True and slots=True unless "
+            "allowlisted. debt_by_class may only shrink. Regenerate: uv run "
+            "python tests/test_frozen_slots_discipline.py --update-core-baseline"
+        ),
+        "debt_by_class": dict(sorted(debt.items())),
+        "totals": _core_debt_totals(debt),
+    }
+    out = _REPO_ROOT / _CORE_DEBT_BASELINE_PATH
+    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    totals = payload["totals"]
+    print(
+        f"wrote {out} "
+        f"(debt_classes={totals['debt_classes']} "
+        f"missing_frozen={totals['missing_frozen']} "
+        f"missing_slots={totals['missing_slots']})"
+    )
 
 
 # --- Positive freeze tests (instance-level curtains) ---------------------
@@ -371,3 +673,11 @@ def test_provision_timeline_construction_accepts_iterable_and_freezes() -> None:
     # is exercised; same shape as the real ProvisionTimeline consumers.
     assert IRNodeKind.SECTION is not None
     assert IRNode  # noqa: B015 — import-survival smoke check
+
+
+if __name__ == "__main__":
+    if "--update-core-baseline" in sys.argv:
+        _update_core_debt_baseline()
+    else:
+        debt = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+        print(json.dumps(_core_debt_totals(debt), indent=2))

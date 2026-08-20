@@ -55,7 +55,7 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
     </content></section>
   </body></act>
 </akomaNtoso>
-""".encode("utf-8")
+""".encode()
 
 def _build():
     return build_legal_surface_graph(_XML, "999/2025")

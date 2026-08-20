@@ -91,7 +91,7 @@ def test_build_frontier_payload_prefers_open_rows_and_separates_adjudicated(tmp_
     dummy_archive = SimpleNamespace(close=lambda: None)
 
     monkeypatch.setattr(ee_frontier, "open_rt_archive", lambda *args, **kwargs: dummy_archive)
-    monkeypatch.setattr(ee_frontier, "fetch_rt_xml", lambda aktviide, archive=None: f"<{aktviide}>".encode("utf-8"))
+    monkeypatch.setattr(ee_frontier, "fetch_rt_xml", lambda aktviide, archive=None: f"<{aktviide}>".encode())
     monkeypatch.setattr(ee_frontier, "extract_effective_date", lambda xml: "2025-01-01")
     monkeypatch.setattr(
         ee_frontier,
@@ -310,7 +310,7 @@ def test_ee_frontier_main_prints_open_and_adjudicated_buckets(tmp_path, capsys, 
     dummy_archive = SimpleNamespace(close=lambda: None)
 
     monkeypatch.setattr(ee_frontier, "open_rt_archive", lambda *args, **kwargs: dummy_archive)
-    monkeypatch.setattr(ee_frontier, "fetch_rt_xml", lambda aktviide, archive=None: f"<{aktviide}>".encode("utf-8"))
+    monkeypatch.setattr(ee_frontier, "fetch_rt_xml", lambda aktviide, archive=None: f"<{aktviide}>".encode())
     monkeypatch.setattr(ee_frontier, "extract_effective_date", lambda xml: "2025-01-01")
     monkeypatch.setattr(
         ee_frontier,

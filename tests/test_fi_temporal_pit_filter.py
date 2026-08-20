@@ -1279,7 +1279,7 @@ class TestProseInclusiveExpiryBoundary:
 
         tree = etree.fromstring(
             "<doc>Tämä laki tulee voimaan 1 päivänä tammikuuta 2023 ja on "
-            "voimassa 30 päivään kesäkuuta 2023.</doc>".encode("utf-8")
+            "voimassa 30 päivään kesäkuuta 2023.</doc>".encode()
         )
         op = AmendmentOp(
             op_id="temp-insert",
@@ -1314,7 +1314,7 @@ class TestProseInclusiveExpiryBoundary:
 
         tree = etree.fromstring(
             "<doc>Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
-            "Lain 78 c § on voimassa 30 päivään kesäkuuta 2023.</doc>".encode("utf-8")
+            "Lain 78 c § on voimassa 30 päivään kesäkuuta 2023.</doc>".encode()
         )
         op = AmendmentOp(
             op_id="temp-insert",
