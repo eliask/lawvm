@@ -346,29 +346,66 @@ class CapabilityProfile:
             "capability_profile_id",
             _capability_text(self.capability_profile_id, "capability_profile_id"),
         )
-        for field_name, value in (
-            ("deepest_qualified_waist", self.deepest_qualified_waist),
-            ("coverage_denominator", self.coverage_denominator),
-            ("residual_policy", self.residual_policy),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _capability_text(value, field_name),
-            )
-        for field_name, value, required in (
-            ("source_requirements", self.source_requirements, True),
-            ("source_languages", self.source_languages, True),
-            ("expression_kinds", self.expression_kinds, True),
-            ("supported_operation_families", self.supported_operation_families, False),
-            ("nonclaims", self.nonclaims, True),
-        ):
-            values = _capability_text_tuple(
-                value,
-                field_name,
-                required=required,
-            )
-            object.__setattr__(self, field_name, values)
+        object.__setattr__(
+            self,
+            "deepest_qualified_waist",
+            _capability_text(self.deepest_qualified_waist, "deepest_qualified_waist"),
+        )
+        object.__setattr__(
+            self,
+            "coverage_denominator",
+            _capability_text(self.coverage_denominator, "coverage_denominator"),
+        )
+        object.__setattr__(
+            self,
+            "residual_policy",
+            _capability_text(self.residual_policy, "residual_policy"),
+        )
+        object.__setattr__(
+            self,
+            "source_requirements",
+            _capability_text_tuple(
+                self.source_requirements,
+                "source_requirements",
+                required=True,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "source_languages",
+            _capability_text_tuple(
+                self.source_languages,
+                "source_languages",
+                required=True,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "expression_kinds",
+            _capability_text_tuple(
+                self.expression_kinds,
+                "expression_kinds",
+                required=True,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "supported_operation_families",
+            _capability_text_tuple(
+                self.supported_operation_families,
+                "supported_operation_families",
+                required=False,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "nonclaims",
+            _capability_text_tuple(
+                self.nonclaims,
+                "nonclaims",
+                required=True,
+            ),
+        )
         if type(self.state_origin) is not CapabilityStateOrigin:
             raise CapabilityRegistryError("state_origin must be CapabilityStateOrigin")
         if type(self.availability) is not CapabilitySurfaceAvailability:

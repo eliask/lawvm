@@ -166,22 +166,51 @@ class FrontierWorkItem:
     detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("work_item_id", self.work_item_id),
-            ("jurisdiction", self.jurisdiction),
-            ("source_artifact_id", self.source_artifact_id),
-            ("source_unit_id", self.source_unit_id),
-            ("owner_phase", self.owner_phase),
-            ("frontier_family", self.frontier_family),
-            ("frontier_status", self.frontier_status),
-            ("required_claim_kind", self.required_claim_kind),
-            ("safe_default", self.safe_default),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_string(field_name, value),
-            )
+        object.__setattr__(
+            self,
+            "work_item_id",
+            _required_string("work_item_id", self.work_item_id),
+        )
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _required_string("source_artifact_id", self.source_artifact_id),
+        )
+        object.__setattr__(
+            self,
+            "source_unit_id",
+            _required_string("source_unit_id", self.source_unit_id),
+        )
+        object.__setattr__(
+            self,
+            "owner_phase",
+            _required_string("owner_phase", self.owner_phase),
+        )
+        object.__setattr__(
+            self,
+            "frontier_family",
+            _required_string("frontier_family", self.frontier_family),
+        )
+        object.__setattr__(
+            self,
+            "frontier_status",
+            _required_string("frontier_status", self.frontier_status),
+        )
+        object.__setattr__(
+            self,
+            "required_claim_kind",
+            _required_string("required_claim_kind", self.required_claim_kind),
+        )
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         object.__setattr__(
             self,
             "candidate_operation_family",

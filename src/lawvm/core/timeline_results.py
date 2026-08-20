@@ -1128,7 +1128,7 @@ class LineageCycleError(Exception):
             raise ValueError("LineageCycleError.cycle_events must be non-empty")
         if any(not isinstance(ev, MigrationEvent) for ev in cycle_events):
             raise TypeError("LineageCycleError.cycle_events must contain MigrationEvent")
-        object.__setattr__(self, "cycle_events", cycle_events)
+        self.cycle_events = cycle_events
         super().__init__(
             "lineage migration events form a directed cycle: "
             + " -> ".join(ev.event_id for ev in cycle_events)

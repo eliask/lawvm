@@ -2621,43 +2621,82 @@ class PromotionDossier:
             if carrier is not None and not isinstance(carrier, carrier_type):
                 raise TypeError(f"{field_name} must be {carrier_type.__name__} or None")
 
-        declared_refs = (
-            (
-                "source_witness_set_id",
-                self.source_witness_set_id,
-                self.source_witness_set.source_witness_set_id if self.source_witness_set is not None else "",
-            ),
-            (
-                "candidate_set_id",
-                self.candidate_set_id,
-                self.candidate_set.candidate_set_hash if self.candidate_set is not None else "",
-            ),
-            (
-                "candidate_claim_id",
-                self.candidate_claim_id,
-                self.candidate_claim.candidate_claim_id if self.candidate_claim is not None else "",
-            ),
-            (
-                "assessment_id",
-                self.assessment_id,
-                self.authorization_assessment.assessment_id if self.authorization_assessment is not None else "",
-            ),
-            (
-                "dry_run_proof_id",
-                self.dry_run_proof_id,
-                self.dry_run_transition_proof.dry_run_proof_id if self.dry_run_transition_proof is not None else "",
-            ),
-            (
-                "adjudication_decision_id",
-                self.adjudication_decision_id,
-                self.adjudication_decision.adjudication_decision_id if self.adjudication_decision is not None else "",
-            ),
-        )
-        for field_name, declared, carried in declared_refs:
+        def _normalize_declared_ref(
+            field_name: str,
+            declared: str | None,
+            carried: str,
+        ) -> str | None:
             value = _normalize_optional(declared) or carried
             if value:
                 value = _require_hash(value, field_name)
-            object.__setattr__(self, field_name, value)
+            return value
+
+        object.__setattr__(
+            self,
+            "source_witness_set_id",
+            _normalize_declared_ref(
+                "source_witness_set_id",
+                self.source_witness_set_id,
+                self.source_witness_set.source_witness_set_id
+                if self.source_witness_set is not None
+                else "",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "candidate_set_id",
+            _normalize_declared_ref(
+                "candidate_set_id",
+                self.candidate_set_id,
+                self.candidate_set.candidate_set_hash
+                if self.candidate_set is not None
+                else "",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "candidate_claim_id",
+            _normalize_declared_ref(
+                "candidate_claim_id",
+                self.candidate_claim_id,
+                self.candidate_claim.candidate_claim_id
+                if self.candidate_claim is not None
+                else "",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "assessment_id",
+            _normalize_declared_ref(
+                "assessment_id",
+                self.assessment_id,
+                self.authorization_assessment.assessment_id
+                if self.authorization_assessment is not None
+                else "",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "dry_run_proof_id",
+            _normalize_declared_ref(
+                "dry_run_proof_id",
+                self.dry_run_proof_id,
+                self.dry_run_transition_proof.dry_run_proof_id
+                if self.dry_run_transition_proof is not None
+                else "",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "adjudication_decision_id",
+            _normalize_declared_ref(
+                "adjudication_decision_id",
+                self.adjudication_decision_id,
+                self.adjudication_decision.adjudication_decision_id
+                if self.adjudication_decision is not None
+                else "",
+            ),
+        )
 
         for index, residual in enumerate(self.residuals):
             if not isinstance(residual, PromotionResidual):

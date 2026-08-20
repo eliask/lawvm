@@ -344,19 +344,30 @@ class ProvenanceAssertion:
                 raise ValueError(
                     f"ProvenanceAssertion.{field_name} must be non-empty"
                 )
-        for field_name, value in (
-            ("scope", self.scope),
-            ("target", self.target),
-            ("value", self.value),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _freeze_provenance_mapping(
-                    value,
-                    owner=f"ProvenanceAssertion.{field_name}",
-                ),
-            )
+        object.__setattr__(
+            self,
+            "scope",
+            _freeze_provenance_mapping(
+                self.scope,
+                owner="ProvenanceAssertion.scope",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "target",
+            _freeze_provenance_mapping(
+                self.target,
+                owner="ProvenanceAssertion.target",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "value",
+            _freeze_provenance_mapping(
+                self.value,
+                owner="ProvenanceAssertion.value",
+            ),
+        )
         if not isinstance(self.valid_at, Interval):
             raise TypeError("ProvenanceAssertion.valid_at must be an Interval")
         if type(self.source_refs) is not tuple:

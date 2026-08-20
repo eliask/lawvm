@@ -72,20 +72,41 @@ class SourceUnitCoverage:
     detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("coverage_id", self.coverage_id),
-            ("jurisdiction", self.jurisdiction),
-            ("source_artifact_id", self.source_artifact_id),
-            ("source_unit_id", self.source_unit_id),
-            ("owner_phase", self.owner_phase),
-            ("coverage_status", self.coverage_status),
-            ("unit_family", self.unit_family),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_string(field_name, value),
-            )
+        object.__setattr__(
+            self,
+            "coverage_id",
+            _required_string("coverage_id", self.coverage_id),
+        )
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _required_string("source_artifact_id", self.source_artifact_id),
+        )
+        object.__setattr__(
+            self,
+            "source_unit_id",
+            _required_string("source_unit_id", self.source_unit_id),
+        )
+        object.__setattr__(
+            self,
+            "owner_phase",
+            _required_string("owner_phase", self.owner_phase),
+        )
+        object.__setattr__(
+            self,
+            "coverage_status",
+            _required_string("coverage_status", self.coverage_status),
+        )
+        object.__setattr__(
+            self,
+            "unit_family",
+            _required_string("unit_family", self.unit_family),
+        )
         if self.coverage_status not in _VALID_STATUSES:
             raise ValueError(
                 "SourceUnitCoverage.coverage_status must be one of "

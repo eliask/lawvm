@@ -280,18 +280,31 @@ class ProvisionVersionId:
     def __post_init__(self) -> None:
         if type(self.incarnation) is not ProvisionIncarnationId:
             raise TypeError("incarnation must be exactly ProvisionIncarnationId")
-        values = {
-            "producing_event_id": _token(self.producing_event_id, "producing_event_id"),
-            "effective_coordinate": _token(
-                self.effective_coordinate,
-                "effective_coordinate",
-            ),
-            "state_commitment": _content_hash(self.state_commitment, "state_commitment"),
-            "branch_id": _token(self.branch_id, "branch_id"),
-            "authority_regime": _token(self.authority_regime, "authority_regime"),
-        }
-        for name, value in values.items():
-            object.__setattr__(self, name, value)
+        object.__setattr__(
+            self,
+            "producing_event_id",
+            _token(self.producing_event_id, "producing_event_id"),
+        )
+        object.__setattr__(
+            self,
+            "effective_coordinate",
+            _token(self.effective_coordinate, "effective_coordinate"),
+        )
+        object.__setattr__(
+            self,
+            "state_commitment",
+            _content_hash(self.state_commitment, "state_commitment"),
+        )
+        object.__setattr__(
+            self,
+            "branch_id",
+            _token(self.branch_id, "branch_id"),
+        )
+        object.__setattr__(
+            self,
+            "authority_regime",
+            _token(self.authority_regime, "authority_regime"),
+        )
         object.__setattr__(
             self,
             "version_id",

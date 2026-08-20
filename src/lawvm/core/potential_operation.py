@@ -100,20 +100,41 @@ class PotentialOperation:
     detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("potential_operation_id", self.potential_operation_id),
-            ("jurisdiction", self.jurisdiction),
-            ("source_artifact_id", self.source_artifact_id),
-            ("source_unit_id", self.source_unit_id),
-            ("owner_phase", self.owner_phase),
-            ("classification", self.classification),
-            ("operation_family", self.operation_family),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_string(field_name, value),
-            )
+        object.__setattr__(
+            self,
+            "potential_operation_id",
+            _required_string("potential_operation_id", self.potential_operation_id),
+        )
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _required_string("source_artifact_id", self.source_artifact_id),
+        )
+        object.__setattr__(
+            self,
+            "source_unit_id",
+            _required_string("source_unit_id", self.source_unit_id),
+        )
+        object.__setattr__(
+            self,
+            "owner_phase",
+            _required_string("owner_phase", self.owner_phase),
+        )
+        object.__setattr__(
+            self,
+            "classification",
+            _required_string("classification", self.classification),
+        )
+        object.__setattr__(
+            self,
+            "operation_family",
+            _required_string("operation_family", self.operation_family),
+        )
         if self.classification not in _VALID_CLASSIFICATIONS:
             raise ValueError(
                 "PotentialOperation.classification must be one of "

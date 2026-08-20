@@ -58,20 +58,44 @@ class SourcePathologyProjection:
     detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("pathology_id", self.pathology_id),
-            ("jurisdiction", self.jurisdiction),
-            ("source_artifact_id", self.source_artifact_id),
-            ("pathology_kind", self.pathology_kind),
-            ("affected_phase", self.affected_phase),
-            ("suggested_lane", self.suggested_lane),
-            ("safe_default", self.safe_default),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_string(f"SourcePathologyProjection.{field_name}", value),
-            )
+        object.__setattr__(
+            self,
+            "pathology_id",
+            _required_string("SourcePathologyProjection.pathology_id", self.pathology_id),
+        )
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("SourcePathologyProjection.jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _required_string(
+                "SourcePathologyProjection.source_artifact_id",
+                self.source_artifact_id,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "pathology_kind",
+            _required_string("SourcePathologyProjection.pathology_kind", self.pathology_kind),
+        )
+        object.__setattr__(
+            self,
+            "affected_phase",
+            _required_string("SourcePathologyProjection.affected_phase", self.affected_phase),
+        )
+        object.__setattr__(
+            self,
+            "suggested_lane",
+            _required_string("SourcePathologyProjection.suggested_lane", self.suggested_lane),
+        )
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("SourcePathologyProjection.safe_default", self.safe_default),
+        )
         if not isinstance(self.blocks_execution, bool):
             raise ValueError("SourcePathologyProjection.blocks_execution must be boolean")
         object.__setattr__(

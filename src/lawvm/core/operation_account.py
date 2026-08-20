@@ -258,18 +258,31 @@ class DeclaredFootprint:
         )
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("target_paths", self.target_paths),
-            ("migration_paths", self.migration_paths),
-            ("recovery_paths", self.recovery_paths),
-            ("editorial_paths", self.editorial_paths),
-            ("expected_paths", self.expected_paths),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_paths(value, field_name=field_name),
-            )
+        object.__setattr__(
+            self,
+            "target_paths",
+            _normalize_paths(self.target_paths, field_name="target_paths"),
+        )
+        object.__setattr__(
+            self,
+            "migration_paths",
+            _normalize_paths(self.migration_paths, field_name="migration_paths"),
+        )
+        object.__setattr__(
+            self,
+            "recovery_paths",
+            _normalize_paths(self.recovery_paths, field_name="recovery_paths"),
+        )
+        object.__setattr__(
+            self,
+            "editorial_paths",
+            _normalize_paths(self.editorial_paths, field_name="editorial_paths"),
+        )
+        object.__setattr__(
+            self,
+            "expected_paths",
+            _normalize_paths(self.expected_paths, field_name="expected_paths"),
+        )
         if not self.expected_paths:
             object.__setattr__(self, "expected_paths", self.target_paths)
         if type(self.complete) is not bool:
@@ -362,18 +375,30 @@ class FootprintComparison:
             "observed_paths",
             _normalize_paths(self.observed_paths, field_name="FootprintComparison.observed_paths"),
         )
-        for field_name, value in (
-            ("expected_paths", self.expected_paths),
-            ("unexplained_paths", self.unexplained_paths),
-            ("unobserved_paths", self.unobserved_paths),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_paths(
-                    value, field_name=f"FootprintComparison.{field_name}"
-                ),
-            )
+        object.__setattr__(
+            self,
+            "expected_paths",
+            _normalize_paths(
+                self.expected_paths,
+                field_name="FootprintComparison.expected_paths",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "unexplained_paths",
+            _normalize_paths(
+                self.unexplained_paths,
+                field_name="FootprintComparison.unexplained_paths",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "unobserved_paths",
+            _normalize_paths(
+                self.unobserved_paths,
+                field_name="FootprintComparison.unobserved_paths",
+            ),
+        )
         if self.status is FootprintComparisonStatus.PROVED and (
             self.unexplained_paths or self.unobserved_paths
         ):

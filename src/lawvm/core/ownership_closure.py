@@ -43,19 +43,36 @@ class OwnershipClosureCoverage:
     detail: FrozenDict = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("certificate_id", self.certificate_id),
-            ("corpus_slice_id", self.corpus_slice_id),
-            ("source_bundle_hash", self.source_bundle_hash),
-            ("profile_id", self.profile_id),
-            ("interpretation_policy_id", self.interpretation_policy_id),
-            ("graph_snapshot_hash", self.graph_snapshot_hash),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_string(field_name, value),
-            )
+        object.__setattr__(
+            self,
+            "certificate_id",
+            _required_string("certificate_id", self.certificate_id),
+        )
+        object.__setattr__(
+            self,
+            "corpus_slice_id",
+            _required_string("corpus_slice_id", self.corpus_slice_id),
+        )
+        object.__setattr__(
+            self,
+            "source_bundle_hash",
+            _required_string("source_bundle_hash", self.source_bundle_hash),
+        )
+        object.__setattr__(
+            self,
+            "profile_id",
+            _required_string("profile_id", self.profile_id),
+        )
+        object.__setattr__(
+            self,
+            "interpretation_policy_id",
+            _required_string("interpretation_policy_id", self.interpretation_policy_id),
+        )
+        object.__setattr__(
+            self,
+            "graph_snapshot_hash",
+            _required_string("graph_snapshot_hash", self.graph_snapshot_hash),
+        )
         if not isinstance(self.closed, bool):
             raise ValueError("OwnershipClosureCoverage.closed must be boolean")
         failed_gates = _string_tuple("failed_gates", self.failed_gates)

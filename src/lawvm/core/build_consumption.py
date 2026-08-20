@@ -403,11 +403,7 @@ class BuildConsumptionEdgePayload:
                 f"got {self.consumption_role!r}; "
                 f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
             )
-        for field_name, values in (
-            ("composition_decision_ids", self.composition_decision_ids),
-            ("authorization_result_ids", self.authorization_result_ids),
-            ("policy_ids", self.policy_ids),
-        ):
+        def _normalize_string_sequence(field_name: str, values: object) -> tuple[str, ...]:
             if isinstance(values, str):
                 raise BuildConsumptionError(
                     f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"
@@ -422,7 +418,29 @@ class BuildConsumptionEdgePayload:
                 raise BuildConsumptionError(
                     f"BuildConsumptionEdgePayload.{field_name} must contain only strings"
                 )
-            object.__setattr__(self, field_name, normalized)
+            return normalized
+
+        object.__setattr__(
+            self,
+            "composition_decision_ids",
+            _normalize_string_sequence(
+                "composition_decision_ids",
+                self.composition_decision_ids,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "authorization_result_ids",
+            _normalize_string_sequence(
+                "authorization_result_ids",
+                self.authorization_result_ids,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "policy_ids",
+            _normalize_string_sequence("policy_ids", self.policy_ids),
+        )
         if not isinstance(self.scope, Mapping):
             raise BuildConsumptionError("BuildConsumptionEdgePayload.scope must be a mapping")
         if not isinstance(self.time_scope, Mapping):

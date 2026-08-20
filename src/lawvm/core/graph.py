@@ -161,9 +161,9 @@ class CorpusGraph:
             raise ValueError("CorpusGraph.branch_edges must contain BranchGraphEdge records")
         if not all(isinstance(event, BranchLifecycleEvent) for event in branch_lifecycle_events):
             raise ValueError("CorpusGraph.branch_lifecycle_events must contain BranchLifecycleEvent records")
-        object.__setattr__(self, "branches", branches)
-        object.__setattr__(self, "branch_edges", branch_edges)
-        object.__setattr__(self, "branch_lifecycle_events", branch_lifecycle_events)
+        self.branches = branches
+        self.branch_edges = branch_edges
+        self.branch_lifecycle_events = branch_lifecycle_events
         failure_count = len(self.build_failures)
         status_kind = self.processing_status.kind
         blockers = tuple(self.processing_status.blockers or ())

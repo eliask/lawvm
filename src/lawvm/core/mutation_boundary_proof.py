@@ -153,36 +153,101 @@ class MutationBoundaryProof:
                 f"{sorted(_VALID_STATUSES)}"
             )
         object.__setattr__(self, "boundary_proof_status", status)
-        for field_name, paths in (
-            ("selected_target_paths", self.selected_target_paths),
-            ("allowed_mutation_regions", self.allowed_mutation_regions),
-            ("changed_paths", self.changed_paths),
-            ("covered_changed_paths", self.covered_changed_paths),
-            ("unexplained_changed_paths", self.unexplained_changed_paths),
-            ("declared_allowance_paths", self.declared_allowance_paths),
-            ("declared_recovery_paths", self.declared_recovery_paths),
-            ("declared_migration_paths", self.declared_migration_paths),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _validated_tree_paths(
-                    f"MutationBoundaryProof.{field_name}",
-                    paths,
-                ),
-            )
-        for field_name, values in (
-            ("declared_recovery_rule_ids", self.declared_recovery_rule_ids),
-            ("declared_migration_rule_ids", self.declared_migration_rule_ids),
-            ("matched_allowance_rule_ids", self.matched_allowance_rule_ids),
-            ("result_codes", self.result_codes),
-            ("forbidden_shortcuts", self.forbidden_shortcuts),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _string_tuple(f"MutationBoundaryProof.{field_name}", values),
-            )
+        def _normalize_proof_paths(field_name: str, paths: object) -> TreePaths:
+            return _validated_tree_paths(f"MutationBoundaryProof.{field_name}", paths)
+
+        object.__setattr__(
+            self,
+            "selected_target_paths",
+            _normalize_proof_paths("selected_target_paths", self.selected_target_paths),
+        )
+        object.__setattr__(
+            self,
+            "allowed_mutation_regions",
+            _normalize_proof_paths(
+                "allowed_mutation_regions",
+                self.allowed_mutation_regions,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "changed_paths",
+            _normalize_proof_paths("changed_paths", self.changed_paths),
+        )
+        object.__setattr__(
+            self,
+            "covered_changed_paths",
+            _normalize_proof_paths("covered_changed_paths", self.covered_changed_paths),
+        )
+        object.__setattr__(
+            self,
+            "unexplained_changed_paths",
+            _normalize_proof_paths(
+                "unexplained_changed_paths",
+                self.unexplained_changed_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_allowance_paths",
+            _normalize_proof_paths(
+                "declared_allowance_paths",
+                self.declared_allowance_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_recovery_paths",
+            _normalize_proof_paths(
+                "declared_recovery_paths",
+                self.declared_recovery_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_migration_paths",
+            _normalize_proof_paths(
+                "declared_migration_paths",
+                self.declared_migration_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_recovery_rule_ids",
+            _string_tuple(
+                "MutationBoundaryProof.declared_recovery_rule_ids",
+                self.declared_recovery_rule_ids,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_migration_rule_ids",
+            _string_tuple(
+                "MutationBoundaryProof.declared_migration_rule_ids",
+                self.declared_migration_rule_ids,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "matched_allowance_rule_ids",
+            _string_tuple(
+                "MutationBoundaryProof.matched_allowance_rule_ids",
+                self.matched_allowance_rule_ids,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "result_codes",
+            _string_tuple("MutationBoundaryProof.result_codes", self.result_codes),
+        )
+        object.__setattr__(
+            self,
+            "forbidden_shortcuts",
+            _string_tuple(
+                "MutationBoundaryProof.forbidden_shortcuts",
+                self.forbidden_shortcuts,
+            ),
+        )
         if not isinstance(self.path_set_invariant_holds, bool):
             raise ValueError("MutationBoundaryProof.path_set_invariant_holds must be a bool")
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))

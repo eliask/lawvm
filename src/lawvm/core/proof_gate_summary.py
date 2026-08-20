@@ -174,65 +174,119 @@ class ProofGateSummary:
             ),
         ):
             _require_nonnegative_int(field_name, value)
-        for field_name, value in (
-            ("ownership_failed_gate_counts", self.ownership_failed_gate_counts),
-            ("unowned_counts", self.unowned_counts),
-            ("frontier_owner_phase_counts", self.frontier_owner_phase_counts),
-            ("frontier_status_counts", self.frontier_status_counts),
-            ("required_claim_kind_counts", self.required_claim_kind_counts),
-            (
-                "manual_frontier_required_claim_kind_counts",
-                self.manual_frontier_required_claim_kind_counts,
-            ),
-            ("manual_frontier_status_counts", self.manual_frontier_status_counts),
-            (
-                "coverage_frontier_required_claim_kind_counts",
-                self.coverage_frontier_required_claim_kind_counts,
-            ),
-            ("coverage_frontier_status_counts", self.coverage_frontier_status_counts),
-            (
-                "other_frontier_required_claim_kind_counts",
-                self.other_frontier_required_claim_kind_counts,
-            ),
-            ("other_frontier_status_counts", self.other_frontier_status_counts),
-            (
-                "frontier_claim_closure_status_counts",
-                self.frontier_claim_closure_status_counts,
-            ),
-            ("candidate_set_completeness_counts", self.candidate_set_completeness_counts),
-            ("source_completeness_counts", self.source_completeness_counts),
-            ("source_unit_coverage_status_counts", self.source_unit_coverage_status_counts),
-            (
-                "potential_operation_classification_counts",
-                self.potential_operation_classification_counts,
-            ),
-            (
-                "regex_recognition_coverage_status_counts",
-                self.regex_recognition_coverage_status_counts,
-            ),
-            ("temporal_resolution_status_counts", self.temporal_resolution_status_counts),
-            (
-                "source_pathology_authorization_status_counts",
-                self.source_pathology_authorization_status_counts,
-            ),
-            (
-                "failed_operation_authorization_status_counts",
-                self.failed_operation_authorization_status_counts,
-            ),
-            (
-                "candidate_set_authorization_status_counts",
-                self.candidate_set_authorization_status_counts,
-            ),
-            (
-                "recovery_authorization_status_counts",
-                self.recovery_authorization_status_counts,
-            ),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                freeze_mapping(_count_mapping(value, strict_keys=True)),
-            )
+        def _freeze_count_field(value: Mapping[str, int]) -> FrozenDict:
+            return freeze_mapping(_count_mapping(value, strict_keys=True))
+
+        object.__setattr__(
+            self,
+            "ownership_failed_gate_counts",
+            _freeze_count_field(self.ownership_failed_gate_counts),
+        )
+        object.__setattr__(
+            self,
+            "unowned_counts",
+            _freeze_count_field(self.unowned_counts),
+        )
+        object.__setattr__(
+            self,
+            "frontier_owner_phase_counts",
+            _freeze_count_field(self.frontier_owner_phase_counts),
+        )
+        object.__setattr__(
+            self,
+            "frontier_status_counts",
+            _freeze_count_field(self.frontier_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "required_claim_kind_counts",
+            _freeze_count_field(self.required_claim_kind_counts),
+        )
+        object.__setattr__(
+            self,
+            "manual_frontier_required_claim_kind_counts",
+            _freeze_count_field(self.manual_frontier_required_claim_kind_counts),
+        )
+        object.__setattr__(
+            self,
+            "manual_frontier_status_counts",
+            _freeze_count_field(self.manual_frontier_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "coverage_frontier_required_claim_kind_counts",
+            _freeze_count_field(self.coverage_frontier_required_claim_kind_counts),
+        )
+        object.__setattr__(
+            self,
+            "coverage_frontier_status_counts",
+            _freeze_count_field(self.coverage_frontier_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "other_frontier_required_claim_kind_counts",
+            _freeze_count_field(self.other_frontier_required_claim_kind_counts),
+        )
+        object.__setattr__(
+            self,
+            "other_frontier_status_counts",
+            _freeze_count_field(self.other_frontier_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "frontier_claim_closure_status_counts",
+            _freeze_count_field(self.frontier_claim_closure_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "candidate_set_completeness_counts",
+            _freeze_count_field(self.candidate_set_completeness_counts),
+        )
+        object.__setattr__(
+            self,
+            "source_completeness_counts",
+            _freeze_count_field(self.source_completeness_counts),
+        )
+        object.__setattr__(
+            self,
+            "source_unit_coverage_status_counts",
+            _freeze_count_field(self.source_unit_coverage_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "potential_operation_classification_counts",
+            _freeze_count_field(self.potential_operation_classification_counts),
+        )
+        object.__setattr__(
+            self,
+            "regex_recognition_coverage_status_counts",
+            _freeze_count_field(self.regex_recognition_coverage_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "temporal_resolution_status_counts",
+            _freeze_count_field(self.temporal_resolution_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "source_pathology_authorization_status_counts",
+            _freeze_count_field(self.source_pathology_authorization_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "failed_operation_authorization_status_counts",
+            _freeze_count_field(self.failed_operation_authorization_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "candidate_set_authorization_status_counts",
+            _freeze_count_field(self.candidate_set_authorization_status_counts),
+        )
+        object.__setattr__(
+            self,
+            "recovery_authorization_status_counts",
+            _freeze_count_field(self.recovery_authorization_status_counts),
+        )
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))
         object.__setattr__(
             self,

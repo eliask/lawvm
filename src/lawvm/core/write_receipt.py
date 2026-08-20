@@ -295,19 +295,42 @@ class WriteReceipt:
                 field_name="landed_primary_path",
             ),
         )
-        for field_name, value in (
-            ("created_paths", self.created_paths),
-            ("replaced_paths", self.replaced_paths),
-            ("removed_paths", self.removed_paths),
-            ("consumed_paths", self.consumed_paths),
-            ("placeholder_created_paths", self.placeholder_created_paths),
-            ("placeholder_consumed_paths", self.placeholder_consumed_paths),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _receipt_paths(value, field_name=field_name),
-            )
+        object.__setattr__(
+            self,
+            "created_paths",
+            _receipt_paths(self.created_paths, field_name="created_paths"),
+        )
+        object.__setattr__(
+            self,
+            "replaced_paths",
+            _receipt_paths(self.replaced_paths, field_name="replaced_paths"),
+        )
+        object.__setattr__(
+            self,
+            "removed_paths",
+            _receipt_paths(self.removed_paths, field_name="removed_paths"),
+        )
+        object.__setattr__(
+            self,
+            "consumed_paths",
+            _receipt_paths(self.consumed_paths, field_name="consumed_paths"),
+        )
+        object.__setattr__(
+            self,
+            "placeholder_created_paths",
+            _receipt_paths(
+                self.placeholder_created_paths,
+                field_name="placeholder_created_paths",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "placeholder_consumed_paths",
+            _receipt_paths(
+                self.placeholder_consumed_paths,
+                field_name="placeholder_consumed_paths",
+            ),
+        )
         object.__setattr__(
             self,
             "renumbered_paths",

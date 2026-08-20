@@ -214,25 +214,90 @@ class MutationInvariantReport:
                 "MutationInvariantReport.operation_parse_witness must be "
                 "ParseWitness when provided"
             )
-        for field_name, paths in (
-            ("touched_paths", self.touched_paths),
-            ("changed_paths", self.changed_paths),
-            ("allowed_roots", self.allowed_roots),
-            ("allowed_effect_region_paths", self.allowed_effect_region_paths),
-            ("declared_allowance_paths", self.declared_allowance_paths),
-            ("declared_recovery_paths", self.declared_recovery_paths),
-            ("declared_migration_paths", self.declared_migration_paths),
-            ("permitted_paths", self.permitted_paths),
-            ("covered_changed_paths", self.covered_changed_paths),
-            ("unexplained_changed_paths", self.unexplained_changed_paths),
-            ("allowed_non_target_paths", self.allowed_non_target_paths),
-            ("out_of_scope_paths", self.out_of_scope_paths),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_tree_paths(f"MutationInvariantReport.{field_name}", paths),
-            )
+        def _normalize_report_paths(field_name: str, paths: object) -> TreePaths:
+            return _normalize_tree_paths(f"MutationInvariantReport.{field_name}", paths)
+
+        object.__setattr__(
+            self,
+            "touched_paths",
+            _normalize_report_paths("touched_paths", self.touched_paths),
+        )
+        object.__setattr__(
+            self,
+            "changed_paths",
+            _normalize_report_paths("changed_paths", self.changed_paths),
+        )
+        object.__setattr__(
+            self,
+            "allowed_roots",
+            _normalize_report_paths("allowed_roots", self.allowed_roots),
+        )
+        object.__setattr__(
+            self,
+            "allowed_effect_region_paths",
+            _normalize_report_paths(
+                "allowed_effect_region_paths",
+                self.allowed_effect_region_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_allowance_paths",
+            _normalize_report_paths(
+                "declared_allowance_paths",
+                self.declared_allowance_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_recovery_paths",
+            _normalize_report_paths(
+                "declared_recovery_paths",
+                self.declared_recovery_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "declared_migration_paths",
+            _normalize_report_paths(
+                "declared_migration_paths",
+                self.declared_migration_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "permitted_paths",
+            _normalize_report_paths("permitted_paths", self.permitted_paths),
+        )
+        object.__setattr__(
+            self,
+            "covered_changed_paths",
+            _normalize_report_paths(
+                "covered_changed_paths",
+                self.covered_changed_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "unexplained_changed_paths",
+            _normalize_report_paths(
+                "unexplained_changed_paths",
+                self.unexplained_changed_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "allowed_non_target_paths",
+            _normalize_report_paths(
+                "allowed_non_target_paths",
+                self.allowed_non_target_paths,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "out_of_scope_paths",
+            _normalize_report_paths("out_of_scope_paths", self.out_of_scope_paths),
+        )
         object.__setattr__(
             self,
             "declared_recovery_rule_ids",

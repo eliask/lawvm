@@ -74,22 +74,46 @@ class EvidenceSummary:
         ):
             if value < 0:
                 raise ValueError(f"EvidenceSummary.{field_name} must be non-negative")
-        for field_name, values in (
-            ("tiers", self.tiers),
-            ("claim_kinds", self.claim_kinds),
-            ("trigger_sources", self.trigger_sources),
-            ("artifact_families", self.artifact_families),
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                require_string_sequence(
-                    values,
-                    owner="EvidenceSummary",
-                    field_name=field_name,
-                    allow_none=False,
-                ),
-            )
+        object.__setattr__(
+            self,
+            "tiers",
+            require_string_sequence(
+                self.tiers,
+                owner="EvidenceSummary",
+                field_name="tiers",
+                allow_none=False,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "claim_kinds",
+            require_string_sequence(
+                self.claim_kinds,
+                owner="EvidenceSummary",
+                field_name="claim_kinds",
+                allow_none=False,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "trigger_sources",
+            require_string_sequence(
+                self.trigger_sources,
+                owner="EvidenceSummary",
+                field_name="trigger_sources",
+                allow_none=False,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "artifact_families",
+            require_string_sequence(
+                self.artifact_families,
+                owner="EvidenceSummary",
+                field_name="artifact_families",
+                allow_none=False,
+            ),
+        )
         detail = require_string_key_mapping(
             self.detail,
             owner="EvidenceSummary",
