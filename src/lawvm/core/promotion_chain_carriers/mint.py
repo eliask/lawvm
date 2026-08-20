@@ -737,29 +737,14 @@ def _mint_execution_permit_unchecked(
             expected="constructor_normalized_typed_fields",
             actual="invalid_field",
         )
-    normalized_pairs = (
-        ("authorization_assessment", assessment, rebuilt_assessment),
-        ("dry_run_transition_proof", proof, rebuilt_proof),
-        ("adjudication_decision", decision, rebuilt_decision),
+    # Derived commitment ids are recomputed by constructors. Check them before
+    # the whole-carrier equality walk so a forged cached id reports
+    # CARRIER_HASH_MISMATCH rather than a generic non-normalized-field miss.
+    # When constructor-normalized inputs differ (e.g. duplicate receipt collapse),
+    # skip dry-run derived-id checks and let the field-normalization walk own it.
+    dry_run_inputs_normalized = (
+        proof.predicted_write_receipt_ids == rebuilt_proof.predicted_write_receipt_ids
     )
-    if (
-        not all(normalized_fields_match(original, rebuilt) for _, original, rebuilt in normalized_pairs)
-        or any(
-            not normalized_fields_match(original, rebuilt)
-            for original, rebuilt in zip(dossier.dependencies, rebuilt_dependencies, strict=True)
-        )
-        or any(
-            not normalized_fields_match(original, rebuilt)
-            for original, rebuilt in zip(dossier.residuals, rebuilt_residuals, strict=True)
-        )
-    ):
-        return _rejected(
-            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
-            "downstream carrier graph is not in constructor-normalized form",
-            carrier="downstream_carrier_graph",
-            expected="constructor_normalized_typed_fields",
-            actual="non_normalized_field",
-        )
     derived_commitments = (
         (
             "authorization_assessment.assessment_id",
@@ -783,6 +768,11 @@ def _mint_execution_permit_unchecked(
         ),
     )
     for carrier_name, carried, rebuilt in derived_commitments:
+        if (
+            not dry_run_inputs_normalized
+            and carrier_name.startswith("dry_run_transition_proof.")
+        ):
+            continue
         if type(carried) is not str or carried != rebuilt:
             return _rejected(
                 PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
@@ -791,6 +781,29 @@ def _mint_execution_permit_unchecked(
                 expected=rebuilt,
                 actual=(carried if type(carried) is str else type(carried).__name__),
             )
+    normalized_pairs = (
+        ("authorization_assessment", assessment, rebuilt_assessment),
+        ("dry_run_transition_proof", proof, rebuilt_proof),
+        ("adjudication_decision", decision, rebuilt_decision),
+    )
+    if (
+        not all(normalized_fields_match(original, rebuilt) for _, original, rebuilt in normalized_pairs)
+        or any(
+            not normalized_fields_match(original, rebuilt)
+            for original, rebuilt in zip(dossier.dependencies, rebuilt_dependencies, strict=True)
+        )
+        or any(
+            not normalized_fields_match(original, rebuilt)
+            for original, rebuilt in zip(dossier.residuals, rebuilt_residuals, strict=True)
+        )
+    ):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "downstream carrier graph is not in constructor-normalized form",
+            carrier="downstream_carrier_graph",
+            expected="constructor_normalized_typed_fields",
+            actual="non_normalized_field",
+        )
     assessment = rebuilt_assessment
     proof = rebuilt_proof
     decision = rebuilt_decision
