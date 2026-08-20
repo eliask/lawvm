@@ -1,0 +1,222 @@
+{
+  "envelope_keys": [
+    "kind",
+    "payload",
+    "payload_hash",
+    "payload_length",
+    "schema"
+  ],
+  "records": {
+    "claim": {
+      "claim_id": "8fb4585e4cd4dddcdb10f5333e10379ae13202576b5fc6708ea0414b7a687dbc",
+      "encoded_sha256": "cf63608db855ac626949f750cee70e9c8b7cba97833ce0bb322042338e1301b4",
+      "hash_payload": {
+        "cited_source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cited_source_locator": {
+          "artifact_kind": "finlex_akn",
+          "he_id": null,
+          "statute_id": "711/2022",
+          "version_id": null
+        },
+        "cited_source_span": [
+          100,
+          120
+        ],
+        "claim_kind": "fi.v1.INLINE_STATUTE_RESOLUTION",
+        "claim_layer": "extraction",
+        "claim_scope": {
+          "provision_ref": "section:3",
+          "statute_id": "711/2022",
+          "valid_at_end": null,
+          "valid_at_start": "2022-01-01"
+        },
+        "dependency_fingerprint": [
+          [
+            "target_hash",
+            "abc123"
+          ]
+        ],
+        "disputes": [],
+        "jurisdiction": "fi",
+        "producer": {
+          "environment": "test",
+          "handle": "test",
+          "model_id": null,
+          "producer_kind": "operator",
+          "timestamp": "2026-06-04T12:00:00+00:00"
+        },
+        "rationale": "test claim for 711/2022",
+        "requested_profiles": [
+          "strict_with_attested_claims"
+        ],
+        "schema_version": "v1",
+        "source_witness_type": "operator_filing",
+        "supersedes": [],
+        "supersession_delta_reason": null,
+        "target": [
+          [
+            "statute_id",
+            "711/2022"
+          ],
+          [
+            "mention_span",
+            [
+              100,
+              120
+            ]
+          ]
+        ],
+        "valid_at": [
+          "2022-01-01",
+          null
+        ],
+        "value": [
+          [
+            "resolved_statute_id",
+            "1234/2020"
+          ],
+          [
+            "citation_form",
+            "lain 1234/2020"
+          ]
+        ]
+      },
+      "payload": {
+        "cited_source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cited_source_locator": {
+          "artifact_kind": "finlex_akn",
+          "he_id": null,
+          "statute_id": "711/2022",
+          "version_id": null
+        },
+        "cited_source_span": {
+          "__lawvm_tuple__": [
+            100,
+            120
+          ]
+        },
+        "claim_id": "8fb4585e4cd4dddcdb10f5333e10379ae13202576b5fc6708ea0414b7a687dbc",
+        "claim_kind": "fi.v1.INLINE_STATUTE_RESOLUTION",
+        "claim_layer": "extraction",
+        "claim_scope": {
+          "provision_ref": "section:3",
+          "statute_id": "711/2022",
+          "valid_at_end": null,
+          "valid_at_start": "2022-01-01"
+        },
+        "dependency_fingerprint": {
+          "__lawvm_tuple__": [
+            {
+              "__lawvm_tuple__": [
+                "target_hash",
+                "abc123"
+              ]
+            }
+          ]
+        },
+        "disputes": {
+          "__lawvm_tuple__": []
+        },
+        "jurisdiction": "fi",
+        "producer": {
+          "environment": "test",
+          "handle": "test",
+          "model_id": null,
+          "producer_kind": "operator",
+          "timestamp": "2026-06-04T12:00:00+00:00"
+        },
+        "rationale": "test claim for 711/2022",
+        "requested_profiles": {
+          "__lawvm_tuple__": [
+            "strict_with_attested_claims"
+          ]
+        },
+        "schema_version": "v1",
+        "source_witness_type": "operator_filing",
+        "supersedes": {
+          "__lawvm_tuple__": []
+        },
+        "supersession_delta_reason": null,
+        "target": {
+          "__lawvm_tuple__": [
+            {
+              "__lawvm_tuple__": [
+                "statute_id",
+                "711/2022"
+              ]
+            },
+            {
+              "__lawvm_tuple__": [
+                "mention_span",
+                {
+                  "__lawvm_tuple__": [
+                    100,
+                    120
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "valid_at": {
+          "__lawvm_tuple__": [
+            "2022-01-01",
+            null
+          ]
+        },
+        "value": {
+          "__lawvm_tuple__": [
+            {
+              "__lawvm_tuple__": [
+                "resolved_statute_id",
+                "1234/2020"
+              ]
+            },
+            {
+              "__lawvm_tuple__": [
+                "citation_form",
+                "lain 1234/2020"
+              ]
+            }
+          ]
+        }
+      },
+      "payload_hash": "sha256:62ffee94539bb3e881490c3c806be1280041f0a3547f23cb1a5eae9fb03e54e2",
+      "payload_length": 1374
+    },
+    "event": {
+      "encoded_sha256": "72c8341b5f697c2d9bae21222175e459b1b1da3402b0761fc64a538cd241d5ff",
+      "payload": {
+        "claim_id": "8fb4585e4cd4dddcdb10f5333e10379ae13202576b5fc6708ea0414b7a687dbc",
+        "event_kind": "proposed",
+        "new_status": "proposed",
+        "old_status": null,
+        "producer": {
+          "environment": "test",
+          "handle": "test",
+          "model_id": null,
+          "producer_kind": "operator",
+          "timestamp": "2026-06-04T12:00:00+00:00"
+        },
+        "reason": "test",
+        "timestamp": "2026-06-04T12:00:00+00:00"
+      },
+      "payload_hash": "sha256:9ac86f3a5c2b27f79bb4c403394911a1acd277615164e92b61ada05380c2021a",
+      "payload_length": 334
+    },
+    "state": {
+      "encoded_sha256": "15d6c2070fb60b1ade8da1645cd3b2b768e1053d4a7fb12e9f349b5bb6ead812",
+      "payload": {
+        "claim_id": "8fb4585e4cd4dddcdb10f5333e10379ae13202576b5fc6708ea0414b7a687dbc",
+        "claim_state_status": "proposed",
+        "confidence": "medium",
+        "last_updated": "2026-06-04T12:00:00+00:00",
+        "review_status": "proposed",
+        "validator_status": "unvalidated"
+      },
+      "payload_hash": "sha256:341b7cba22b3f324809c33346f0e8a96cce89b14bf1803b204d32704efeafdc4",
+      "payload_length": 236
+    }
+  },
+  "schema": "lawvm.manual_claims.codec.v1"
+}

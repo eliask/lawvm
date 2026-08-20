@@ -17,9 +17,15 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime
+from enum import Enum
 from typing import cast
 
-from lawvm.core.manual_claims.primitive import ManualCompilationClaim
+from lawvm.core.manual_claims.primitive import (
+    ClaimScope,
+    ManualCompilationClaim,
+    Producer,
+    SourceLocator,
+)
 
 type LegacyCanonicalValue = (
     str
@@ -47,15 +53,29 @@ def _encode_value(v: object) -> LegacyCanonicalValue:
         return v
     if isinstance(v, (date, datetime)):
         return v.isoformat()
-    # Enum
-    if hasattr(v, "value"):
+    if isinstance(v, Enum):
         return _encode_value(v.value)
-    # dataclass — recurse into fields
-    if hasattr(v, "__dataclass_fields__"):
-        field_names = cast(dict[str, object], v.__dataclass_fields__)
+    if type(v) is ClaimScope:
         return {
-            k: _encode_value(getattr(v, k))
-            for k in sorted(field_names)
+            "statute_id": _encode_value(v.statute_id),
+            "provision_ref": _encode_value(v.provision_ref),
+            "valid_at_start": _encode_value(v.valid_at_start),
+            "valid_at_end": _encode_value(v.valid_at_end),
+        }
+    if type(v) is Producer:
+        return {
+            "producer_kind": _encode_value(v.producer_kind),
+            "handle": _encode_value(v.handle),
+            "model_id": _encode_value(v.model_id),
+            "timestamp": _encode_value(v.timestamp),
+            "environment": _encode_value(v.environment),
+        }
+    if type(v) is SourceLocator:
+        return {
+            "artifact_kind": _encode_value(v.artifact_kind),
+            "statute_id": _encode_value(v.statute_id),
+            "he_id": _encode_value(v.he_id),
+            "version_id": _encode_value(v.version_id),
         }
     raise TypeError(f"Cannot encode {type(v).__name__!r} for canonical payload")
 

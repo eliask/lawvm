@@ -1,8 +1,9 @@
-> **Status (2026-08-12):** R8a requirements packet banked.  The manual-claim
-> and NZ source-history owners are real, but their domain ordering and payload
-> semantics do not converge into one domain-aware stream.  A future backend may
-> share only an opaque immutable-object/CAS envelope.  No backend or codec was
-> added.
+> **Status (2026-08-20):** R8a requirements packet remains the boundary for a
+> shared backend.  The manual-claim owner now has a domain-local deterministic
+> storage codec for its persisted consumer; NZ source history has no codec or
+> shared backend.  Their domain ordering and payload semantics still do not
+> converge into one domain-aware stream.  A future backend may share only an
+> opaque immutable-object/CAS envelope.
 
 # STORE R8a two-consumer requirements
 
@@ -43,6 +44,15 @@ generations, and duplicate/reordered links.  It must not interpret
 or claim status.
 
 ## Manual-claim codec requirements
+
+### Closed v1 envelope decision
+
+`ManualClaimStorageCodec` v1 uses a closed five-key envelope: `schema`, `kind`,
+`payload`, `payload_hash`, and `payload_length`.  Missing or unknown envelope
+keys, an unsupported schema, and payload hash/length disagreement are read-time
+errors.  The envelope is framing only; it does not interpret claim lifecycle,
+review, confidence, or replay authority.  Raw legacy records without the
+envelope remain readable, but new codec writes use the closed v1 shape.
 
 The codec must round-trip the exact `ManualCompilationClaim` fields, including
 scope, typed target/value pairs, source locator/span/hash, dependency

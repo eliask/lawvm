@@ -5,6 +5,7 @@ materialization, and by-kind convenience views.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.manual_claims.hashing import compute_claim_id
+from lawvm.core.manual_claims.hashing import canonical_payload, compute_claim_id
 from lawvm.core.manual_claims.primitive import (
     ClaimConfidence,
     ClaimLayer,
@@ -414,6 +415,36 @@ class TestClaimStore:
 
 
 class TestManualClaimStorageCodec:
+    def test_codec_payload_and_hashes_match_golden(self) -> None:
+        golden = json.loads(
+            (Path(__file__).parent / "data" / "manual_claims_codec_golden.json")
+            .read_text(encoding="utf-8")
+        )
+        claim = _make_claim()
+        state = _make_state(claim.claim_id)
+        event = _make_event(claim.claim_id)
+        codec = ManualClaimStorageCodec()
+
+        claim_golden = golden["records"]["claim"]
+        assert canonical_payload(claim) == claim_golden["hash_payload"]
+        assert compute_claim_id(claim) == claim_golden["claim_id"]
+
+        encoded_records = (
+            ("claim", codec.encode_claim(claim)),
+            ("state", codec.encode_state(state)),
+            ("event", codec.encode_event(event)),
+        )
+        for kind, encoded in encoded_records:
+            expected = golden["records"][kind]
+            envelope = json.loads(encoded)
+            assert set(envelope) == set(golden["envelope_keys"])
+            assert envelope["schema"] == golden["schema"]
+            assert envelope["kind"] == kind
+            assert envelope["payload"] == expected["payload"]
+            assert envelope["payload_hash"] == expected["payload_hash"]
+            assert envelope["payload_length"] == expected["payload_length"]
+            assert hashlib.sha256(encoded).hexdigest() == expected["encoded_sha256"]
+
     def test_codec_backed_store_roundtrip_rebuild_and_legacy_read(
         self, tmp_path: Path
     ) -> None:
