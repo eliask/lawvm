@@ -31,11 +31,8 @@ mix — every leaf string in an identity-bearing slot is checked.
 import re
 from dataclasses import dataclass, field, is_dataclass
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TypeVar
 
-from lawvm.substrate.canonical_json import JsonValue
-
-T = TypeVar("T")
+from lawvm.substrate.dataclass_mapping import dataclass_as_mapping
 
 # ── Allowed exception ──────────────────────────────────────────────────────────
 #
@@ -44,15 +41,6 @@ T = TypeVar("T")
 # anywhere else it is a leak. Positional ids are never sanctioned, not even here.
 SOURCE_RULE_ID_KEY = "source_rule_id"
 IDENTITY_AUDIT_REPORT_FINDINGS_RULE_ID = "identity_intrinsic_audit.report_findings"
-
-
-def _audit_dataclass_mapping(value: T) -> Mapping[str, JsonValue]:
-    """Build a nested mapping for audit walking without dataclass reflection."""
-    slots = getattr(type(value), "__slots__", None)
-    if slots is not None:
-        return {name: getattr(value, name) for name in slots}
-    instance_dict = object.__getattribute__(value, "__dict__")
-    return dict(instance_dict)
 
 
 # ── Positional-id vocabulary (LS-12 / §2.8) ─────────────────────────────────────
@@ -192,9 +180,10 @@ def _iter_string_leaves(value, location: str) -> Iterable[tuple[str, str]]:
             yield f"{location}.<key>", key_str
             yield from _iter_string_leaves(sub, f"{location}.{key_str}")
         return
-    # Dataclass instance: walk its stored slots/fields as an explicit mapping.
+    # Dataclass instance: walk named fields via the substrate projection seam
+    # (asdict lives outside core so the waist stays reflection-free).
     if is_dataclass(value) and not isinstance(value, type):
-        yield from _iter_string_leaves(_audit_dataclass_mapping(value), location)
+        yield from _iter_string_leaves(dataclass_as_mapping(value), location)
         return
     if isinstance(value, Sequence) and not isinstance(value, _PRIMITIVE):
         for idx, sub in enumerate(value):
