@@ -467,6 +467,9 @@ class _CheckpointNestedInputs:
         }
 
 
+_OWNED_CHECKPOINT_COPY_MINT = object()
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class PinnedStateCheckpointV2:
     """ABA-safe checkpoint over the attrs-complete IR snapshot recipe.
@@ -498,17 +501,56 @@ class PinnedStateCheckpointV2:
     def __init__(
         self,
         *,
-        before_state: ImmutableIRStateSnapshot,
-        state_namespace_id: str,
-        head_generation: int,
-        work_id: str,
-        branch_id: str,
-        account_version_ref: ArtifactRef,
-        scope_query_ref: ArtifactRef,
-        capture_boundary: StableCaptureBoundary,
-        as_of: str,
+        before_state: ImmutableIRStateSnapshot | None = None,
+        state_namespace_id: str = "",
+        head_generation: int = -1,
+        work_id: str = "",
+        branch_id: str = "",
+        account_version_ref: ArtifactRef | None = None,
+        scope_query_ref: ArtifactRef | None = None,
+        capture_boundary: StableCaptureBoundary | None = None,
+        as_of: str = "",
         parent_checkpoint_id: str = "",
+        _from_validated_capture: _ValidatedCheckpointCapture | None = None,
+        _from_capture_boundary: StableCaptureBoundary | None = None,
+        _owned_copy_mint: object = None,
     ) -> None:
+        if _owned_copy_mint is _OWNED_CHECKPOINT_COPY_MINT:
+            if _from_validated_capture is None or _from_capture_boundary is None:
+                raise TypeError(
+                    "owned checkpoint copy mint requires validated capture inputs"
+                )
+            capture = _from_validated_capture
+            object.__setattr__(self, "state_namespace_id", capture.state_namespace_id)
+            object.__setattr__(self, "_before_state", capture.before_state)
+            object.__setattr__(self, "_capture_boundary", _from_capture_boundary)
+            object.__setattr__(self, "head_generation", capture.head_generation)
+            object.__setattr__(
+                self, "parent_checkpoint_id", capture.parent_checkpoint_id
+            )
+            object.__setattr__(self, "work_id", capture.work_id)
+            object.__setattr__(self, "branch_id", capture.branch_id)
+            object.__setattr__(
+                self, "account_version_ref", capture.account_version_ref
+            )
+            object.__setattr__(self, "scope_query_ref", capture.scope_query_ref)
+            object.__setattr__(self, "as_of", capture.as_of)
+            object.__setattr__(
+                self, "state_snapshot_schema", capture.state_snapshot_schema
+            )
+            object.__setattr__(
+                self,
+                "before_state_snapshot_root",
+                capture.before_state.snapshot_root,
+            )
+            object.__setattr__(self, "node_count", capture.before_state.node_count)
+            return
+        if before_state is None:
+            raise TypeError("before_state is required")
+        if account_version_ref is None or scope_query_ref is None:
+            raise TypeError("account_version_ref and scope_query_ref are required")
+        if capture_boundary is None:
+            raise TypeError("capture_boundary is required")
         if type(before_state) is not ImmutableIRStateSnapshot:
             raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
         if type(capture_boundary) is not StableCaptureBoundary:
@@ -695,23 +737,11 @@ def _owned_checkpoint_v2(checkpoint: PinnedStateCheckpointV2) -> PinnedStateChec
     if type(checkpoint) is not PinnedStateCheckpointV2:
         raise TypeError("checkpoint must be exactly PinnedStateCheckpointV2")
     capture = checkpoint._validated_capture()
-    owned = object.__new__(PinnedStateCheckpointV2)
-    object.__setattr__(owned, "state_namespace_id", capture.state_namespace_id)
-    object.__setattr__(owned, "_before_state", capture.before_state)
-    object.__setattr__(owned, "_capture_boundary", checkpoint._capture_boundary)
-    object.__setattr__(owned, "head_generation", capture.head_generation)
-    object.__setattr__(owned, "parent_checkpoint_id", capture.parent_checkpoint_id)
-    object.__setattr__(owned, "work_id", capture.work_id)
-    object.__setattr__(owned, "branch_id", capture.branch_id)
-    object.__setattr__(owned, "account_version_ref", capture.account_version_ref)
-    object.__setattr__(owned, "scope_query_ref", capture.scope_query_ref)
-    object.__setattr__(owned, "as_of", capture.as_of)
-    object.__setattr__(owned, "state_snapshot_schema", capture.state_snapshot_schema)
-    object.__setattr__(
-        owned, "before_state_snapshot_root", capture.before_state.snapshot_root
+    return PinnedStateCheckpointV2(
+        _owned_copy_mint=_OWNED_CHECKPOINT_COPY_MINT,
+        _from_validated_capture=capture,
+        _from_capture_boundary=checkpoint._capture_boundary,
     )
-    object.__setattr__(owned, "node_count", capture.before_state.node_count)
-    return owned
 
 
 def compare_pinned_state_checkpoints_exactly(

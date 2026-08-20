@@ -527,9 +527,6 @@ class ImmutableIRStateSnapshot:
             raise IRStateSnapshotError("owned canonical IR state node_count mismatch")
         if rebuilt.snapshot_root != self.snapshot_root:
             raise IRStateSnapshotError("owned canonical IR state snapshot_root mismatch")
-        object.__setattr__(self, "_validated_canonical_text", canonical_text)
-        object.__setattr__(self, "_validated_node_count", self.node_count)
-        object.__setattr__(self, "_validated_snapshot_root", self.snapshot_root)
         return rebuilt_root, rebuilt
 
     def _validated_snapshot(self) -> "ImmutableIRStateSnapshot":  # pep649-forward-ref: runtime-name / icontract

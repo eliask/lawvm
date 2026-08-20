@@ -1367,7 +1367,10 @@ class _FinalMeta(type):
         return super().__new__(mcls, name, bases, dict(namespace), **kwargs)
 
 
-@dataclass(frozen=True, slots=True)
+_ELIGIBLE_DENOMINATOR_MINT = object()
+
+
+@dataclass(frozen=True, slots=True, init=False)
 class DenominatorResult(metaclass=_FinalMeta):
     """The SINGLE TOTAL denominator standing of a manifest (SOL-P0-P2-01/03).
 
@@ -1421,22 +1424,30 @@ class DenominatorResult(metaclass=_FinalMeta):
             "a subclass could override a surface to display forged eligible standing."
         )
 
-    def __post_init__(self) -> None:
-        _exact_str(self.verdict, "DenominatorResult.verdict", max_len=64)
-        if self.verdict not in DENOMINATOR_VERDICTS:
+    def __init__(
+        self,
+        *,
+        verdict: str = "",
+        reasons: tuple[str, ...] = (),
+        _eligible_mint: object = None,
+    ) -> None:
+        if _eligible_mint is _ELIGIBLE_DENOMINATOR_MINT:
+            object.__setattr__(self, "verdict", "reliance_denominator_eligible")
+            object.__setattr__(self, "reasons", ())
+            return
+        _exact_str(verdict, "DenominatorResult.verdict", max_len=64)
+        if verdict not in DENOMINATOR_VERDICTS:
             raise SourceInstructionScopeError(
                 f"DenominatorResult.verdict must be one of {sorted(DENOMINATOR_VERDICTS)!r}, "
-                f"got {self.verdict!r}"
+                f"got {verdict!r}"
             )
-        object.__setattr__(
-            self, "reasons", _exact_str_tuple(
-                self.reasons, "reasons", max_len=_MAX_DETAIL_LEN, max_items=64
-            )
+        normalized_reasons = _exact_str_tuple(
+            reasons, "reasons", max_len=_MAX_DETAIL_LEN, max_items=64
         )
-        if self.verdict == "reliance_denominator_eligible":
+        if verdict == "reliance_denominator_eligible":
             # SOL-P0-P4-02: the PUBLIC constructor can NEVER mint an eligible result.
             # The sole producer is the module-owned _eligible_denominator_result(),
-            # which builds via object.__new__ (bypassing this path). There is no
+            # which builds via a private mint token (bypassing this path). There is no
             # public token to supply, so an eligible result cannot be constructed
             # from any public call — and even if one were forged post-hoc via
             # object.__setattr__/object.__new__, it is non-authoritative (see class
@@ -1446,11 +1457,12 @@ class DenominatorResult(metaclass=_FinalMeta):
                 "validator (_compute_denominator_result); it can never be constructed "
                 "from a public call (SOL-P0-P4-02)"
             )
-        # not_a_reliance_denominator
-        if not self.reasons:
+        if not normalized_reasons:
             raise SourceInstructionScopeError(
                 "a not_a_reliance_denominator DenominatorResult must carry >=1 typed reason"
             )
+        object.__setattr__(self, "verdict", verdict)
+        object.__setattr__(self, "reasons", normalized_reasons)
 
     @property
     def is_eligible(self) -> bool:
@@ -1463,17 +1475,14 @@ class DenominatorResult(metaclass=_FinalMeta):
 def _eligible_denominator_result() -> DenominatorResult:
     """The SOLE producer of an eligible :class:`DenominatorResult` (SOL-P0-P4-02).
 
-    Builds via ``object.__new__`` so it does NOT route through the public
+    Builds via a module-private mint token so it does NOT route through the public
     constructor (which bans an eligible verdict). There is no stored token / public
     field to expose or reuse. Called ONLY by :func:`_compute_denominator_result`
     after every module-owned proof has held; module CODE calling it is out of the
     adversarial-DATA boundary, and the result it returns is in any case
     non-authoritative (no reliance surface trusts a standalone result — all
     recompute from the manifest)."""
-    result = object.__new__(DenominatorResult)
-    object.__setattr__(result, "verdict", "reliance_denominator_eligible")
-    object.__setattr__(result, "reasons", ())
-    return result
+    return DenominatorResult(_eligible_mint=_ELIGIBLE_DENOMINATOR_MINT)
 
 
 def _snapshot_universe(universe: _HostileInput) -> ScopeUniverse:

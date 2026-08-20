@@ -1,31 +1,10 @@
 {
-  "counts_by_kind": {
-    "forbidden_outside_construction": 18
-  },
-  "forbidden_site_keys": [
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:699:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:700:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:701:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:702:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:703:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:704:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:705:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:706:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:707:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:708:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:709:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:710:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/commitments.py:713:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/state_snapshot.py:530:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/state_snapshot.py:531:forbidden_outside_construction",
-    "src/lawvm/core/promotion_chain_carriers/state_snapshot.py:532:forbidden_outside_construction",
-    "src/lawvm/core/source_instruction_scope.py:1468:forbidden_outside_construction",
-    "src/lawvm/core/source_instruction_scope.py:1469:forbidden_outside_construction"
-  ],
+  "counts_by_kind": {},
+  "forbidden_site_keys": [],
   "note": "Exact residual forbidden object.__setattr__/setattr sites under the core semantic floor. Keys are path:line:kind. The set may only shrink. Categorical construction allowances are not listed. Evidence only; does not authorize replay.",
   "rule": "PY-100",
   "scan_root": "src/lawvm/core",
   "schema_id": "lawvm.object_setattr_discipline_baseline",
   "schema_version": 1,
-  "forbidden_site_count": 18
+  "forbidden_site_count": 0
 }
