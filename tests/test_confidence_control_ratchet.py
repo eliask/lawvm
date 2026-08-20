@@ -132,6 +132,26 @@ class TestConfidenceControlRatchet:
             f"{baseline['total_unwaived']}."
         )
 
+    def test_core_cone_has_zero_unwaived_confidence_thresholds(self) -> None:
+        """Core-only hard zero (ladder step 3).
+
+        The repository-wide ``test_repository_wide_source_scope_has_no_unwaived_thresholds``
+        already pins ``scope=all`` at zero; this scopes the same OV-03 classifier
+        to ``src/lawvm/core`` explicitly for the core discipline ladder.
+        """
+        core_root = _REPO_ROOT / "src/lawvm/core"
+        unwaived = 0
+        for path in sorted(core_root.rglob("*.py")):
+            rel = str(path.relative_to(_REPO_ROOT))
+            records = _INV.scan_file_confidence_control_sites(
+                rel, path.read_text(encoding="utf-8")
+            )
+            unwaived += sum(1 for record in records if record["counts"])
+        assert unwaived == 0, (
+            f"src/lawvm/core has {unwaived} un-waived raw confidence/certified/"
+            "selected threshold branch(es); core must stay at hard zero."
+        )
+
 
 # ---------------------------------------------------------------------------
 # Guard-liveness: the scan must trip on a raw confidence threshold, ignore the

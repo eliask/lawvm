@@ -104,21 +104,36 @@ class TemporalResolutionEvidence:
                 self.family,
             ),
         )
-        for field_name in (
-            "effective_date",
-            "as_of",
-            "source_locator",
-            "authority_layer",
-            "strict_disposition",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _optional_string(
-                    f"TemporalResolutionEvidence.{field_name}",
-                    getattr(self, field_name),
-                ),
-            )
+        object.__setattr__(self, 'effective_date',
+            _optional_string(
+                "TemporalResolutionEvidence.effective_date",
+                self.effective_date,
+            ),
+        )
+        object.__setattr__(self, 'as_of',
+            _optional_string(
+                "TemporalResolutionEvidence.as_of",
+                self.as_of,
+            ),
+        )
+        object.__setattr__(self, 'source_locator',
+            _optional_string(
+                "TemporalResolutionEvidence.source_locator",
+                self.source_locator,
+            ),
+        )
+        object.__setattr__(self, 'authority_layer',
+            _optional_string(
+                "TemporalResolutionEvidence.authority_layer",
+                self.authority_layer,
+            ),
+        )
+        object.__setattr__(self, 'strict_disposition',
+            _optional_string(
+                "TemporalResolutionEvidence.strict_disposition",
+                self.strict_disposition,
+            ),
+        )
         _require_bool("TemporalResolutionEvidence.blocking", self.blocking)
         if not isinstance(self.quirks_disposition, QuirksDisposition):
             raise TypeError(
@@ -192,7 +207,7 @@ def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
         raise ValueError(f"TemporalResolutionEvidence.detail must not override temporal keys: {joined}")
 
 
-def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
+def _frozen_temporal_resolution_detail(values: Any) -> FrozenDict:
     detail = require_string_key_mapping(
         cast(Mapping[str, Any], values),
         owner="TemporalResolutionEvidence",

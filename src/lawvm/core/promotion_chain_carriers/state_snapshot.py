@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import ClassVar, cast
+from typing import ClassVar, NamedTuple, cast, Any
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
@@ -26,6 +26,7 @@ from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 
 from .hashing import is_content_hash
+from collections.abc import Mapping
 
 SCHEMA_IR_STATE_SNAPSHOT = "lawvm.ir_state_snapshot.v1"
 _DOMAIN_IR_STATE_SNAPSHOT = "promotion_ir_state_snapshot.v1"
@@ -122,7 +123,7 @@ class _CaptureBudget:
 
 
 def _capture_attr(
-    value: object,
+    value: Any,
     *,
     path: str,
     depth: int,
@@ -286,6 +287,12 @@ def _capture_node(
     }
 
 
+class _CaptureStablePassResult(NamedTuple):
+    budget: _CaptureBudget
+    projection: dict[str, JsonValue]
+    encoded: bytes
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class ImmutableIRStateSnapshot:
     """Deep, portable capture of one exact replay ``IRNode`` state.
@@ -367,7 +374,7 @@ class ImmutableIRStateSnapshot:
     @staticmethod
     def _capture_stable_pass(
         root: IRNode,
-    ) -> tuple[_CaptureBudget, dict[str, JsonValue], bytes]:
+    ) -> _CaptureStablePassResult:
         budget = _CaptureBudget()
         projection = _capture_node(
             root,
@@ -378,7 +385,7 @@ class ImmutableIRStateSnapshot:
             budget=budget,
         )
         encoded = canonical_json_bytes(projection)
-        return budget, projection, encoded
+        return _CaptureStablePassResult(budget, projection, encoded)
 
     def _validated_owned_state(self) -> tuple[IRNode, "ImmutableIRStateSnapshot"]:
         canonical_text = self._canonical_json
@@ -428,7 +435,7 @@ class ImmutableIRStateSnapshot:
                 self,
             )
 
-        def _closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        def _closed_object(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
             result: dict[str, object] = {}
             for key, value in pairs:
                 if key in result:

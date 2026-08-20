@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import Final, cast, Any
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.source_document.disposition import (
     Disposition,
     ReferenceExact,
@@ -258,7 +259,7 @@ class UniverseAccount:
         out: dict[str, int] = {}
         for u in self.units:
             k = census_key(u.disposition)
-            out[k] = out.get(k, 0) + 1
+            out[k] = (out[k] if k in out else 0) + 1
         return out
 
 
@@ -445,8 +446,9 @@ def assess_universe(
     # positional index.
     dup_ordinal: dict[tuple[str, str], int] = {}
     for occ, reason in (*source_dups, *reference_dups):
-        n = dup_ordinal.get((occ.side, occ.local_id), 0)
-        dup_ordinal[(occ.side, occ.local_id)] = n + 1
+        dup_key = (occ.side, occ.local_id)
+        n = dup_ordinal[dup_key] if dup_key in dup_ordinal else 0
+        dup_ordinal[dup_key] = n + 1
         base = f"dup:{occ.side}:{occ.local_id}"
         unit_id = base if n == 0 else f"{base}#{n}"
         units.append(
@@ -481,7 +483,7 @@ def _codepoints(text: str) -> list[int]:
 
 def _claim_row(
     claim_ref: str, unit_id: str, content: str, grounding_component_hex: str
-) -> dict[str, object]:
+) -> dict[str, JsonValue]:
     """A CODEPOINT_SEQUENCE claim over a unit's op-body content (a document-general reading claim).
 
     Grounded in AT LEAST ONE source component (the artifact the reading was derived from,
@@ -515,11 +517,11 @@ def build_assessment_bundle(
     reference_grounding_component_hex: str,
 ) -> Mapping[str, object]:
     "\n    Every field is populated FAITHFULLY to the hardened schema the downstream assessment consumer's validator\n    reconstructs (task #21 conformance), or HONESTLY MINIMAL where lawvm cannot yet produce a value\n    (``audit_facts`` empty pre-#22; no ``corroborated`` cell; ``alignment_evidence`` empty — op-key\n    alignment is implicit in the shared match key). The two dependency signatures carry\n    ``ENGINE_LINEAGE`` components (the only axis the downstream assessment consumer's reference-independence predicate\n    compares); the source vs reference engine-class sets must be NON-EMPTY and DISJOINT, so a\n    matched byte-identical cell mints a real (lineage-independent) ReferenceExact.\n\n    FAIL-CLOSED per ``reference_exact`` cell (reliance-critical): a cell is emitted as\n    ``reference_exact`` ONLY when it can carry BOTH independent claim values (candidate + reference\n    present AND byte-equal — the validator PERFORMS this equality itself) AND the source/reference\n    engine lineages are non-empty and disjoint. A cell that cannot is DOWNGRADED to a typed\n    ``Unresolved(CENSUS_INCOMPLETE)`` in the wire — never a ``reference_exact`` the validator would\n    refuse (``REFERENCE_VALUE_MISMATCH`` / ``MISSING_ENGINE_LINEAGE`` / ``SHARED_LINEAGE``).\n\n    ``view_requirements`` is the NON-EMPTY exact-only view: one ``reference_exact``-basis\n    requirement per emitted ``reference_exact`` cell (empty ``view_requirements`` is rejected by\n    the downstream assessment consumer's accepted-basis evaluator). With no ``reference_exact`` cell the view names the\n    first unit and is necessarily UNSATISFIED (fail-closed non-sealable), never silently absent.\n    "
-    unit_universe: list[dict[str, object]] = []
-    candidate_claims: list[dict[str, object]] = []
-    reference_claims: list[dict[str, object]] = []
-    comparison_evidence: list[dict[str, object]] = []
-    disposition_ledger: list[dict[str, object]] = []
+    unit_universe: list[dict[str, JsonValue]] = []
+    candidate_claims: list[dict[str, JsonValue]] = []
+    reference_claims: list[dict[str, JsonValue]] = []
+    comparison_evidence: list[dict[str, JsonValue]] = []
+    disposition_ledger: list[dict[str, JsonValue]] = []
     reference_exact_units: list[str] = []
 
     # (hole #1) The engine-lineage class sets the ReferenceExact independence rests on. They must be
@@ -717,14 +719,14 @@ def _exact_only_view_requirements(
     ]
 
 
-def _enumeration_receipts(account: UniverseAccount) -> list[dict[str, object]]:
+def _enumeration_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
     """One replayable receipt per side: the lowering id + the ORDERED occurrence enumeration.
 
     Makes the enumeration replayable (the downstream assessment consumer can only close the universe the producer
     declares; a receipt records EXACTLY the ordered occurrences the producer enumerated on each
     side, so a re-run is checkable and an omission is visible).
     """
-    def _side(occs: tuple[Occurrence, ...], lowering_id: str, name: str) -> dict[str, object]:
+    def _side(occs: tuple[Occurrence, ...], lowering_id: str, name: str) -> dict[str, JsonValue]:
         return {
             "side": name,
             "lowering_id": lowering_id,
@@ -756,7 +758,9 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, object]]:
     """
     by_class: dict[str, int] = {}
     for u in account.units:
-        by_class[u.classification] = by_class.get(u.classification, 0) + 1
+        by_class[u.classification] = (
+            by_class[u.classification] if u.classification in by_class else 0
+        ) + 1
     complete = account.source_enumeration_complete and account.reference_enumeration_complete
     return [
         {
@@ -773,17 +777,17 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, object]]:
     ]
 
 
-def _derive_census(ledger: Sequence[Mapping[str, object]]) -> dict[str, object]:
+def _derive_census(ledger: Sequence[Mapping[str, object]]) -> Mapping[str, Any]:
     ''
     by_class: dict[str, int] = {}
     by_reason: dict[str, int] = {}
     for row in ledger:
         disp = cast(Mapping[str, object], row["disposition"])
         variant = str(disp["variant"])
-        by_class[variant] = by_class.get(variant, 0) + 1
+        by_class[variant] = (by_class[variant] if variant in by_class else 0) + 1
         if variant == "unresolved":
             reason = str(disp["reason"])
-            by_reason[reason] = by_reason.get(reason, 0) + 1
+            by_reason[reason] = (by_reason[reason] if reason in by_reason else 0) + 1
     return {"by_class": by_class, "by_reason": by_reason}
 
 

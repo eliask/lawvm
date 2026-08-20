@@ -110,10 +110,12 @@ class OperationOrderRecord:
         )
 
     def __post_init__(self) -> None:
-        for field_name in ("occurrence_id", "effective"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(f"OperationOrderRecord.{field_name} must be non-empty text")
+        value = self.occurrence_id
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationOrderRecord.occurrence_id must be non-empty text")
+        value = self.effective
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationOrderRecord.effective must be non-empty text")
         if type(self.group_id) is not str:
             raise TypeError("OperationOrderRecord.group_id must be text")
         if self.group_id and (
@@ -245,15 +247,18 @@ class OperationConflict:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "left_occurrence_id",
-            "right_occurrence_id",
-            "left_effective",
-            "right_effective",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(f"OperationConflict.{field_name} must be non-empty text")
+        value = self.left_occurrence_id
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationConflict.left_occurrence_id must be non-empty text")
+        value = self.right_occurrence_id
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationConflict.right_occurrence_id must be non-empty text")
+        value = self.left_effective
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationConflict.left_effective must be non-empty text")
+        value = self.right_effective
+        if type(value) is not str or not value.strip():
+            raise ValueError("OperationConflict.right_effective must be non-empty text")
         if self.left_occurrence_id == self.right_occurrence_id:
             raise ValueError("OperationConflict cannot compare an occurrence with itself")
         if type(self.status) is not ConflictStatus:
@@ -297,13 +302,12 @@ class DependencyGraphResult:
     def __post_init__(self) -> None:
         if self.status not in {"proved", "blocked"}:
             raise ValueError("DependencyGraphResult.status must be proved or blocked")
-        for field_name, item_type in (
-            ("records", OperationOrderRecord),
-            ("groups", AtomicGroupAssessment),
-            ("conflicts", OperationConflict),
-            ("issues", DependencyIssue),
+        for field_name, values, item_type in (
+            ("records", self.records, OperationOrderRecord),
+            ("groups", self.groups, AtomicGroupAssessment),
+            ("conflicts", self.conflicts, OperationConflict),
+            ("issues", self.issues, DependencyIssue),
         ):
-            values = getattr(self, field_name)
             if type(values) is not tuple or any(type(value) is not item_type for value in values):
                 raise TypeError(f"DependencyGraphResult.{field_name} has invalid typed rows")
         if type(self.edges) is not tuple:

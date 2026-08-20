@@ -24,6 +24,7 @@ from lawvm.core.stage_result import (
     EvidenceBundle,
     Residual,
 )
+from typing import Any
 
 __all__ = [
     "SourceReadDisposition",
@@ -46,13 +47,13 @@ class SourceReadDisposition(StrEnum):
     PRODUCER_PROFILE_MISMATCH = "producer_profile_mismatch"
 
 
-def _required_text(field_name: str, value: object) -> str:
+def _required_text(field_name: str, value: Any) -> str:
     if type(value) is not str or not value.strip():
         raise TypeError(f"{field_name} must be a non-empty string")
     return value
 
 
-def _optional_text(field_name: str, value: object) -> str | None:
+def _optional_text(field_name: str, value: Any) -> str | None:
     if value is not None and type(value) is not str:
         raise TypeError(f"{field_name} must be a string or None")
     if value == "":

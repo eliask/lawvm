@@ -27,6 +27,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from lawvm.substrate.canonical_json import JsonValue
+
 from lawvm.core.build_consumption import (
     BuildRecord,
     build_record_content_hash,
@@ -78,7 +80,7 @@ _ProducerKind = Literal["human", "llm", "service", "script", "institution"]
 # ---------------------------------------------------------------------------
 
 
-def _required_json_mapping(value: object, *, owner: str) -> dict[str, Any]:
+def _required_json_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
     """Admit one persisted JSON object with string keys at a storage waist."""
 
     if not isinstance(value, Mapping):
@@ -91,11 +93,11 @@ def _required_json_mapping(value: object, *, owner: str) -> dict[str, Any]:
             f"{owner} must use string keys; "
             f"rule_id={PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, Any], value))
+    return dict(cast(Mapping[str, JsonValue], value))
 
 
 def _required_json_field(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -110,7 +112,7 @@ def _required_json_field(
 
 
 def _required_json_string(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -135,7 +137,7 @@ def _required_json_string(
 
 
 def _required_json_string_list(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -162,7 +164,7 @@ def _required_json_string_list(
 
 
 def _required_producer_kind(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -183,7 +185,7 @@ def _required_producer_kind(
 
 
 def _required_json_int_pair(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -215,7 +217,7 @@ def _required_json_int_pair(
 
 
 def _parse_json_iso_date(
-    value: object,
+    value: Any,
     *,
     owner: str,
     field_name: str,
@@ -236,7 +238,7 @@ def _parse_json_iso_date(
 
 
 def _required_json_iso_date(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -256,7 +258,7 @@ def _required_json_iso_date(
 
 
 def _required_json_iso_datetime(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -283,7 +285,7 @@ def _required_json_iso_datetime(
 
 
 def _deserialize_artifact_ref(
-    value: object,
+    value: Any,
     *,
     owner: str,
     rule_id: str,
@@ -312,7 +314,7 @@ def _deserialize_artifact_ref(
 
 
 def _deserialize_source_ref(
-    value: object,
+    value: Any,
     *,
     owner: str,
     rule_id: str,
@@ -352,7 +354,7 @@ def _deserialize_source_ref(
     )
 
 
-def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
+def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, JsonValue]:
     return {
         "assertion_id": a.assertion_id,
         "schema_version": a.schema_version,
@@ -391,9 +393,9 @@ def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
 
 
 def _required_assertion_mapping(
-    payload: dict[str, Any],
+    payload: dict[str, JsonValue],
     field_name: str,
-) -> dict[str, Any]:
+) -> dict[str, JsonValue]:
     if field_name not in payload:
         raise ValueError(
             f"ProvenanceAssertion payload is missing required field {field_name!r}; "
@@ -406,11 +408,11 @@ def _required_assertion_mapping(
             f"got {type(value).__name__}; "
             f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
         )
-    return value
+    return cast(dict[str, JsonValue], value)
 
 
 def _required_assertion_list(
-    payload: dict[str, Any],
+    payload: dict[str, JsonValue],
     field_name: str,
 ) -> list[Any]:
     if field_name not in payload:
@@ -429,7 +431,7 @@ def _required_assertion_list(
 
 
 def _optional_assertion_string_tuple(
-    payload: dict[str, Any],
+    payload: dict[str, JsonValue],
     field_name: str,
 ) -> tuple[str, ...]:
     """Load an optional assertion lineage field without coercing scalars.
@@ -454,9 +456,9 @@ def _optional_assertion_string_tuple(
 
 
 def _required_attestation_mapping(
-    payload: dict[str, Any],
+    payload: dict[str, JsonValue],
     field_name: str,
-) -> dict[str, Any]:
+) -> dict[str, JsonValue]:
     if field_name not in payload:
         raise ValueError(
             f"ProvenanceAttestation payload is missing required field {field_name!r}; "
@@ -469,7 +471,7 @@ def _required_attestation_mapping(
 
 
 def _required_attestation_list(
-    payload: dict[str, Any],
+    payload: dict[str, JsonValue],
     field_name: str,
 ) -> list[Any]:
     if field_name not in payload:
@@ -487,7 +489,7 @@ def _required_attestation_list(
     return value
 
 
-def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
+def _deserialize_assertion(d: Mapping[str, JsonValue]) -> ProvenanceAssertion:
     d = _required_json_mapping(d, owner="ProvenanceAssertion payload")
     valid_at_d = _required_assertion_mapping(d, "valid_at")
     raw_end = valid_at_d.get("end")
@@ -525,7 +527,7 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
         )
         for index, raw_ref in enumerate(_required_assertion_list(d, "dependency_refs"))
     )
-    rationale = d.get("rationale", "")
+    rationale = d.get("rationale") or ""
     if not isinstance(rationale, str):
         raise TypeError(
             "ProvenanceAssertion.rationale must be a string; "
@@ -575,8 +577,8 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
     )
 
 
-def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
-    def _ser_material(m: ArtifactRef | SourceRef) -> dict[str, Any]:
+def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, JsonValue]:
+    def _ser_material(m: ArtifactRef | SourceRef) -> dict[str, JsonValue]:
         if isinstance(m, ArtifactRef):
             return {
                 "_type": "ArtifactRef",
@@ -593,7 +595,7 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
             "byte_range": list(m.byte_range),
         }
 
-    sig_d: dict[str, Any] | None = None
+    sig_d: dict[str, JsonValue] | None = None
     if a.signature is not None:
         sig_d = {
             "algorithm": a.signature.algorithm,
@@ -622,9 +624,9 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
     }
 
 
-def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
+def _deserialize_attestation(d: Mapping[str, JsonValue]) -> ProvenanceAttestation:
     d = _required_json_mapping(d, owner="ProvenanceAttestation payload")
-    def _deser_material(index: int, raw_material: object) -> ArtifactRef | SourceRef:
+    def _deser_material(index: int, raw_material: Any) -> ArtifactRef | SourceRef:
         owner = f"ProvenanceAttestation.materials[{index}]"
         m = _required_json_mapping(raw_material, owner=owner)
         material_type = m.get("_type")
@@ -757,7 +759,7 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
     )
 
 
-def _serialize_node(n: GraphNode) -> dict[str, Any]:
+def _serialize_node(n: GraphNode) -> dict[str, JsonValue]:
     return {
         "node_id": n.node_id,
         "node_type": n.node_type,
@@ -770,7 +772,7 @@ def _serialize_node(n: GraphNode) -> dict[str, Any]:
     }
 
 
-def _deserialize_node(d: dict[str, Any]) -> GraphNode:
+def _deserialize_node(d: Mapping[str, JsonValue]) -> GraphNode:
     d = _required_json_mapping(d, owner="GraphNode payload")
     ref_d = _required_json_mapping(
         _required_json_field(
@@ -823,7 +825,7 @@ def _deserialize_node(d: dict[str, Any]) -> GraphNode:
     )
 
 
-def _serialize_edge(e: GraphEdge) -> dict[str, Any]:
+def _serialize_edge(e: GraphEdge) -> dict[str, JsonValue]:
     return {
         "edge_id": e.edge_id,
         "edge_type": e.edge_type,
@@ -833,7 +835,7 @@ def _serialize_edge(e: GraphEdge) -> dict[str, Any]:
     }
 
 
-def _deserialize_edge(d: dict[str, Any]) -> GraphEdge:
+def _deserialize_edge(d: Mapping[str, JsonValue]) -> GraphEdge:
     d = _required_json_mapping(d, owner="GraphEdge payload")
     payload = d.get("payload", {})
     if not isinstance(payload, Mapping):

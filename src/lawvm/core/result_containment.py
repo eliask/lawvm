@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, NoReturn, cast
+from typing import ClassVar, Final, NoReturn, cast, Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
@@ -56,26 +56,26 @@ class ResultContainmentError(ValueError):
         super().__init__(f"{code.value}: {detail}")
 
 
-def _token(value: object, field_name: str) -> str:
+def _token(value: Any, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip() or "\x00" in value:
         raise ValueError(f"{field_name} must be non-empty canonical text")
     return value
 
 
-def _bounded_text(value: object, field_name: str, *, limit: int) -> str:
+def _bounded_text(value: Any, field_name: str, *, limit: int) -> str:
     text = _token(value, field_name)
     if len(text) > limit:
         raise ValueError(f"{field_name} exceeds the {limit}-character evidence bound")
     return text
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash(value: Any, field_name: str) -> str:
     if type(value) is not str or not is_content_hash(value):
         raise ValueError(f"{field_name} must be a sha256:<64-lower-hex> content hash")
     return value
 
 
-def _optional_hash(value: object, field_name: str) -> str | None:
+def _optional_hash(value: Any, field_name: str) -> str | None:
     if value is None:
         return None
     return _hash(value, field_name)
@@ -356,16 +356,13 @@ class CheckedReconstructionInput:
     input_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "state_root",
-            "source_bundle_root",
-            "transition_account_root",
-            "checker_result_root",
-            "capability_profile_root",
-            "residual_root",
-            "coverage_root",
-        ):
-            object.__setattr__(self, field_name, _hash(getattr(self, field_name), f"checked_input.{field_name}"))
+        object.__setattr__(self, 'state_root', _hash(self.state_root, "checked_input.state_root"))
+        object.__setattr__(self, 'source_bundle_root', _hash(self.source_bundle_root, "checked_input.source_bundle_root"))
+        object.__setattr__(self, 'transition_account_root', _hash(self.transition_account_root, "checked_input.transition_account_root"))
+        object.__setattr__(self, 'checker_result_root', _hash(self.checker_result_root, "checked_input.checker_result_root"))
+        object.__setattr__(self, 'capability_profile_root', _hash(self.capability_profile_root, "checked_input.capability_profile_root"))
+        object.__setattr__(self, 'residual_root', _hash(self.residual_root, "checked_input.residual_root"))
+        object.__setattr__(self, 'coverage_root', _hash(self.coverage_root, "checked_input.coverage_root"))
         object.__setattr__(self, "checker_level", _token(self.checker_level, "checked_input.checker_level"))
         object.__setattr__(self, "input_root", self.recompute_input_root())
 

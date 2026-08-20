@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, cast
+from typing import Literal, cast, Any
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -68,7 +68,7 @@ WIDENING_RUNG_IDS = frozenset(
 RESOLVER_BINDING_DETAIL_RULE_ID = "resolver_binding.detail_mapping"
 
 
-def _binding_detail(value: object) -> Mapping[str, str]:
+def _binding_detail(value: Any) -> Mapping[str, str]:
     detail = require_string_key_mapping(
         cast(Mapping[str, object], value),
         owner="ResolverBinding",

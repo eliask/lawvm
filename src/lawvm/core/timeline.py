@@ -20,7 +20,7 @@ Executable temporal authority is carried by explicit temporal events.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 from collections.abc import Callable
 
 from lawvm.core.ir import (
@@ -1147,7 +1147,9 @@ def compile_timelines(
     timelines: Timelines = {}
 
     # Step 1: seed from base statute
-    effective_base = base_date or base.metadata.get("enacted_date", "") or "0000-00-00"
+    effective_base = (
+        base_date or base.metadata.get("enacted_date") or "0000-00-00"
+    )
     # When base_enacted_date is explicitly provided (e.g. Finland FRBR signature_date),
     # use it as the enacted date for base provisions so that --query-type in_force
     # correctly excludes pre-enactment as_of dates.  governing queries are unaffected
@@ -1449,18 +1451,21 @@ def compile_timelines(
             transparent_counts: dict[tuple[str, str], int] = {}
             for child, is_transparent in labelled_children:
                 key = (child.kind.value, child.label or "")
-                counts[key] = counts.get(key, 0) + 1
+                counts[key] = (counts[key] if key in counts else 0) + 1
                 if is_transparent:
-                    transparent_counts[key] = transparent_counts.get(key, 0) + 1
+                    transparent_counts[key] = (
+                        transparent_counts[key] if key in transparent_counts else 0
+                    ) + 1
             seen: dict[tuple[str, str], int] = {}
             for child, _is_transparent in labelled_children:
                 child_address = address
                 if child.label is not None:
                     key = (child.kind.value, child.label)
-                    seen[key] = seen.get(key, 0) + 1
+                    seen[key] = (seen[key] if key in seen else 0) + 1
                     child_ordinal = (
                         seen[key]
-                        if counts[key] > 1 and transparent_counts.get(key, 0) > 0
+                        if counts[key] > 1
+                        and (transparent_counts.get(key) or 0) > 0
                         else None
                     )
                     child_address = LegalAddress(
@@ -1526,14 +1531,15 @@ def compile_timelines(
 
         visit(payload, root_address)
 
+    class _RequestedPayloadPaths(NamedTuple):
+        requested: frozenset[LegalAddress]
+        scoped_roots: frozenset[LegalAddress]
+        blocked: frozenset[LegalAddress]
+
     def _requested_payload_paths(
         operation: LegalOperation,
         root_address: LegalAddress,
-    ) -> tuple[
-        frozenset[LegalAddress],
-        frozenset[LegalAddress],
-        frozenset[LegalAddress],
-    ]:
+    ) -> _RequestedPayloadPaths:
         """Return exact-scope requests that justify indexing one payload.
 
         A parent payload is allowed to seed a descendant only when the
@@ -1550,7 +1556,7 @@ def compile_timelines(
             if address.path and root_address.has_prefix(_norm_addr(address))
         )
         if not scoped_roots:
-            return frozenset(), frozenset(), frozenset()
+            return _RequestedPayloadPaths(frozenset(), frozenset(), frozenset())
         requested_candidates: list[LegalAddress] = []
         for candidate in ops:
             requested_candidates.extend(
@@ -1581,7 +1587,7 @@ def compile_timelines(
             for address in event.scope.exact_addresses
             if address.path and _norm_addr(address).has_prefix(root_address)
         )
-        return requested, scoped_roots, blocked
+        return _RequestedPayloadPaths(requested, scoped_roots, blocked)
 
     def _active_ancestor_contains_target(
         target: LegalAddress,
@@ -2123,10 +2129,10 @@ def compile_timelines(
                 "compile_timelines: op reached timeline compilation without "
                 "a matching commencement TemporalEvent and without a "
                 f"pending/unresolved/manual-frontier classification (op_id="
-                f"{_finding.detail.get('op_id', '?')}, group_id="
-                f"{_finding.detail.get('group_id', '?')}, "
-                f"target={_finding.detail.get('target', '?')}, "
-                f"action={_finding.detail.get('action', '?')})"
+                f"{_finding.detail.get('op_id') or '?'}, group_id="
+                f"{_finding.detail.get('group_id') or '?'}, "
+                f"target={_finding.detail.get('target') or '?'}, "
+                f"action={_finding.detail.get('action') or '?'})"
             ),
             source_statute=_finding.source_statute,
         )
@@ -2158,9 +2164,9 @@ def compile_timelines(
                 "effect_execution_authorization=True but has no matching "
                 "ExecutionAuthorization promotion event (§2.10 deterministic "
                 "firewall) (node_label="
-                f"{_overlay_finding.detail.get('node_label', '?')}, "
-                f"node_kind={_overlay_finding.detail.get('node_kind', '?')}, "
-                f"overlay_kind={_overlay_finding.detail.get('overlay_kind', '?')})"
+                f"{_overlay_finding.detail.get('node_label') or '?'}, "
+                f"node_kind={_overlay_finding.detail.get('node_kind') or '?'}, "
+                f"overlay_kind={_overlay_finding.detail.get('overlay_kind') or '?'})"
             ),
             source_statute=_overlay_finding.source_statute,
         )
@@ -4372,12 +4378,12 @@ def compile_timelines_ex(
             base,
             input_account=input_account,
             effective_seed_date=(
-                base_date or base.metadata.get("enacted_date", "") or "0000-00-00"
+                base_date or base.metadata.get("enacted_date") or "0000-00-00"
             ),
             enacted_seed_date=(
                 base_enacted_date
                 or base_date
-                or base.metadata.get("enacted_date", "")
+                or base.metadata.get("enacted_date")
                 or "0000-00-00"
             ),
             label_norm=label_norm,
@@ -5003,7 +5009,9 @@ def materialize_pit_ex(
         )
         if projected_address is None:
             continue
-        current_expiry = inactive_expiry_by_projected_address.get(projected_address, "")
+        current_expiry = (
+            inactive_expiry_by_projected_address.get(projected_address) or ""
+        )
         if expiry > current_expiry:
             inactive_expiry_by_projected_address[projected_address] = expiry
     for address, expiry in inactive_temporary_expiry_by_address.items():
@@ -5014,7 +5022,9 @@ def materialize_pit_ex(
         )
         if projected_address is None:
             continue
-        current_expiry = inactive_temporary_expiry_by_projected_address.get(projected_address, "")
+        current_expiry = (
+            inactive_temporary_expiry_by_projected_address.get(projected_address) or ""
+        )
         if expiry > current_expiry:
             inactive_temporary_expiry_by_projected_address[projected_address] = expiry
     projected_temporary_expiry_candidates = tuple(
@@ -5281,7 +5291,9 @@ def materialize_pit_ex(
                 # must not erase newer embedded payload during overlay. A later
                 # child expiry still wins: it is an explicit deletion of stale
                 # carried content.
-                inactive_expiry = inactive_expiry_by_projected_address.get(addr, "")
+                inactive_expiry = (
+                    inactive_expiry_by_projected_address.get(addr) or ""
+                )
                 if (
                     inactive_expiry
                     and parent_addr.leaf_kind() in {"section", "chapter", "part"}
@@ -5296,7 +5308,9 @@ def materialize_pit_ex(
                 ):
                     superseded.add(addr)
                     break
-                temporary_expiry = inactive_temporary_expiry_by_projected_address.get(addr, "")
+                temporary_expiry = (
+                    inactive_temporary_expiry_by_projected_address.get(addr) or ""
+                )
                 if (
                     temporary_expiry
                     and parent_addr.leaf_kind() in {"section", "chapter", "part"}

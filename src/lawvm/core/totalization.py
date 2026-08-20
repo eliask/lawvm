@@ -290,7 +290,7 @@ class TotalizationTable:
         self._validate_disposition(None, self.default)
 
     @staticmethod
-    def _validate_cell(cell: object) -> tuple[StructuralAction, FailureClass]:
+    def _validate_cell(cell: Any) -> tuple[StructuralAction, FailureClass]:
         if not isinstance(cell, tuple) or len(cell) != 2:
             raise TypeError(
                 "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"

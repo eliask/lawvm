@@ -439,7 +439,7 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             "vanished untyped or were double-counted"
         )
     for bid in census.unaccounted_bucket_ids:
-        n = int(census.counts.get(bid, 0))
+        n = int(census.counts.get(bid) or 0)
         if n != 0:
             violations.append(
                 f"closed-set BREACH: bucket {bid!r} must be 0 but is {n} — an "
@@ -473,7 +473,7 @@ def census_from_bucket_assignments(
     """
     counts: dict[str, int] = {b: 0 for b in bucket_ids}
     for a in assignments:
-        counts[a] = counts.get(a, 0) + 1
+        counts[a] = (counts[a] if a in counts else 0) + 1
     return PartitionCensus(
         total=len(assignments),
         bucket_ids=tuple(bucket_ids),

@@ -17,7 +17,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import cast, Any
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -32,7 +32,7 @@ TRANSITION_ARTIFACT_SCHEMA = "lawvm.transition_artifact.v0"
 TRANSITION_KEY_SCHEMA = "lawvm.transition_key.v0"
 
 
-def _canonical_json(value: object) -> bytes:
+def _canonical_json(value: Any) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -42,7 +42,7 @@ def _canonical_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
@@ -55,7 +55,7 @@ def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
-def _required_text(name: str, value: object, *, allow_empty: bool = False) -> str:
+def _required_text(name: str, value: Any, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be exactly str")
     if not allow_empty and not value:
@@ -65,7 +65,7 @@ def _required_text(name: str, value: object, *, allow_empty: bool = False) -> st
     return value
 
 
-def _required_hash(name: str, value: object) -> str:
+def _required_hash(name: str, value: Any) -> str:
     text = _required_text(name, value)
     if not text.startswith("sha256:"):
         raise ValueError(f"{name} must use sha256: prefix")
@@ -75,13 +75,13 @@ def _required_hash(name: str, value: object) -> str:
     return text
 
 
-def _required_mapping(value: object, *, name: str) -> dict[str, object]:
+def _required_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
     if type(value) is not dict:
         raise ValueError(f"{name} must be an object")
     return cast(dict[str, object], value)
 
 
-def _required_string_list(value: object, *, name: str) -> tuple[str, ...]:
+def _required_string_list(value: Any, *, name: str) -> tuple[str, ...]:
     if type(value) is not list or not all(type(item) is str for item in value):
         raise ValueError(f"{name} must be a string array")
     result = tuple(cast(str, item) for item in value)
@@ -133,27 +133,66 @@ class ReplayTransitionArtifactV0:
             self.atomic_group_ref,
             allow_empty=True,
         )
-        for field_name in (
-            "pre_state_root",
-            "post_state_root",
-            "operation_root",
-            "apply_policy_root",
-            "profile_root",
-            "implementation_root",
-            "receipt_root",
-            "audit_root",
-            "migration_root",
-            "lineage_root",
-            "temporal_root",
-            "evidence_root",
-            "residual_root",
-            "finding_root",
-            "coverage_root",
-        ):
-            _required_hash(
-                f"ReplayTransitionArtifactV0.{field_name}",
-                getattr(self, field_name),
-            )
+        _required_hash(
+            "ReplayTransitionArtifactV0.pre_state_root",
+            self.pre_state_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.post_state_root",
+            self.post_state_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.operation_root",
+            self.operation_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.apply_policy_root",
+            self.apply_policy_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.profile_root",
+            self.profile_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.implementation_root",
+            self.implementation_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.receipt_root",
+            self.receipt_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.audit_root",
+            self.audit_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.migration_root",
+            self.migration_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.lineage_root",
+            self.lineage_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.temporal_root",
+            self.temporal_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.evidence_root",
+            self.evidence_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.residual_root",
+            self.residual_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.finding_root",
+            self.finding_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.coverage_root",
+            self.coverage_root,
+        )
         dependencies = tuple(self.dependency_refs)
         if any(type(ref) is not str or not ref or ref != ref.strip() for ref in dependencies):
             raise ValueError("ReplayTransitionArtifactV0.dependency_refs must be canonical strings")
@@ -314,7 +353,7 @@ class ReplayTransitionArtifactV0:
 TRANSITION_JOURNAL_RULE_ID = "lawvm.replay_transition_artifact_journal.v1"
 
 
-def _signal_range_to_wire(value: object, *, path: str) -> dict[str, WireValue]:
+def _signal_range_to_wire(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project one exact checkpoint signal range at the wire boundary."""
 
     if type(value) is not ReplaySignalRange:
@@ -406,12 +445,26 @@ class ReplayTransitionJournalResidual:
     rule_id: str = TRANSITION_JOURNAL_RULE_ID
 
     def __post_init__(self) -> None:
-        for field_name in ("parent_id", "amendment_id", "reason", "rule_id"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(
-                    f"ReplayTransitionJournalResidual.{field_name} must be non-empty"
-                )
+        value = self.parent_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.parent_id must be non-empty"
+            )
+        value = self.amendment_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.amendment_id must be non-empty"
+            )
+        value = self.reason
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.reason must be non-empty"
+            )
+        value = self.rule_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.rule_id must be non-empty"
+            )
         if self.rule_id != TRANSITION_JOURNAL_RULE_ID:
             raise ValueError("unexpected replay transition journal rule")
         if type(self.step_index) is not int or self.step_index < 0:
@@ -456,12 +509,16 @@ class ReplayTransitionJournalEntry:
     signal_offsets: ReplayCheckpointSignalOffsets
 
     def __post_init__(self) -> None:
-        for field_name in ("parent_id", "amendment_id"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(
-                    f"ReplayTransitionJournalEntry.{field_name} must be non-empty"
-                )
+        value = self.parent_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalEntry.parent_id must be non-empty"
+            )
+        value = self.amendment_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalEntry.amendment_id must be non-empty"
+            )
         for field_name, value in (
             ("step_index", self.step_index),
             ("total_steps", self.total_steps),

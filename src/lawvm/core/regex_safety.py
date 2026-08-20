@@ -8,7 +8,7 @@ Purpose:
     Also provides ``compile_classifier_regex`` and ``build_regex_prefilter`` for
     classifier patterns that benefit from a sound necessary-condition prefilter.
 
-Reference: AGENTS.md §1.11, §2.4 (Hot-path performance discipline; regex vs bespoke).
+Reference: AGENTS.md §1.11, §1.13 (Hot-path performance discipline; regex vs bespoke).
 Used by: ``tests/test_regex_perf_gate.py``.
 
 Two risk detectors are combined in ``lawvm_regex_risks()``:
@@ -99,89 +99,12 @@ import importlib
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from collections.abc import Iterable
-from typing import Any, Protocol, cast, override
+from collections.abc import Iterable, Mapping
+from typing import Any, NamedTuple, cast, override
 
-
-# ``re._parser`` and ``re._constants`` are private CPython modules, so the
-# standard library does not expose a stable typing surface for them.  Keep the
-# dynamic import and its narrow structural contract in this adapter.  The rest
-# of this module consumes only the typed protocol, rather than letting an
-# untyped module value leak through every AST walk.
-class _RegexParseState(Protocol):
-    flags: int
-
-
-class _RegexSubpattern(Protocol):
-    # CPython's private parser intentionally leaves opcode payloads as a
-    # heterogeneous tuple shape (repeat triples, branch lists, flag tuples,
-    # and nested ``SubPattern`` values).  ``Any`` is confined to this named
-    # adapter boundary; classifier code never accepts it as a public carrier.
-    data: Iterable[tuple[Any, Any]]
-
-
-class _RegexParseTree(_RegexSubpattern, Protocol):
-    state: _RegexParseState
-
-
-class _RegexParserModule(Protocol):
-    MAXREPEAT: object
-    MAX_REPEAT: object
-    MIN_REPEAT: object
-    POSSESSIVE_REPEAT: object
-    SUBPATTERN: object
-    BRANCH: object
-    ASSERT: object
-    ASSERT_NOT: object
-    AT: object
-    LITERAL: object
-    NOT_LITERAL: object
-    IN: object
-    ANY: object
-    ANY_ALL: object
-    RANGE: object
-    CATEGORY: object
-    GROUPREF: object
-    GROUPREF_EXISTS: object
-    ATOMIC_GROUP: object
-    NEGATE: object
-
-    def parse(self, pattern: str, flags: int = 0) -> _RegexParseTree: ...
-
-
-class _RegexConstantsModule(Protocol):
-    CATEGORY_DIGIT: object
-    CATEGORY_UNI_DIGIT: object
-    CATEGORY_SPACE: object
-    CATEGORY_UNI_SPACE: object
-    CATEGORY_WORD: object
-    CATEGORY_UNI_WORD: object
-    CATEGORY_LOC_WORD: object
-    CATEGORY_LINEBREAK: object
-    CATEGORY_UNI_LINEBREAK: object
-    CATEGORY_NOT_DIGIT: object
-    CATEGORY_UNI_NOT_DIGIT: object
-    CATEGORY_NOT_SPACE: object
-    CATEGORY_UNI_NOT_SPACE: object
-    CATEGORY_NOT_WORD: object
-    CATEGORY_UNI_NOT_WORD: object
-    CATEGORY_LOC_NOT_WORD: object
-    CATEGORY_NOT_LINEBREAK: object
-    CATEGORY_UNI_NOT_LINEBREAK: object
-
-
-def _load_regex_parser() -> _RegexParserModule:
-    """Load CPython's parser through the one typed private-module seam."""
-    return cast(_RegexParserModule, importlib.import_module("re._parser"))
-
-
-def _load_regex_constants() -> _RegexConstantsModule:
-    """Load CPython's opcode constants through the typed private seam."""
-    return cast(_RegexConstantsModule, importlib.import_module("re._constants"))
-
-
-_sre = _load_regex_parser()
-_sre_constants = _load_regex_constants()
+# Private CPython regex AST modules (LawVM floor is Python >= 3.14).
+_sre: Any = importlib.import_module("re._parser")
+_sre_constants: Any = importlib.import_module("re._constants")
 
 
 _MISSING_OPCODE = object()
@@ -203,17 +126,27 @@ except AttributeError:
     _ANY_ALL = None
 
 
-def _subpattern_data(
-    value: _RegexSubpattern | list[tuple[Any, Any]],
-) -> Iterable[tuple[Any, Any]]:
+class _PrefilterOkResult(NamedTuple):
+    passed: bool
+    normalized_pos: int
+    normalized_endpos: int
+
+
+class _FirstCharsResult(NamedTuple):
+    nullable: bool
+    charset: set[int] | None
+    testers: set[Any]
+
+
+def _subpattern_data(value: Any) -> Iterable[tuple[Any, Any]]:
     """Return parser tokens from a ``SubPattern`` or its list-shaped child.
 
     The parser adapter is the sole owner of this private CPython representation
     boundary; callers operate on the typed token iterable it exposes.
     """
     if isinstance(value, list):
-        return cast(list[tuple[Any, Any]], value)
-    return value.data
+        return cast(Iterable[tuple[Any, Any]], value)
+    return cast(Iterable[tuple[Any, Any]], value.data)
 
 # ---------------------------------------------------------------------------
 # Prefilter plan nodes — AND / OR / Lit predicate tree.
@@ -434,7 +367,7 @@ def build_regex_prefilter(
         flush()
         return _simplify(And(tuple(parts)), max_or=max_or)
 
-    def _build_token(op: object, arg: Any, cur_flags: int) -> Any:
+    def _build_token(op: Any, arg: Any, cur_flags: int) -> Any:
         if op == _sre.LITERAL:
             return make_lit([arg], cur_flags)
         if op == _sre.SUBPATTERN:
@@ -636,7 +569,7 @@ class PrefilteredPattern:
             return False
         return True  # unknown node type — conservative pass
 
-    def _prefilter_ok(self, string: str, pos: int, endpos: int | None) -> tuple[bool, int, int]:
+    def _prefilter_ok(self, string: str, pos: int, endpos: int | None) -> _PrefilterOkResult:
         """Normalize bounds, evaluate the plan once, and record telemetry."""
         npos, nep = self._bounds(string, pos, endpos)
         if self._flat_clause_checks is not None:
@@ -676,7 +609,7 @@ class PrefilteredPattern:
                 self._stats.passed += 1
             else:
                 self._stats.rejected += 1
-        return passed, npos, nep
+        return _PrefilterOkResult(passed, npos, nep)
 
     def search(
         self,
@@ -1107,7 +1040,7 @@ def _case_expand(chars: set[int], flags: int) -> set[int]:
     return out
 
 
-def _resolve_category(const: object, flags: int) -> tuple[set[int] | None, "re.Pattern[str] | None"]:
+def _resolve_category(const: Any, flags: int) -> tuple[set[int] | None, "re.Pattern[str] | None"]:
     """Resolve a CATEGORY constant to (ascii_charset, unicode_membership_tester).
 
     The ASCII charset is the slice of the category within ASCII.  Without
@@ -1231,7 +1164,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
 
         return any(op in BACKTRACKING_REPEATS for op, _ in _walk_no_atomic(sub))
 
-    def _first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
+    def _first_chars(sub: Any, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers) — see adjacent_repeat_risks."""
         out: set[int] = set()
         testers: set[Any] = set()
@@ -1240,14 +1173,18 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 continue
             if op == LITERAL:
                 out.update(_case_expand({arg}, cur_flags))
-                return False, out, testers
+                return _FirstCharsResult(False, out, testers)
             if op in (NOT_LITERAL, ANY):
-                return False, None, set()
+                return _FirstCharsResult(False, None, set())
             if op == CATEGORY:
                 cat_chars, tester = _resolve_category(arg, cur_flags)
                 if cat_chars is None:
-                    return False, None, set()
-                return False, cat_chars, ({tester} if tester is not None else set())
+                    return _FirstCharsResult(False, None, set())
+                return _FirstCharsResult(
+                    False,
+                    cat_chars,
+                    ({tester} if tester is not None else set()),
+                )
             if op == IN:
                 chars: set[int] = set()
                 known = True
@@ -1271,7 +1208,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                             known = False
                     else:
                         known = False
-                return False, (chars if known else None), in_testers
+                return _FirstCharsResult(False, (chars if known else None), in_testers)
             if op == SUBPATTERN:
                 _g, add_f, del_f, child = arg
                 n, s, t = _first_chars(child, (cur_flags | add_f) & ~del_f)
@@ -1288,20 +1225,24 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                     elif known2:
                         chars2.update(bs)
                         br_testers |= bt
-                return nullable_any, (chars2 if known2 else None), br_testers
+                return _FirstCharsResult(
+                    nullable_any,
+                    (chars2 if known2 else None),
+                    br_testers,
+                )
             elif op in ALL_REPEATS:
                 min_, _max, body = arg
                 n, s, t = _first_chars(body, cur_flags)
-                return (min_ == 0) or n, s, t
+                return _FirstCharsResult((min_ == 0) or n, s, t)
             else:
-                return True, None, set()
+                return _FirstCharsResult(True, None, set())
             if s is None:
-                return n, None, set()
+                return _FirstCharsResult(n, None, set())
             out.update(s)
             testers |= t
             if not n:
-                return False, out, testers
-        return True, out, testers
+                return _FirstCharsResult(False, out, testers)
+        return _FirstCharsResult(True, out, testers)
 
     def _branch_overlap(
         seen: set[int],
@@ -1380,7 +1321,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEAT.add(_POSSESSIVE_REPEAT)
 
-    def _first_chars(sub: Any, cur_flags: int) -> tuple[bool, set[int] | None, set[Any]]:
+    def _first_chars(sub: Any, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers).
 
         ``testers`` is a set of Unicode membership testers for any categories in
@@ -1394,23 +1335,27 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 continue
             if op == _sre.LITERAL:
                 out.update(_case_expand({arg}, cur_flags))
-                return False, out, testers
+                return _FirstCharsResult(False, out, testers)
             if op in (_sre.NOT_LITERAL, _sre.ANY) or (
                 _ANY_ALL is not None and op == _ANY_ALL
             ):
-                return False, None, set()
+                return _FirstCharsResult(False, None, set())
             if op == _sre.CATEGORY:
                 cat_chars, tester = _resolve_category(arg, cur_flags)
                 if cat_chars is None:
-                    return False, None, set()
-                return False, cat_chars, ({tester} if tester is not None else set())
+                    return _FirstCharsResult(False, None, set())
+                return _FirstCharsResult(
+                    False,
+                    cat_chars,
+                    ({tester} if tester is not None else set()),
+                )
             if op == _sre.IN:
                 chars: set[int] = set()
                 known = True
                 in_testers: set[Any] = set()
                 for iop, iarg in arg:
                     if iop == _sre.NEGATE:
-                        return False, None, set()
+                        return _FirstCharsResult(False, None, set())
                     if iop == _sre.LITERAL:
                         chars.update(_case_expand({iarg}, cur_flags))
                     elif iop == _sre.RANGE:
@@ -1429,7 +1374,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                             known = False
                     else:
                         known = False
-                return False, (chars if known else None), in_testers
+                return _FirstCharsResult(False, (chars if known else None), in_testers)
             if op == _sre.SUBPATTERN:
                 _g, add_f, del_f, child = arg
                 nullable, chars2, t2 = _first_chars(child, (cur_flags | add_f) & ~del_f)
@@ -1441,25 +1386,25 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                     b_nullable, b_chars, b_testers = _first_chars(branch, cur_flags)
                     nullable_any = nullable_any or b_nullable
                     if b_chars is None:
-                        return nullable_any, None, set()
+                        return _FirstCharsResult(nullable_any, None, set())
                     chars3.update(b_chars)
                     br_testers |= b_testers
-                return nullable_any, chars3, br_testers
+                return _FirstCharsResult(nullable_any, chars3, br_testers)
             elif op in ALL_REPEAT:
                 lo, _hi, body = arg
                 nullable, chars2, t2 = _first_chars(body, cur_flags)
-                return (lo == 0) or nullable, chars2, t2
+                return _FirstCharsResult((lo == 0) or nullable, chars2, t2)
             elif _ATOMIC_GROUP is not None and op == _ATOMIC_GROUP:
                 nullable, chars2, t2 = _first_chars(arg, cur_flags)
             else:
-                return False, None, set()
+                return _FirstCharsResult(False, None, set())
             if chars2 is None:
-                return nullable, None, set()
+                return _FirstCharsResult(nullable, None, set())
             out.update(chars2)
             testers |= t2
             if not nullable:
-                return False, out, testers
-        return True, out, testers
+                return _FirstCharsResult(False, out, testers)
+        return _FirstCharsResult(True, out, testers)
 
     def _flatten_concat(sub: Any, cur_flags: int) -> list[tuple[Any, Any, int]]:
         """Flatten bare subpatterns into a token list, carrying effective flags.
@@ -1498,7 +1443,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         _nullable, chars, testers = _first_chars(body, tflags)
         return {"lo": lo, "hi": hi, "first": chars, "testers": testers}
 
-    def _overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def _overlaps(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
         ca, cb = a["first"], b["first"]
         if ca is None or cb is None:
             return True

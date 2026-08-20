@@ -560,7 +560,7 @@ def _phase_row_report_row(
     *,
     frontend: str,
     source_hash: str,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return {
         "surface": "frontend_phase_row",
         "phase_status": row.phase_status,
@@ -585,7 +585,7 @@ def _diagnostic_report_row(
     *,
     frontend: str,
     source_hash: str,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return {
         "surface": "frontend_diagnostic",
         "row_status": "blocking" if row.blocking else row.severity,
@@ -843,7 +843,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

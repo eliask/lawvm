@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, cast, override
+from typing import Protocol, cast, override, Any
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import ExtractionAssertion
@@ -77,7 +77,7 @@ def assurance_for(
     return AssuranceTier.UNADJUDICATED_PROPOSAL
 
 
-def _string_tuple(field_name: str, values: object) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     """Validate immutable provenance identifiers before they cross the waist."""
 
     if isinstance(values, str) or not isinstance(values, tuple):

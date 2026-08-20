@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import ClassVar, Final, Any
 
 from lawvm.core.cnf_foundation import (
     CNFProfile,
@@ -92,7 +92,7 @@ _FORBIDDEN_IDENTITY_DERIVATIONS: Final[tuple[str, ...]] = (
 )
 
 
-def _token(value: object, field_name: str) -> str:
+def _token(value: Any, field_name: str) -> str:
     if type(value) is not str:
         raise CNFSelectedStateQualificationError(f"{field_name} must be an exact string")
     if not value or value != value.strip() or "\x00" in value:
@@ -100,7 +100,7 @@ def _token(value: object, field_name: str) -> str:
     return value
 
 
-def _optional_hash(value: object, field_name: str) -> str | None:
+def _optional_hash(value: Any, field_name: str) -> str | None:
     """Validate an optional content hash carried as evidence.
 
     Crosswalk roots are evidence commitments, not permits.  Keeping the

@@ -13,7 +13,7 @@ import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Any
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -61,7 +61,7 @@ class TemporaryExpiryPresenceSubject:
             _require_text(self.territory, "TemporaryExpiryPresenceSubject.territory")
 
 
-def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be an exact str")
     if not allow_empty and not value.strip():

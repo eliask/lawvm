@@ -312,7 +312,7 @@ def _require_int(field_name: str, value: Any) -> None:
         raise ValueError(f"{field_name} must be an integer")
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Protocol, TypeVar, cast
+from typing import Generic, Literal, Protocol, TypeVar, cast, Any
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -64,7 +64,7 @@ from lawvm.core.char_span_metric import (
 )
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.state_head import StateHeadCache
@@ -1106,12 +1106,16 @@ class ApplyProfile(Generic[State]):
     provenance_resolver: ProvenanceResolver = no_op_provenance
 
     def __post_init__(self) -> None:
-        for field_name in ("closure_mode", "footprint_mode"):
-            value = getattr(self, field_name)
-            if value not in {"off", "observe", "block"}:
-                raise ValueError(
-                    f"ApplyProfile.{field_name} must be off, observe, or block"
-                )
+        value = self.closure_mode
+        if value not in {"off", "observe", "block"}:
+            raise ValueError(
+                "ApplyProfile.closure_mode must be off, observe, or block"
+            )
+        value = self.footprint_mode
+        if value not in {"off", "observe", "block"}:
+            raise ValueError(
+                "ApplyProfile.footprint_mode must be off, observe, or block"
+            )
         if type(self.closure_requirements) is not ClosureRequirements:
             raise TypeError(
                 "ApplyProfile.closure_requirements must be ClosureRequirements"
@@ -2840,8 +2844,8 @@ class _BoundaryInvariantEvaluation:
 
 
 def _evaluate_mutation_boundary(
-    before_state: object,
-    after_state: object,
+    before_state: Any,
+    after_state: Any,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
@@ -2894,8 +2898,8 @@ def _evaluate_mutation_boundary(
 
 
 def _tree_mutation_boundary_audit(
-    before_state: object,
-    after_state: object,
+    before_state: Any,
+    after_state: Any,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
@@ -3233,7 +3237,7 @@ def _provenance_acceptance_observe(
 # mirrors FI's ``_collect_op_write_receipt``). ────────────────────────────────
 
 
-def _legal_path_to_tree_path(addr: object) -> TreePath:
+def _legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
     """Coerce a ``LegalAddress`` path into the core ``TreePath`` shape.
 
     ``LegalAddress.path`` is a tuple of ``(kind, label | None)`` pairs; the core
@@ -3242,7 +3246,7 @@ def _legal_path_to_tree_path(addr: object) -> TreePath:
     ``sweden/grafter._se_legal_path_to_tree_path`` so the seam's receipt path
     shape matches the frontends' verbatim.
     """
-    path = getattr(addr, "path", ())
+    path = addr.path
     return tuple((str(kind), str(label or "")) for kind, label in path)
 
 

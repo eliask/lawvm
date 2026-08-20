@@ -85,9 +85,14 @@ class CertificateSubjectV1:
     expression: CertificateSubjectExpression | None = None
 
     def __post_init__(self) -> None:
-        for name in ("jurisdiction", "work_id", "work_kind", "local_id"):
-            if not getattr(self, name):
-                raise ValueError(f"CertificateSubjectV1.{name} must be non-empty")
+        if not self.jurisdiction:
+            raise ValueError("CertificateSubjectV1.jurisdiction must be non-empty")
+        if not self.work_id:
+            raise ValueError("CertificateSubjectV1.work_id must be non-empty")
+        if not self.work_kind:
+            raise ValueError("CertificateSubjectV1.work_kind must be non-empty")
+        if not self.local_id:
+            raise ValueError("CertificateSubjectV1.local_id must be non-empty")
 
     def is_expression_scoped(self) -> bool:
         return self.expression is not None

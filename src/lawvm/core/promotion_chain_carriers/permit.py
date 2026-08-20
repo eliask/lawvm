@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import cast
+from typing import cast, Any
 
 from .hashing import (
     JsonValue,
@@ -102,58 +102,69 @@ class LegacyExecutionPermitV1:
         _require_enum(self.permit_status, PermitStatus, "permit_status")
         if not isinstance(self.effective_time_scope, EffectiveTimeScope):
             raise TypeError("effective_time_scope must be EffectiveTimeScope")
-        for field_name in (
-            "promotion_dossier_root",
-            "candidate_claim_id",
-            "operation_materiality_commitment",
-            "before_state_root",
-            "expected_after_state_root",
-            "predicted_receipt_set_root",
-            "policy_profile_fingerprint",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _require_hash(getattr(self, field_name), field_name),
-            )
-        for field_name in (
-            "candidate_id",
-            "branch_id",
-            "profile_id",
-            "policy_id",
-            "checker_id",
-            "authority_regime",
-            "jurisdiction",
-            "issued_at",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
+        object.__setattr__(self, 'promotion_dossier_root',
+            _require_hash(self.promotion_dossier_root, 'promotion_dossier_root'),
+        )
+        object.__setattr__(self, 'candidate_claim_id',
+            _require_hash(self.candidate_claim_id, 'candidate_claim_id'),
+        )
+        object.__setattr__(self, 'operation_materiality_commitment',
+            _require_hash(self.operation_materiality_commitment, 'operation_materiality_commitment'),
+        )
+        object.__setattr__(self, 'before_state_root',
+            _require_hash(self.before_state_root, 'before_state_root'),
+        )
+        object.__setattr__(self, 'expected_after_state_root',
+            _require_hash(self.expected_after_state_root, 'expected_after_state_root'),
+        )
+        object.__setattr__(self, 'predicted_receipt_set_root',
+            _require_hash(self.predicted_receipt_set_root, 'predicted_receipt_set_root'),
+        )
+        object.__setattr__(self, 'policy_profile_fingerprint',
+            _require_hash(self.policy_profile_fingerprint, 'policy_profile_fingerprint'),
+        )
+        object.__setattr__(self, 'candidate_id',
+            _normalize_required(self.candidate_id, 'candidate_id'),
+        )
+        object.__setattr__(self, 'branch_id',
+            _normalize_required(self.branch_id, 'branch_id'),
+        )
+        object.__setattr__(self, 'profile_id',
+            _normalize_required(self.profile_id, 'profile_id'),
+        )
+        object.__setattr__(self, 'policy_id',
+            _normalize_required(self.policy_id, 'policy_id'),
+        )
+        object.__setattr__(self, 'checker_id',
+            _normalize_required(self.checker_id, 'checker_id'),
+        )
+        object.__setattr__(self, 'authority_regime',
+            _normalize_required(self.authority_regime, 'authority_regime'),
+        )
+        object.__setattr__(self, 'jurisdiction',
+            _normalize_required(self.jurisdiction, 'jurisdiction'),
+        )
+        object.__setattr__(self, 'issued_at',
+            _normalize_required(self.issued_at, 'issued_at'),
+        )
         object.__setattr__(self, "expires_at", _normalize_optional(self.expires_at))
         region = _normalize_set(self.mutation_region, "mutation_region")
         if not region:
             raise ValueError("mutation_region must not be empty")
         object.__setattr__(self, "mutation_region", region)
-        for field_name in (
-            "declared_migration_paths",
-            "declared_recovery_paths",
-            "declared_editorial_projection_paths",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_set(getattr(self, field_name), field_name),
-            )
-        object.__setattr__(
-            self,
-            "dependency_heads",
+        object.__setattr__(self, 'declared_migration_paths',
+            _normalize_set(self.declared_migration_paths, 'declared_migration_paths'),
+        )
+        object.__setattr__(self, 'declared_recovery_paths',
+            _normalize_set(self.declared_recovery_paths, 'declared_recovery_paths'),
+        )
+        object.__setattr__(self, 'declared_editorial_projection_paths',
+            _normalize_set(self.declared_editorial_projection_paths, 'declared_editorial_projection_paths'),
+        )
+        object.__setattr__(self, "dependency_heads",
             _normalize_dependencies(self.dependency_heads, "dependency_heads"),
         )
-        object.__setattr__(
-            self,
-            "permit_id",
+        object.__setattr__(self, "permit_id",
             content_address(_DOMAIN_EXECUTION_PERMIT, self._identity_body()),
         )
 
@@ -244,19 +255,13 @@ class PermitMintRejection:
         object.__setattr__(self, "carrier", _normalize_optional(self.carrier))
         object.__setattr__(self, "expected", _normalize_optional(self.expected))
         object.__setattr__(self, "actual", _normalize_optional(self.actual))
-        object.__setattr__(
-            self,
-            "residual_ids",
+        object.__setattr__(self, "residual_ids",
             _normalize_hash_set(self.residual_ids, "residual_ids"),
         )
-        object.__setattr__(
-            self,
-            "dependency_ids",
+        object.__setattr__(self, "dependency_ids",
             _normalize_set(self.dependency_ids, "dependency_ids"),
         )
-        object.__setattr__(
-            self,
-            "rejection_id",
+        object.__setattr__(self, "rejection_id",
             content_address(_DOMAIN_PERMIT_MINT_REJECTION, self._identity_body()),
         )
 
@@ -298,9 +303,7 @@ class PermitMintResult:
         elif self.result_status is PermitMintStatus.REJECTED:
             if not isinstance(self.rejection, PermitMintRejection) or self.permit is not None:
                 raise ValueError("rejected result requires exactly one PermitMintRejection")
-        object.__setattr__(
-            self,
-            "permit_mint_result_id",
+        object.__setattr__(self, "permit_mint_result_id",
             content_address(_DOMAIN_PERMIT_MINT_RESULT, self._identity_body()),
         )
 
@@ -403,7 +406,7 @@ _WHITELISTED_SCALAR_LEAF_TYPES: frozenset[type] = frozenset(
 )
 
 
-def _is_whitelisted_scalar_leaf(value: object) -> bool:
+def _is_whitelisted_scalar_leaf(value: Any) -> bool:
     """True iff ``value`` is an EXACT-typed whitelisted scalar leaf (P5-S0-01).
 
     A scalar leaf carries no nested decoded-JSON container, so it cannot hide a legacy
@@ -563,7 +566,7 @@ def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
         _reject_legacy_in_nested_value(value)
 
 
-def _reject_legacy_in_nested_value(value: object) -> None:
+def _reject_legacy_in_nested_value(value: Any) -> None:
     """Recurse into a nested decoded value under the WHITELIST policy (P5-S0-01).
 
     Exact ``dict`` and exact ``list`` are traversed (a legacy shape hidden under ANY key

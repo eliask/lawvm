@@ -109,22 +109,54 @@ class ProbeSpec:
         # Empty-field validation (fail-loud per AGENTS.md §1.10): a probe
         # spec with empty env_flag or kind drops its discipline silently —
         # the spec must be a load-bearing named carrier.
-        for field_name in (
-            "env_flag",
-            "kind",
-            "skipped_kind",
-            "family",
-            "audit_module_path",
-            "witness_prior_art",
-        ):
-            value = getattr(self, field_name)
-            if not value:
-                raise ValueError(
-                    f"ProbeSpec.{field_name} must be a non-empty string "
-                    f"(got {value!r}); probe specs are module-scope constants "
-                    "and load-bearing — empty fields drop the discipline "
-                    "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
-                )
+        value = self.env_flag
+        if not value:
+            raise ValueError(
+                "ProbeSpec.env_flag must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
+        value = self.kind
+        if not value:
+            raise ValueError(
+                "ProbeSpec.kind must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
+        value = self.skipped_kind
+        if not value:
+            raise ValueError(
+                "ProbeSpec.skipped_kind must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
+        value = self.family
+        if not value:
+            raise ValueError(
+                "ProbeSpec.family must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
+        value = self.audit_module_path
+        if not value:
+            raise ValueError(
+                "ProbeSpec.audit_module_path must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
+        value = self.witness_prior_art
+        if not value:
+            raise ValueError(
+                "ProbeSpec.witness_prior_art must be a non-empty string "
+                f"(got {value!r}); probe specs are module-scope constants "
+                "and load-bearing — empty fields drop the discipline "
+                "silently (AGENTS.md §1.10 fail-loud, §2.6 synthesis)."
+            )
 
 
 def probe_env_enabled(env_flag: str) -> bool:
@@ -134,7 +166,7 @@ def probe_env_enabled(env_flag: str) -> bool:
     production bench replay output. Probe harness users call this at the
     probe's entry point to early-return when the flag is disabled.
     """
-    return os.environ.get(env_flag, "") == "1"
+    return (os.environ.get(env_flag) or "") == "1"
 
 
 def make_probe_skip_adjudication(

@@ -26,7 +26,7 @@ import json
 import pytest
 
 import lawvm.tools.uk_anchor_manifest as uk_anchor_manifest
-from lawvm.core.ctsf_gate import (
+from lawvm.tools.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_UK_BASELINE_PATH,
     REAL_ANCHOR_UK_CORPUS_SIDS,
@@ -185,11 +185,11 @@ def test_uk_real_corpus_scores_deterministically():
 def test_committed_uk_baseline_matches_real_corpus():
     """The on-disk UK baseline is not stale: it equals the real UK corpus's current
     residual set. A move is a preregistered predict-then-compare event. Regenerate:
-        uv run python -m lawvm.core.ctsf_gate --update-uk-baseline"""
+        uv run python -m lawvm.tools.ctsf_gate --update-uk-baseline"""
     assert load_uk_baseline() == score_uk_real_corpus(), (
         "Committed UK CTSF baseline is stale vs the real #205 corpus. Confirm the move "
         "is legitimate, then regenerate with "
-        "`uv run python -m lawvm.core.ctsf_gate --update-uk-baseline`."
+        "`uv run python -m lawvm.tools.ctsf_gate --update-uk-baseline`."
     )
 
 

@@ -196,8 +196,8 @@ def candidate_set_evidence_report(
         "candidate_set_kind_counts": kind_counts,
         "phase_counts": phase_counts,
         "blocker_family_counts": blocker_family_counts,
-        "complete_count": status_counts.get(CANDIDATE_SET_COMPLETE, 0),
-        "incomplete_count": len(rows) - status_counts.get(CANDIDATE_SET_COMPLETE, 0),
+        "complete_count": status_counts.get(CANDIDATE_SET_COMPLETE) or 0,
+        "incomplete_count": len(rows) - (status_counts.get(CANDIDATE_SET_COMPLETE) or 0),
         "candidate_count": sum(int(row.get("candidate_count") or 0) for row in rows),
         "missing_candidate_count": sum(
             int(row.get("missing_candidate_count") or 0)
@@ -274,7 +274,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         ),
         missing_candidate_count=_required_nonnegative_int_value(
             "missing_candidate_count",
-            value.get("missing_candidate_count", 0),
+            value.get("missing_candidate_count") or 0,
         ),
         selected_candidate_ids=require_string_sequence(
             value.get("selected_candidate_ids"),
@@ -300,7 +300,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
     ).to_dict()
 
 
-def _candidate_set_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _candidate_set_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         **dict(row),
         "surface": "candidate_set_coverage",
@@ -394,7 +394,7 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 
@@ -419,7 +419,7 @@ def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
         )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project candidate-set detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

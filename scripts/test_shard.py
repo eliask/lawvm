@@ -3502,6 +3502,9 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "finland_replay_rules",
     ),
     "src/lawvm/core/ctsf_gate.py": ("tools_ctsf_gate",),
+    "src/lawvm/core/certificate_hashing.py": ("tools_ctsf_gate", "core_discipline_gates"),
+    "src/lawvm/tools/ctsf_gate.py": ("tools_ctsf_gate",),
+    "src/lawvm/tools/ctsf_gate_corpus.py": ("tools_ctsf_gate",),
     # XP-06 parity is read-mostly audit/report code. It is not on the replay
     # execution path, so edits need the parity shard, not every frontend shard.
     "src/lawvm/core/cross_jurisdiction_parity.py": ("core_tree_apply",),

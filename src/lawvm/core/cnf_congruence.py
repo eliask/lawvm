@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, cast
+from typing import ClassVar, Final, cast, Any
 
 from lawvm.core.cnf_foundation import CNFProjection, CNFStatus
 from lawvm.core.ir import LegalOperation
@@ -95,7 +95,7 @@ CNF4_WHOLE_NODE_INSERT_RULE_ID: Final[str] = (
 )
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise CNFCongruenceError(f"{field_name} must be a sha256 content hash")
     try:
@@ -105,13 +105,13 @@ def _hash(value: object, field_name: str) -> str:
     return value
 
 
-def _token(value: object, field_name: str) -> str:
+def _token(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != value.strip() or any(char.isspace() for char in value):
         raise CNFCongruenceError(f"{field_name} must be canonical non-empty text")
     return value
 
 
-def _text(value: object, field_name: str) -> str:
+def _text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != value.strip():
         raise CNFCongruenceError(f"{field_name} must be canonical non-empty text")
     return value

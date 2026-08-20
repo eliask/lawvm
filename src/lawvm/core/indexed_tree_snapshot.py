@@ -148,31 +148,70 @@ class SnapshotChangeFrontier:
     changed_ancestor_frontier: tuple[LegalAddress, ...]
 
     def __post_init__(self) -> None:
-        for field_name in ("before_root_hash", "after_root_hash"):
-            value = getattr(self, field_name)
-            if (
-                type(value) is not str
-                or len(value) != 64
-                or any(char not in "0123456789abcdef" for char in value)
-            ):
-                raise ValueError(f"SnapshotChangeFrontier.{field_name} must be a SHA-256 digest")
-        for field_name in (
-            "changed_addresses",
-            "added_addresses",
-            "removed_addresses",
-            "reused_subtree_roots",
-            "changed_ancestor_frontier",
+        value = self.before_root_hash
+        if (
+            type(value) is not str
+            or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)
         ):
-            values = tuple(getattr(self, field_name))
-            if not all(isinstance(address, LegalAddress) for address in values):
-                raise TypeError(
-                    f"SnapshotChangeFrontier.{field_name} must contain LegalAddress values"
-                )
-            if len(set(values)) != len(values):
-                raise ValueError(
-                    f"SnapshotChangeFrontier.{field_name} must not contain duplicates"
-                )
-            object.__setattr__(self, field_name, values)
+            raise ValueError("SnapshotChangeFrontier.before_root_hash must be a SHA-256 digest")
+        value = self.after_root_hash
+        if (
+            type(value) is not str
+            or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)
+        ):
+            raise ValueError("SnapshotChangeFrontier.after_root_hash must be a SHA-256 digest")
+        values = tuple(self.changed_addresses)
+        if not all(isinstance(address, LegalAddress) for address in values):
+            raise TypeError(
+                "SnapshotChangeFrontier.changed_addresses must contain LegalAddress values"
+            )
+        if len(set(values)) != len(values):
+            raise ValueError(
+                "SnapshotChangeFrontier.changed_addresses must not contain duplicates"
+            )
+        object.__setattr__(self, 'changed_addresses', values)
+        values = tuple(self.added_addresses)
+        if not all(isinstance(address, LegalAddress) for address in values):
+            raise TypeError(
+                "SnapshotChangeFrontier.added_addresses must contain LegalAddress values"
+            )
+        if len(set(values)) != len(values):
+            raise ValueError(
+                "SnapshotChangeFrontier.added_addresses must not contain duplicates"
+            )
+        object.__setattr__(self, 'added_addresses', values)
+        values = tuple(self.removed_addresses)
+        if not all(isinstance(address, LegalAddress) for address in values):
+            raise TypeError(
+                "SnapshotChangeFrontier.removed_addresses must contain LegalAddress values"
+            )
+        if len(set(values)) != len(values):
+            raise ValueError(
+                "SnapshotChangeFrontier.removed_addresses must not contain duplicates"
+            )
+        object.__setattr__(self, 'removed_addresses', values)
+        values = tuple(self.reused_subtree_roots)
+        if not all(isinstance(address, LegalAddress) for address in values):
+            raise TypeError(
+                "SnapshotChangeFrontier.reused_subtree_roots must contain LegalAddress values"
+            )
+        if len(set(values)) != len(values):
+            raise ValueError(
+                "SnapshotChangeFrontier.reused_subtree_roots must not contain duplicates"
+            )
+        object.__setattr__(self, 'reused_subtree_roots', values)
+        values = tuple(self.changed_ancestor_frontier)
+        if not all(isinstance(address, LegalAddress) for address in values):
+            raise TypeError(
+                "SnapshotChangeFrontier.changed_ancestor_frontier must contain LegalAddress values"
+            )
+        if len(set(values)) != len(values):
+            raise ValueError(
+                "SnapshotChangeFrontier.changed_ancestor_frontier must not contain duplicates"
+            )
+        object.__setattr__(self, 'changed_ancestor_frontier', values)
 
         changed = set(self.changed_addresses)
         added = set(self.added_addresses)
@@ -314,17 +353,24 @@ class IndexedTreeSnapshot:
         if self.entries[0].address.root != self.root_selector:
             raise ValueError("IndexedTreeSnapshot root entry has the wrong root selector")
         object.__setattr__(self, "entries", entries)
-        for field_name in (
-            "by_address",
-            "by_path",
-            "by_kind_label",
-            "subtree_hashes",
-            "subtree_node_counts",
-            "sibling_facts",
-        ):
-            value = getattr(self, field_name)
-            if not isinstance(value, MappingProxyType):
-                object.__setattr__(self, field_name, MappingProxyType(dict(value)))
+        value = self.by_address
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'by_address', MappingProxyType(dict(value)))
+        value = self.by_path
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'by_path', MappingProxyType(dict(value)))
+        value = self.by_kind_label
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'by_kind_label', MappingProxyType(dict(value)))
+        value = self.subtree_hashes
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'subtree_hashes', MappingProxyType(dict(value)))
+        value = self.subtree_node_counts
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'subtree_node_counts', MappingProxyType(dict(value)))
+        value = self.sibling_facts
+        if not isinstance(value, MappingProxyType):
+            object.__setattr__(self, 'sibling_facts', MappingProxyType(dict(value)))
 
         expected_by_address = {entry.address: entry for entry in entries}
         if len(expected_by_address) != len(entries) or dict(self.by_address) != expected_by_address:
@@ -378,7 +424,7 @@ class IndexedTreeSnapshot:
                         normalized_label_key(child.label),
                     )
                     sibling_keys_list.append(child_key)
-                    ordinal = sibling_counts.get(child_key, 0) + 1
+                    ordinal = (sibling_counts[child_key] if child_key in sibling_counts else 0) + 1
                     sibling_counts[child_key] = ordinal
                     sibling_ordinals_list.append(ordinal)
                 sibling_data = (
@@ -466,7 +512,7 @@ class IndexedTreeSnapshot:
             )
             key_counts: dict[tuple[str, str], int] = {}
             for key in child_keys:
-                key_counts[key] = key_counts.get(key, 0) + 1
+                key_counts[key] = (key_counts[key] if key in key_counts else 0) + 1
             expected_sibling_facts[entry.address] = SiblingFacts(
                 child_count=len(entry.node.children),
                 normalized_labels=tuple(
@@ -528,7 +574,7 @@ class IndexedTreeSnapshot:
             )
             counts: dict[tuple[str, str], int] = {}
             for key in child_keys:
-                counts[key] = counts.get(key, 0) + 1
+                counts[key] = (counts[key] if key in counts else 0) + 1
             sibling_facts[address] = SiblingFacts(
                 child_count=len(node.children),
                 normalized_labels=normalized_labels,
@@ -539,7 +585,7 @@ class IndexedTreeSnapshot:
             seen_keys: dict[tuple[str, str], int] = {}
             for index, child in enumerate(node.children):
                 key = (_kind_str(child.kind), normalized_label_key(child.label))
-                ordinal = seen_keys.get(key, 0) + 1
+                ordinal = (seen_keys[key] if key in seen_keys else 0) + 1
                 seen_keys[key] = ordinal
                 child_address = LegalAddress(
                     path=address.path + ((_kind_str(child.kind), child.label or ""),),
@@ -774,12 +820,12 @@ class IndexedTreeSnapshot:
             )
             counts: dict[SnapshotLabelKey, int] = {}
             for key in child_keys:
-                counts[key] = counts.get(key, 0) + 1
+                counts[key] = (counts[key] if key in counts else 0) + 1
             seen_keys: dict[SnapshotLabelKey, int] = {}
             descendant_count = 1
             for index, child in enumerate(node.children):
                 key = child_keys[index]
-                ordinal = seen_keys.get(key, 0) + 1
+                ordinal = (seen_keys[key] if key in seen_keys else 0) + 1
                 seen_keys[key] = ordinal
                 child_address = LegalAddress(
                     path=address.path + ((_kind_str(child.kind), child.label or ""),),
@@ -950,11 +996,11 @@ class IndexedTreeSnapshot:
             )
             counts: dict[SnapshotLabelKey, int] = {}
             for key in child_keys:
-                counts[key] = counts.get(key, 0) + 1
+                counts[key] = (counts[key] if key in counts else 0) + 1
             seen_keys: dict[SnapshotLabelKey, int] = {}
             for index, child in enumerate(node.children):
                 key = child_keys[index]
-                ordinal = seen_keys.get(key, 0) + 1
+                ordinal = (seen_keys[key] if key in seen_keys else 0) + 1
                 seen_keys[key] = ordinal
                 child_address = LegalAddress(
                     path=address.path + ((_kind_str(child.kind), child.label or ""),),

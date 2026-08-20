@@ -78,7 +78,14 @@ class _ExpiryChainViolation(NamedTuple):
 # ---------------------------------------------------------------------------
 
 
-def _permanent_version_identity_key(version: ProvisionVersion) -> tuple[str, str, str, str]:
+class _PermanentVersionIdentityKey(NamedTuple):
+    effective: str
+    enacted: str
+    source_id: str
+    content_key: str
+
+
+def _permanent_version_identity_key(version: ProvisionVersion) -> _PermanentVersionIdentityKey:
     """Identity for duplicate-row detection at one timeline address."""
     source_id = version.source.statute_id if version.source is not None else ""
     if version.content_hash:
@@ -87,7 +94,12 @@ def _permanent_version_identity_key(version: ProvisionVersion) -> tuple[str, str
         content_key = " ".join(irnode_to_text(version.content).split())
     else:
         content_key = ""
-    return (version.effective, version.enacted, source_id, content_key)
+    return _PermanentVersionIdentityKey(
+        version.effective,
+        version.enacted,
+        source_id,
+        content_key,
+    )
 
 
 def _collect_permanent_overlap_violations(timelines: Timelines) -> list[TimelineInvariantViolation]:

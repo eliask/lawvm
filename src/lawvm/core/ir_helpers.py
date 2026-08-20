@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
 
 
-def _ir_mapping(value: object, *, owner: str) -> dict[str, Any]:
+def _ir_mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
     """Admit only string-key mappings at the IR JSON boundary.
 
     ``json.loads`` normally gives us ``dict[str, object]`` values, but these
@@ -486,7 +486,7 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
         raise ValueError("IRNode.from_dict expects a bare node payload; unpack the artifact envelope first")
     if "kind" not in data:
         raise ValueError("IRNode payload missing required field 'kind'")
-    kind_raw = data.get("kind", "")
+    kind_raw = data.get("kind") or ""
     if isinstance(kind_raw, IRNodeKind):
         kind = kind_raw
     elif isinstance(kind_raw, str):
@@ -499,7 +499,7 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
             "IRNode payload field 'label' must be a string or null, "
             f"got {type(label).__name__}"
         )
-    text = data.get("text", "")
+    text = data.get("text") or ""
     if not isinstance(text, str):
         raise TypeError(
             "IRNode payload field 'text' must be a string, "

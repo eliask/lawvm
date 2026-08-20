@@ -64,7 +64,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from lawvm.core.phase_result import Observation
-from lawvm.tools.certificate_bundle import _sha256_rendered, leaf_hash
+from lawvm.core.certificate_hashing import _sha256_rendered, leaf_hash
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -352,19 +352,19 @@ class _NondeterminismVisitor(ast.NodeVisitor):
         self._source_lines = source_lines
         self.candidates: list[LeakageCandidate] = []
 
-    def _snippet(self, node: ast.AST) -> str:
-        lineno = getattr(node, "lineno", 0)
+    def _snippet(self, node: ast.expr | ast.stmt) -> str:
+        lineno = node.lineno
         if 1 <= lineno <= len(self._source_lines):
             return self._source_lines[lineno - 1].strip()
         return ""
 
-    def _record(self, kind: str, node: ast.AST) -> None:
+    def _record(self, kind: str, node: ast.expr | ast.stmt) -> None:
         self.candidates.append(
             LeakageCandidate(
                 kind=kind,
                 module_path=self.module_path,
-                lineno=getattr(node, "lineno", 0),
-                col_offset=getattr(node, "col_offset", 0),
+                lineno=node.lineno,
+                col_offset=node.col_offset,
                 snippet=self._snippet(node),
             )
         )
@@ -396,7 +396,7 @@ class _NondeterminismVisitor(ast.NodeVisitor):
             self._record("set_iteration", node)
         self.generic_visit(node)
 
-    def _check_comprehension(self, generators: Sequence[ast.comprehension], node: ast.AST) -> None:
+    def _check_comprehension(self, generators: Sequence[ast.comprehension], node: ast.expr) -> None:
         for generator in generators:
             if self._is_set_source(generator.iter):
                 self._record("set_iteration", node)

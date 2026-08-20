@@ -242,10 +242,10 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
         sorted(
             rows,
             key=lambda row: (
-                _FINDING_ROLE_ORDER.get(str(row.get("role", "") or ""), inf),
-                str(row.get("kind", "") or ""),
-                str(row.get("source", "") or ""),
-                bool(row.get("blocking", False)),
+                _FINDING_ROLE_ORDER.get(str(row.get("role") or ""), inf),
+                str(row.get("kind") or ""),
+                str(row.get("source") or ""),
+                bool(row.get("blocking")),
                 repr(row.get("detail", {})),
             ),
         )
@@ -289,7 +289,7 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
     )
 
 
-def _detail_mapping(value: Any) -> dict[str, Any]:
+def _detail_mapping(value: Any) -> Mapping[str, Any]:
     """Require nested pathology detail to retain its mapping shape."""
 
     if value is None:
@@ -317,7 +317,7 @@ def _pathology_detail(
     *,
     kind: str,
     projected_kind: str,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Retain flattened ``SourcePathology.as_detail`` evidence in the view.
 
     ``SourcePathology.as_detail`` is intentionally a flat typed carrier, while

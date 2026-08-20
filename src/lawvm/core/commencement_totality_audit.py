@@ -143,7 +143,7 @@ def _event_activation_kind(event: TemporalEvent) -> str | None:
     activation = event.activation_rule
     if activation is None:
         return None
-    return getattr(activation, "kind", None)
+    return activation.kind
 
 
 def _op_is_pending_or_unresolved(
@@ -171,7 +171,7 @@ def _op_is_pending_or_unresolved(
     if any(tag in _PENDING_PROVENANCE_TAGS for tag in op.provenance_tags):
         return True
     source = op.source
-    if source is not None and getattr(source, "legal_status", None) in _PENDING_LEGAL_STATUSES:
+    if source is not None and source.legal_status in _PENDING_LEGAL_STATUSES:
         return True
     if pending_classifier is not None:
         # The ``pending_classifier`` is supplied by the consumer (e.g.
@@ -204,10 +204,10 @@ def _build_observation(
         # to keep the observation's surface stable across source-byte
         # revisions (the audit is about temporal authority, not source span).
         source_dict = {
-            "statute_id": getattr(op.source, "statute_id", ""),
-            "effective": getattr(op.source, "effective", ""),
-            "legal_status": getattr(op.source, "legal_status", ""),
-            "commencement_source": getattr(op.source, "commencement_source", ""),
+            "statute_id": op.source.statute_id,
+            "effective": op.source.effective,
+            "legal_status": op.source.legal_status,
+            "commencement_source": op.source.commencement_source,
         }
     detail: dict[str, Any] = {
         "op_id": op.op_id,

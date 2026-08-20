@@ -6,7 +6,7 @@ import datetime as dt
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from lawvm.core.ir import (
     IRNode,
@@ -682,18 +682,20 @@ def _replay_origin_sort_key(
     )
 
 
+class _CandidateStateSortKey(NamedTuple):
+    source_statute: str
+    operation_sequence: int
+    content_hash: str
+    expires: str
+    applicability: tuple[tuple[str, tuple[str, ...]], ...]
+    operation_source: str
+    replay_origin: tuple[object, ...]
+
+
 def _candidate_state_sort_key(
     state: VersionSelectionCandidateState,
-) -> tuple[
-    str,
-    int,
-    str,
-    str,
-    tuple[tuple[str, tuple[str, ...]], ...],
-    str,
-    tuple[object, ...],
-]:
-    return (
+) -> _CandidateStateSortKey:
+    return _CandidateStateSortKey(
         state.source_statute,
         state.operation_sequence,
         state.content_hash,

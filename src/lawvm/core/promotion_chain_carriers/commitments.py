@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from collections.abc import Callable
 from enum import Enum
 from threading import RLock
-from typing import TypeVar, cast
+from typing import TypeVar, cast, Any
 
 from lawvm.substrate.exporter import SCHEMA_CHECKPOINT
 from lawvm.substrate.canonical_json import nfc
@@ -114,7 +114,7 @@ class StableCaptureBoundary:
                 self._generation += 1
 
 
-def _exact_required(value: object, field_name: str) -> str:
+def _exact_required(value: Any, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if not value or value != value.strip():
@@ -124,7 +124,7 @@ def _exact_required(value: object, field_name: str) -> str:
     return value
 
 
-def _exact_optional(value: object, field_name: str) -> str:
+def _exact_optional(value: Any, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if value != value.strip():
@@ -134,14 +134,14 @@ def _exact_optional(value: object, field_name: str) -> str:
     return value
 
 
-def _exact_hash(value: object, field_name: str) -> str:
+def _exact_hash(value: Any, field_name: str) -> str:
     text = _exact_required(value, field_name)
     if not is_content_hash(text):
         raise ValueError(f"{field_name} must be a canonical sha256 content hash")
     return text
 
 
-def _exact_date(value: object, field_name: str) -> str:
+def _exact_date(value: Any, field_name: str) -> str:
     text = _exact_required(value, field_name)
     try:
         parsed = date.fromisoformat(text)
@@ -198,7 +198,7 @@ def _owned_profile(profile: SelectionProfile) -> SelectionProfile:
     )
 
 
-def _owned_untyped_artifact_ref(reference: object, field_name: str) -> ArtifactRef:
+def _owned_untyped_artifact_ref(reference: Any, field_name: str) -> ArtifactRef:
     if type(reference) is not ArtifactRef:
         raise TypeError(f"{field_name} must be exactly ArtifactRef")
     artifact_type = _exact_required(reference.artifact_type, f"{field_name}.artifact_type")
@@ -212,7 +212,7 @@ def _owned_untyped_artifact_ref(reference: object, field_name: str) -> ArtifactR
 
 
 def _owned_artifact_ref(
-    reference: object,
+    reference: Any,
     field_name: str,
     expected_artifact_type: str,
 ) -> ArtifactRef:
@@ -232,7 +232,7 @@ def _artifact_ref_body(reference: ArtifactRef) -> dict[str, JsonValue]:
     }
 
 
-def _owned_schema_refs(values: object) -> tuple[ArtifactRef, ...]:
+def _owned_schema_refs(values: Any) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("schema_refs must be exactly tuple")
     refs = tuple(
@@ -246,7 +246,7 @@ def _owned_schema_refs(values: object) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_registry_refs(values: object) -> tuple[ArtifactRef, ...]:
+def _owned_registry_refs(values: Any) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("semantic registry refs must be exactly tuple")
     refs = tuple(
@@ -260,7 +260,7 @@ def _owned_registry_refs(values: object) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_heads(values: object, field_name: str) -> tuple[DependencyHead, ...]:
+def _owned_heads(values: Any, field_name: str) -> tuple[DependencyHead, ...]:
     if type(values) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     captured: list[DependencyHead] = []
@@ -399,18 +399,14 @@ class PinnedCheckpoint:
     def __post_init__(self) -> None:
         object.__setattr__(self, "work_id", _normalize_required(self.work_id, "work_id"))
         object.__setattr__(self, "as_of", _normalize_required(self.as_of, "as_of"))
-        object.__setattr__(
-            self,
-            "before_state_root",
+        object.__setattr__(self, "before_state_root",
             _require_hash(self.before_state_root, "before_state_root"),
         )
         if not isinstance(self.node_count, int) or isinstance(self.node_count, bool):
             raise TypeError("node_count must be an int")
         if self.node_count < 0:
             raise ValueError("node_count must be non-negative")
-        object.__setattr__(
-            self,
-            "checkpoint_leaf_hash",
+        object.__setattr__(self, "checkpoint_leaf_hash",
             leaf_hash(_DOMAIN_PINNED_CHECKPOINT, self._identity_body()),
         )
 
@@ -563,14 +559,10 @@ class PinnedStateCheckpointV2:
         object.__setattr__(self, "parent_checkpoint_id", parent)
         object.__setattr__(self, "work_id", _exact_required(work_id, "work_id"))
         object.__setattr__(self, "branch_id", _exact_required(branch_id, "branch_id"))
-        object.__setattr__(
-            self,
-            "account_version_ref",
+        object.__setattr__(self, "account_version_ref",
             owned_account_ref,
         )
-        object.__setattr__(
-            self,
-            "scope_query_ref",
+        object.__setattr__(self, "scope_query_ref",
             owned_scope_ref,
         )
         object.__setattr__(self, "as_of", _exact_date(as_of, "as_of"))
@@ -784,19 +776,17 @@ class TransitionContextDescriptor:
             raise TypeError("checkpoint must be a PinnedCheckpoint")
         if not isinstance(self.temporal_selection_profile, SelectionProfile):
             raise TypeError("temporal_selection_profile must be a SelectionProfile")
-        for field_name in (
-            "deterministic_runner_id",
-            "apply_code_id",
-            "policy_id",
-            "profile_id",
-            "checker_id",
-        ):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
-        object.__setattr__(
-            self,
-            "policy_profile_fingerprint",
+        object.__setattr__(self, 'deterministic_runner_id', _normalize_required(self.deterministic_runner_id, 'deterministic_runner_id')
+        )
+        object.__setattr__(self, 'apply_code_id', _normalize_required(self.apply_code_id, 'apply_code_id')
+        )
+        object.__setattr__(self, 'policy_id', _normalize_required(self.policy_id, 'policy_id')
+        )
+        object.__setattr__(self, 'profile_id', _normalize_required(self.profile_id, 'profile_id')
+        )
+        object.__setattr__(self, 'checker_id', _normalize_required(self.checker_id, 'checker_id')
+        )
+        object.__setattr__(self, "policy_profile_fingerprint",
             _require_hash(self.policy_profile_fingerprint, "policy_profile_fingerprint"),
         )
         schema_ids = tuple(
@@ -813,19 +803,13 @@ class TransitionContextDescriptor:
         # ("dependency_heads" vs "revocation_heads"), so a policy dependency and a
         # revocation-ledger head that happen to share a dependency_id do not
         # collide under one root; each tuple is independently sorted + dedup'd.
-        object.__setattr__(
-            self,
-            "dependency_heads",
+        object.__setattr__(self, "dependency_heads",
             _normalize_dependencies(self.dependency_heads, "dependency_heads"),
         )
-        object.__setattr__(
-            self,
-            "revocation_heads",
+        object.__setattr__(self, "revocation_heads",
             _normalize_dependencies(self.revocation_heads, "revocation_heads"),
         )
-        object.__setattr__(
-            self,
-            "transition_context_root",
+        object.__setattr__(self, "transition_context_root",
             leaf_hash(_DOMAIN_TRANSITION_CONTEXT, self._identity_body()),
         )
 
@@ -1077,21 +1061,18 @@ class TransitionContextDescriptorV2:
         owned = capture_boundary.capture(stable_inputs)
 
         object.__setattr__(self, "checkpoint", owned.checkpoint)
-        object.__setattr__(
-            self, "deterministic_runner_ref", owned.deterministic_runner_ref
+        object.__setattr__(self, "deterministic_runner_ref", owned.deterministic_runner_ref
         )
         object.__setattr__(self, "apply_code_ref", owned.apply_code_ref)
         object.__setattr__(self, "schema_refs", owned.schema_refs)
         object.__setattr__(self, "policy_ref", owned.policy_ref)
         object.__setattr__(self, "profile_id", owned.temporal_selection_profile.profile_id)
-        object.__setattr__(
-            self, "policy_profile_fingerprint", owned.policy_profile_fingerprint
+        object.__setattr__(self, "policy_profile_fingerprint", owned.policy_profile_fingerprint
         )
         object.__setattr__(self, "checker_ref", owned.checker_ref)
         object.__setattr__(self, "_semantic_registry", owned.semantic_registry)
         object.__setattr__(self, "_capture_boundary", capture_boundary)
-        object.__setattr__(
-            self, "temporal_selection_profile", owned.temporal_selection_profile
+        object.__setattr__(self, "temporal_selection_profile", owned.temporal_selection_profile
         )
         object.__setattr__(self, "dependency_heads", owned.dependency_heads)
         object.__setattr__(self, "revocation_heads", owned.revocation_heads)

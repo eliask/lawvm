@@ -226,7 +226,7 @@ def source_witness_digest_coverage_counts(
     counts: dict[str, int] = {}
     for witness in witnesses:
         coverage = source_witness_digest_coverage(witness)
-        counts[coverage] = counts.get(coverage, 0) + 1
+        counts[coverage] = (counts[coverage] if coverage in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
@@ -244,7 +244,7 @@ def nested_source_witness_digest_coverage_counts(
             if isinstance(witness, Mapping)
             else "missing_source_witness"
         )
-        counts[coverage] = counts.get(coverage, 0) + 1
+        counts[coverage] = (counts[coverage] if coverage in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
@@ -332,7 +332,7 @@ def _source_witness_mapping(
     return source_witness_from_mapping(value, default_role=default_role).to_dict()
 
 
-def _source_witness_report_row(row: Mapping[str, Any], *, index: int) -> dict[str, Any]:
+def _source_witness_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
     row_id = _source_witness_row_id(row, index=index)
     return {
         **dict(row),
@@ -473,11 +473,11 @@ def _counts(values: Iterable[Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project source metadata through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -486,7 +486,7 @@ def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
     return encoded
 
 
-def _freeze_metadata(value: object) -> FrozenDict:
+def _freeze_metadata(value: Any) -> FrozenDict:
     metadata = require_string_key_mapping(
         cast(Mapping[str, Any], value),
         owner="SourceWitness",
@@ -497,7 +497,7 @@ def _freeze_metadata(value: object) -> FrozenDict:
     return freeze_mapping(metadata)
 
 
-def _validate_metadata_keys(value: object, *, path: str) -> None:
+def _validate_metadata_keys(value: Any, *, path: str) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
             if not isinstance(key, str):

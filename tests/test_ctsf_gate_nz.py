@@ -30,7 +30,7 @@ import json
 
 import pytest
 
-from lawvm.core.ctsf_gate import (
+from lawvm.tools.ctsf_gate import (
     FAIL_FAMILIES,
     GateResult,
     _repo_root,

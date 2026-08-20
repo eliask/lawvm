@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, MutableMapping, Sequence
-from typing import Protocol, cast
+from typing import Protocol, cast, Any
 from collections.abc import Callable, Iterable
 
 from lawvm.core.invariant_detectors import (
@@ -63,19 +63,19 @@ class _ReplayProfileMetaSink(Protocol):
     established in-memory shape.
     """
 
-    def __setitem__(self, key: str, value: object, /) -> None: ...
+    def __setitem__(self, key: str, value: Any, /) -> None: ...
 
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,
     key: str,
-    default: object,
-) -> object:
+    default: Any,
+) -> Any:
     """Use the mutable mapping operation at this local compatibility seam."""
 
     return cast(MutableMapping[str, object], sink).setdefault(key, default)
 
-def _format_missing_labels(raw: object) -> str:
+def _format_missing_labels(raw: Any) -> str:
     if not isinstance(raw, list):
         return ""
     return ", ".join(str(item) for item in raw[:8])

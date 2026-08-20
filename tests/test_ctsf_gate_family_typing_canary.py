@@ -17,11 +17,8 @@ defect cannot hide under any non-failing family.
 from __future__ import annotations
 
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
-from lawvm.core.ctsf_gate import (
-    FAIL_FAMILIES,
-    audit_agreement_residual_family_typing,
-    canonical_billable_replay_defect_rule_ids,
-)
+from lawvm.core.ctsf_gate import FAIL_FAMILIES, audit_agreement_residual_family_typing
+from lawvm.tools.ctsf_gate import canonical_billable_replay_defect_rule_ids
 
 _ALL_FAMILIES: tuple[str, ...] = AgreementResidualFamily.__args__
 _NON_FAILING_FAMILIES: tuple[str, ...] = tuple(
@@ -62,7 +59,9 @@ def test_known_replay_bug_mis_typed_into_each_non_failing_family_is_surfaced() -
     surfaced_families: set[str] = set()
     for family in _NON_FAILING_FAMILIES:
         mis_typed = _residual(family=family, rule_id=bug_rule_id)
-        violations = audit_agreement_residual_family_typing([mis_typed])
+        violations = audit_agreement_residual_family_typing(
+            [mis_typed], billable_rule_ids=billable_ids
+        )
         assert violations == (mis_typed,), (
             f"a known replay-bug residual mis-typed as {family!r} was NOT surfaced "
             f"by the secondary audit — it would ride a non-failing family to a "
@@ -76,10 +75,14 @@ def test_known_replay_bug_mis_typed_into_each_non_failing_family_is_surfaced() -
 
 def test_correctly_typed_billable_is_not_surfaced() -> None:
     """A billable residual CORRECTLY typed into a FAIL family is not a mis-typing."""
-    bug_rule_id = sorted(canonical_billable_replay_defect_rule_ids())[0]
+    billable_ids = canonical_billable_replay_defect_rule_ids()
+    bug_rule_id = sorted(billable_ids)[0]
     for family in FAIL_FAMILIES:
         ok = _residual(family=family, rule_id=bug_rule_id)
-        assert audit_agreement_residual_family_typing([ok]) == ()
+        assert (
+            audit_agreement_residual_family_typing([ok], billable_rule_ids=billable_ids)
+            == ()
+        )
 
 
 def test_benign_rule_id_in_benign_family_is_not_surfaced() -> None:
@@ -88,22 +91,29 @@ def test_benign_rule_id_in_benign_family_is_not_surfaced() -> None:
     Proof the audit has BITE and is not just returning everything: a residual whose
     rule id is NOT a canonical replay defect stays clean in any non-failing family.
     """
+    billable_ids = canonical_billable_replay_defect_rule_ids()
     for family in _NON_FAILING_FAMILIES:
         benign = _residual(
             family=family,
             rule_id="some_frontend_source_honest_frontier_rule_id",
         )
-        assert audit_agreement_residual_family_typing([benign]) == ()
+        assert (
+            audit_agreement_residual_family_typing(
+                [benign], billable_rule_ids=billable_ids
+            )
+            == ()
+        )
 
 
 def test_audit_surfaces_mix_of_mis_typed_and_clean_residuals() -> None:
     """Over a mixed batch, the audit surfaces exactly the mis-typed billables."""
-    bug_rule_id = sorted(canonical_billable_replay_defect_rule_ids())[0]
+    billable_ids = canonical_billable_replay_defect_rule_ids()
+    bug_rule_id = sorted(billable_ids)[0]
     mis_typed = _residual(family="oracle_editorial_pathology", rule_id=bug_rule_id)
     correctly_typed = _residual(family="replay_bug", rule_id=bug_rule_id)
     benign = _residual(family="agreement", rule_id="frontier_rule_id")
 
     violations = audit_agreement_residual_family_typing(
-        [correctly_typed, mis_typed, benign]
+        [correctly_typed, mis_typed, benign], billable_rule_ids=billable_ids
     )
     assert violations == (mis_typed,)

@@ -50,7 +50,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.cross_act_same_moment import (
@@ -533,18 +533,20 @@ def order_ops(
     )
 
 
+class _SameMomentAdmitResult(NamedTuple):
+    accepted: list[LegalOperation]
+    rejected: tuple[RejectedItem[LegalOperation], ...]
+    findings: tuple[CompileAdjudication, ...]
+    precedence_ordered_instances: frozenset[int]
+
+
 def _admit_same_moment_conflicts(
     ordered: Sequence[LegalOperation],
     *,
     detected_conflicts: Sequence[DetectedSameMomentConflict],
     validated_resolutions: Sequence[ValidatedSameMomentPrecedenceResolution],
     finder_kind_prefix: str,
-) -> tuple[
-    list[LegalOperation],
-    tuple[RejectedItem[LegalOperation], ...],
-    tuple[CompileAdjudication, ...],
-    frozenset[int],
-]:
+) -> _SameMomentAdmitResult:
     """Withhold unresolved participants and impose validated winner ordering."""
     resolution_by_key = {
         (resolution.effective_date, resolution.affected_target): resolution
@@ -636,7 +638,12 @@ def _admit_same_moment_conflicts(
             ]
         for position, op in zip(positions, (*losers, *winners), strict=True):
             accepted[position] = op
-    return accepted, rejected, findings, frozenset(precedence_ordered_instances)
+    return _SameMomentAdmitResult(
+        accepted,
+        rejected,
+        findings,
+        frozenset(precedence_ordered_instances),
+    )
 
 
 def _affecting_act_id(op: LegalOperation) -> str:
@@ -648,7 +655,7 @@ def _affecting_act_id(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "statute_id", "") or "")
+    return str(op.source.statute_id or "")
 
 
 def _adjacent_equal_key_op_id_groups(

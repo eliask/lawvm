@@ -186,7 +186,7 @@ def regex_recognition_coverage_evidence_report(
     rows = tuple(_coverage_mapping(row) for row in _coverage_sequence(coverage_rows))
     status_counts = _counts(str(row.get("coverage_status") or "") for row in rows)
     recognizer_counts = _counts(str(row.get("recognizer_id") or "") for row in rows)
-    unclassified_gap_count = status_counts.get(REGEX_RECOGNITION_UNCLASSIFIED_GAP, 0)
+    unclassified_gap_count = status_counts.get(REGEX_RECOGNITION_UNCLASSIFIED_GAP) or 0
     summary = {
         "regex_recognition_coverage_count": len(rows),
         "coverage_status_counts": status_counts,
@@ -283,7 +283,7 @@ def _coverage_status(value: Any) -> RegexRecognitionCoverageStatus:
     return cast(RegexRecognitionCoverageStatus, text)
 
 
-def _coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         "surface": "regex_recognition_coverage",
         "row_id": str(row.get("coverage_id") or ""),
@@ -507,11 +507,11 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         if value:
-            counts[value] = counts.get(value, 0) + 1
+            counts[value] = (counts[value] if value in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project coverage metadata through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

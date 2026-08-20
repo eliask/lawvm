@@ -332,7 +332,7 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> dict[str, Any]:
+def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> Mapping[str, Any]:
     return {
         "work_item_id": work_item.work_item_id,
         "jurisdiction": work_item.jurisdiction,
@@ -797,7 +797,7 @@ def _frontier_mapping(value: FrontierWorkItem | Mapping[str, Any]) -> Mapping[st
     return row
 
 
-def _frontier_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _frontier_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         **dict(row),
         "surface": "frontier_work_item",
@@ -837,7 +837,7 @@ def _template_claim_kind(row: Mapping[str, Any]) -> str:
 def _claim_target_seed(
     row: Mapping[str, Any],
     target_fields: tuple[str, ...],
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     seed: dict[str, Any] = {"frontier_ref": str(row.get("work_item_id") or "")}
     for field_name in target_fields:
         value = _claim_target_seed_value(row, field_name)
@@ -1083,11 +1083,11 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

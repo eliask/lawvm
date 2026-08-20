@@ -149,7 +149,7 @@ def _overlay_subject_id(statute_id: str, node: IRNode) -> str:
         or str(node.attrs.get("lawvm_temporal_overlay") or "")
         or "overlay"
     )
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     label_token = str(node.label or "")
     return "|".join(
         (
@@ -268,7 +268,7 @@ def _build_unauthorized_promotion_finding(
     statute_id: str,
     node: IRNode,
 ) -> Finding:
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     detail: dict[str, Any] = {
         "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
         "owner": _OVERLAY_AUDIT_OWNER,
@@ -299,7 +299,7 @@ def _build_unauthorized_promotion_finding(
 def _format_node_path(node: IRNode) -> str:
     if node.label:
         return str(node.label)
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     return f"<{kind_token}>"
 
 

@@ -34,10 +34,11 @@ import json
 import os
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, UTC
-from typing import Any, TypedDict, cast
+from typing import Any, NamedTuple, TypedDict, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 
 @dataclass
 class AmendmentCapture:
@@ -92,7 +93,7 @@ class CaptureStats(TypedDict):
 
 PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID = "pipeline_capture.json.shape"
 
-_CAPTURE_FIELD_NAMES = frozenset(AmendmentCapture.__dataclass_fields__)
+_CAPTURE_FIELD_NAMES = frozenset(item.name for item in fields(AmendmentCapture))
 _CAPTURE_STRING_FIELDS = frozenset(
     {
         "statute_id",
@@ -121,7 +122,7 @@ _CAPTURE_MAPPING_LIST_FIELDS = frozenset(
 )
 
 
-def _capture_mapping(value: object, *, owner: str) -> dict[str, Any]:
+def _capture_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a JSON object; got {type(value).__name__}; "
@@ -132,10 +133,10 @@ def _capture_mapping(value: object, *, owner: str) -> dict[str, Any]:
             f"{owner} must use string keys; "
             f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, Any], value))
+    return dict(cast(Mapping[str, JsonValue], value))
 
 
-def _capture_string(value: object, *, owner: str) -> str:
+def _capture_string(value: Any, *, owner: str) -> str:
     if type(value) is not str:
         raise TypeError(
             f"{owner} must be a string; got {type(value).__name__}; "
@@ -144,7 +145,7 @@ def _capture_string(value: object, *, owner: str) -> str:
     return value
 
 
-def _capture_bool(value: object, *, owner: str) -> bool:
+def _capture_bool(value: Any, *, owner: str) -> bool:
     if type(value) is not bool:
         raise TypeError(
             f"{owner} must be a boolean; got {type(value).__name__}; "
@@ -153,7 +154,7 @@ def _capture_bool(value: object, *, owner: str) -> bool:
     return value
 
 
-def _capture_string_list(value: object, *, owner: str) -> list[str]:
+def _capture_string_list(value: Any, *, owner: str) -> list[str]:
     if type(value) is not list:
         raise TypeError(
             f"{owner} must be a JSON array; got {type(value).__name__}; "
@@ -165,7 +166,7 @@ def _capture_string_list(value: object, *, owner: str) -> list[str]:
     return result
 
 
-def _capture_mapping_list(value: object, *, owner: str) -> list[dict[str, Any]]:
+def _capture_mapping_list(value: Any, *, owner: str) -> list[dict[str, JsonValue]]:
     if type(value) is not list:
         raise TypeError(
             f"{owner} must be a JSON array; got {type(value).__name__}; "
@@ -177,7 +178,7 @@ def _capture_mapping_list(value: object, *, owner: str) -> list[dict[str, Any]]:
     ]
 
 
-def _capture_omission_mapping(value: object, *, owner: str) -> dict[str, bool]:
+def _capture_omission_mapping(value: Any, *, owner: str) -> dict[str, bool]:
     mapping = _capture_mapping(value, owner=owner)
     result: dict[str, bool] = {}
     for key, item in mapping.items():
@@ -231,7 +232,7 @@ def _capture_from_json(data_json: str) -> AmendmentCapture:
             data["body_has_omissions"],
             owner="pipeline capture field 'body_has_omissions'",
         )
-    return AmendmentCapture(**data)
+    return AmendmentCapture(**cast(Any, data))
 
 
 _CREATE_SQL = """
@@ -245,7 +246,14 @@ CREATE TABLE IF NOT EXISTS pipeline_captures (
 """
 
 
-def _amendment_sort_key(amendment_id: str) -> tuple[int, int, int, str]:
+class _AmendmentSortKey(NamedTuple):
+    fallback_tier: int
+    year: int
+    number: int
+    amendment_id: str
+
+
+def _amendment_sort_key(amendment_id: str) -> _AmendmentSortKey:
     """Sort amendment ids by parsed year/number when available.
 
     Lexicographic ordering misplaces ids like ``2017/1000`` before
@@ -261,12 +269,12 @@ def _amendment_sort_key(amendment_id: str) -> tuple[int, int, int, str]:
         )
     parts = amendment_id.split("/", 1)
     if len(parts) != 2:
-        return (1, 0, 0, amendment_id)
+        return _AmendmentSortKey(1, 0, 0, amendment_id)
     year_s, num_s = parts
     try:
-        return (0, int(year_s), int(num_s), amendment_id)
+        return _AmendmentSortKey(0, int(year_s), int(num_s), amendment_id)
     except ValueError:
-        return (1, 0, 0, amendment_id)
+        return _AmendmentSortKey(1, 0, 0, amendment_id)
 
 
 class CaptureStore:

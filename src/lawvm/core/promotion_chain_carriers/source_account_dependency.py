@@ -19,7 +19,7 @@ portable capability and ``authorizes_mutation`` is permanently false.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import ClassVar, Any
 
 from lawvm.substrate.source import SourceBundleVersion
 
@@ -32,7 +32,7 @@ _DETAIL_DOMAIN = "source_account_to_promotion_dependency_detail.v0"
 _ADAPTER_VERSION = "v0"
 
 
-def _required_text(value: object, field_name: str) -> str:
+def _required_text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip():
         raise TypeError(f"{field_name} must be an exact non-empty string")
     return value.strip()

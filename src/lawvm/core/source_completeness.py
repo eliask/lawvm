@@ -300,7 +300,7 @@ def source_completeness_status_from_mapping(
         return None
     statute_id = _mapping_optional_string(
         "statute_id",
-        payload.get("statute_id", ""),
+        payload.get("statute_id") or "",
         rule_id=SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID,
     )
     return SourceCompletenessStatus(
@@ -343,7 +343,7 @@ def source_completeness_evidence_report(
     total_missing_sources = 0
     total_missing_dates = 0
     for status in status_rows:
-        status_counts[status.status] = status_counts.get(status.status, 0) + 1
+        status_counts[status.status] = (status_counts[status.status] if status.status in status_counts else 0) + 1
         total_missing_sources += status.missing_sources
         total_missing_dates += status.missing_dates
     summary = {
@@ -446,14 +446,14 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _wire_list(value: object, *, path: str) -> list[WireValue]:
+def _wire_list(value: Any, *, path: str) -> list[WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, list):
         raise TypeError(f"{path} must encode as a list")

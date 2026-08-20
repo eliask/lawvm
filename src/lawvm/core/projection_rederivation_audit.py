@@ -67,7 +67,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from lawvm.core.phase_result import Observation
-from lawvm.tools.certificate_bundle import projection_payload_hash
+from lawvm.core.certificate_hashing import projection_payload_hash
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -128,7 +128,7 @@ def _committed_payload(row: Mapping[str, Any], *, row_index: int) -> Mapping[str
     return payload
 
 
-def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> dict[str, Any]:
+def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> Mapping[str, Any]:
     """Stable row id for the observation detail (universe plus hash).
 
     The seam wrapper carries ``universe = {"address", "interval": [from, to]}``.
@@ -146,7 +146,7 @@ def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> dict[str, A
         else:
             interval_pair = ("", "")
         return {
-            "address": universe.get("address", ""),
+            "address": universe.get("address") or "",
             "interval_from": interval_pair[0],
             "interval_to": interval_pair[1],
             "projection_hash": committed_hash,
@@ -184,8 +184,8 @@ def _build_observation(
     projection_schema = ""
     projection_kind = ""
     if isinstance(parentage, Mapping):
-        projection_schema = str(parentage.get("projection_schema", ""))
-        projection_kind = str(parentage.get("projection_kind", ""))
+        projection_schema = str(parentage.get("projection_schema") or "")
+        projection_kind = str(parentage.get("projection_kind") or "")
     detail: dict[str, Any] = {
         "row_id": identity,
         "projection_kind": projection_kind,

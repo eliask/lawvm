@@ -83,7 +83,7 @@ def _require_bool_field(carrier_name: str, field_name: str, value: bool) -> None
         raise ValueError(f"{carrier_name}.{field_name} must be a bool")
 
 
-def _required_text(carrier_name: str, field_name: str, value: object) -> str:
+def _required_text(carrier_name: str, field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{carrier_name}.{field_name} must be a string")
     if not value.strip():
@@ -91,7 +91,7 @@ def _required_text(carrier_name: str, field_name: str, value: object) -> str:
     return value
 
 
-def _optional_text(carrier_name: str, field_name: str, value: object, *, strip: bool = False) -> str:
+def _optional_text(carrier_name: str, field_name: str, value: Any, *, strip: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{carrier_name}.{field_name} must be a string")
     return value.strip() if strip else value
@@ -689,7 +689,7 @@ def barrier_family_from_registry(code: str) -> BarrierFamily:
             if code == "APPLY.WORD_SUBSTITUTION":
                 return "text_level"
             return "recovery"
-        return _FINDING_FAMILY_TO_BARRIER_FAMILY.get(spec.family, "recovery")
+        return _FINDING_FAMILY_TO_BARRIER_FAMILY.get(spec.family) or "recovery"
     return "recovery"
 
 # ---------------------------------------------------------------------------
@@ -1279,7 +1279,7 @@ def _operation_scope_from_address(address: LegalAddress) -> dict[str, str]:
     return scope
 
 
-def _compiled_op_matches_section(op: dict[str, Any], section_label: str) -> bool:
+def _compiled_op_matches_section(op: Mapping[str, Any], section_label: str) -> bool:
     if section_label in matching_sections_for_scope(
         scope=resolve_internal_target_scope(op),
         section_labels=[section_label],

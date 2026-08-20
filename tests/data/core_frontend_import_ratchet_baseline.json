@@ -1,9 +1,5 @@
 {
   "_doc": "Monotone core frontend/tools import ratchet (ladder step 3). Counts banned lawvm frontend/tools imports in src/lawvm/core. Target hard zero; per-file counts may only FALL. Regenerate: uv run python tests/test_core_frontend_import_ratchet.py --update-baseline",
-  "import_counts": {
-    "src/lawvm/core/ctsf_gate.py": 19,
-    "src/lawvm/core/projection_rederivation_audit.py": 1,
-    "src/lawvm/core/replay_determinism_audit.py": 1
-  },
-  "total_imports": 21
+  "import_counts": {},
+  "total_imports": 0
 }

@@ -115,15 +115,15 @@ class ReceiptObservationBinding:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "producer_paths",
-            "observed_paths",
-            "effective_paths",
+        for field_name, value in (
+            ("producer_paths", self.producer_paths),
+            ("observed_paths", self.observed_paths),
+            ("effective_paths", self.effective_paths),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _validated_paths(getattr(self, field_name), field_name=field_name),
+                _validated_paths(value, field_name=field_name),
             )
         if self.receipt_op_id is not None and (
             type(self.receipt_op_id) is not str or not self.receipt_op_id.strip()

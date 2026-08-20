@@ -150,14 +150,17 @@ class Residual:
     def __post_init__(self) -> None:
         _require_non_empty_string("Residual.kind", self.kind)
         _require_non_empty_string("Residual.reason", self.reason)
-        for field_name in ("scope", "source_unit_id", "text"):
-            object.__setattr__(
-                self,
-                field_name,
-                _optional_string(f"Residual.{field_name}", getattr(self, field_name)),
-            )
-        for field_name in ("char_start", "char_end"):
-            _optional_int(f"Residual.{field_name}", getattr(self, field_name))
+        object.__setattr__(self, 'scope',
+            _optional_string("Residual.scope", self.scope),
+        )
+        object.__setattr__(self, 'source_unit_id',
+            _optional_string("Residual.source_unit_id", self.source_unit_id),
+        )
+        object.__setattr__(self, 'text',
+            _optional_string("Residual.text", self.text),
+        )
+        _optional_int("Residual.char_start", self.char_start)
+        _optional_int("Residual.char_end", self.char_end)
         if self.char_start is not None and self.char_start < 0:
             raise ValueError("Residual.char_start must be non-negative")
         if self.char_end is not None and self.char_end < 0:
@@ -270,10 +273,21 @@ class CoverageCertificate:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "unit", _optional_string("CoverageCertificate.unit", self.unit))
-        for name in ("total", "owned", "benign", "residual", "violation"):
-            value = getattr(self, name)
-            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                raise ValueError(f"CoverageCertificate.{name} must be a non-negative int")
+        value = self.total
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError("CoverageCertificate.total must be a non-negative int")
+        value = self.owned
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError("CoverageCertificate.owned must be a non-negative int")
+        value = self.benign
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError("CoverageCertificate.benign must be a non-negative int")
+        value = self.residual
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError("CoverageCertificate.residual must be a non-negative int")
+        value = self.violation
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError("CoverageCertificate.violation must be a non-negative int")
         if not isinstance(self.totality_claimed, bool):
             raise ValueError("CoverageCertificate.totality_claimed must be a boolean")
 

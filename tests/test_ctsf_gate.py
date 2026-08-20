@@ -25,7 +25,7 @@ from lawvm.core.ctsf_corpus_cache import (
     clear_all_corpus_caches,
     memoize_default_corpus,
 )
-from lawvm.core.ctsf_gate import (
+from lawvm.tools.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_BASELINE_PATH,
     CTSF_BASELINE_JSON_SHAPE_RULE_ID,
@@ -354,12 +354,12 @@ def test_committed_baseline_matches_real_corpus():
     """The on-disk committed baseline is not stale: it equals the REAL corpus's
     current residual set. If this fails, the corpus/projection moved — a
     preregistered predict-then-compare event. Regenerate (needs the Finlex corpus):
-        uv run python -m lawvm.core.ctsf_gate --update-baseline"""
+        uv run python -m lawvm.tools.ctsf_gate --update-baseline"""
     committed = load_baseline()
     assert committed == score_real_corpus(), (
         "Committed CTSF gate baseline is stale vs the real #183 corpus. This is a "
         "preregistered event — confirm the move is legitimate, then regenerate with "
-        "`uv run python -m lawvm.core.ctsf_gate --update-baseline`."
+        "`uv run python -m lawvm.tools.ctsf_gate --update-baseline`."
     )
 
 
@@ -430,7 +430,7 @@ def test_gate_is_primary_and_scalar_is_demoted():
 def test_run_gate_data_absent_skips_clean(monkeypatch):
     """When the corpus is absent the PRIMARY callable gate SKIPS clean (returns 0) —
     data-less CI is never failed by this gate."""
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     _patch_all_corpus_availability_false(monkeypatch, gate)
     assert gate.run_gate() == 0
@@ -439,7 +439,7 @@ def test_run_gate_data_absent_skips_clean(monkeypatch):
 def test_cli_data_absent_skips_clean(monkeypatch, capsys):
     """The CLI mirrors the callable: corpus absent → exit 0, reporting the frozen
     baseline as the pinned state (never flips CI red data-less)."""
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     _patch_all_corpus_availability_false(monkeypatch, gate)
     rc = ctsf_gate_main([])
@@ -450,7 +450,7 @@ def test_cli_data_absent_skips_clean(monkeypatch, capsys):
 
 
 def test_cli_json_mode_data_absent_returns_zero(monkeypatch, capsys):
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     _patch_all_corpus_availability_false(monkeypatch, gate)
     rc = ctsf_gate_main(["--json"])
@@ -492,7 +492,7 @@ def test_cli_primary_gate_passes_clean_returns_zero(capsys):
 def test_cli_primary_gate_fails_red_on_injected_billable(monkeypatch, capsys):
     """Data-present: an INJECTED new billable residual on top of the real corpus flips
     the CLI exit code red (return 1) — the honest metric is load-bearing."""
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     real = score_real_corpus()
 
@@ -509,7 +509,7 @@ def test_cli_primary_gate_fails_red_on_injected_billable(monkeypatch, capsys):
 @requires_corpus
 def test_run_gate_fails_red_on_injected_billable(monkeypatch):
     """Data-present: the callable gate returns NONZERO on an injected new billable."""
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     real = score_real_corpus()
     for fam in FAIL_FAMILIES:
@@ -524,7 +524,7 @@ def test_run_gate_fails_red_on_injected_billable(monkeypatch):
 @requires_corpus
 def test_run_gate_warn_does_not_fail_red(monkeypatch):
     """Data-present: a typed non-billable move WARNs — the gate stays green (0)."""
-    import lawvm.core.ctsf_gate as gate
+    import lawvm.tools.ctsf_gate as gate
 
     real = score_real_corpus()
     monkeypatch.setattr(

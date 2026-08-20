@@ -278,7 +278,7 @@ def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str,
     ):
         issues.append(f"{status} row must carry finding_ids or reason-bearing detail")
     issues.extend(validate_blocking_disposition(row, subject="row"))
-    blocking = row.get("blocking", False)
+    blocking = bool(row.get("blocking"))
     if status == CorpusRowStatus.MATCHED.value and blocking and not detail.get("blocking_justification"):
         issues.append("matched row cannot be blocking without blocking_justification detail")
     return tuple(issues)
@@ -407,7 +407,7 @@ def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequence
     return _StringSequenceValidation(values=tuple(values), issues=tuple(issues))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

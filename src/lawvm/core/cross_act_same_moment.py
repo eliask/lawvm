@@ -127,6 +127,8 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, TypeVar
 from collections.abc import Callable, Mapping, Sequence
 
+from enum import Enum
+
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalOperation
@@ -412,7 +414,7 @@ def _action_value(op: LegalOperation) -> str:
     action = op.action
     if isinstance(action, StructuralAction):
         return legacy_text_action_value(op)
-    if hasattr(action, "value"):
+    if isinstance(action, Enum):
         return str(action.value or "")
     return str(action or "")
 
@@ -430,7 +432,7 @@ def _op_effective_date(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "effective", "") or "")
+    return str(op.source.effective or "")
 
 
 def _op_affecting_act_id(op: LegalOperation) -> str:
@@ -442,7 +444,7 @@ def _op_affecting_act_id(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "statute_id", "") or "")
+    return str(op.source.statute_id or "")
 
 
 def _op_affected_target(op: LegalOperation) -> str:
@@ -457,7 +459,7 @@ def _op_affected_target(op: LegalOperation) -> str:
     """
     if op.target is None:
         return ""
-    path = getattr(op.target, "path", ())
+    path = op.target.path
     if not path:
         return ""
     return str(path)

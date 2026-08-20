@@ -497,7 +497,9 @@ class SegmentationGraph:
             if seg.kind == "residual":
                 residual_chars += seg.char_end - seg.char_start
                 residual_reasons[seg.residual_reason] = (
-                    residual_reasons.get(seg.residual_reason, 0) + 1
+                    (residual_reasons[seg.residual_reason]
+                     if seg.residual_reason in residual_reasons else 0)
+                    + 1
                 )
         return SegmentationCoverage(
             text_len=self.text_len,
@@ -713,7 +715,9 @@ class ProvisionIndex:
                 unmapped_spans += 1
                 unmapped_chars += width
                 unmapped_reasons[sp.unmapped_reason] = (
-                    unmapped_reasons.get(sp.unmapped_reason, 0) + 1
+                    (unmapped_reasons[sp.unmapped_reason]
+                     if sp.unmapped_reason in unmapped_reasons else 0)
+                    + 1
                 )
         return ProvisionCoverage(
             total_spans=len(self.spans),

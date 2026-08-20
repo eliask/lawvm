@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from typing import Literal, Protocol, TYPE_CHECKING, TypeAlias, cast
+from typing import Literal, NamedTuple, Protocol, TYPE_CHECKING, TypeAlias, cast, Any
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
 from lawvm.contracts import WireValue
@@ -83,6 +83,12 @@ _FS_ALPHA_LABEL_RE = re.compile(r"^[a-zA-Z]+\d*$")
 _FS_ORDINAL_DIGITS_RE = re.compile(r"(\d+)")
 
 
+class _DefaultLabelSortKeyTuple(NamedTuple):
+    numeric_value: int
+    letter_suffix: str
+    sub_number: int
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class DefaultLabelSortKey:
     """Named, immutable structural ordering key for a normalized label.
@@ -96,9 +102,13 @@ class DefaultLabelSortKey:
     letter_suffix: str
     sub_number: int
 
-    def _as_tuple(self) -> tuple[int, str, int]:
+    def _as_tuple(self) -> _DefaultLabelSortKeyTuple:
         """Return the legacy positional view for compatibility adapters."""
-        return (self.numeric_value, self.letter_suffix, self.sub_number)
+        return _DefaultLabelSortKeyTuple(
+            self.numeric_value,
+            self.letter_suffix,
+            self.sub_number,
+        )
 
     def __iter__(self) -> Iterator[int | str]:
         return iter(self._as_tuple())
@@ -110,7 +120,7 @@ class DefaultLabelSortKey:
         return cast(int | str | tuple[int, str, int], self._as_tuple()[index])
 
     @staticmethod
-    def _coerce(other: object) -> tuple[int, str, int] | None:
+    def _coerce(other: Any) -> tuple[int, str, int] | None:
         if isinstance(other, DefaultLabelSortKey):
             return other._as_tuple()
         if (
@@ -123,14 +133,14 @@ class DefaultLabelSortKey:
             return (other[0], other[1], other[2])
         return None
 
-    def __eq__(self, other: object) -> bool:
+    def __eq__(self, other: Any) -> bool:
         other_tuple = self._coerce(other)
         return other_tuple is not None and self._as_tuple() == other_tuple
 
     def __hash__(self) -> int:
         return hash(self._as_tuple())
 
-    def __lt__(self, other: object) -> bool:
+    def __lt__(self, other: Any) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
             # ``NotImplemented`` is the runtime comparison protocol; the
@@ -139,19 +149,19 @@ class DefaultLabelSortKey:
             return cast(bool, NotImplemented)
         return self._as_tuple() < other_tuple
 
-    def __le__(self, other: object) -> bool:
+    def __le__(self, other: Any) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
             return cast(bool, NotImplemented)
         return self._as_tuple() <= other_tuple
 
-    def __gt__(self, other: object) -> bool:
+    def __gt__(self, other: Any) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
             return cast(bool, NotImplemented)
         return self._as_tuple() > other_tuple
 
-    def __ge__(self, other: object) -> bool:
+    def __ge__(self, other: Any) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
             return cast(bool, NotImplemented)
@@ -214,7 +224,7 @@ _with_children = with_children
 
 
 @lru_cache(maxsize=16384)
-def _default_sort_key(label: str | None) -> tuple[int, str, int]:
+def _default_sort_key(label: str | None) -> _DefaultLabelSortKeyTuple:
     """Sort key for section labels: (number, letter_suffix, sub_number).
 
     Handles a few common label formats:
@@ -225,7 +235,7 @@ def _default_sort_key(label: str | None) -> tuple[int, str, int]:
       '71_1' → (71, '', 1)
     """
     if label is None:
-        return (-1, "", 0)
+        return _DefaultLabelSortKeyTuple(-1, "", 0)
     if "-" in label or "–" in label:
         first_part = _RANGE_LABEL_SPLIT_RE.split(label, maxsplit=1)[0].strip()
         if first_part and first_part != label:
@@ -234,13 +244,17 @@ def _default_sort_key(label: str | None) -> tuple[int, str, int]:
     # Compound numeric slot format: N_M
     m = _COMPOUND_NUMERIC_SORT_LABEL_RE.match(s)
     if m:
-        return (int(m.group(1)), "", int(m.group(2)))
+        return _DefaultLabelSortKeyTuple(int(m.group(1)), "", int(m.group(2)))
     # Letter-suffix format: Na or plain N
     m = _LETTER_SUFFIX_SORT_LABEL_RE.match(s)
     if m:
-        return (int(m.group(1)), m.group(2), 0)
+        return _DefaultLabelSortKeyTuple(int(m.group(1)), m.group(2), 0)
     digits = _NON_DIGIT_RE.sub("", s)
-    return (int(digits), "", 0) if digits else (-1, s, 0)
+    return (
+        _DefaultLabelSortKeyTuple(int(digits), "", 0)
+        if digits
+        else _DefaultLabelSortKeyTuple(-1, s, 0)
+    )
 
 
 def default_label_sort_key(label: str | None) -> DefaultLabelSortKey:
@@ -353,12 +367,12 @@ def _run_aware_sort_key_fn(
     if roman is None:
         return base_sort_key_fn
 
-    def _key(label: str | None) -> tuple[int, str, int]:
+    def _key(label: str | None) -> _DefaultLabelSortKeyTuple:
         if label is not None:
             entry = roman.get(_norm(label))
             if entry is not None:
                 ordinal, suffix = entry
-                return (ordinal, suffix, 0)
+                return _DefaultLabelSortKeyTuple(ordinal, suffix, 0)
         return base_sort_key_fn(label)
 
     return _key
@@ -2409,7 +2423,7 @@ def _iter_duplicate_order_tree_invariant_violations(
             child_entries.append((child, child_kind, child_label))
             if child_label:
                 seen_key = (child_kind, child_label)
-                seen[seen_key] = seen.get(seen_key, 0) + 1
+                seen[seen_key] = (seen[seen_key] if seen_key in seen else 0) + 1
                 by_kind.setdefault(child_kind, []).append(child_label)
         for (kind, label), count in seen.items():
             if count > 1:
@@ -2504,7 +2518,7 @@ def iter_tree_invariant_violations(
                     continue
                 if seen is not None:
                     key = (child_kind, child_label)
-                    seen[key] = seen.get(key, 0) + 1
+                    seen[key] = (seen[key] if key in seen else 0) + 1
                 if by_kind is not None:
                     by_kind.setdefault(child_kind, []).append(child_label)
 
@@ -2904,7 +2918,7 @@ def _fs_ordinal(label: str, family: str) -> int:
         roman_map = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
         result, prev = 0, 0
         for ch in reversed(s.lower()):
-            val = roman_map.get(ch, 0)
+            val = roman_map.get(ch) or 0
             result += val if val >= prev else -val
             prev = val
         return result
@@ -3105,7 +3119,7 @@ def _roman_ordinal(label: str) -> int:
     roman_map = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
     result, previous = 0, 0
     for char in reversed(label.lower()):
-        value = roman_map.get(char, 0)
+        value = roman_map.get(char) or 0
         if value == 0:
             return 0
         result += value if value >= previous else -value

@@ -178,10 +178,10 @@ def source_unit_coverage_evidence_report(
         "coverage_status_counts": status_counts,
         "unit_family_counts": family_counts,
         "owner_phase_counts": phase_counts,
-        "enumerated_count": status_counts.get(SOURCE_UNIT_ENUMERATED, 0),
-        "lineage_witnessed_count": status_counts.get(SOURCE_UNIT_LINEAGE_WITNESSED, 0),
-        "frontier_witnessed_count": status_counts.get(SOURCE_UNIT_FRONTIER_WITNESSED, 0),
-        "unclassified_count": status_counts.get(SOURCE_UNIT_UNCLASSIFIED, 0),
+        "enumerated_count": status_counts.get(SOURCE_UNIT_ENUMERATED) or 0,
+        "lineage_witnessed_count": status_counts.get(SOURCE_UNIT_LINEAGE_WITNESSED) or 0,
+        "frontier_witnessed_count": status_counts.get(SOURCE_UNIT_FRONTIER_WITNESSED) or 0,
+        "unclassified_count": status_counts.get(SOURCE_UNIT_UNCLASSIFIED) or 0,
         "claim_flags": {
             "replay_claims": False,
             "canonical_effect_claims": False,
@@ -300,7 +300,7 @@ def _source_unit_coverage_mapping(
     ).to_dict()
 
 
-def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     coverage_id = str(row.get("coverage_id") or "")
     return {
         **dict(row),
@@ -339,11 +339,11 @@ def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project source-unit detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

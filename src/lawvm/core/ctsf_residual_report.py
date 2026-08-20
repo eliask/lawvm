@@ -75,7 +75,10 @@ class CTSFResidualReport:
     @property
     def has_replay_bug_or_unknown(self) -> bool:
         """The Phase-3 gate predicate (defined here, NOT wired to any gate)."""
-        return bool(self.verdict.get("replay_bug", 0) or self.verdict.get("unknown", 0))
+        return bool(
+            (self.verdict.get("replay_bug") or 0)
+            or (self.verdict.get("unknown") or 0)
+        )
 
     def to_dict(self) -> dict[str, WireValue]:
         return {

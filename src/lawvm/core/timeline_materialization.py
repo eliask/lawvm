@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.duplicate_child_classification import (
@@ -203,7 +203,7 @@ def _node_has_duplicate_raw_children(node: IRNode) -> bool:
         if child.label is None:
             continue
         key = (_kind_str(child.kind), child.label)
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
         if counts[key] > 1:
             return True
     return False
@@ -675,9 +675,15 @@ def _ancestor_snapshot_carries_path(
     return False
 
 
-def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
+class _VersionRank(NamedTuple):
+    effective: str
+    enacted: str
+    operation_sequence: int
+
+
+def _version_rank(version: ProvisionVersion) -> _VersionRank:
     """Return the ordering key used to compare selected PIT versions."""
-    return (
+    return _VersionRank(
         version.effective,
         version.enacted,
         version.operation_sequence,
@@ -915,14 +921,16 @@ def apply_overlays(
         if child.label is None:
             continue
         raw_key = (_kind_str(child.kind), child.label)
-        duplicate_raw_counts[raw_key] = duplicate_raw_counts.get(raw_key, 0) + 1
+        duplicate_raw_counts[raw_key] = (
+            duplicate_raw_counts[raw_key] if raw_key in duplicate_raw_counts else 0
+        ) + 1
     if label_norm:
         norm_count: dict[tuple[str, str], int] = {}
         for child in content.children:
             if child.label is None:
                 continue
             k = (_kind_str(child.kind), label_norm(child.label))
-            norm_count[k] = norm_count.get(k, 0) + 1
+            norm_count[k] = (norm_count[k] if k in norm_count else 0) + 1
         dup_norm_keys = {k for k, cnt in norm_count.items() if cnt > 1}
 
     for child in content.children:
@@ -1010,7 +1018,9 @@ def apply_overlays(
         )
         key = (_kind_str(child.kind), norm_label)
         exact_key = (_kind_str(child.kind), child.label)
-        child_occurrences[exact_key] = child_occurrences.get(exact_key, 0) + 1
+        child_occurrences[exact_key] = (
+            child_occurrences[exact_key] if exact_key in child_occurrences else 0
+        ) + 1
         child_addr = _child_address(parent_address, key)
         raw_addr = _child_address(parent_address, exact_key)
         if key not in child_overrides and exact_key in child_overrides and exact_key[1] != key[1]:
@@ -1048,7 +1058,7 @@ def apply_overlays(
                 )
             continue
 
-        if duplicate_raw_counts.get(exact_key, 0) > 1 and (key in child_overrides or exact_key in child_overrides):
+        if (duplicate_raw_counts.get(exact_key) or 0) > 1 and (key in child_overrides or exact_key in child_overrides):
             override_key = key if key in child_overrides else exact_key
             override = child_overrides[override_key]
             if override is not None and _address_is_complete_snapshot_owner(
@@ -1269,7 +1279,9 @@ def overlay_on_container(
         if child.label is None:
             continue
         raw_key = (_kind_str(child.kind), child.label)
-        duplicate_raw_counts[raw_key] = duplicate_raw_counts.get(raw_key, 0) + 1
+        duplicate_raw_counts[raw_key] = (
+            duplicate_raw_counts[raw_key] if raw_key in duplicate_raw_counts else 0
+        ) + 1
 
     direct_duplicate_classifications_emitted: set[tuple[str, str]] = set()
     for c in base_children:
@@ -1280,7 +1292,9 @@ def overlay_on_container(
             norm_label = label_norm(c.label) if label_norm else c.label
             key = (_kind_str(c.kind), norm_label)
             raw_key = (_kind_str(c.kind), c.label)
-            child_occurrences[raw_key] = child_occurrences.get(raw_key, 0) + 1
+            child_occurrences[raw_key] = (
+                child_occurrences[raw_key] if raw_key in child_occurrences else 0
+            ) + 1
             occurrence = child_occurrences[raw_key]
             addr = _child_address(parent_address, key)
             ordinal_addr = _child_address(parent_address, key, ordinal=occurrence)
@@ -1360,13 +1374,13 @@ def overlay_on_container(
                 continue
             raw_addr = _child_address(parent_address, raw_key)
             preserve_base_structure = False
-            if duplicate_raw_counts.get(raw_key, 0) > 1:
+            if (duplicate_raw_counts.get(raw_key) or 0) > 1:
                 preserve_base_structure = True
             elif raw_addr in active and _node_has_duplicate_raw_children(c):
                 preserve_base_structure = True
             if preserve_base_structure:
                 seen.add(raw_addr)
-                if duplicate_raw_counts.get(raw_key, 0) > 1 and raw_key not in direct_duplicate_classifications_emitted:
+                if (duplicate_raw_counts.get(raw_key) or 0) > 1 and raw_key not in direct_duplicate_classifications_emitted:
                     direct_duplicate_classifications_emitted.add(raw_key)
                     _record_duplicate_child_family_classification(
                         issue_sink,
@@ -1407,7 +1421,7 @@ def overlay_on_container(
                 # ordinal root, where applying one descendant map to every
                 # same-label occurrence would leak identity across siblings.
                 if (
-                    duplicate_raw_counts.get(raw_key, 0) > 1
+                    (duplicate_raw_counts.get(raw_key) or 0) > 1
                     and (parent_address.root, raw_addr.path)
                     in active_ordinal_path_prefixes
                 ):

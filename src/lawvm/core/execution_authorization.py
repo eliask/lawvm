@@ -233,7 +233,7 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _required_string(field_name: str, value: object) -> str:
+def _required_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     text = str(value).strip()
@@ -242,13 +242,13 @@ def _required_string(field_name: str, value: object) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: object) -> str:
+def _optional_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     return value
 
 
-def _require_boolean_flag(field_name: str, value: object) -> bool:
+def _require_boolean_flag(field_name: str, value: Any) -> bool:
     if not isinstance(value, bool):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a boolean; "
@@ -257,7 +257,7 @@ def _require_boolean_flag(field_name: str, value: object) -> bool:
     return value
 
 
-def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a tuple of strings; "
@@ -282,7 +282,7 @@ def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
 
 def _string_sequence_issues(
     field_name: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return (
@@ -440,7 +440,7 @@ def execution_authorization_evidence_report(
         "executable_count": executable_count,
         "effect_execution_authorization_count": effect_execution_authorization_count,
         "non_authorized_count": len(rows) - effect_execution_authorization_count,
-        "strict_blocked_count": strict_disposition_counts.get("block", 0),
+        "strict_blocked_count": strict_disposition_counts.get("block") or 0,
         "authorization_status_counts": status_counts,
         "owner_phase_counts": owner_phase_counts,
         "strict_disposition_counts": strict_disposition_counts,
@@ -545,7 +545,7 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) ->
     return row
 
 
-def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str, Any]:
+def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
     detail_value = row.get("detail", {})
     if not isinstance(detail_value, Mapping):
         raise ValueError(
@@ -571,8 +571,8 @@ def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str
         "authorization_ref": str(row.get("authorization_rule_id") or ""),
         "authorization_rule_id": str(row.get("authorization_rule_id") or ""),
         "owner_phase": str(row.get("owner_phase") or ""),
-        "executable": bool(row.get("executable", False)),
-        "effect_execution_authorization": bool(row.get("effect_execution_authorization", False)),
+            "executable": bool(row.get("executable")),
+            "effect_execution_authorization": bool(row.get("effect_execution_authorization")),
         "strict_disposition": str(row.get("strict_disposition") or ""),
         "quirks_disposition": str(row.get("quirks_disposition") or ""),
         "validator_status": str(row.get("validator_status") or ""),
@@ -636,7 +636,7 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 
@@ -646,7 +646,7 @@ def _counts_nonblank(values: Any) -> dict[str, int]:
         key = str(value or "")
         if not key:
             continue
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 
@@ -718,22 +718,51 @@ class ObservationPromotedFindingDetail:
     reason: str
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "promoted_kind",
-            "op_id",
-            "owner_phase",
-            "rule_id",
-            "reason",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not str:
-                raise TypeError(
-                    f"ObservationPromotedFindingDetail.{field_name} must be a string"
-                )
-            if not value:
-                raise ValueError(
-                    f"ObservationPromotedFindingDetail.{field_name} must be non-empty"
-                )
+        value = self.promoted_kind
+        if type(value) is not str:
+            raise TypeError(
+                "ObservationPromotedFindingDetail.promoted_kind must be a string"
+            )
+        if not value:
+            raise ValueError(
+                "ObservationPromotedFindingDetail.promoted_kind must be non-empty"
+            )
+        value = self.op_id
+        if type(value) is not str:
+            raise TypeError(
+                "ObservationPromotedFindingDetail.op_id must be a string"
+            )
+        if not value:
+            raise ValueError(
+                "ObservationPromotedFindingDetail.op_id must be non-empty"
+            )
+        value = self.owner_phase
+        if type(value) is not str:
+            raise TypeError(
+                "ObservationPromotedFindingDetail.owner_phase must be a string"
+            )
+        if not value:
+            raise ValueError(
+                "ObservationPromotedFindingDetail.owner_phase must be non-empty"
+            )
+        value = self.rule_id
+        if type(value) is not str:
+            raise TypeError(
+                "ObservationPromotedFindingDetail.rule_id must be a string"
+            )
+        if not value:
+            raise ValueError(
+                "ObservationPromotedFindingDetail.rule_id must be non-empty"
+            )
+        value = self.reason
+        if type(value) is not str:
+            raise TypeError(
+                "ObservationPromotedFindingDetail.reason must be a string"
+            )
+        if not value:
+            raise ValueError(
+                "ObservationPromotedFindingDetail.reason must be non-empty"
+            )
         if type(self.roles_excluded) is not tuple or any(
             type(role) is not str or not role for role in self.roles_excluded
         ):

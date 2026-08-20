@@ -262,7 +262,7 @@ def _projection(
     )
 
 
-def _source_pathology_report_row(projection: SourcePathologyProjection) -> dict[str, Any]:
+def _source_pathology_report_row(projection: SourcePathologyProjection) -> Mapping[str, Any]:
     data = projection.to_dict()
     return {
         "surface": "source_pathology",
@@ -291,7 +291,7 @@ def _pathology_sequence(
     )
 
 
-def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, Any]:
+def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> Mapping[str, Any]:
     if isinstance(pathology, SourcePathology):
         return {
             "code": pathology.code,
@@ -378,11 +378,11 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project source-pathology detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

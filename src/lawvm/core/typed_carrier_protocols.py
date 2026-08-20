@@ -96,7 +96,7 @@ _SMUGGLE_TYPES: tuple[type, ...] = (
 _BOUND_REPR_MAX_CHARS = 400
 
 
-def _truncate_repr(value: object, max_len: int = _BOUND_REPR_MAX_CHARS) -> str:
+def _truncate_repr(value: Any, max_len: int = _BOUND_REPR_MAX_CHARS) -> str:
     """Truncate ``repr(value)`` to ``max_len`` chars with a marker when longer.
 
     Mirrors ``core/named_swallow._truncate_clause_text`` for the carrier
@@ -153,7 +153,7 @@ class UnregisteredClaimAssertion(TypeError):
     the §1.10 fail-loud contract intact.
     """
 
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: Any) -> None:
         self.value = value
         super().__init__(
             f"claim assertion must be a typed ClaimAssertion instance or a "
@@ -227,7 +227,7 @@ class UnregisteredAuthorizationResult(TypeError):
     + §1.10).
     """
 
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: Any) -> None:
         self.value = value
         super().__init__(
             f"authorization_result must be a typed ExecutionAuthorizationResult "
@@ -298,7 +298,7 @@ class UnregisteredAdjudicationCarrier(TypeError):
     + §1.10).
     """
 
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: Any) -> None:
         self.value = value
         super().__init__(
             f"adjudication must be a typed CompileAdjudicationProtocol instance "

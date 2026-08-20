@@ -63,24 +63,16 @@ class CandidateClaim:
         )
         if not isinstance(self.effective_time_scope, EffectiveTimeScope):
             raise TypeError("effective_time_scope must be EffectiveTimeScope")
-        object.__setattr__(
-            self,
-            "source_witness_set_id",
+        object.__setattr__(self, "source_witness_set_id",
             _require_hash(self.source_witness_set_id, "source_witness_set_id"),
         )
-        object.__setattr__(
-            self,
-            "candidate_set_hash",
+        object.__setattr__(self, "candidate_set_hash",
             _require_hash(self.candidate_set_hash, "candidate_set_hash"),
         )
-        object.__setattr__(
-            self,
-            "candidate_id",
+        object.__setattr__(self, "candidate_id",
             _normalize_required(self.candidate_id, "candidate_id"),
         )
-        object.__setattr__(
-            self,
-            "action_family",
+        object.__setattr__(self, "action_family",
             _normalize_required(self.action_family, "action_family"),
         )
         object.__setattr__(self, "target_address", _normalize_address(self.target_address))
@@ -88,69 +80,63 @@ class CandidateClaim:
         if not region:
             raise ValueError("target_region must not be empty")
         object.__setattr__(self, "target_region", region)
-        object.__setattr__(
-            self,
-            "payload_materiality_commitment",
+        object.__setattr__(self, "payload_materiality_commitment",
             _require_hash(
                 self.payload_materiality_commitment,
                 "payload_materiality_commitment",
             ),
         )
-        object.__setattr__(
-            self,
-            "extent_commitment",
+        object.__setattr__(self, "extent_commitment",
             _require_hash(self.extent_commitment, "extent_commitment"),
         )
-        for field_name in (
-            "branch_id",
-            "authority_regime",
-            "jurisdiction",
-            "parser_lineage_id",
-            "elaborator_lineage_id",
-            "lowerer_lineage_id",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
-        for field_name in (
-            "expected_migration_paths",
-            "expected_recovery_paths",
-            "expected_editorial_projection_paths",
-            "forbidden_shortcuts",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_set(getattr(self, field_name), field_name),
-            )
-        object.__setattr__(
-            self,
-            "residual_ids",
+        object.__setattr__(self, 'branch_id',
+            _normalize_required(self.branch_id, 'branch_id'),
+        )
+        object.__setattr__(self, 'authority_regime',
+            _normalize_required(self.authority_regime, 'authority_regime'),
+        )
+        object.__setattr__(self, 'jurisdiction',
+            _normalize_required(self.jurisdiction, 'jurisdiction'),
+        )
+        object.__setattr__(self, 'parser_lineage_id',
+            _normalize_required(self.parser_lineage_id, 'parser_lineage_id'),
+        )
+        object.__setattr__(self, 'elaborator_lineage_id',
+            _normalize_required(self.elaborator_lineage_id, 'elaborator_lineage_id'),
+        )
+        object.__setattr__(self, 'lowerer_lineage_id',
+            _normalize_required(self.lowerer_lineage_id, 'lowerer_lineage_id'),
+        )
+        object.__setattr__(self, 'expected_migration_paths',
+            _normalize_set(self.expected_migration_paths, 'expected_migration_paths'),
+        )
+        object.__setattr__(self, 'expected_recovery_paths',
+            _normalize_set(self.expected_recovery_paths, 'expected_recovery_paths'),
+        )
+        object.__setattr__(self, 'expected_editorial_projection_paths',
+            _normalize_set(self.expected_editorial_projection_paths, 'expected_editorial_projection_paths'),
+        )
+        object.__setattr__(self, 'forbidden_shortcuts',
+            _normalize_set(self.forbidden_shortcuts, 'forbidden_shortcuts'),
+        )
+        object.__setattr__(self, "residual_ids",
             _normalize_hash_set(self.residual_ids, "residual_ids"),
         )
         target_region_commitment = content_address(
             _DOMAIN_MUTATION_REGION,
             list(self.target_region),
         )
-        object.__setattr__(
-            self,
-            "target_region_commitment",
+        object.__setattr__(self, "target_region_commitment",
             target_region_commitment,
         )
         materiality = content_address(
             _DOMAIN_OPERATION_MATERIALITY,
             self._operation_materiality_body(),
         )
-        object.__setattr__(
-            self,
-            "operation_materiality_commitment",
+        object.__setattr__(self, "operation_materiality_commitment",
             materiality,
         )
-        object.__setattr__(
-            self,
-            "candidate_claim_id",
+        object.__setattr__(self, "candidate_claim_id",
             content_address(_DOMAIN_CANDIDATE_CLAIM, self._identity_body()),
         )
 

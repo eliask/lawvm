@@ -416,8 +416,8 @@ def _typed_residuals(node: SemanticStructureNode, address: str) -> list[CTSFResi
     """
     out: list[CTSFResidual] = []
     for facet in node.facets:
-        for table in getattr(facet, "tables", ()):  # SemanticStructureFacet.tables
-            witness_src = getattr(table, "table_id", "") or getattr(table, "caption", "")
+        for table in facet.tables:
+            witness_src = table.table_id or table.caption
             out.append(
                 CTSFResidual(
                     kind=_residual_kind("TABLE"),
@@ -517,7 +517,7 @@ class CTSFTelemetry:
     def residual_inventory(self) -> dict[str, int]:
         inv: dict[str, int] = {}
         for r in (*self.replay_residuals, *self.oracle_residuals):
-            inv[r.kind] = inv.get(r.kind, 0) + 1
+            inv[r.kind] = (inv[r.kind] if r.kind in inv else 0) + 1
         return inv
 
     def to_dict(self) -> dict[str, WireValue]:

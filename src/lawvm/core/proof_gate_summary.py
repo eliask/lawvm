@@ -409,23 +409,24 @@ def proof_gate_summary_from_surfaces(
         "source_completeness",
     )
     source_completeness_missing_count = (
-        source_completeness_counts.get("missing_sources", 0)
-        + source_completeness_counts.get("missing_dates", 0)
+        (source_completeness_counts.get("missing_sources") or 0)
+        + (source_completeness_counts.get("missing_dates") or 0)
     )
     source_unit_counts = _summary_count_mapping(
         evidence,
         "source_unit_coverage_status_counts",
     )
     source_unit_unresolved_count = (
-        source_unit_counts.get("unclassified", 0) + source_unit_counts.get("blocked", 0)
+        (source_unit_counts.get("unclassified") or 0)
+        + (source_unit_counts.get("blocked") or 0)
     )
     potential_operation_counts = _summary_count_mapping(
         evidence,
         "potential_operation_classification_counts",
     )
     potential_operation_unresolved_count = (
-        potential_operation_counts.get("unclassified", 0)
-        + potential_operation_counts.get("blocked", 0)
+        (potential_operation_counts.get("unclassified") or 0)
+        + (potential_operation_counts.get("blocked") or 0)
     )
     regex_unclassified_gap_count = _summary_count(
         evidence,
@@ -436,7 +437,7 @@ def proof_gate_summary_from_surfaces(
         "temporal_resolution_status_counts",
     )
     temporal_resolution_unresolved_count = sum(
-        temporal_resolution_counts.get(status, 0)
+        (temporal_resolution_counts.get(status) or 0)
         for status in _UNRESOLVED_TEMPORAL_STATUSES
     )
     source_pathology_authorization_counts = _summary_count_mapping(
@@ -474,7 +475,7 @@ def proof_gate_summary_from_surfaces(
         evidence,
         "recovery_execution_authorization_strict_blocked_count",
         default=sum(
-            recovery_authorization_counts.get(status, 0)
+            (recovery_authorization_counts.get(status) or 0)
             for status in _BLOCKED_RECOVERY_AUTHORIZATION_STATUSES
         ),
     )
@@ -591,7 +592,9 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 
 def _summary_count(evidence: Mapping[str, Any], field_name: str) -> int:
-    value = evidence.get(field_name, 0)
+    if field_name not in evidence:
+        return 0
+    value = evidence[field_name]
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"ProofGateSummary.{field_name} must be a non-negative integer")
     return value
@@ -609,7 +612,7 @@ def _summary_optional_count(
 
 
 def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict[str, int]:
-    value = evidence.get(field_name, {})
+    value = evidence.get(field_name)
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -672,7 +675,7 @@ def _count_values(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
+def _mapping_rows(value: Any, *, field_name: str) -> tuple[dict[str, Any], ...]:
     """Normalize one projection row collection without dropping input."""
 
     rows_value = cast(
@@ -690,7 +693,7 @@ def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ..
     )
 
 
-def _failed_gate_sequence(value: object) -> tuple[str, ...]:
+def _failed_gate_sequence(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):

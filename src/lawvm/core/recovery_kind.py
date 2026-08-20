@@ -21,6 +21,7 @@ detail stays byte-compatible.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 
 class RecoveryKind(StrEnum):
@@ -136,7 +137,7 @@ class UnregisteredRecoveryKind(ValueError):
 class InvalidRecoveryKindType(TypeError):
     """A stored recovery value is not a string or registered enum member."""
 
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: Any) -> None:
         self.value_type = type(value).__name__
         super().__init__(
             "recovery_kind/rebound_kind must be a string or RecoveryKind; "

@@ -134,22 +134,24 @@ class NamedSwallowFindingDetail:
     jurisdiction: str | None = None
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "message",
-            "rule_id",
-            "exception_type",
-            "exception_message",
-            "clause_text",
+        for field_name, value, required in (
+            ("message", self.message, True),
+            ("rule_id", self.rule_id, True),
+            ("exception_type", self.exception_type, True),
+            ("exception_message", self.exception_message, False),
+            ("clause_text", self.clause_text, False),
         ):
-            value = getattr(self, field_name)
             if type(value) is not str:
                 raise TypeError(f"NamedSwallowFindingDetail.{field_name} must be a string")
-            if not value and field_name in {"message", "rule_id", "exception_type"}:
+            if required and not value:
                 raise ValueError(
                     f"NamedSwallowFindingDetail.{field_name} must be non-empty"
                 )
-        for field_name in ("op_id", "source_artifact", "jurisdiction"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("op_id", self.op_id),
+            ("source_artifact", self.source_artifact),
+            ("jurisdiction", self.jurisdiction),
+        ):
             if value is not None and type(value) is not str:
                 raise TypeError(
                     f"NamedSwallowFindingDetail.{field_name} must be a string or None"
@@ -450,13 +452,13 @@ def log_emitter(
             "exception_message=%s op_id=%s source_artifact=%s jurisdiction=%s "
             "clause_text=%r",
             finding.kind,
-            detail.get("rule_id", ""),
-            detail.get("exception_type", ""),
-            detail.get("exception_message", ""),
-            detail.get("op_id", ""),
-            detail.get("source_artifact", ""),
-            detail.get("jurisdiction", ""),
-            detail.get("clause_text", ""),
+            detail.get("rule_id") or "",
+            detail.get("exception_type") or "",
+            detail.get("exception_message") or "",
+            detail.get("op_id") or "",
+            detail.get("source_artifact") or "",
+            detail.get("jurisdiction") or "",
+            detail.get("clause_text") or "",
         )
 
     return _emit

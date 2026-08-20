@@ -19,8 +19,8 @@ construction policy are intentionally outside this module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypedDict
-from collections.abc import Sequence
+from typing import Any, NamedTuple, Protocol, TypedDict
+from collections.abc import Sequence, Mapping
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
@@ -302,8 +302,8 @@ class CorpusGraph:
             branch_edges=self.branch_edges_for_statute(sid),
             branch_lifecycle_events=self.branch_lifecycle_events_for_statute(sid),
             amendment_chain=sorted(self.amendment_index.get(sid, [])),
-            title=str(meta.get("title", "") or ""),
-            statute_type=str(meta.get("statute_type", "") or ""),
+            title=str(meta.get("title") or ""),
+            statute_type=str(meta.get("statute_type") or ""),
         )
 
     @property
@@ -453,19 +453,26 @@ class CorpusGraph:
                 "selection_status": selection_status,
             })
 
-        def _row_count(row: dict[str, object]) -> int:
-            value = row.get("count", 0)
+        def _row_count(row: Mapping[str, Any]) -> int:
+            value = row.get("count")
             if isinstance(value, int):
                 return value
             if isinstance(value, str):
                 return int(value)
             return 0
 
-        def _breakage_sort_key(row: dict[str, object]) -> tuple[str, str, str, int, str]:
-            return (
-                str(row.get("citing_statute", "") or ""),
-                str(row.get("citing_section", "") or ""),
-                str(row.get("target_section", "") or ""),
+        class _BreakageSortKey(NamedTuple):
+            citing_statute: str
+            citing_section: str
+            target_section: str
+            count: int
+            active_at_date: str
+
+        def _breakage_sort_key(row: Mapping[str, Any]) -> _BreakageSortKey:
+            return _BreakageSortKey(
+                str(row.get("citing_statute") or ""),
+                str(row.get("citing_section") or ""),
+                str(row.get("target_section") or ""),
                 _row_count(row),
                 "" if row.get("active_at_date") is None else str(row.get("active_at_date")),
             )
@@ -511,11 +518,11 @@ class CorpusGraph:
         return sorted(
             results,
             key=lambda row: (
-                str(row.get("changed_statute", "") or ""),
-                str(row.get("citing_statute", "") or ""),
-                str(row.get("citing_section", "") or ""),
-                str(row.get("target_section", "") or ""),
-                int(row.get("count", 0) or 0),
+                str(row.get("changed_statute") or ""),
+                str(row.get("citing_statute") or ""),
+                str(row.get("citing_section") or ""),
+                str(row.get("target_section") or ""),
+                int(row.get("count") or 0),
                 "" if row.get("active_at_date") is None else str(row.get("active_at_date")),
             ),
         )
@@ -590,8 +597,8 @@ class CorpusGraph:
                     (
                         to_wire_jsonable(
                             {
-                                "statute_id": str(item.get("statute_id", "") or ""),
-                                "error": str(item.get("error", "") or ""),
+                                "statute_id": str(item.get("statute_id") or ""),
+                                "error": str(item.get("error") or ""),
                             }
                         )
                         for item in self.build_failures

@@ -8,7 +8,7 @@ step records.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, Any
 from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -284,27 +284,84 @@ class ReplayCheckpointSignalOffsets:
     effect_lifecycle_events: ReplaySignalRange = field(default_factory=ReplaySignalRange)
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "compiled_ops",
-            "legal_operations",
-            "failed_ops",
-            "canonical_op_stages",
-            "findings",
-            "source_pathologies",
-            "write_audits",
-            "write_receipts",
-            "migration_events",
-            "temporal_events",
-            "source_effects",
-            "effect_relations",
-            "effect_lifecycle_events",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not ReplaySignalRange:
-                raise TypeError(
-                    "ReplayCheckpointSignalOffsets."
-                    f"{field_name} must be an exact ReplaySignalRange"
-                )
+        value = self.compiled_ops
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "compiled_ops must be an exact ReplaySignalRange"
+            )
+        value = self.legal_operations
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "legal_operations must be an exact ReplaySignalRange"
+            )
+        value = self.failed_ops
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "failed_ops must be an exact ReplaySignalRange"
+            )
+        value = self.canonical_op_stages
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "canonical_op_stages must be an exact ReplaySignalRange"
+            )
+        value = self.findings
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "findings must be an exact ReplaySignalRange"
+            )
+        value = self.source_pathologies
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "source_pathologies must be an exact ReplaySignalRange"
+            )
+        value = self.write_audits
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "write_audits must be an exact ReplaySignalRange"
+            )
+        value = self.write_receipts
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "write_receipts must be an exact ReplaySignalRange"
+            )
+        value = self.migration_events
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "migration_events must be an exact ReplaySignalRange"
+            )
+        value = self.temporal_events
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "temporal_events must be an exact ReplaySignalRange"
+            )
+        value = self.source_effects
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "source_effects must be an exact ReplaySignalRange"
+            )
+        value = self.effect_relations
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "effect_relations must be an exact ReplaySignalRange"
+            )
+        value = self.effect_lifecycle_events
+        if type(value) is not ReplaySignalRange:
+            raise TypeError(
+                "ReplayCheckpointSignalOffsets."
+                "effect_lifecycle_events must be an exact ReplaySignalRange"
+            )
 
 
 @dataclass(frozen=True)
@@ -417,20 +474,20 @@ class ReplayCheckpointCallback(Protocol):
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _require_string(value: object, name: str) -> str:
+def _require_string(value: Any, name: str) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     return value
 
 
-def _require_non_empty(value: object, name: str) -> None:
+def _require_non_empty(value: Any, name: str) -> None:
     typed_value = _require_string(value, name)
     if not typed_value.strip():
         raise ValueError(f"{name} must be non-empty")

@@ -56,13 +56,13 @@ EffectRelationTargetResolutionKind = Literal[
 EffectDetailWireConverter = Callable[[Mapping[str, Any]], object]
 
 
-def _normalized_source_ref_string(subject: str, value: object) -> str:
+def _normalized_source_ref_string(subject: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{subject} must be a string")
     return value.strip()
 
 
-def _validate_string_mapping_keys(subject: str, value: object) -> None:
+def _validate_string_mapping_keys(subject: str, value: Any) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
             if not isinstance(key, str):
@@ -80,23 +80,23 @@ def _freeze_effect_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[st
     return freeze_mapping(detail)
 
 
-def _default_effect_detail_wire(detail: Mapping[str, Any]) -> object:
+def _default_effect_detail_wire(detail: Mapping[str, Any]) -> Any:
     return dict(detail)
 
 
-def _require_effect_ref(subject: str, value: object) -> "EffectRef":
+def _require_effect_ref(subject: str, value: Any) -> "EffectRef":
     if not isinstance(value, EffectRef):
         raise TypeError(f"{subject} must contain EffectRef records")
     return value
 
 
-def _require_effect_relation(subject: str, value: object) -> "EffectRelation":
+def _require_effect_relation(subject: str, value: Any) -> "EffectRelation":
     if not isinstance(value, EffectRelation):
         raise TypeError(f"{subject} must contain EffectRelation records")
     return value
 
 
-def _require_effect_lifecycle_event(subject: str, value: object) -> "EffectLifecycleEvent":
+def _require_effect_lifecycle_event(subject: str, value: Any) -> "EffectLifecycleEvent":
     if not isinstance(value, EffectLifecycleEvent):
         raise TypeError(f"{subject} must contain EffectLifecycleEvent records")
     return value
@@ -930,7 +930,7 @@ def effect_graph_wire(
     }, path="effect_graph_wire")
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

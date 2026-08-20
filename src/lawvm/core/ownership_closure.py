@@ -163,7 +163,7 @@ def ownership_closure_evidence_report(
     )
 
 
-def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> dict[str, Any]:
+def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> Mapping[str, Any]:
     row = certificate.to_dict()
     return {
         **row,
@@ -269,7 +269,10 @@ def _sum_count_maps(values: Any) -> dict[str, int]:
     totals: dict[str, int] = {}
     for mapping in values:
         for key, count in mapping.items():
-            totals[str(key)] = totals.get(str(key), 0) + int(count)
+            dict_key = str(key)
+            totals[dict_key] = (
+                totals[dict_key] if dict_key in totals else 0
+            ) + int(count)
     return dict(sorted(totals.items()))
 
 
@@ -278,11 +281,11 @@ def _counts(values: Any) -> dict[str, int]:
     for value in values:
         key = str(value)
         if key:
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project closure detail through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

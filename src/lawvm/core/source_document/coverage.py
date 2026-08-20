@@ -214,7 +214,7 @@ def coverage_report(
     by_family: dict[str, int] = {}
     for r in residual_rows:
         key = str(r.family)
-        by_family[key] = by_family.get(key, 0) + 1
+        by_family[key] = (by_family[key] if key in by_family else 0) + 1
     owned_node_count = sum(1 for _ in _walk(root))
     ratio = (len(owned_pages) / page_count) if page_count > 0 else 0.0
     return CoverageReport(

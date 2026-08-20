@@ -19,7 +19,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, Any
 
 from lawvm.contracts import WireValue
 
@@ -31,7 +31,7 @@ COMPILED_SOURCE_ARTIFACT_SCHEMA = "lawvm.compiled_source_artifact.v0"
 COMPILED_SOURCE_LAYER_SCHEMA = "lawvm.compiled_source_layer.v0"
 
 
-def _canonical_json(value: object) -> bytes:
+def _canonical_json(value: Any) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -41,7 +41,7 @@ def _canonical_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
@@ -54,7 +54,7 @@ def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
-def _required_text(name: str, value: object) -> str:
+def _required_text(name: str, value: Any) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
     if value != value.strip():
@@ -62,7 +62,7 @@ def _required_text(name: str, value: object) -> str:
     return value
 
 
-def _required_sha256(name: str, value: object) -> str:
+def _required_sha256(name: str, value: Any) -> str:
     text = _required_text(name, value)
     if not text.startswith("sha256:"):
         raise ValueError(f"{name} must use sha256: prefix")
@@ -72,19 +72,19 @@ def _required_sha256(name: str, value: object) -> str:
     return text
 
 
-def _required_non_negative_int(name: str, value: object) -> int:
+def _required_non_negative_int(name: str, value: Any) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a non-negative integer")
     return value
 
 
-def _required_mapping(value: object, *, name: str) -> dict[str, object]:
+def _required_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
     if type(value) is not dict:
         raise ValueError(f"{name} must be an object")
     return cast(dict[str, object], value)
 
 
-def _required_string_list(value: object, *, name: str) -> tuple[str, ...]:
+def _required_string_list(value: Any, *, name: str) -> tuple[str, ...]:
     if type(value) is not list or not all(type(item) is str for item in value):
         raise ValueError(f"{name} must be a string array")
     return tuple(cast(str, item) for item in value)
@@ -111,18 +111,15 @@ class CompiledSourceLayerRef:
     def __post_init__(self) -> None:
         if self.schema != COMPILED_SOURCE_LAYER_SCHEMA:
             raise ValueError(f"unsupported source layer schema: {self.schema!r}")
-        for name in ("layer_id", "layer_schema"):
-            _required_text(f"CompiledSourceLayerRef.{name}", getattr(self, name))
+        _required_text("CompiledSourceLayerRef.layer_id", self.layer_id)
+        _required_text("CompiledSourceLayerRef.layer_schema", self.layer_schema)
         _required_sha256("CompiledSourceLayerRef.source_sha256", self.source_sha256)
         _required_sha256("CompiledSourceLayerRef.payload_digest", self.payload_digest)
-        for name in (
-            "semantic_root",
-            "evidence_root",
-            "residual_root",
-            "finding_root",
-            "coverage_root",
-        ):
-            _required_text(f"CompiledSourceLayerRef.{name}", getattr(self, name))
+        _required_text("CompiledSourceLayerRef.semantic_root", self.semantic_root)
+        _required_text("CompiledSourceLayerRef.evidence_root", self.evidence_root)
+        _required_text("CompiledSourceLayerRef.residual_root", self.residual_root)
+        _required_text("CompiledSourceLayerRef.finding_root", self.finding_root)
+        _required_text("CompiledSourceLayerRef.coverage_root", self.coverage_root)
         _required_non_negative_int(
             "CompiledSourceLayerRef.payload_length", self.payload_length
         )

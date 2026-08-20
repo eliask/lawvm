@@ -345,15 +345,18 @@ class ParameterUpdateSpec:
     source_clause_digest: str
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "rule_id",
-            "before_value",
-            "after_value",
-            "source_clause_digest",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(f"ParameterUpdateSpec.{field_name} must be non-empty text")
+        value = self.rule_id
+        if type(value) is not str or not value.strip():
+            raise ValueError("ParameterUpdateSpec.rule_id must be non-empty text")
+        value = self.before_value
+        if type(value) is not str or not value.strip():
+            raise ValueError("ParameterUpdateSpec.before_value must be non-empty text")
+        value = self.after_value
+        if type(value) is not str or not value.strip():
+            raise ValueError("ParameterUpdateSpec.after_value must be non-empty text")
+        value = self.source_clause_digest
+        if type(value) is not str or not value.strip():
+            raise ValueError("ParameterUpdateSpec.source_clause_digest must be non-empty text")
         if self.kind not in {"quantity", "date", "modality"}:
             raise ValueError(
                 "ParameterUpdateSpec.kind must be quantity, date, or modality"

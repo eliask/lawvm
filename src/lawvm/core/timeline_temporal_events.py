@@ -394,7 +394,7 @@ class TemporalEventSelectionAccount:
         for operation_input in self.operation_inputs:
             selector_key = _operation_selector_key(operation_input.operation)
             selector_key_counts[selector_key] = (
-                selector_key_counts.get(selector_key, 0) + 1
+                selector_key_counts.get(selector_key) or 0 + 1
             )
         expected_duplicate_keys = tuple(
             sorted(
@@ -439,7 +439,9 @@ class TemporalEventSelectionAccount:
         input_event_id_counts: dict[str, int] = {}
         for event in self.input_events:
             input_event_id_counts[event.event_id] = (
-                input_event_id_counts.get(event.event_id, 0) + 1
+                (input_event_id_counts[event.event_id]
+                 if event.event_id in input_event_id_counts else 0)
+                + 1
             )
         expected_duplicate_event_ids = tuple(
             sorted(
@@ -902,7 +904,7 @@ def build_temporal_event_selection_account(
 
     event_id_counts: dict[str, int] = {}
     for event in temporal_events:
-        event_id_counts[event.event_id] = event_id_counts.get(event.event_id, 0) + 1
+        event_id_counts[event.event_id] = (event_id_counts[event.event_id] if event.event_id in event_id_counts else 0) + 1
     duplicate_event_ids = tuple(
         sorted(
             event_id
@@ -918,7 +920,7 @@ def build_temporal_event_selection_account(
     for operation_input in operation_inputs:
         selector_key = _operation_selector_key(operation_input.operation)
         operation_selector_key_counts[selector_key] = (
-            operation_selector_key_counts.get(selector_key, 0) + 1
+            operation_selector_key_counts.get(selector_key) or 0 + 1
         )
     duplicate_operation_selector_keys = tuple(
         sorted(

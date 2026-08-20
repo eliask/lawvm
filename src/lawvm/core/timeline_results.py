@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast, final, get_args
+from typing import TYPE_CHECKING, Literal, cast, final, get_args, Any
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
 from lawvm.core.ir import (
@@ -74,7 +74,7 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
 )
 
 
-def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -84,14 +84,14 @@ def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str
     return value
 
 
-def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
+def _require_choice(value: Any, allowed: frozenset[str], name: str) -> str:
     typed_value = _require_text(value, name)
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
     return typed_value
 
 
-def _require_sha256_root(value: object, name: str) -> str:
+def _require_sha256_root(value: Any, name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:"):
         raise TypeError(f"{name} must be an exact sha256: root")
     digest = value.removeprefix("sha256:")
@@ -103,7 +103,7 @@ def _require_sha256_root(value: object, name: str) -> str:
 def _absence_address_wire(address: LegalAddress) -> dict[str, WireValue]:
     """Canonical address projection used by the private absence ledger."""
 
-    def _kind_wire(kind: object) -> str:
+    def _kind_wire(kind: Any) -> str:
         if isinstance(kind, str):
             return kind
         if isinstance(kind, IRNodeKind):
@@ -1053,7 +1053,7 @@ class TimelinePreExecutionObservation:
         }
 
 
-def _normalize_string_tuple(field_name: str, value: object, *, dedupe: bool = False) -> tuple[str, ...]:
+def _normalize_string_tuple(field_name: str, value: Any, *, dedupe: bool = False) -> tuple[str, ...]:
     """Normalize witness collections without splitting scalar strings."""
     if isinstance(value, str) or not isinstance(value, Iterable):
         raise TypeError(

@@ -65,18 +65,31 @@ class AuthorizationAssessment:
             "candidate_claim_id",
             _require_hash(self.candidate_claim_id, "candidate_claim_id"),
         )
-        for field_name in (
+        object.__setattr__(
+            self,
             "policy_id",
+            _normalize_required(self.policy_id, "policy_id"),
+        )
+        object.__setattr__(
+            self,
             "profile_id",
+            _normalize_required(self.profile_id, "profile_id"),
+        )
+        object.__setattr__(
+            self,
             "strict_disposition",
+            _normalize_required(self.strict_disposition, "strict_disposition"),
+        )
+        object.__setattr__(
+            self,
             "permissive_disposition",
+            _normalize_required(self.permissive_disposition, "permissive_disposition"),
+        )
+        object.__setattr__(
+            self,
             "safe_default",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
+            _normalize_required(self.safe_default, "safe_default"),
+        )
         object.__setattr__(
             self,
             "policy_profile_fingerprint",
@@ -90,17 +103,26 @@ class AuthorizationAssessment:
             "evidence_bundle_root",
             _require_hash(self.evidence_bundle_root, "evidence_bundle_root"),
         )
-        for field_name in (
+        object.__setattr__(
+            self,
             "satisfied_clauses",
+            _normalize_set(self.satisfied_clauses, "satisfied_clauses"),
+        )
+        object.__setattr__(
+            self,
             "unsatisfied_clauses",
+            _normalize_set(self.unsatisfied_clauses, "unsatisfied_clauses"),
+        )
+        object.__setattr__(
+            self,
             "forbidden_proof_clauses",
+            _normalize_set(self.forbidden_proof_clauses, "forbidden_proof_clauses"),
+        )
+        object.__setattr__(
+            self,
             "forbidden_shortcuts",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_set(getattr(self, field_name), field_name),
-            )
+            _normalize_set(self.forbidden_shortcuts, "forbidden_shortcuts"),
+        )
         object.__setattr__(
             self,
             "assessment_id",
@@ -209,71 +231,108 @@ class DryRunTransitionProof:
             ),
         ):
             _require_enum(value, enum_type, field_name)
-        for field_name in (
+        object.__setattr__(
+            self,
             "candidate_claim_id",
+            _require_hash(self.candidate_claim_id, "candidate_claim_id"),
+        )
+        object.__setattr__(
+            self,
             "assessment_id",
+            _require_hash(self.assessment_id, "assessment_id"),
+        )
+        object.__setattr__(
+            self,
             "policy_profile_fingerprint",
+            _require_hash(self.policy_profile_fingerprint, "policy_profile_fingerprint"),
+        )
+        object.__setattr__(
+            self,
             "before_state_root",
+            _require_hash(self.before_state_root, "before_state_root"),
+        )
+        object.__setattr__(
+            self,
             "after_state_root",
+            _require_hash(self.after_state_root, "after_state_root"),
+        )
+        object.__setattr__(
+            self,
             "candidate_resolution_proof_root",
+            _require_hash(self.candidate_resolution_proof_root, "candidate_resolution_proof_root"),
+        )
+        object.__setattr__(
+            self,
             "observed_write_audit_root",
+            _require_hash(self.observed_write_audit_root, "observed_write_audit_root"),
+        )
+        object.__setattr__(
+            self,
             "determinism_proof_root",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _require_hash(getattr(self, field_name), field_name),
-            )
-        proof_binding_hashes = (
-            "transition_account_root",
-            "transition_account_validation_root",
-            "primitive_manifest_hash",
-            "reconstruction_verification_root",
-            "transition_context_root",
-            "transition_selection_id",
-            "checkpoint_id",
-            "target_selection_proof_root",
-            "temporal_selection_proof_root",
+            _require_hash(self.determinism_proof_root, "determinism_proof_root"),
         )
-        for field_name in proof_binding_hashes:
-            value = _normalize_optional(getattr(self, field_name))
-            if value:
-                value = _require_hash(value, field_name)
-            object.__setattr__(self, field_name, value)
-        for field_name in (
+        value = _normalize_optional(self.transition_account_root)
+        if value:
+            value = _require_hash(value, "transition_account_root")
+        object.__setattr__(self, "transition_account_root", value)
+        value = _normalize_optional(self.transition_account_validation_root)
+        if value:
+            value = _require_hash(value, "transition_account_validation_root")
+        object.__setattr__(self, "transition_account_validation_root", value)
+        value = _normalize_optional(self.primitive_manifest_hash)
+        if value:
+            value = _require_hash(value, "primitive_manifest_hash")
+        object.__setattr__(self, "primitive_manifest_hash", value)
+        value = _normalize_optional(self.reconstruction_verification_root)
+        if value:
+            value = _require_hash(value, "reconstruction_verification_root")
+        object.__setattr__(self, "reconstruction_verification_root", value)
+        value = _normalize_optional(self.transition_context_root)
+        if value:
+            value = _require_hash(value, "transition_context_root")
+        object.__setattr__(self, "transition_context_root", value)
+        value = _normalize_optional(self.transition_selection_id)
+        if value:
+            value = _require_hash(value, "transition_selection_id")
+        object.__setattr__(self, "transition_selection_id", value)
+        value = _normalize_optional(self.checkpoint_id)
+        if value:
+            value = _require_hash(value, "checkpoint_id")
+        object.__setattr__(self, "checkpoint_id", value)
+        value = _normalize_optional(self.target_selection_proof_root)
+        if value:
+            value = _require_hash(value, "target_selection_proof_root")
+        object.__setattr__(self, "target_selection_proof_root", value)
+        value = _normalize_optional(self.temporal_selection_proof_root)
+        if value:
+            value = _require_hash(value, "temporal_selection_proof_root")
+        object.__setattr__(self, "temporal_selection_proof_root", value)
+        object.__setattr__(
+            self,
             "transition_account_validation_profile_id",
+            _normalize_optional(self.transition_account_validation_profile_id),
+        )
+        object.__setattr__(
+            self,
             "reconstruction_profile_id",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_optional(getattr(self, field_name)),
-            )
-        account_binding_values = tuple(
-            getattr(self, field_name)
-            for field_name in (
-                "transition_account_root",
-                "transition_account_validation_root",
-                "transition_account_validation_profile_id",
-            )
+            _normalize_optional(self.reconstruction_profile_id),
         )
-        reconstruction_binding_values = tuple(
-            getattr(self, field_name)
-            for field_name in (
-                "primitive_manifest_hash",
-                "reconstruction_verification_root",
-                "reconstruction_profile_id",
-            )
+        account_binding_values = (
+            self.transition_account_root,
+            self.transition_account_validation_root,
+            self.transition_account_validation_profile_id,
         )
-        selection_binding_values = tuple(
-            getattr(self, field_name)
-            for field_name in (
-                "transition_context_root",
-                "transition_selection_id",
-                "checkpoint_id",
-                "target_selection_proof_root",
-                "temporal_selection_proof_root",
-            )
+        reconstruction_binding_values = (
+            self.primitive_manifest_hash,
+            self.reconstruction_verification_root,
+            self.reconstruction_profile_id,
+        )
+        selection_binding_values = (
+            self.transition_context_root,
+            self.transition_selection_id,
+            self.checkpoint_id,
+            self.target_selection_proof_root,
+            self.temporal_selection_proof_root,
         )
         for group_name, values, status in (
             (
@@ -298,28 +357,14 @@ class DryRunTransitionProof:
                 "context, checkpoint, target, and temporal bindings must be all "
                 "present or absent"
             )
-        for field_name in (
-            "policy_id",
-            "profile_id",
-            "resolver_binding",
-            "deterministic_runner_id",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
-        for field_name in (
-            "predicted_write_receipt_ids",
-            "predicted_migration_ids",
-            "predicted_finding_ids",
-            "rejected_item_ids",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_set(getattr(self, field_name), field_name),
-            )
+        object.__setattr__(self, "policy_id", _normalize_required(self.policy_id, "policy_id"))
+        object.__setattr__(self, "profile_id", _normalize_required(self.profile_id, "profile_id"))
+        object.__setattr__(self, "resolver_binding", _normalize_required(self.resolver_binding, "resolver_binding"))
+        object.__setattr__(self, "deterministic_runner_id", _normalize_required(self.deterministic_runner_id, "deterministic_runner_id"))
+        object.__setattr__(self, "predicted_write_receipt_ids", _normalize_set(self.predicted_write_receipt_ids, "predicted_write_receipt_ids"))
+        object.__setattr__(self, "predicted_migration_ids", _normalize_set(self.predicted_migration_ids, "predicted_migration_ids"))
+        object.__setattr__(self, "predicted_finding_ids", _normalize_set(self.predicted_finding_ids, "predicted_finding_ids"))
+        object.__setattr__(self, "rejected_item_ids", _normalize_set(self.rejected_item_ids, "rejected_item_ids"))
         if not isinstance(self.determinism_execution_count, int) or isinstance(
             self.determinism_execution_count, bool
         ):

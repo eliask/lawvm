@@ -101,9 +101,14 @@ class LegalWorkRef:
     canonical_id: str
 
     def __post_init__(self) -> None:
-        for name in ("jurisdiction", "work_kind", "local_id", "canonical_id"):
-            if not getattr(self, name):
-                raise ValueError(f"LegalWorkRef.{name} must be non-empty")
+        if not self.jurisdiction:
+            raise ValueError("LegalWorkRef.jurisdiction must be non-empty")
+        if not self.work_kind:
+            raise ValueError("LegalWorkRef.work_kind must be non-empty")
+        if not self.local_id:
+            raise ValueError("LegalWorkRef.local_id must be non-empty")
+        if not self.canonical_id:
+            raise ValueError("LegalWorkRef.canonical_id must be non-empty")
 
 
 @dataclass(frozen=True, slots=True)

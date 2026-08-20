@@ -154,7 +154,7 @@ class InvariantDetectorResult:
             object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
-def _detail_sequence(value: object) -> list[object]:
+def _detail_sequence(value: Any) -> list[object]:
     if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         return list(value)
     return []
@@ -584,9 +584,9 @@ def run_invariant_detector(
         for warning in find_text_duplication_warnings(ir):
             kind = str(warning.get("kind") or "?")
             path = str(warning.get("path") or "?")
-            left = warning.get("left", "?")
-            right = warning.get("right", "?")
-            tokens = warning.get("shared_token_count", 0)
+            left = warning.get("left") or "?"
+            right = warning.get("right") or "?"
+            tokens = warning.get("shared_token_count") or 0
             excerpt = str(warning.get("excerpt") or "")[:60]
             message = f"{path}: {kind} {left!r} <-> {right!r} ({tokens} tokens) {excerpt!r}"
             if path_matches_target(path, target_path):

@@ -27,8 +27,8 @@ import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
-from collections.abc import Sequence
+from typing import Literal, NamedTuple, Any
+from collections.abc import Sequence, Mapping
 
 from lawvm.core.ir import LegalAddress
 
@@ -456,10 +456,19 @@ def _validity_row_sort_key(bound: StatuteValidityBound) -> tuple[str, ...]:
     )
 
 
+class _ValidityResidualSortKey(NamedTuple):
+    effective: str
+    code: str
+    address: str
+    detail: str
+    clause_text: str
+    blocking: bool
+
+
 def _validity_residual_sort_key(
     residual: StatuteValidityResidual,
-) -> tuple[str, str, str, str, str, bool]:
-    return (
+) -> _ValidityResidualSortKey:
+    return _ValidityResidualSortKey(
         residual.effective,
         residual.code,
         residual.address,
@@ -507,7 +516,7 @@ def _residual_temporal_fields_valid(residual: StatuteValidityResidual) -> bool:
     return _validity_date_is_valid(residual.effective, allow_sentinel=True)
 
 
-def _bound_account_payload(bound: StatuteValidityBound) -> dict[str, object]:
+def _bound_account_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
     """Canonical evidence projection; source_sequence is intentionally absent."""
 
     return {
@@ -538,7 +547,7 @@ def _bound_account_payload(bound: StatuteValidityBound) -> dict[str, object]:
     }
 
 
-def _residual_account_payload(residual: StatuteValidityResidual) -> dict[str, object]:
+def _residual_account_payload(residual: StatuteValidityResidual) -> Mapping[str, Any]:
     return {
         "statute_id": residual.statute_id,
         "code": residual.code,
@@ -563,7 +572,7 @@ def _account_root_payload(
     diagnostic_code: str,
     governing_row_id: str | None,
     late_extension_gap_value: bool,
-) -> dict[str, object]:
+) -> Mapping[str, Any]:
     return {
         "domain": VALIDITY_ACCOUNT_RULE_ID,
         "statute_id": statute_id,
@@ -582,7 +591,7 @@ def _account_root_payload(
     }
 
 
-def _root_from_payload(payload: dict[str, object]) -> str:
+def _root_from_payload(payload: Mapping[str, Any]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -671,6 +680,13 @@ def _eligible_account_bound(
     )
 
 
+class _AccountDecision(NamedTuple):
+    disposition: ValidityDisposition
+    diagnostic_code: str
+    governing: StatuteValidityBound | None
+    gap: bool
+
+
 def _derive_account_decision(
     *,
     candidate_present: bool,
@@ -679,26 +695,36 @@ def _derive_account_decision(
     query_type: str,
     bounds: tuple[StatuteValidityBound, ...],
     residuals: tuple[StatuteValidityResidual, ...],
-) -> tuple[ValidityDisposition, str, StatuteValidityBound | None, bool]:
+) -> _AccountDecision:
     if not candidate_present:
         if any(not _bound_temporal_fields_valid(bound) for bound in bounds) or any(
             not _residual_temporal_fields_valid(residual) for residual in residuals
         ):
-            return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            return _AccountDecision(
+                ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            )
         if bounds or any(residual.blocking for residual in residuals):
-            return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
-        return ValidityDisposition.NOT_COMPUTED, "", None, False
+            return _AccountDecision(
+                ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            )
+        return _AccountDecision(ValidityDisposition.NOT_COMPUTED, "", None, False)
     if not bounds and not residuals:
-        return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        return _AccountDecision(
+            ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        )
     if any(not _bound_temporal_fields_valid(bound) for bound in bounds) or any(
         not _residual_temporal_fields_valid(residual) for residual in residuals
     ):
-        return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        return _AccountDecision(
+            ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        )
     if not bounds and not any(residual.blocking for residual in residuals):
-        return ValidityDisposition.NOT_COMPUTED, "", None, False
+        return _AccountDecision(ValidityDisposition.NOT_COMPUTED, "", None, False)
 
     if ambiguous_bounds(bounds):
-        return ValidityDisposition.UNRESOLVED, VALIDITY_ACCOUNT_CONFLICT, None, False
+        return _AccountDecision(
+            ValidityDisposition.UNRESOLVED, VALIDITY_ACCOUNT_CONFLICT, None, False
+        )
 
     eligible = tuple(
         bound
@@ -719,10 +745,12 @@ def _derive_account_decision(
         )
         if not replacement:
             latest = max(blocking, key=lambda residual: (residual.effective, residual.code, residual.address))
-            return ValidityDisposition.UNRESOLVED, latest.code, None, False
+            return _AccountDecision(
+                ValidityDisposition.UNRESOLVED, latest.code, None, False
+            )
 
     if not eligible:
-        return ValidityDisposition.NOT_YET_EFFECTIVE, "", None, False
+        return _AccountDecision(ValidityDisposition.NOT_YET_EFFECTIVE, "", None, False)
 
     latest_effective = max(bound.effective for bound in eligible)
     latest = tuple(bound for bound in eligible if bound.effective == latest_effective)
@@ -730,7 +758,7 @@ def _derive_account_decision(
     # source sequence or input/list order.
     governing = min(latest, key=_validity_row_sort_key)
     expired = is_expired_at(governing, as_of)
-    return (
+    return _AccountDecision(
         ValidityDisposition.EXPIRED if expired else ValidityDisposition.ACTIVE,
         "",
         governing,

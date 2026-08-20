@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import ClassVar, Final, TypeGuard, cast
+from typing import ClassVar, Final, NamedTuple, TypeGuard, cast, Any
 
 from lawvm.core.cnf_foundation import (
     CNFAttribute,
@@ -81,7 +81,7 @@ class CNFAdapterResidualCode(StrEnum):
     PARENT_BINDING_MISSING = "CNF.ADAPTER_PARENT_BINDING_MISSING"
 
 
-def _token(value: object, field_name: str, *, allow_empty: bool = False) -> str:
+def _token(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise CNFSelectedStateAdapterError(
             f"{field_name} must be an exact string"
@@ -97,7 +97,7 @@ def _token(value: object, field_name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _is_json_value(value: object) -> TypeGuard[JsonValue]:
+def _is_json_value(value: Any) -> TypeGuard[JsonValue]:
     """Check the substrate JSON shape without coercing an IR attribute."""
 
     if value is None or type(value) in {str, bool, int}:
@@ -397,16 +397,18 @@ def _walk_ir_tree(
     return tuple(visits), tuple(residuals)
 
 
+class _AttributeRowsResult(NamedTuple):
+    attributes: tuple[CNFAttribute, ...]
+    consumptions: tuple[CNFIdentityLocatorConsumption, ...]
+    residuals: tuple[CNFAdapterResidual, ...]
+
+
 def _attribute_rows(
     node: IRNode,
     locator: tuple[int, ...],
     *,
     has_binding: bool,
-) -> tuple[
-    tuple[CNFAttribute, ...],
-    tuple[CNFIdentityLocatorConsumption, ...],
-    tuple[CNFAdapterResidual, ...],
-]:
+) -> _AttributeRowsResult:
     attributes: list[CNFAttribute] = []
     consumptions: list[CNFIdentityLocatorConsumption] = []
     residuals: list[CNFAdapterResidual] = []
@@ -451,7 +453,11 @@ def _attribute_rows(
             )
             continue
         attributes.append(CNFAttribute(name=name, value=cast(JsonValue, value)))
-    return tuple(attributes), tuple(consumptions), tuple(residuals)
+    return _AttributeRowsResult(
+        tuple(attributes),
+        tuple(consumptions),
+        tuple(residuals),
+    )
 
 
 def adapt_materialized_ir_to_selected_state(

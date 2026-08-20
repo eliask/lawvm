@@ -75,20 +75,42 @@ class PayloadRealizationFindingDetail:
     disposition: str = "source_payload_text_not_realized_in_post_fold_state"
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "unit_id",
-            "unit_kind",
-            "observed_label",
-            "parent_label",
-            "chunk_excerpt",
-            "disposition",
-        ):
-            value = getattr(self, field_name)
-            if not isinstance(value, str):
-                raise TypeError(
-                    f"PayloadRealizationFindingDetail.{field_name} must be a string"
-                )
-            object.__setattr__(self, field_name, str(value))
+        value = self.unit_id
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.unit_id must be a string"
+            )
+        object.__setattr__(self, 'unit_id', str(value))
+        value = self.unit_kind
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.unit_kind must be a string"
+            )
+        object.__setattr__(self, 'unit_kind', str(value))
+        value = self.observed_label
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.observed_label must be a string"
+            )
+        object.__setattr__(self, 'observed_label', str(value))
+        value = self.parent_label
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.parent_label must be a string"
+            )
+        object.__setattr__(self, 'parent_label', str(value))
+        value = self.chunk_excerpt
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.chunk_excerpt must be a string"
+            )
+        object.__setattr__(self, 'chunk_excerpt', str(value))
+        value = self.disposition
+        if not isinstance(value, str):
+            raise TypeError(
+                "PayloadRealizationFindingDetail.disposition must be a string"
+            )
+        object.__setattr__(self, 'disposition', str(value))
         if type(self.chunk_index) is not int or self.chunk_index < 0:
             raise ValueError(
                 "PayloadRealizationFindingDetail.chunk_index must be a non-negative integer"
@@ -344,7 +366,7 @@ def _has_minimum_token_overlap(
     window_counts = Counter(window_tokens)
     matched = 0
     for token in chunk_tokens:
-        remaining = window_counts.get(token, 0)
+        remaining = window_counts.get(token) or 0
         if not remaining:
             continue
         window_counts[token] = remaining - 1

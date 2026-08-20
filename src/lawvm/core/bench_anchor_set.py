@@ -328,7 +328,7 @@ class UnitResidualRecord:
             raise ValueError(f"UnitResidualRecord {self.sid!r} has negative live_state_count")
 
     def count(self, family: str) -> int:
-        return int(self.verdict.get(family, 0))
+        return int(self.verdict.get(family) or 0)
 
 
 @dataclass(frozen=True, slots=True)

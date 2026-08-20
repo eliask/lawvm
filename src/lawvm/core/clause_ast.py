@@ -617,10 +617,11 @@ def _address_with_scope(addr: LegalAddress, scope: LegalAddress) -> LegalAddress
         kind = component[0]
         if any(existing_kind == kind for existing_kind, _label in result):
             continue
-        component_rank = ranks.get(kind, -1)
+        component_rank = ranks[kind] if kind in ranks else -1
         insert_at = len(result)
         for index, existing in enumerate(result):
-            if ranks.get(existing[0], 99) > component_rank:
+            existing_rank = ranks[existing[0]] if existing[0] in ranks else 99
+            if existing_rank > component_rank:
                 insert_at = index
                 break
         result.insert(insert_at, component)

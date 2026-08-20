@@ -279,18 +279,18 @@ class CapabilitySurfaceAvailability:
     export: bool = False
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "analysis",
-            "dry_run",
-            "replay",
-            "checked",
-            "pit",
-            "api",
-            "cli",
-            "viewer",
-            "export",
+        for field_name, value in (
+            ("analysis", self.analysis),
+            ("dry_run", self.dry_run),
+            ("replay", self.replay),
+            ("checked", self.checked),
+            ("pit", self.pit),
+            ("api", self.api),
+            ("cli", self.cli),
+            ("viewer", self.viewer),
+            ("export", self.export),
         ):
-            if type(getattr(self, field_name)) is not bool:
+            if type(value) is not bool:
                 raise CapabilityRegistryError(
                     f"availability.{field_name} must be an exact bool"
                 )
@@ -349,28 +349,27 @@ class CapabilityProfile:
             "capability_profile_id",
             _capability_text(self.capability_profile_id, "capability_profile_id"),
         )
-        for field_name in (
-            "deepest_qualified_waist",
-            "coverage_denominator",
-            "residual_policy",
+        for field_name, value in (
+            ("deepest_qualified_waist", self.deepest_qualified_waist),
+            ("coverage_denominator", self.coverage_denominator),
+            ("residual_policy", self.residual_policy),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _capability_text(getattr(self, field_name), field_name),
+                _capability_text(value, field_name),
             )
-        for field_name in (
-            "source_requirements",
-            "source_languages",
-            "expression_kinds",
-            "supported_operation_families",
-            "nonclaims",
+        for field_name, value, required in (
+            ("source_requirements", self.source_requirements, True),
+            ("source_languages", self.source_languages, True),
+            ("expression_kinds", self.expression_kinds, True),
+            ("supported_operation_families", self.supported_operation_families, False),
+            ("nonclaims", self.nonclaims, True),
         ):
             values = _capability_text_tuple(
-                getattr(self, field_name),
+                value,
                 field_name,
-                required=field_name
-                in {"source_requirements", "source_languages", "expression_kinds", "nonclaims"},
+                required=required,
             )
             object.__setattr__(self, field_name, values)
         if type(self.state_origin) is not CapabilityStateOrigin:
@@ -538,7 +537,7 @@ class CapabilityProfileRegistry:
             )
 
 
-def _capability_text(value: object, field_name: str) -> str:
+def _capability_text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise CapabilityRegistryError(
             f"{field_name} must be non-empty canonical NFC text"
@@ -549,7 +548,7 @@ def _capability_text(value: object, field_name: str) -> str:
 
 
 def _capability_text_tuple(
-    values: object, field_name: str, *, required: bool = False
+    values: Any, field_name: str, *, required: bool = False
 ) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise CapabilityRegistryError(f"{field_name} must be an exact tuple")
@@ -564,7 +563,7 @@ def _capability_text_tuple(
     return normalized
 
 
-def _capability_hash(value: object, field_name: str) -> str:
+def _capability_hash(value: Any, field_name: str) -> str:
     text = _capability_text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise CapabilityRegistryError(f"{field_name} must be a sha256 content hash")
@@ -577,7 +576,7 @@ def _capability_hash(value: object, field_name: str) -> str:
     return text
 
 
-def _capability_date(value: object, field_name: str) -> str:
+def _capability_date(value: Any, field_name: str) -> str:
     text = _capability_text(value, field_name)
     try:
         parsed = date.fromisoformat(text)
@@ -987,7 +986,7 @@ def frontend_capability_matrix_evidence_report(
     )
 
 
-def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
+def _frontend_capability_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
     supported_waists = tuple(
         field_name
         for field_name in (
@@ -1144,11 +1143,11 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     for value in values:
         if not value:
             continue
-        counts[value] = counts.get(value, 0) + 1
+        counts[value] = (counts[value] if value in counts else 0) + 1
     return counts
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

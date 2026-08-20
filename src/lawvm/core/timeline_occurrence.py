@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeVar, Any
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
@@ -52,7 +52,7 @@ class TimelineInputPopulationKind(StrEnum):
 _T = TypeVar("_T")
 
 
-def _require_account_root(value: object) -> str:
+def _require_account_root(value: Any) -> str:
     if type(value) is not str or not value.startswith("sha256:"):
         raise TypeError("input_account_root must be an exact sha256: root")
     digest = value.removeprefix("sha256:")
@@ -1475,7 +1475,7 @@ class TimelineSnapshotOwnership(StrEnum):
 
 def name_timeline_snapshot_ownership(
     *,
-    content: object,
+    content: Any,
     completeness_kind: str = "",
     tail_policy: str = "",
     named_ownership: str = "unresolved",

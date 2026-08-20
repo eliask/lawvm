@@ -258,9 +258,9 @@ def _make_subsection_slot(ordinal: int, sub: IRNode) -> LiveSubsectionSlot:
         child.label for child in sub.children if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.label
     )
     row_anchors = tuple(
-        child.attrs.get("row_anchor", "")
+        child.attrs.get("row_anchor") or ""
         for child in sub.children
-        if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.attrs.get("row_anchor", "")
+        if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.attrs.get("row_anchor")
     )
     return LiveSubsectionSlot(
         ordinal=ordinal,
@@ -644,7 +644,7 @@ def build_payload_elaboration_context(
             if child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.ITEM}:
                 if child.label:
                     item_index_dict[(ordinal, child.label)] = child
-                row_anchor = row_anchor_normalizer(child.attrs.get("row_anchor", ""))
+                row_anchor = row_anchor_normalizer(child.attrs.get("row_anchor") or "")
                 if row_anchor:
                     row_anchor_index_dict[row_anchor] = child
 

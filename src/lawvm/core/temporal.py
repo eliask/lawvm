@@ -275,7 +275,7 @@ class ResolutionFact:
         return self.resolution_status == SUPERSEDED_STATUS
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project temporal coverage detail through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

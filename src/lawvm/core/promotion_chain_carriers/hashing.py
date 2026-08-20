@@ -7,7 +7,7 @@ import json
 import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
-from typing import TypeAlias
+from typing import TypeAlias, Any
 
 JsonScalar: TypeAlias = str | int | bool | None
 JsonValue: TypeAlias = JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
@@ -86,7 +86,7 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded by the promotion-chain canonical JSON profile."""
 
 
-def _reject_non_canonical(value: object, path: str = "<root>") -> None:
+def _reject_non_canonical(value: Any, path: str = "<root>") -> None:
     """Reject values whose JSON encoding is ambiguous or non-portable."""
 
     if value is None or isinstance(value, (str, bool)):
@@ -153,7 +153,7 @@ def content_address(domain: str, value: JsonValue) -> str:
 
 
 def _canonicalize_detail(
-    value: object,
+    value: Any,
     _ancestors: tuple[int, ...] = (),
 ) -> JsonValue:
     """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
@@ -308,12 +308,12 @@ def _normalize_address(
     return tuple(normalized)
 
 
-def _require_enum(value: object, enum_type: type[StrEnum], field_name: str) -> None:
+def _require_enum(value: Any, enum_type: type[StrEnum], field_name: str) -> None:
     if not isinstance(value, enum_type):
         raise TypeError(f"{field_name} must be {enum_type.__name__}")
 
 
-def _require_bool(value: object, field_name: str) -> bool:
+def _require_bool(value: Any, field_name: str) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be bool")
     return value

@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, Any
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -158,7 +158,7 @@ def _paths_consistent_under_prefix(
     return False
 
 
-def _receipt_path(value: object, *, field_name: str) -> TreePath:
+def _receipt_path(value: Any, *, field_name: str) -> TreePath:
     """Validate one receipt path and return its canonical tuple shape."""
 
     if type(value) is not tuple:
@@ -182,13 +182,13 @@ def _receipt_path(value: object, *, field_name: str) -> TreePath:
     return path
 
 
-def _receipt_optional_path(value: object, *, field_name: str) -> TreePath | None:
+def _receipt_optional_path(value: Any, *, field_name: str) -> TreePath | None:
     if value is None:
         return None
     return _receipt_path(value, field_name=field_name)
 
 
-def _receipt_paths(value: object, *, field_name: str) -> TreePaths:
+def _receipt_paths(value: Any, *, field_name: str) -> TreePaths:
     if type(value) is not tuple:
         raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
     return tuple(
@@ -197,7 +197,7 @@ def _receipt_paths(value: object, *, field_name: str) -> TreePaths:
     )
 
 
-def _receipt_renumbered_paths(value: object) -> RenumberedTreePaths:
+def _receipt_renumbered_paths(value: Any) -> RenumberedTreePaths:
     if type(value) is not tuple:
         raise TypeError("WriteReceipt.renumbered_paths must be exactly tuple")
     normalized: list[tuple[TreePath, TreePath]] = []
@@ -217,7 +217,7 @@ def _receipt_renumbered_paths(value: object) -> RenumberedTreePaths:
 
 
 def _receipt_hashes(
-    value: object,
+    value: Any,
     *,
     field_name: str,
     rule_id: str,
@@ -299,18 +299,18 @@ class WriteReceipt:
                 field_name="landed_primary_path",
             ),
         )
-        for field_name in (
-            "created_paths",
-            "replaced_paths",
-            "removed_paths",
-            "consumed_paths",
-            "placeholder_created_paths",
-            "placeholder_consumed_paths",
+        for field_name, value in (
+            ("created_paths", self.created_paths),
+            ("replaced_paths", self.replaced_paths),
+            ("removed_paths", self.removed_paths),
+            ("consumed_paths", self.consumed_paths),
+            ("placeholder_created_paths", self.placeholder_created_paths),
+            ("placeholder_consumed_paths", self.placeholder_consumed_paths),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _receipt_paths(getattr(self, field_name), field_name=field_name),
+                _receipt_paths(value, field_name=field_name),
             )
         object.__setattr__(
             self,

@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Protocol, TypeIs
+from typing import Any, Protocol, TypeIs, runtime_checkable
 from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue
@@ -109,6 +109,7 @@ class TemporalWindowPayload:
     applicability: tuple[ScopePredicate, ...]
 
 
+@runtime_checkable
 class _TimelineBreakLike(Protocol):
     amendment_id: str
     diagnostic_code: str
@@ -122,22 +123,8 @@ class _TimelineBreakLike(Protocol):
     rule_id: str
 
 
-_TIMELINE_BREAK_FIELDS = (
-    "amendment_id",
-    "diagnostic_code",
-    "scope",
-    "target_section",
-    "reason",
-    "window_start",
-    "window_end",
-    "occupant_source_statute",
-    "occupant_effective",
-    "rule_id",
-)
-
-
-def _is_timeline_break_like(item: object) -> TypeIs[_TimelineBreakLike]:
-    return all(hasattr(item, field_name) for field_name in _TIMELINE_BREAK_FIELDS)
+def _is_timeline_break_like(item: Any) -> TypeIs[_TimelineBreakLike]:
+    return isinstance(item, _TimelineBreakLike)
 
 
 def materialize_temporal_write_windows(

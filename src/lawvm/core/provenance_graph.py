@@ -39,10 +39,10 @@ PROVENANCE_CARRIER_MAPPING_RULE_ID = "provenance_graph.carrier_mapping_shape"
 class FrozenList(list[Any]):
     """List-shaped immutable payload for JSON-compatible provenance values."""
 
-    def __setitem__(self, index: object, value: object) -> None:
+    def __setitem__(self, index: Any, value: Any) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def __delitem__(self, index: object) -> None:
+    def __delitem__(self, index: Any) -> None:
         raise TypeError("FrozenList is immutable")
 
     def append(self, value: Any) -> None:
@@ -69,7 +69,7 @@ class FrozenList(list[Any]):
     def sort(self, *, key: Any = None, reverse: bool = False) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def __iadd__(self, values: object) -> "FrozenList":
+    def __iadd__(self, values: Any) -> "FrozenList":
         raise TypeError("FrozenList is immutable")
 
     def __imul__(self, count: SupportsIndex) -> Self:
@@ -84,7 +84,7 @@ class FrozenList(list[Any]):
         return frozen
 
 
-def _freeze_provenance_value(value: object, *, path: str) -> Any:
+def _freeze_provenance_value(value: Any, *, path: str) -> Any:
     """Normalize nested provenance payloads without changing their meaning.
 
     Provenance carriers are content-addressed and frozen.  A plain
@@ -124,7 +124,7 @@ def _freeze_provenance_value(value: object, *, path: str) -> Any:
     return value
 
 
-def _freeze_provenance_mapping(value: object, *, owner: str) -> FrozenDict:
+def _freeze_provenance_mapping(value: Any, *, owner: str) -> FrozenDict:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a mapping; "
@@ -817,7 +817,7 @@ def assertion_canonical_payload(a: ProvenanceAssertion) -> str:
 def attestation_canonical_payload(a: ProvenanceAttestation) -> str:
     """Canonical JSON payload for hash computation."""
 
-    def _ref_to_dict(r: ArtifactRef | SourceRef) -> dict[str, Any]:
+    def _ref_to_dict(r: ArtifactRef | SourceRef) -> Mapping[str, Any]:
         if isinstance(r, ArtifactRef):
             return {
                 "_type": "ArtifactRef",

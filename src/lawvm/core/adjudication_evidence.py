@@ -124,13 +124,13 @@ def _adjudication_input(
         raw_blocking = mapping_view.get("blocking")
         raw_phase = _mapping_text(mapping_view, "phase")
     else:
-        raw_kind = getattr(adjudication, "kind", None)
-        raw_detail = getattr(adjudication, "detail", {})
-        raw_op_id = getattr(adjudication, "op_id", None)
-        raw_source_statute = getattr(adjudication, "source_statute", None)
-        raw_message = getattr(adjudication, "message", None)
-        raw_blocking = getattr(adjudication, "blocking", None)
-        raw_phase = getattr(adjudication, "phase", None)
+        raw_kind = adjudication.kind
+        raw_detail = adjudication.detail
+        raw_op_id = adjudication.op_id
+        raw_source_statute = adjudication.source_statute
+        raw_message = adjudication.message
+        raw_blocking = adjudication.blocking
+        raw_phase = adjudication.phase
     kind = text_or_none(raw_kind) or default_kind
     return AdjudicationEvidenceInput(
         kind=kind,
@@ -172,7 +172,7 @@ def _adjudication_kind(
         mapping_view = _mapping_view(adjudication)
         raw_kind = _mapping_text(mapping_view, "kind")
     else:
-        raw_kind = getattr(adjudication, "kind", None)
+        raw_kind = adjudication.kind
     return text_or_none(raw_kind) or default_kind
 
 
@@ -212,7 +212,7 @@ def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for adjudication in adjudications:
         kind = _adjudication_kind(adjudication, default_kind="unknown")
-        counts[kind] = counts.get(kind, 0) + 1
+        counts[kind] = (counts[kind] if kind in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
@@ -252,7 +252,7 @@ def _build_diagnostic_detail(
     blocking: bool,
     phase: str,
     detail: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     raw_strict = _mapping_text(detail, "strict_disposition")
     strict_disposition = _resolve_disposition(
         blocking=blocking, kind=kind, raw_strict=raw_strict
@@ -277,7 +277,7 @@ def _build_diagnostic_detail(
     )
 
 
-def _canonical_identity_value(value: Any, *, path: str) -> object:
+def _canonical_identity_value(value: Any, *, path: str) -> Any:
     """Convert detail payload values to a deterministic identity shape.
 
     Finding identity cannot depend on mapping insertion order or collection
@@ -326,7 +326,7 @@ def _canonical_identity_value(value: Any, *, path: str) -> object:
     )
 
 
-def _canonical_wire_detail(value: Any, *, path: str) -> object:
+def _canonical_wire_detail(value: Any, *, path: str) -> Any:
     """Project diagnostic detail into the exact evidence-row wire shape.
 
     Adjudication identity deliberately admits immutable unordered detail

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import cast
+from typing import cast, Any
 from collections.abc import Mapping
 
 from lawvm.core.build_consumption import (
@@ -41,7 +41,7 @@ class RetractionTaintProjection:
     builds: tuple[ConsumingBuildProjection, ...]
 
 
-def _compact(obj: object) -> str:
+def _compact(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 

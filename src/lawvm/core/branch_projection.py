@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from collections.abc import Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -311,7 +311,7 @@ def _target_key(row: BranchImpactRow) -> str:
     return f"{row.target_statute_id}#{row.target_address}"
 
 
-def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -321,7 +321,7 @@ def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str
     return value
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project branch detail through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

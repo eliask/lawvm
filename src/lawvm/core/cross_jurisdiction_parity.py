@@ -852,7 +852,7 @@ def _majority_mode(modes: Mapping[str, GateMode]) -> str:
     """The most common mode; ties broken toward the weaker (lower-strength) mode."""
     counts: dict[str, int] = {}
     for m in modes.values():
-        counts[m] = counts.get(m, 0) + 1
+        counts[m] = (counts[m] if m in counts else 0) + 1
     best = max(counts.items(), key=lambda kv: (kv[1], -_MODE_STRENGTH[kv[0]]))
     return best[0]
 

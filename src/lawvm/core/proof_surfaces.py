@@ -540,7 +540,9 @@ def _claim_flags(
         "dry_run_claims",
         "agreement_claims",
     ):
-        value = values.get(key, False)
+        value = values.get(key)
+        if value is None:
+            value = False
         if strict and not isinstance(value, bool):
             raise TypeError(f"ProofSurface.claim_flags.{key} must be boolean")
         flags[key] = value if isinstance(value, bool) else bool(value)
@@ -591,7 +593,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project proof-surface mappings through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

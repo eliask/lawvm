@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
-from typing import cast
+from dataclasses import dataclass, field, fields, is_dataclass
+from typing import cast, Any
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import (
@@ -63,9 +63,486 @@ from .types import (
     PermitMintRejectionCode,
     _normalize_dependencies,
 )
+from collections.abc import Mapping
 
 _CANDIDATE_FIELD_INVALID_ACTUAL = "invalid_candidate_field_runtime_type"
 _UNEXPECTED_RUNTIME_TYPE = "unexpected_runtime_type"
+
+def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
+    if isinstance(value, PromotionDossier):
+        typed = value
+        if field_name == "policy_id":
+            return typed.policy_id
+        if field_name == "profile_id":
+            return typed.profile_id
+        if field_name == "policy_profile_fingerprint":
+            return typed.policy_profile_fingerprint
+        if field_name == "checker_id":
+            return typed.checker_id
+        if field_name == "code_id":
+            return typed.code_id
+        if field_name == "authority_regime":
+            return typed.authority_regime
+        if field_name == "jurisdiction":
+            return typed.jurisdiction
+        if field_name == "source_witness_set":
+            return typed.source_witness_set
+        if field_name == "candidate_set":
+            return typed.candidate_set
+        if field_name == "candidate_claim":
+            return typed.candidate_claim
+        if field_name == "authorization_assessment":
+            return typed.authorization_assessment
+        if field_name == "dry_run_transition_proof":
+            return typed.dry_run_transition_proof
+        if field_name == "adjudication_decision":
+            return typed.adjudication_decision
+        if field_name == "source_witness_set_id":
+            return typed.source_witness_set_id
+        if field_name == "candidate_set_id":
+            return typed.candidate_set_id
+        if field_name == "candidate_claim_id":
+            return typed.candidate_claim_id
+        if field_name == "assessment_id":
+            return typed.assessment_id
+        if field_name == "dry_run_proof_id":
+            return typed.dry_run_proof_id
+        if field_name == "adjudication_decision_id":
+            return typed.adjudication_decision_id
+        if field_name == "residuals":
+            return typed.residuals
+        if field_name == "finding_ids":
+            return typed.finding_ids
+        if field_name == "dependencies":
+            return typed.dependencies
+        if field_name == "revocation_heads":
+            return typed.revocation_heads
+        if field_name == "residual_dispositions":
+            return typed.residual_dispositions
+        if field_name == "allowed_adjudication_statuses":
+            return typed.allowed_adjudication_statuses
+        if field_name == "grants_execution_permit":
+            return typed.grants_execution_permit
+        if field_name == "authorizes_mutation":
+            return typed.authorizes_mutation
+        raise AttributeError(field_name)
+    if isinstance(value, SourceRecord):
+        typed = value
+        if field_name == "jurisdiction":
+            return typed.jurisdiction
+        if field_name == "keeper":
+            return typed.keeper
+        if field_name == "logical_kind":
+            return typed.logical_kind
+        if field_name == "logical_key":
+            return typed.logical_key
+        if field_name == "work_id_hint":
+            return typed.work_id_hint
+        if field_name == "schema":
+            return typed.schema
+        raise AttributeError(field_name)
+    if isinstance(value, Locator):
+        typed = value
+        if field_name == "scheme":
+            return typed.scheme
+        if field_name == "value":
+            return typed.value
+        if field_name == "byte_count":
+            return typed.byte_count
+        raise AttributeError(field_name)
+    if isinstance(value, SourceManifestation):
+        typed = value
+        if field_name == "source_record_id":
+            return typed.source_record_id
+        if field_name == "raw_witness_hash":
+            return typed.raw_witness_hash
+        if field_name == "media_type":
+            return typed.media_type
+        if field_name == "fetched_at":
+            return typed.fetched_at
+        if field_name == "locator":
+            return typed.locator
+        if field_name == "availability":
+            return typed.availability
+        if field_name == "keeper_version_hints":
+            return typed.keeper_version_hints
+        if field_name == "supersedes_manifestation_id":
+            return typed.supersedes_manifestation_id
+        if field_name == "schema":
+            return typed.schema
+        raise AttributeError(field_name)
+    if isinstance(value, SourceLocatorRef):
+        typed = value
+        if field_name == "jurisdiction":
+            return typed.jurisdiction
+        if field_name == "artifact_kind":
+            return typed.artifact_kind
+        if field_name == "source_id":
+            return typed.source_id
+        if field_name == "quote_hash":
+            return typed.quote_hash
+        if field_name == "normalization_policy":
+            return typed.normalization_policy
+        if field_name == "byte_span":
+            return typed.byte_span
+        raise AttributeError(field_name)
+    if isinstance(value, SourceUnit):
+        typed = value
+        if field_name == "manifestation_id":
+            return typed.manifestation_id
+        if field_name == "source_record_id":
+            return typed.source_record_id
+        if field_name == "work_id":
+            return typed.work_id
+        if field_name == "source_role":
+            return typed.source_role
+        if field_name == "extraction_profile":
+            return typed.extraction_profile
+        if field_name == "canonical_text":
+            return typed.canonical_text
+        if field_name == "source_locator":
+            return typed.source_locator
+        if field_name == "text_profile":
+            return typed.text_profile
+        if field_name == "semantic_metadata":
+            return typed.semantic_metadata
+        if field_name == "normalization_facts":
+            return typed.normalization_facts
+        if field_name == "schema":
+            return typed.schema
+        raise AttributeError(field_name)
+    if isinstance(value, KeeperVersionHints):
+        typed = value
+        if field_name == "etag":
+            return typed.etag
+        if field_name == "last_modified":
+            return typed.last_modified
+        if field_name == "keeper_version_label":
+            return typed.keeper_version_label
+        if field_name == "consolidation_date":
+            return typed.consolidation_date
+        raise AttributeError(field_name)
+    if isinstance(value, SourceLaneAttempt):
+        typed = value
+        if field_name == "lane":
+            return typed.lane
+        if field_name == "locator":
+            return typed.locator
+        if field_name == "lane_attempt_status":
+            return typed.lane_attempt_status
+        if field_name == "detail":
+            return typed.detail
+        raise AttributeError(field_name)
+    if isinstance(value, SourceLaneSelectionEvidence):
+        typed = value
+        if field_name == "rule_id":
+            return typed.rule_id
+        if field_name == "phase":
+            return typed.phase
+        if field_name == "reason":
+            return typed.reason
+        if field_name == "selected_lane":
+            return typed.selected_lane
+        if field_name == "attempts":
+            return typed.attempts
+        if field_name == "selected_locator":
+            return typed.selected_locator
+        if field_name == "blocking":
+            return typed.blocking
+        if field_name == "strict_disposition":
+            return typed.strict_disposition
+        if field_name == "quirks_disposition":
+            return typed.quirks_disposition
+        if field_name == "detail":
+            return typed.detail
+        raise AttributeError(field_name)
+    if isinstance(value, SourceWitnessRecord):
+        typed = value
+        if field_name == "source_record":
+            return typed.source_record
+        if field_name == "source_unit":
+            return typed.source_unit
+        if field_name == "manifestation":
+            return typed.manifestation
+        if field_name == "lane_selection":
+            return typed.lane_selection
+        raise AttributeError(field_name)
+    if isinstance(value, SourceWitnessSet):
+        typed = value
+        if field_name == "records":
+            return typed.records
+        if field_name == "source_policy_fingerprint":
+            return typed.source_policy_fingerprint
+        if field_name == "residuals":
+            return typed.residuals
+        raise AttributeError(field_name)
+    if isinstance(value, EffectiveTimeScope):
+        typed = value
+        if field_name == "valid_from":
+            return typed.valid_from
+        if field_name == "valid_to":
+            return typed.valid_to
+        if field_name == "recorded_at":
+            return typed.recorded_at
+        raise AttributeError(field_name)
+    if isinstance(value, DependencyHead):
+        typed = value
+        if field_name == "dependency_id":
+            return typed.dependency_id
+        if field_name == "head_hash":
+            return typed.head_hash
+        if field_name == "dependency_status":
+            return typed.dependency_status
+        if field_name == "superseded_by_head":
+            return typed.superseded_by_head
+        raise AttributeError(field_name)
+    if isinstance(value, PromotionResidual):
+        typed = value
+        if field_name == "code":
+            return typed.code
+        if field_name == "blocking":
+            return typed.blocking
+        if field_name == "open":
+            return typed.open
+        if field_name == "subject_id":
+            return typed.subject_id
+        if field_name == "detail_hash":
+            return typed.detail_hash
+        raise AttributeError(field_name)
+    if isinstance(value, CandidateRecord):
+        typed = value
+        if field_name == "candidate_id":
+            return typed.candidate_id
+        if field_name == "action_family":
+            return typed.action_family
+        if field_name == "target_address":
+            return typed.target_address
+        if field_name == "target_region":
+            return typed.target_region
+        if field_name == "payload_materiality_kind":
+            return typed.payload_materiality_kind
+        if field_name == "payload_materiality_commitment":
+            return typed.payload_materiality_commitment
+        if field_name == "effective_time_scope":
+            return typed.effective_time_scope
+        if field_name == "extent_commitment":
+            return typed.extent_commitment
+        if field_name == "branch_id":
+            return typed.branch_id
+        if field_name == "authority_regime":
+            return typed.authority_regime
+        if field_name == "jurisdiction":
+            return typed.jurisdiction
+        if field_name == "expected_migration_paths":
+            return typed.expected_migration_paths
+        if field_name == "expected_recovery_paths":
+            return typed.expected_recovery_paths
+        if field_name == "expected_editorial_projection_paths":
+            return typed.expected_editorial_projection_paths
+        raise AttributeError(field_name)
+    if isinstance(value, CandidateClaim):
+        typed = value
+        if field_name == "source_witness_set_id":
+            return typed.source_witness_set_id
+        if field_name == "candidate_set_hash":
+            return typed.candidate_set_hash
+        if field_name == "candidate_id":
+            return typed.candidate_id
+        if field_name == "action_family":
+            return typed.action_family
+        if field_name == "target_address":
+            return typed.target_address
+        if field_name == "target_region":
+            return typed.target_region
+        if field_name == "payload_materiality_kind":
+            return typed.payload_materiality_kind
+        if field_name == "payload_materiality_commitment":
+            return typed.payload_materiality_commitment
+        if field_name == "effective_time_scope":
+            return typed.effective_time_scope
+        if field_name == "extent_commitment":
+            return typed.extent_commitment
+        if field_name == "branch_id":
+            return typed.branch_id
+        if field_name == "authority_regime":
+            return typed.authority_regime
+        if field_name == "jurisdiction":
+            return typed.jurisdiction
+        if field_name == "parser_lineage_id":
+            return typed.parser_lineage_id
+        if field_name == "elaborator_lineage_id":
+            return typed.elaborator_lineage_id
+        if field_name == "lowerer_lineage_id":
+            return typed.lowerer_lineage_id
+        if field_name == "expected_migration_paths":
+            return typed.expected_migration_paths
+        if field_name == "expected_recovery_paths":
+            return typed.expected_recovery_paths
+        if field_name == "expected_editorial_projection_paths":
+            return typed.expected_editorial_projection_paths
+        if field_name == "residual_ids":
+            return typed.residual_ids
+        if field_name == "forbidden_shortcuts":
+            return typed.forbidden_shortcuts
+        if field_name == "authorizes_mutation":
+            return typed.authorizes_mutation
+        raise AttributeError(field_name)
+    if isinstance(value, AuthorizationAssessment):
+        typed = value
+        if field_name == "candidate_claim_id":
+            return typed.candidate_claim_id
+        if field_name == "policy_id":
+            return typed.policy_id
+        if field_name == "profile_id":
+            return typed.profile_id
+        if field_name == "policy_profile_fingerprint":
+            return typed.policy_profile_fingerprint
+        if field_name == "authorization_status":
+            return typed.authorization_status
+        if field_name == "strict_disposition":
+            return typed.strict_disposition
+        if field_name == "permissive_disposition":
+            return typed.permissive_disposition
+        if field_name == "safe_default":
+            return typed.safe_default
+        if field_name == "evidence_bundle_root":
+            return typed.evidence_bundle_root
+        if field_name == "satisfied_clauses":
+            return typed.satisfied_clauses
+        if field_name == "unsatisfied_clauses":
+            return typed.unsatisfied_clauses
+        if field_name == "forbidden_proof_clauses":
+            return typed.forbidden_proof_clauses
+        if field_name == "forbidden_shortcuts":
+            return typed.forbidden_shortcuts
+        if field_name == "grants_execution_permit":
+            return typed.grants_execution_permit
+        if field_name == "authorizes_mutation":
+            return typed.authorizes_mutation
+        raise AttributeError(field_name)
+    if isinstance(value, DryRunTransitionProof):
+        typed = value
+        if field_name == "candidate_claim_id":
+            return typed.candidate_claim_id
+        if field_name == "assessment_id":
+            return typed.assessment_id
+        if field_name == "policy_id":
+            return typed.policy_id
+        if field_name == "profile_id":
+            return typed.profile_id
+        if field_name == "policy_profile_fingerprint":
+            return typed.policy_profile_fingerprint
+        if field_name == "before_state_root":
+            return typed.before_state_root
+        if field_name == "after_state_root":
+            return typed.after_state_root
+        if field_name == "resolver_binding":
+            return typed.resolver_binding
+        if field_name == "candidate_resolution_proof_root":
+            return typed.candidate_resolution_proof_root
+        if field_name == "predicted_write_receipt_ids":
+            return typed.predicted_write_receipt_ids
+        if field_name == "observed_write_audit_root":
+            return typed.observed_write_audit_root
+        if field_name == "mutation_boundary_status":
+            return typed.mutation_boundary_status
+        if field_name == "occupancy_status":
+            return typed.occupancy_status
+        if field_name == "conservation_status":
+            return typed.conservation_status
+        if field_name == "deterministic_runner_id":
+            return typed.deterministic_runner_id
+        if field_name == "determinism_status":
+            return typed.determinism_status
+        if field_name == "determinism_proof_root":
+            return typed.determinism_proof_root
+        if field_name == "determinism_execution_count":
+            return typed.determinism_execution_count
+        if field_name == "checker_equivalent_proof":
+            return typed.checker_equivalent_proof
+        if field_name == "phase_status":
+            return typed.phase_status
+        if field_name == "transition_account_root":
+            return typed.transition_account_root
+        if field_name == "transition_account_validation_root":
+            return typed.transition_account_validation_root
+        if field_name == "transition_account_validation_profile_id":
+            return typed.transition_account_validation_profile_id
+        if field_name == "transition_account_validation_status":
+            return typed.transition_account_validation_status
+        if field_name == "primitive_manifest_hash":
+            return typed.primitive_manifest_hash
+        if field_name == "reconstruction_verification_root":
+            return typed.reconstruction_verification_root
+        if field_name == "reconstruction_profile_id":
+            return typed.reconstruction_profile_id
+        if field_name == "reconstruction_status":
+            return typed.reconstruction_status
+        if field_name == "transition_context_root":
+            return typed.transition_context_root
+        if field_name == "transition_selection_id":
+            return typed.transition_selection_id
+        if field_name == "checkpoint_id":
+            return typed.checkpoint_id
+        if field_name == "target_selection_proof_root":
+            return typed.target_selection_proof_root
+        if field_name == "temporal_selection_proof_root":
+            return typed.temporal_selection_proof_root
+        if field_name == "predicted_migration_ids":
+            return typed.predicted_migration_ids
+        if field_name == "predicted_finding_ids":
+            return typed.predicted_finding_ids
+        if field_name == "rejected_item_ids":
+            return typed.rejected_item_ids
+        if field_name == "commits_state":
+            return typed.commits_state
+        if field_name == "grants_execution_permit":
+            return typed.grants_execution_permit
+        if field_name == "authorizes_mutation":
+            return typed.authorizes_mutation
+        raise AttributeError(field_name)
+    if isinstance(value, AdjudicationDecision):
+        typed = value
+        if field_name == "candidate_claim_id":
+            return typed.candidate_claim_id
+        if field_name == "dry_run_proof_id":
+            return typed.dry_run_proof_id
+        if field_name == "policy_id":
+            return typed.policy_id
+        if field_name == "authority_regime":
+            return typed.authority_regime
+        if field_name == "resolution_status":
+            return typed.resolution_status
+        if field_name == "comparison_manifestation_ids":
+            return typed.comparison_manifestation_ids
+        if field_name == "adjudicator_id":
+            return typed.adjudicator_id
+        if field_name == "protocol_id":
+            return typed.protocol_id
+        if field_name == "finding_ids":
+            return typed.finding_ids
+        if field_name == "dependency_heads":
+            return typed.dependency_heads
+        if field_name == "revocation_heads":
+            return typed.revocation_heads
+        if field_name == "residual_disposition_ids":
+            return typed.residual_disposition_ids
+        if field_name == "grants_execution_permit":
+            return typed.grants_execution_permit
+        if field_name == "authorizes_mutation":
+            return typed.authorizes_mutation
+        raise AttributeError(field_name)
+    raise TypeError(f'unsupported dataclass carrier: {type(value).__name__}')
+
+def _dataclass_init_field_map(value: Any) -> Mapping[str, Any]:
+    if not is_dataclass(value):
+        raise TypeError(f'expected dataclass instance, got {type(value).__name__}')
+    carrier_type = type(value)
+    return {
+        item.name: _read_dataclass_init_field(value, item.name)
+        for item in fields(carrier_type)
+        if item.init
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,12 +808,12 @@ def _first_link_graph_type_mismatch(
 ) -> tuple[str, str, str] | None:
     """Return the first non-exact method-bearing node without invoking it."""
 
-    def _mismatch(path: str, value: object, exact_type: type[object]) -> tuple[str, str, str] | None:
+    def _mismatch(path: str, value: Any, exact_type: type[object]) -> tuple[str, str, str] | None:
         if type(value) is exact_type:
             return None
         return path, exact_type.__name__, _UNEXPECTED_RUNTIME_TYPE
 
-    def _string_sequence_mismatch(path: str, value: object) -> tuple[str, str, str] | None:
+    def _string_sequence_mismatch(path: str, value: Any) -> tuple[str, str, str] | None:
         found = _mismatch(path, value, tuple)
         if found is not None:
             return found
@@ -349,49 +826,65 @@ def _first_link_graph_type_mismatch(
     def _candidate_shape_mismatch(
         path: str, candidate: CandidateClaim | CandidateRecord
     ) -> tuple[str, str, str] | None:
-        string_fields = (
-            "candidate_id",
-            "action_family",
-            "payload_materiality_commitment",
-            "extent_commitment",
-            "branch_id",
-            "authority_regime",
-            "jurisdiction",
-            "target_region_commitment",
-            "operation_materiality_commitment",
-        )
         if type(candidate) is CandidateClaim:
-            string_fields = (
-                "source_witness_set_id",
-                "candidate_set_hash",
-                *string_fields,
-                "parser_lineage_id",
-                "elaborator_lineage_id",
-                "lowerer_lineage_id",
-                "candidate_claim_id",
+            claim = candidate
+            string_field_pairs: tuple[tuple[str, str], ...] = (
+                ("source_witness_set_id", claim.source_witness_set_id),
+                ("candidate_set_hash", claim.candidate_set_hash),
+                ("candidate_id", claim.candidate_id),
+                ("action_family", claim.action_family),
+                ("payload_materiality_commitment", claim.payload_materiality_commitment),
+                ("extent_commitment", claim.extent_commitment),
+                ("branch_id", claim.branch_id),
+                ("authority_regime", claim.authority_regime),
+                ("jurisdiction", claim.jurisdiction),
+                ("target_region_commitment", claim.target_region_commitment),
+                ("operation_materiality_commitment", claim.operation_materiality_commitment),
+                ("parser_lineage_id", claim.parser_lineage_id),
+                ("elaborator_lineage_id", claim.elaborator_lineage_id),
+                ("lowerer_lineage_id", claim.lowerer_lineage_id),
+                ("candidate_claim_id", claim.candidate_claim_id),
             )
         else:
-            string_fields = (*string_fields, "candidate_record_leaf_hash")
-        for field_name in string_fields:
+            if type(candidate) is not CandidateRecord:
+                return path, "CandidateClaim_or_CandidateRecord", _UNEXPECTED_RUNTIME_TYPE
+            record = candidate
+            string_field_pairs = (
+                ("candidate_id", record.candidate_id),
+                ("action_family", record.action_family),
+                ("payload_materiality_commitment", record.payload_materiality_commitment),
+                ("extent_commitment", record.extent_commitment),
+                ("branch_id", record.branch_id),
+                ("authority_regime", record.authority_regime),
+                ("jurisdiction", record.jurisdiction),
+                ("target_region_commitment", record.target_region_commitment),
+                ("operation_materiality_commitment", record.operation_materiality_commitment),
+                ("candidate_record_leaf_hash", record.candidate_record_leaf_hash),
+            )
+        for field_name, field_value in string_field_pairs:
             found = mismatch(
                 f"{path}.{field_name}",
-                getattr(candidate, field_name),
+                field_value,
                 str,
             )
             if found is not None:
                 return found
-        for field_name in (
-            "target_region",
-            "expected_migration_paths",
-            "expected_recovery_paths",
-            "expected_editorial_projection_paths",
+        for field_name, field_value in (
+            ("target_region", candidate.target_region),
+            ("expected_migration_paths", candidate.expected_migration_paths),
+            ("expected_recovery_paths", candidate.expected_recovery_paths),
+            ("expected_editorial_projection_paths", candidate.expected_editorial_projection_paths),
         ):
-            found = string_sequence_mismatch(f"{path}.{field_name}", getattr(candidate, field_name))
+            found = string_sequence_mismatch(f"{path}.{field_name}", field_value)
             if found is not None:
                 return found
         if type(candidate) is CandidateClaim:
-            for field_name in ("residual_ids", "forbidden_shortcuts"):
-                found = string_sequence_mismatch(f"{path}.{field_name}", getattr(candidate, field_name))
+            claim = candidate
+            for field_name, field_value in (
+                ("residual_ids", claim.residual_ids),
+                ("forbidden_shortcuts", claim.forbidden_shortcuts),
+            ):
+                found = string_sequence_mismatch(f"{path}.{field_name}", field_value)
                 if found is not None:
                     return found
         found = mismatch(f"{path}.target_address", candidate.target_address, tuple)
@@ -422,10 +915,15 @@ def _first_link_graph_type_mismatch(
         )
         if found is not None:
             return found
-        for field_name in ("valid_from", "valid_to", "recorded_at"):
+        scope = candidate.effective_time_scope
+        for field_name, field_value in (
+            ("valid_from", scope.valid_from),
+            ("valid_to", scope.valid_to),
+            ("recorded_at", scope.recorded_at),
+        ):
             found = mismatch(
                 f"{path}.effective_time_scope.{field_name}",
-                getattr(candidate.effective_time_scope, field_name),
+                field_value,
                 str,
             )
             if found is not None:
@@ -438,7 +936,7 @@ def _first_link_graph_type_mismatch(
         if found is not None:
             return found
         kind = candidate.payload_materiality_kind
-        raw_value = getattr(kind, "_value_", None)
+        raw_value = kind.value
         if type(raw_value) is not str or PayloadMaterialityKind._value2member_map_.get(raw_value) is not kind:
             return (
                 f"{path}.payload_materiality_kind",
@@ -747,7 +1245,7 @@ def _first_link_graph_type_mismatch(
 
 def _frozen_json_shape_mismatch(
     path: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, str, str] | None:
     """Validate the immutable JSON subset admitted at the promotion waist."""
 
@@ -782,7 +1280,7 @@ def _frozen_json_shape_mismatch(
 
 def _source_json_shape_mismatch(
     path: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, str, str] | None:
     """Validate the mutable JSON shape explicitly declared by SourceUnit."""
 
@@ -818,19 +1316,19 @@ def _source_primitive_mismatch(
 ) -> tuple[str, str, str] | None:
     """Check source-plane primitive contracts before any canonical method call."""
 
-    def _exact(path: str, value: object, expected: type[object]) -> tuple[str, str, str] | None:
+    def _exact(path: str, value: Any, expected: type[object]) -> tuple[str, str, str] | None:
         if type(value) is expected:
             return None
         return path, expected.__name__, _UNEXPECTED_RUNTIME_TYPE
 
     def _registered_enum_member(
         path: str,
-        value: object,
+        value: Any,
         enum_type: type[Availability] | type[LogicalKind] | type[SourceRole] | type[QuirksDisposition],
     ) -> tuple[str, str, str] | None:
-        raw_value = getattr(value, "_value_", None)
-        if type(raw_value) is not str:
+        if not isinstance(value, enum_type):
             return path, f"registered_{enum_type.__name__}", "malformed_enum_member"
+        raw_value = value.value
         if enum_type._value2member_map_.get(raw_value) is not value:
             return path, f"registered_{enum_type.__name__}", "unregistered_enum_member"
         return None
@@ -916,9 +1414,13 @@ def _source_primitive_mismatch(
             )
         hints = manifestation.keeper_version_hints
         if hints is not None:
-            for name in ("etag", "last_modified", "keeper_version_label", "consolidation_date"):
-                value = getattr(hints, name)
-                if value is not None and type(value) is not str:
+            for name, hint_value in (
+                ("etag", hints.etag),
+                ("last_modified", hints.last_modified),
+                ("keeper_version_label", hints.keeper_version_label),
+                ("consolidation_date", hints.consolidation_date),
+            ):
+                if hint_value is not None and type(hint_value) is not str:
                     return (
                         f"{prefix}.manifestation.keeper_version_hints.{name}",
                         "str_or_none",
@@ -1033,20 +1535,22 @@ def _source_primitive_mismatch(
     return None
 
 
-def _normalized_carrier_mismatch(path: str, value: object, carrier_type: type[object]) -> tuple[str, str, str] | None:
+def _normalized_carrier_mismatch(path: str, value: Any, carrier_type: type[object]) -> tuple[str, str, str] | None:
     """Reconstruct a carrier and compare every constructor field exactly."""
 
     init_fields = tuple(item for item in fields(carrier_type) if item.init)
     try:
-        rebuilt = carrier_type(**{item.name: getattr(value, item.name) for item in init_fields})
+        field_map = _dataclass_init_field_map(value)
+        rebuilt = carrier_type(**field_map)
     # Named hostile-field boundary: constructors may touch caller-owned values
     # (including their string/iteration protocols). No such exception may cross
     # the promotion waist as an untyped failure.
     except Exception:  # lawvm-failloud: constructor failure becomes a typed first-link carrier rejection
         return path, "constructor_normalized_carrier", "constructor_rejected_input"
+    rebuilt_map = _dataclass_init_field_map(rebuilt)
     for item in init_fields:
-        original = getattr(value, item.name)
-        normalized = getattr(rebuilt, item.name)
+        original = field_map[item.name]
+        normalized = rebuilt_map[item.name]
         if type(original) is not type(normalized) or original != normalized:
             return f"{path}.{item.name}", "normalized_constructor_field", _UNEXPECTED_RUNTIME_TYPE
     return None
@@ -1772,19 +2276,36 @@ class PromotionDossier:
     authorizes_mutation = False
 
     def __post_init__(self) -> None:
-        for field_name in (
+        object.__setattr__(
+            self,
             "policy_id",
+            _normalize_required(self.policy_id, "policy_id"),
+        )
+        object.__setattr__(
+            self,
             "profile_id",
+            _normalize_required(self.profile_id, "profile_id"),
+        )
+        object.__setattr__(
+            self,
             "checker_id",
+            _normalize_required(self.checker_id, "checker_id"),
+        )
+        object.__setattr__(
+            self,
             "code_id",
+            _normalize_required(self.code_id, "code_id"),
+        )
+        object.__setattr__(
+            self,
             "authority_regime",
+            _normalize_required(self.authority_regime, "authority_regime"),
+        )
+        object.__setattr__(
+            self,
             "jurisdiction",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
+            _normalize_required(self.jurisdiction, "jurisdiction"),
+        )
         object.__setattr__(
             self,
             "policy_profile_fingerprint",
