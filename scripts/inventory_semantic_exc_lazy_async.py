@@ -21,6 +21,12 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from scripts.inventory_ast_bindings import (
+    build_binding_map,
+    resolve_callee,
+    resolve_type_label,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.semantic_exc_lazy_async"
@@ -120,39 +126,14 @@ def _line_text(source_lines: list[str], lineno: int) -> str:
     return ""
 
 
-def _type_label(node: ast.expr | None) -> str:
-    if node is None:
-        return "bare"
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        prefix = _type_label(node.value)
-        return f"{prefix}.{node.attr}" if prefix else node.attr
-    if isinstance(node, ast.Tuple):
-        return ",".join(_type_label(item) for item in node.elts)
-    return ast.unparse(node)
+def _type_label(node: ast.expr | None, bindings: dict[str, str]) -> str:
+    return resolve_type_label(node, bindings)
 
 
-def _call_name(func: ast.AST) -> str:
-    if isinstance(func, ast.Name):
-        return func.id
-    if isinstance(func, ast.Attribute):
-        owner = _call_name(func.value)
-        return f"{owner}.{func.attr}" if owner else func.attr
-    return ""
-
-
-def _short_call_name(func: ast.AST) -> str:
-    name = _call_name(func)
-    if "." in name:
-        return name.rsplit(".", 1)[-1]
-    return name
-
-
-def _is_broad_except_type(node: ast.expr | None) -> bool:
+def _is_broad_except_type(node: ast.expr | None, bindings: dict[str, str]) -> bool:
     if node is None:
         return False
-    label = _type_label(node)
+    label = _type_label(node, bindings)
     if label in _BROAD_EXCEPT_TYPES:
         return True
     return label.endswith(".Exception") or label.endswith(".BaseException")
@@ -216,10 +197,12 @@ class _PatternVisitor(ast.NodeVisitor):
         rel_path: str,
         module: str,
         source_lines: list[str],
+        bindings: dict[str, str],
     ) -> None:
         self.rel_path = rel_path
         self.module = module
         self.source_lines = source_lines
+        self.bindings = bindings
         self.hits: list[PatternHit] = []
         self._seen: set[tuple[int, str, str]] = set()
 
@@ -254,12 +237,12 @@ class _PatternVisitor(ast.NodeVisitor):
             else:
                 self._record("exc_bare_except", "bare", node)
         elif is_except_star:
-            type_label = _type_label(node.type)
+            type_label = _type_label(node.type, self.bindings)
             self._record("exc_except_star", type_label, node)
-            if _is_broad_except_type(node.type):
+            if _is_broad_except_type(node.type, self.bindings):
                 self._record("exc_except_star_broad", type_label, node)
-        elif _is_broad_except_type(node.type):
-            self._record("exc_broad_handler", _type_label(node.type), node)
+        elif _is_broad_except_type(node.type, self.bindings):
+            self._record("exc_broad_handler", _type_label(node.type, self.bindings), node)
         self.generic_visit(node)
 
     def visit_Try(self, node: ast.Try) -> None:
@@ -271,16 +254,19 @@ class _PatternVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        short = _short_call_name(node.func)
-        full = _call_name(node.func)
-        if short == "suppress" and full.endswith(".suppress"):
-            self._record("exc_contextlib_suppress", full or "suppress", node)
-        if short == "ExceptionGroup" or full.endswith(".ExceptionGroup"):
-            self._record("exc_exception_group", full or "ExceptionGroup", node)
-        if short == "create_task" or full.endswith(".create_task"):
-            self._record("async_create_task", full or "create_task", node)
-        if short == "ensure_future" or full.endswith(".ensure_future"):
-            self._record("async_ensure_future", full or "ensure_future", node)
+        canonical, short = resolve_callee(node.func, self.bindings)
+        if short == "suppress" and (
+            canonical == "suppress"
+            or canonical.endswith(".suppress")
+            or canonical == "contextlib.suppress"
+        ):
+            self._record("exc_contextlib_suppress", canonical or "suppress", node)
+        if short == "ExceptionGroup" or canonical.endswith(".ExceptionGroup"):
+            self._record("exc_exception_group", canonical or "ExceptionGroup", node)
+        if short == "create_task" or canonical.endswith(".create_task"):
+            self._record("async_create_task", canonical or "create_task", node)
+        if short == "ensure_future" or canonical.endswith(".ensure_future"):
+            self._record("async_ensure_future", canonical or "ensure_future", node)
         self.generic_visit(node)
 
     def visit_Await(self, node: ast.Await) -> None:
@@ -333,7 +319,13 @@ def scan_source(
             path=rel_path,
         )
 
-    visitor = _PatternVisitor(rel_path=rel_path, module=module, source_lines=source_lines)
+    bindings = build_binding_map(tree)
+    visitor = _PatternVisitor(
+        rel_path=rel_path,
+        module=module,
+        source_lines=source_lines,
+        bindings=bindings,
+    )
     visitor.visit(tree)
     return visitor.hits, None
 

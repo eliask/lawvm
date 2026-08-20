@@ -24,6 +24,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import cast
 
+from scripts.inventory_ast_bindings import (
+    attr_chain,
+    build_binding_map,
+    is_dataclass_decorator,
+    resolve_callee,
+    resolve_name,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.python_capability_gates"
@@ -141,16 +149,7 @@ def _snippet(source_lines: list[str], lineno: int) -> str:
 
 
 def _attr_chain(node: ast.AST) -> list[str]:
-    parts: list[str] = []
-    cur = node
-    while isinstance(cur, ast.Attribute):
-        parts.append(cur.attr)
-        cur = cur.value
-    if isinstance(cur, ast.Name):
-        parts.append(cur.id)
-    else:
-        parts.append("")
-    return list(reversed(parts))
+    return attr_chain(node)
 
 
 def _call_name(func: ast.expr) -> str:
@@ -168,13 +167,16 @@ def _constant_bool(node: ast.expr) -> bool | None:
     return None
 
 
-def _decorator_name(deco: ast.expr) -> str:
+def _decorator_name(deco: ast.expr, bindings: dict[str, str]) -> str:
     if isinstance(deco, ast.Call):
-        return _call_name(deco.func)
-    return _call_name(deco)
+        return resolve_callee(deco.func, bindings)[0]
+    return resolve_callee(deco, bindings)[0]
 
 
-def _dataclass_options(decorators: list[ast.expr]) -> dict[str, bool | None]:
+def _dataclass_options(
+    decorators: list[ast.expr],
+    bindings: dict[str, str],
+) -> dict[str, bool | None]:
     opts: dict[str, bool | None] = {
         "dataclass": False,
         "frozen": None,
@@ -183,8 +185,7 @@ def _dataclass_options(decorators: list[ast.expr]) -> dict[str, bool | None]:
         "unsafe_hash": None,
     }
     for deco in decorators:
-        name = _decorator_name(deco)
-        if name not in {"dataclass", "dataclasses.dataclass"}:
+        if not is_dataclass_decorator(deco, bindings):
             continue
         opts["dataclass"] = True
         if not isinstance(deco, ast.Call):
@@ -215,8 +216,9 @@ def _scan_dunder_class(
     rel_path: str,
     module: str,
     source_lines: list[str],
+    bindings: dict[str, str],
 ) -> list[CapabilityHit]:
-    opts = _dataclass_options(node.decorator_list)
+    opts = _dataclass_options(node.decorator_list, bindings)
     if not opts["dataclass"]:
         return []
     frozen = opts["frozen"] is True
@@ -323,6 +325,7 @@ def _scan_doc_tree(
     rel_path: str,
     module: str,
     source_lines: list[str],
+    bindings: dict[str, str],
 ) -> list[CapabilityHit]:
     hits: list[CapabilityHit] = []
     seen: set[tuple[int, str]] = set()
@@ -354,16 +357,18 @@ def _scan_doc_tree(
             if node.module == "doctest":
                 record("doctest_assurance", "doctest", node)
         elif isinstance(node, ast.Call):
-            chain = _attr_chain(node.func) if isinstance(node.func, ast.Attribute) else []
-            if len(chain) >= 2 and (chain[-2], chain[-1]) in _DOC_PARSE_ATTRS:
-                record("docstring_runtime_parse", ".".join(chain[-2:]), node)
-            if isinstance(node.func, ast.Name) and node.func.id == "hash":
+            canonical, _short = resolve_callee(node.func, bindings)
+            if canonical:
+                parts = canonical.rsplit(".", 1)
+                if len(parts) == 2 and (parts[0], parts[1]) in _DOC_PARSE_ATTRS:
+                    record("docstring_runtime_parse", canonical, node)
+            if isinstance(node.func, ast.Name) and resolve_name(node.func.id, bindings) == "hash":
                 for arg in node.args:
                     if isinstance(arg, ast.Attribute) and arg.attr == "__doc__":
                         record("docstring_identity_hash", "hash(__doc__)", node)
                     if isinstance(arg, ast.Call):
-                        callee = _call_name(arg.func)
-                        if callee in {"inspect.getdoc", "getdoc"}:
+                        callee = resolve_callee(arg.func, bindings)[0]
+                        if callee in {"inspect.getdoc", "getdoc"} or callee.endswith(".getdoc"):
                             record("docstring_identity_hash", "hash(getdoc(...))", node)
     return hits
 
@@ -381,6 +386,7 @@ def _scan_parser_tree(
     rel_path: str,
     module: str,
     source_lines: list[str],
+    bindings: dict[str, str],
 ) -> list[CapabilityHit]:
     hits: list[CapabilityHit] = []
     seen: set[tuple[int, str, str]] = set()
@@ -418,18 +424,25 @@ def _scan_parser_tree(
                     )
         if not isinstance(node, ast.Call):
             continue
-        callee = _call_name(node.func)
-        if callee == "parse_corpus_xml" and _keyword_true(node, "recover"):
+        callee = resolve_callee(node.func, bindings)[0]
+        if (
+            callee in {"parse_corpus_xml", "lawvm.core.xml_parse.parse_corpus_xml"}
+            and _keyword_true(node, "recover")
+        ):
             if rel_path == _CANONICAL_XML_PARSE_MODULE:
                 continue
             record("permissive_xml_recovery", "parse_corpus_xml(recover=True)", node)
-        chain = _attr_chain(node.func) if isinstance(node.func, ast.Attribute) else []
-        if len(chain) >= 2:
-            pair = (chain[-2], chain[-1])
-            if pair in _RECOVERING_PARSER_CTORS and _keyword_true(node, "recover"):
-                if rel_path == _CANONICAL_XML_PARSE_MODULE:
-                    continue
-                record("recovering_parser_ctor", ".".join(chain[-2:]), node)
+        if callee:
+            parts = callee.rsplit(".", 1)
+            if len(parts) == 2:
+                pair = (parts[0], parts[1])
+                short_pair = (resolve_name(parts[0], bindings), parts[1])
+                if (
+                    pair in _RECOVERING_PARSER_CTORS or short_pair in _RECOVERING_PARSER_CTORS
+                ) and _keyword_true(node, "recover"):
+                    if rel_path == _CANONICAL_XML_PARSE_MODULE:
+                        continue
+                    record("recovering_parser_ctor", callee, node)
     return hits
 
 
@@ -453,6 +466,7 @@ def scan_source(
             path=rel_path,
         )
 
+    bindings = build_binding_map(tree)
     hits: list[CapabilityHit] = []
     if "dunder" in gates:
         for node in ast.walk(tree):
@@ -463,6 +477,7 @@ def scan_source(
                         rel_path=rel_path,
                         module=module,
                         source_lines=source_lines,
+                        bindings=bindings,
                     )
                 )
     if "doc" in gates:
@@ -472,6 +487,7 @@ def scan_source(
                 rel_path=rel_path,
                 module=module,
                 source_lines=source_lines,
+                bindings=bindings,
             )
         )
     if "parser" in gates:
@@ -481,6 +497,7 @@ def scan_source(
                 rel_path=rel_path,
                 module=module,
                 source_lines=source_lines,
+                bindings=bindings,
             )
         )
     return hits, None
