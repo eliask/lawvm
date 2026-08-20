@@ -62,7 +62,6 @@
     "src/lawvm/finland/oracle_versioned_children.py": 1,
     "src/lawvm/finland/payload_normalize.py": 1,
     "src/lawvm/finland/pool_mention_extractor.py": 5,
-    "src/lawvm/finland/post_process.py": 2,
     "src/lawvm/finland/provenance_tail.py": 1,
     "src/lawvm/finland/references/defined_terms.py": 11,
     "src/lawvm/finland/references/eu_transposition.py": 3,
@@ -220,5 +219,5 @@
     "src/lawvm/us_federal/table3.py": 10,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1450
+  "total_raw_re_compile": 1448
 }
